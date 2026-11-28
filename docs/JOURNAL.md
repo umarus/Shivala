@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (entrée « J1-A1 » en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans l'entrée du jalon 0 ci-dessous, inchangé.
+Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (entrée « J1-A1 ») et la décision D-039 (entrée « Awa — suites de la vague 1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans l'entrée du jalon 0 ci-dessous, inchangé.
 
 **Closes.**
 
@@ -40,6 +40,7 @@ Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (en
 | Q-10 | Exposition d'une mise : le plus petit de trois montants | D-031 |
 | Q-11 | Encaissement d'office au gain maximal : exactement le plafond | D-032 |
 | Q-12 | Back-office hors périmètre ; configuration par insertion contrôlée | D-033 |
+| Q-14 (publication) | Marge et multiplicateur maximal d'une manche publiés dans `round.betting` avant l'ouverture des mises ; valeur publiée = valeur du tirage ; changement applicable seulement à une manche pas encore ouverte | D-039 |
 
 **Ouvertes.**
 
@@ -48,7 +49,8 @@ Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (en
 | Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
 | R-8 | Pseudo masqué du flux public : format et source | J3-M1 | `GAME-RULES.md` §6.3 |
 | R-9 | Contenu des « limites » de `session/validate` | Mise en ligne | `GAME-RULES.md` §6.3 |
-| R-10 | Sel public : quel événement, annoncé par qui et quand | Mise en ligne | `GAME-RULES.md` §6.3 |
+| R-10 | Sel public : quel événement, annoncé par qui et quand. **Complément (EC-12) :** quelle preuve datée que la première empreinte de la chaîne a été publiée avant que le sel soit connu ? *Proposition de l'équipe : publier l'empreinte initiale et désigner à l'avance un bloc Bitcoin futur par sa hauteur, sur un support public daté que Bet360 ne peut pas modifier après coup ; le sel est l'empreinte de ce bloc, en hexadécimal minuscule (forme : D-041).* Le choix du support et du délai revient au décideur | Mise en ligne | `GAME-RULES.md` §6.3 ; `TEST-REPORT.md` EC-12 |
+| Q-14 (reste) | Un changement de marge ou de multiplicateur maximal doit-il être annoncé à l'avance, et avec quel délai ? D-039 les fait publier avant chaque manche, sans préavis : l'opérateur, qui connaît les graines à venir, peut encore changer un paramètre juste avant une manche choisie (le joueur le voit avant de miser, mais ne peut pas l'anticiper). *Proposition de Seydou : tout changement annoncé à l'avance ; délai à fixer* | Mise en ligne | Entrée de Seydou ; `GAME-RULES.md` §6.3 |
 | Q-3 | Documentation du portefeuille réel et interlocuteur technique | Mise en ligne | Entrée du jalon 0 |
 | Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand | J5-A1 | Entrée du jalon 0 |
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
@@ -292,3 +294,74 @@ Aucune question nouvelle. Trois points portés à sa connaissance, qui découlen
 
 - **Q-14 — Marge et plafond visibles du joueur (EC-11).** Pour vérifier une manche, le joueur doit connaître la marge et le multiplicateur maximal qui s'y appliquaient. Sont-ils publiés avant chaque manche et figés pour une durée annoncée ? *Proposition : publiés dans le message d'ouverture des mises et archivés avec la manche ; tout changement annoncé à l'avance.* Sans cela, l'équité n'est vérifiable qu'en faisant confiance à l'opérateur.
 - Complément chiffré à R-2 : si un point d'arrêt égal à la cible est **perdant**, le RTP attendu passe de 97 % à 96,05 % pour une cible de 1,01x, 96,52 % à 2x, 96,90 % à 10x, 96,99 % à 100x (`TEST-REPORT.md` EC-10).
+---
+
+## 2026-11-28 — Awa — suites de la vague 1 de J1 (décisions, écarts EC, structure)
+
+Session intermédiaire, avant la clôture J1-A2. Branche `j1/awa-closing`. Je n'ai lu ni modifié les travaux en cours de Yao (J1-Y1), de Mariam (J1-M1) et de Seydou (raccord de comparaison).
+
+**Décision du décideur produit (Oumarou Sabaly, 2026-11-28).** Suite à l'écart EC-11 et à la question Q-14 de Seydou : la marge (`houseEdgeBps`) et le multiplicateur maximal (`maxMultiplierCents`) applicables à une manche sont publiés dans `round.betting` avant l'ouverture des mises, pour être inclus dans la vérification du joueur. Inscrite : **D-039**. Conséquences écrites : un changement ne s'applique qu'à une manche pas encore ouverte ; la valeur publiée est celle du tirage ; les deux valeurs sont archivées avec la manche.
+
+**Fait.**
+
+- `DECISIONS.md` : D-039 (produit) ; D-040 (calcul exact du tirage, `FAIRNESS.md` §6 normatif, unités) ; D-041 (bornes, casse de la graine, forme du sel) ; D-042 (`tools/simulation → tests`, ordre de compilation) ; D-043 (longueur de la chaîne : 10 000 000) ; D-005 complétée (outil de migration, texte de Mariam ; base en UTF8 confirmée) ; D-009 précisée (unité).
+- Contrats (`packages/protocol/src/shared/`, `src/internal/`) : la clé `houseEdge` (0,03) de `game_config` devient **`houseEdgeBps` (300)** ; `PublicRoundSnapshot` porte `houseEdgeBps` et `maxMultiplierCents`, obligatoires, dans ses quatre variantes ; nouveaux `houseEdgeBpsSchema`, `maxMultiplierCentsSchema`, `roundDrawParametersSchema`, `publicSaltSchema`, `MAX_HOUSE_EDGE_BPS`, `MIN_MAX_MULTIPLIER_CENTS`. `engine.round_opened` ne change pas de forme (il portait déjà `config`). Tests ajoutés (198 → 212 dans `@shivala/protocol`).
+- Structure : `tests` avant `tools/simulation` dans `workspaces` ; graphe et ordre de compilation écrits dans `ARCHITECTURE.md` §5.8.
+- `GAME-RULES.md` (§2, §4, §5, §6.2, §6.3), `ARCHITECTURE.md` (§4, §5.6, §5.8, §8), `PLAN.md` (fiches J1-K1, J1-Y1, J1-M2, J1-S3, J2-M1, J2-K1, J4-I5, §10), `CHANGELOG.md`, index de ce journal.
+
+**Réponse aux écarts de `TEST-REPORT.md` §4** (le rapport appartient à Seydou : je ne l'ai pas modifié ; à lui d'y reporter ces renvois).
+
+| Écart | Réponse | Renvoi |
+| --- | --- | --- |
+| EC-01 Clé HMAC | Fermé : 32 octets décodés de la graine | D-040, `FAIRNESS.md` §6.2 étape 1 |
+| EC-02 Empreinte de chaînage | Fermé : SHA-256 des mêmes 32 octets, hexadécimal minuscule | D-040, D-041 |
+| EC-03 Sel, message du HMAC | Fermé : texte encodé en UTF-8, jamais décodé | D-040, `FAIRNESS.md` §6.2 étape 2 |
+| EC-04 Forme du sel | Fermé : 1 à 256 caractères ASCII imprimables sans espace, octet pour octet ; sel vide refusé | D-041 |
+| EC-05 Représentation de la marge | Fermé : entier en points de base, `houseEdgeBps` ; plus aucun nombre à virgule dans la configuration | D-040 |
+| EC-06 Arithmétique | Fermé sur la règle : entiers exacts, une division entière, plancher puis plafond. **Preuve par exécution en attente** (comparaison en échec, voir « Vérifié ») | D-040 |
+| EC-07 Unité du plafond | Fermé : centièmes entiers, `maxMultiplierCents` | D-040 |
+| EC-08 Bornes | Fermé : `houseEdgeBps` de 0 à 9 999 ; plafond ≥ 100 pour le calcul, ≥ 101 en configuration ; erreur hors bornes | D-041 |
+| EC-09 Casse de la graine | Fermé : minuscules partout dans le système ; un outil de saisie peut accepter des majuscules | D-041 |
+| EC-10 Égalité cible / point d'arrêt | Fermé depuis J1-A1 : l'égalité est gagnante | D-020 |
+| EC-11 Paramètres du tirage non publiés | Fermé par le décideur produit. Reste le préavis d'un changement : Q-14 (reste), index | D-039 |
+| EC-12 Ordre de publication du sel | **Ouvert, produit** : joint à R-10, avec une proposition | Index, R-10 |
+| EC-13 Portée de la probabilité | Information prise ; le plafond est traité par R-1 | D-019 |
+| EC-14 Première manche | Ouvert, **attribué à Koffi** : à écrire dans `FAIRNESS.md` | Demandes ci-dessous |
+| EC-15 Documents désaccordés sur R-5 | Fermé : `GAME-RULES.md` §4 et §6.2 et l'index portent 3,96 % depuis J1-A1 ; R-5 est close | D-023 |
+| EC-16 Ordre de compilation | Fermé | D-042 |
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck` : réussite (racine et dix espaces de travail).
+- `npm test` : 35 fichiers, 524 tests : 518 réussis, 2 ignorés, **4 échecs**, tous dans `tests/src/fairness/comparison.test.ts` (déjà en échec avant mes changements : le raccord passe la marge en fraction à `computeCrashPoint`, qui attend des points de base ; correction en cours chez Seydou). Aucun autre test n'échoue.
+- `npm run lint` : réussite, aucune erreur ni avertissement.
+- `npm run build` : réussite.
+- Clone neuf du commit (`git clone`, `npm ci`) : `npm run build`, `npm run typecheck` et `npm run lint` réussissent ; `npm test` donne le même résultat (les 4 mêmes échecs). Dans ce clone, après suppression de tous les `dist/`, chaque espace de travail compilé seul (`tsc -p tsconfig.build.json`) dans l'ordre du tableau `workspaces` réussit : l'ordre suffit, sans le contournement du script du simulateur.
+- `.gitignore` : `git check-ignore` confirme que `seed-chain.ts` n'est plus ignoré (`tools/simulation/src/seed-chain.ts` est suivi) et que `*.seed`, `seed-chain*.json` le sont toujours.
+
+**Non vérifié.**
+
+- **L'identité des deux implémentations du tirage n'est pas prouvée par l'exécution** tant que la comparaison échoue. D-040 fixe la règle sur la foi des deux descriptions écrites ; je n'ai pas relu ligne à ligne `packages/fairness/src/` ni l'oracle (relecture prévue en J1-A2).
+- Les mesures citées dans D-005 (comparaison des outils de migration) et D-043 (durée et mémoire de la chaîne) sont celles de Mariam et de Koffi ; je ne les ai pas refaites.
+- Aucun service ne consomme encore les contrats modifiés ; je n'ai pas vu `src/client/` de Yao : un nom que j'exporte peut y exister déjà (voir demandes).
+- `npm run migrate` sur l'image PostgreSQL 17 : toujours pas exécuté (Docker).
+
+**En suspens.**
+
+- J1-A2 : relecture des tâches, comparaison verte, version 0.1.0.
+- Le script `build` de `tools/simulation` compile encore `tests` lui-même : inutile désormais, sans danger.
+
+**Demandes aux autres.**
+
+- **À Yao (J1-Y1).** (1) `round.betting` porte `houseEdgeBps` et `maxMultiplierCents` (entiers, D-039) : réutilise `roundDrawParametersSchema` ou ses deux schémas. `state.sync` aussi (la passerelle les lit dans `PublicRoundSnapshot`), ainsi que chaque manche de l'historique. (2) Noms nouvellement exportés par `shared/` : `houseEdgeBpsSchema`, `HouseEdgeBps`, `maxMultiplierCentsSchema`, `MaxMultiplierCents`, `roundDrawParametersSchema`, `RoundDrawParameters`, `publicSaltSchema`, `PublicSalt`, `PUBLIC_SALT_PATTERN`, `MAX_HOUSE_EDGE_BPS`, `MIN_MAX_MULTIPLIER_CENTS` : si `src/client/` en définit un du même nom, l'export `*` de `src/index.ts` entrera en conflit à la fusion ; garde les miens. (3) Si un message publie le sel, son schéma est `publicSaltSchema`. (4) La section « Types transverses » de `packages/protocol/README.md` ne cite pas ces ajouts : je ne l'ai pas touchée cette fois, je la mettrai à jour en J1-A2.
+- **À Koffi.** (1) Tes précisions de SPEC §4 et tes unités sont confirmées : D-040 ; `FAIRNESS.md` §6 est le texte normatif. (2) `seedChainLength` = 10 000 000 : accepté, D-043. (3) À corriger dans `FAIRNESS.md` : le §10 dit R-2 et R-4 ouvertes, elles sont tranchées (D-020, D-022) ; dire où le joueur lit la marge et le multiplicateur maximal de sa manche (`round.betting`, D-039) et qu'une manche ancienne se vérifie avec ses propres valeurs ; dire que la première manche se vérifie contre l'empreinte initiale publiée avant le lancement (EC-14) ; reporter la forme du sel (D-041) au §8. (4) J2-K1 : tirer avec `config.houseEdgeBps` et `config.maxMultiplierCents` de la manche, sans conversion, et refuser au chargement un sel qui ne satisfait pas `publicSaltSchema`. (5) `.gitignore` est corrigé : `seed-chain.ts` est de nouveau un nom utilisable.
+- **À Mariam.** (1) D-005 est complétée avec ton texte ; l'exigence UTF8 de `0001_migration-control.sql` est confirmée, on la garde. J'y ai ajouté une limite d'usage : une migration ne se lance pas au démarrage d'un service (le verrou attend sans limite). (2) J2-M1 : la clé de `game_config` est `houseEdgeBps` (entier, 300), plus `houseEdge` ; `rounds` archive `houseEdgeBps` et `maxMultiplierCents` de chaque manche, lus dans `engine.round_opened.config` (D-039) ; le classement (`collation`) est à ta main s'il touche une contrainte d'unicité. (3) Rejouer `migrate` deux fois sur `postgres:17-alpine` dès que Docker est disponible. (4) L'entrée `CHANGELOG.md` de l'outil de migration est faite.
+- **À Seydou.** (1) Réponses aux écarts : tableau ci-dessus, à reporter dans `TEST-REPORT.md` §4 ; son §3 dit encore R-2 « non tranchée » (elle l'est : D-020). (2) Raccord de comparaison : `computeCrashPoint` reçoit `houseEdgeBps` entier (D-040) ; convertis de ton côté, ne demande pas à Koffi une signature en fraction. (3) Domaine (D-041) : l'oracle accepte le sel vide et des marges qui ne sont pas un nombre entier de points de base ; ces entrées sont hors domaine, la comparaison ne doit porter que sur le domaine, et l'oracle peut les refuser. (4) D-042 : `tools/simulation → tests` est autorisé ; `tests/` ne doit jamais importer `tools/simulation` ; tu peux retirer la compilation de `tests` du script `build` du simulateur. (5) J1-S2 : vérifier de l'extérieur que `round.betting` porte les deux paramètres et qu'ils égalent ceux de `engine.round_opened.config`.
+
+**Questions pour le décideur produit.** Aucun numéro nouveau. Deux points ajoutés à l'index, tous deux bloquants pour la mise en ligne seulement :
+
+- **Q-14 (reste) — Préavis d'un changement de marge ou de multiplicateur maximal.** D-039 les fait publier avant chaque manche ; faut-il en plus annoncer un changement à l'avance, et combien de temps ? Sans préavis, la vérification reste exacte, mais l'opérateur peut modifier un paramètre juste avant une manche dont il connaît la graine.
+- **R-10, complément (EC-12) — Preuve datée.** En plus de « quel événement fixe le sel », il faut décider comment prouver que la première empreinte de la chaîne a été publiée avant que le sel soit connu. Proposition dans l'index.
+
+Rappel : les paramètres chiffrés (D-038), R-8, R-9, Q-3, Q-5, Q-6 (seuils), Q-7 et Q-13 restent ouverts, inchangés.
+
