@@ -1,0 +1,40 @@
+{
+  "name": "shivala",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Crash game for Bet360 (jungle chase theme) - monorepo",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/protocol",
+    "packages/fairness",
+    "db",
+    "services/wallet-connector",
+    "services/bets",
+    "services/engine",
+    "services/gateway",
+    "apps/game-client",
+    "tools/simulation",
+    "tests"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "clean": "npm run clean --workspaces --if-present",
+    "dev:infra": "docker compose up -d",
+    "dev:infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
