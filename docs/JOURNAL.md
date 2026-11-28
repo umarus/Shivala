@@ -210,3 +210,41 @@ Aucune question nouvelle. Trois points portés à sa connaissance, qui découlen
 - À Inès (J4-I5) : importer `@shivala/fairness` uniquement, jamais `@shivala/fairness/node`.
 
 **Questions pour le décideur produit.** Aucune nouvelle. R-10 (sel public) reste ouverte et `FAIRNESS.md` §8 l'attend. Décisions du 2026-11-28 appliquées : R-5 (3,96 %), R-3 (arrondi inférieur, par défaut), R-1 (pour information).
+## 2026-11-28 — Mariam — tâche J1-M2
+
+**Fait.**
+
+- Outil de migration choisi et installé dans `db/` : `postgres-migrations` 5.3.0 (version figée), derrière une surcouche `db/src/` : `database-url.ts` (lecture et validation de `DATABASE_URL`, valeur jamais affichée), `migration-status.ts` (règles pures : nommage `NNNN_nom.sql`, numérotation sans trou, comparaison fichiers / registre), `migrator.ts` (`applyMigrations`, `readMigrationStatus`), `cli.ts`.
+- Commandes `npm run migrate -w @shivala/db` et `npm run migrate:status -w @shivala/db`. Elles compilent `db/` puis lancent `dist/cli.js` ; elles lisent `.env` à la racine s'il existe (`node --env-file-if-exists`), l'environnement l'emporte.
+- Migration de contrôle `db/migrations/0001_migration-control.sql` : vérifie que la base est en UTF8 et pose un commentaire sur le registre. **Aucune table métier** (J2-M1).
+- Règle « une migration appliquée n'est jamais modifiée » écrite dans `db/README.md` et vérifiée par la machine (empreinte par fichier ; `migrate` refuse, `migrate:status` sort en erreur). `db/README.md` réécrit.
+- Dépendance ajoutée : `postgres-migrations@5.3.0` dans `@shivala/db` (`package-lock.json` modifié en conséquence ; apporte `sql-template-strings`).
+
+**Vérifié** (exécuté le 2026-11-28).
+
+- Depuis la racine : `npm run typecheck` réussite ; `npm test` réussite, 13 fichiers, 40 tests (dont 30 nouveaux dans `db/`) ; `npm run lint` réussite, aucune erreur ni avertissement.
+- **Contre un vrai PostgreSQL, mais pas celui du critère.** Docker n'est pas disponible dans mon environnement : `npm run dev:infra` n'a pas été lancé. J'ai utilisé le PostgreSQL **16.15** déjà installé sur la machine, démarré dans un dossier temporaire puis arrêté et supprimé. Sur cette base : `migrate:status` avant (2 en attente) ; `migrate` (applique le registre n° 0 et `0001_migration-control.sql`) ; `migrate` une seconde fois (« Nothing to do: the database is up to date. ») ; `migrate:status` (2 appliquées, 0 en attente, 0 en conflit). Codes de sortie 0.
+- À la main, sur une seconde base et un dossier de migrations jetable, via l'API compilée : deux lancements simultanés (un seul applique, l'autre ne fait rien) ; migration en échec (ni table ni ligne de registre laissées) ; fichier appliqué modifié puis fichier appliqué supprimé (refus de `applyMigrations`, état `MODIFIED` / `MISSING FILE`). `DATABASE_URL` absente : sortie 2 ; serveur injoignable : sortie 1.
+
+**Non vérifié.**
+
+- Le critère tel qu'écrit (« sur l'infrastructure locale `npm run dev:infra` ») : pas exécuté sur l'image `postgres:17-alpine`. À refaire par quelqu'un qui dispose de Docker.
+- L'authentification par mot de passe : la base temporaire était en mode `trust`.
+- Les vérifications manuelles ci-dessus ne sont pas des tests automatisés : elles attendent `npm run test:integration` (J2-A1).
+
+**En suspens.**
+
+- J2-M1 (tables métier) attend J1-A1 et Q-4. J1-M1 attend J1-A1.
+- Limite : le verrou de migration attend sans limite de durée (comportement de la bibliothèque).
+- La bibliothèque n'a plus de publication depuis 2021 : risque assumé et borné, voir la décision ci-dessous.
+
+**Demandes aux autres.**
+
+- À Awa — compléter **D-005** dans `DECISIONS.md` avec le texte suivant :
+  - **Contexte.** D-005 laisse à J1-M2 le choix de l'outil de migration. Besoins : SQL lisible et relisible par un humain, pilote `pg`, aucun ORM, et une règle « une migration appliquée n'est jamais modifiée » garantie par la machine.
+  - **Choix.** `postgres-migrations` 5.3.0, version figée, derrière une surcouche de `db/src/` (commandes `migrate` et `migrate:status`, lecture de `DATABASE_URL`, nommage strict `NNNN_nom.sql`, refus si un fichier appliqué a été modifié ou supprimé). Avance seule, pas de migration « down ».
+  - **Raison.** C'est l'outil le plus petit qui réunit fichiers SQL bruts, transaction par migration incluant le registre, verrou consultatif et contrôle d'empreinte. `node-pg-migrate` 9.0.0 n'a pas de contrôle d'empreinte ; Postgrator 8.0.1 n'a ni verrou ni transaction englobant le registre ; un outil maison aurait dû réécrire et prouver ces garanties. Risque assumé : bibliothèque sans publication depuis 2021, mais courte, isolée derrière `db/src/migrator.ts` et remplaçable sans toucher aux fichiers SQL.
+- À Awa (J2-A1) : `applyMigrations({ connectionString, directory? })` est exporté par `@shivala/db` pour appliquer les migrations sur la base de test. `db/` n'a demandé aucun changement à la racine. Une entrée `CHANGELOG.md` pour l'outil de migration est à ta main.
+- À Awa, pour information : la migration de contrôle exige une base en UTF8 (cas de l'image Docker par défaut). À retirer par une nouvelle migration si ce n'est pas souhaité.
+
+**Questions pour le décideur produit.** Aucune nouvelle.
