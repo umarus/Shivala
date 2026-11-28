@@ -14,13 +14,15 @@ Tout s'importe depuis la racine du paquet : `import { … } from '@shivala/proto
 | --- | --- | --- | --- |
 | `src/client/` | Messages client ↔ serveur (SPEC §5 et ajouts validés, D-044) : schémas, types, analyse d'une trame, catalogues, exemples. **Protocole version 1** ; la version 2 arrive avec J1-CY1 (`publicConfig`, D-046) | Yao | Passerelle, moteur et service de mises (qui publient des messages déjà formés), client de jeu |
 | `src/shared/` | Types de base, énumérations, codes d'erreur, transitions, `txId`, clés de `game_config`, paramètres publiés d'une manche, `validate` | Awa (D-016) | Tous |
-| `src/internal/` | Échanges entre services : événements durables, commande d'encaissement, API interne des mises (quatre routes), état public de la manche, diffusion, noms Redis | Awa (D-016) | Moteur, service de mises, passerelle |
+| `src/internal/` | Échanges entre services : événements durables (ceux du moteur portent leur époque et leur numéro d'ordre), règle d'ordre d'application, commande d'encaissement, API interne des mises (six routes), état public de la manche, diffusion, noms Redis | Awa (D-016) | Moteur, service de mises, passerelle |
 
-Ce que le paquet garantit, par des tests exécutés par `npm test` (732 tests dans ce paquet au 2026-11-28) :
+Ce que le paquet garantit, par des tests exécutés par `npm test` (790 tests dans ce paquet au 2026-11-28, après les décisions de clôture) :
 
 - chaque message a un schéma strict, un type déduit du schéma et un exemple valide ; un champ inconnu ou manquant est refusé ;
 - aucun message qui peut partir avant l'arrêt d'une manche n'a de champ capable de porter le point d'arrêt ou la graine, ni côté client ni entre services (`secrecy.test.ts` dans `client/` et `internal/`) ;
 - tous les exemples JSON de `docs/PROTOCOL.md` valident contre les schémas ;
+- la règle d'ordre des événements du moteur (D-058) donne le même résultat quel que soit l'ordre d'arrivée : modèle exécuté sur 500 manches générées, chacune livrée dans quatre ordres aléatoires avec doublons (`internal/event-order.test.ts`) ;
+- un changement de paramètre du tirage annoncé moins de 24 heures avant son entrée en vigueur ne valide pas (D-055) ;
 - aucune source du paquet n'importe un module Node : il tourne dans le navigateur.
 
 Ce qu'il ne garantit pas encore : rien n'a circulé sur un vrai WebSocket ni sur un vrai Redis (les services arrivent au jalon 2), et le poids de Valibot dans le lot du navigateur n'est pas mesuré (J4-I1).
@@ -61,17 +63,20 @@ Bibliothèque de schémas : **Valibot 1.x** (D-018). Chaque type est déduit de 
 | `src/shared/` | `primitives.ts` | `AmountXof`, `BalanceXof`, `MultiplierCents`, `AutoCashoutCents` (≥ 1,01x), `MaxMultiplierCents` (≥ 1,01x), `HouseEdgeBps` (0 à 9 999), `PublicSalt` (D-041), `RoundId`, `BetId`, `RequestId`, `PlayerId`, `Slot`, `WallClockMs`, `DurationMs`, `SeedHash`, `Seed`, `ChainIndex`, et leurs schémas |
 | | `enums.ts` | `RoundState`, `BetStatus`, `WalletTxType`, `CashoutKind`, `RoundVoidReason`, `Currency` |
 | | `error-codes.ts` | `ErrorCode` et ses sous-ensembles `BetRejectionCode`, `CancelRejectionCode`, `CashoutRejectionCode` |
-| | `transitions.ts` | `ROUND_STATE_TRANSITIONS`, `BET_STATUS_TRANSITIONS` (données, sans logique), statuts définitifs, actions du joueur par état |
+| | `transitions.ts` | `ROUND_STATE_TRANSITIONS`, `BET_STATUS_TRANSITIONS` (données, sans logique), statuts définitifs, actions du joueur par état ; `SLOT_HOLDING_BET_STATUSES`, `holdsSlot` : seul `CANCELLED` libère l'emplacement (D-054) |
+| | `draw-parameter-notice.ts` | Préavis de 24 heures pour la marge et le multiplicateur maximal (D-055) : `DRAW_PARAMETER_NOTICE_MS`, `NOTICE_BOUND_GAME_CONFIG_KEYS`, `satisfiesDrawParameterNotice`, `drawParameterChangeSchema` |
+| | `alerts.ts` | Codes stables des alertes d'exploitation (`OPERATIONAL_ALERTS`) |
 | | `tx-id.ts` | `deriveTxId(betId, type)`, `parseTxId`, `txIdSchema` — seule façon de construire un `txId` (D-034) |
 | | `game-config.ts` | Clés typées de `game_config` : `GAME_CONFIG_VALUE_SCHEMAS`, `gameConfigSchema`, `gameConfigEntrySchema`, `GameConfigSnapshot`, `TEST_GAME_CONFIG` (valeurs de test, fictives). Ce qui est publié avec une manche : `roundDrawParametersSchema` (`houseEdgeBps`, `maxMultiplierCents` : D-039) et `publicGameConfigSchema`, `PUBLIC_GAME_CONFIG_KEYS`, `toPublicGameConfig` (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet` : D-046) |
 | | `validation.ts` | `validate(schema, valeur)` → `Result` typé, sans exception |
-| `src/internal/` | `engine-events.ts` | Événements moteur → mises (`EngineEvent`) |
+| `src/internal/` | `engine-events.ts` | Événements moteur → mises (`EngineEvent`) ; chacun porte `engineEpoch` et `seq` (D-058, D-059) |
+| | `event-order.ts` | Règle d'ordre d'application des événements du moteur : `classifyEngineEvent`, `engineEventCursorSchema`, table `ENGINE_EVENT_BET_EFFECTS` (événement × état de la mise). Explication : `docs/ARCHITECTURE.md` §8.9 |
 | | `bets-events.ts` | Événements mises → moteur (`BetsEvent`) |
 | | `engine-commands.ts` | Commande passerelle → moteur (`gateway.cashout_requested`) |
-| | `bets-api.ts` | API HTTP interne passerelle → mises (`BETS_INTERNAL_API` : `placeBet`, `cancelBet`, `playerState`, `recentRounds` ; requêtes, réponses, `BetView`, `ArchivedRoundView`, `RECENT_ROUNDS_MAX`). `recentRounds` est la source de `history.rounds` (D-047) |
+| | `bets-api.ts` | API HTTP interne passerelle → mises (`BETS_INTERNAL_API` : `placeBet`, `cancelBet`, `playerState`, `recentRounds`, `voidedRounds`, `drawParameterSchedule` ; requêtes, réponses, `BetView`, `ArchivedRoundView`, `VoidedRoundView`, `RECENT_ROUNDS_MAX`). `recentRounds` est la source de `history.rounds` (D-047) ; `voidedRounds` celle du journal public des manches invalidées (D-056) ; `drawParameterSchedule` celle des changements annoncés des paramètres du tirage (D-055) |
 | | `round-snapshot.ts` | `PublicRoundSnapshot` (état public de la manche, avec ses paramètres de tirage et `publicConfig`), `ChainCursor` |
 | | `broadcast.ts` | Enveloppe de diffusion vers les passerelles (`broadcastEnvelopeSchema`) |
-| | `channels.ts` | Noms des flux, canaux et clés Redis |
+| | `channels.ts` | Noms des flux, canaux et clés Redis, dont `engineEpoch` et `engineEventCursor` |
 | | `event-id.ts` | `deriveEventId`, `eventIdSchema` |
 | | `catalog.ts` | `INTERNAL_MESSAGE_CATALOG` : chaque message durable, son schéma, son canal, s'il révèle le résultat |
 | | `examples.ts` | Un exemple valide par message (valeurs fictives) |
