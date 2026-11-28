@@ -30,8 +30,12 @@ import {
  * Version 2 (J1-CY1): `publicConfig` in `round.betting` and in `state.sync` (D-046);
  * `requestId` in `bet.cancel` and its two answers; `previousRoundBets` in `state.sync`;
  * `openRoundId` in `history.rounds`; a `CASHED` bet always carries its multiplier and payout.
+ *
+ * Version 3 (J1-CY2): `requestId` removed from `bet.cancel` and its two answers (D-062: the bet
+ * is the key, deliberate exception to SPEC §1); `bets` and `previousRoundBets` of `state.sync`
+ * list only bets that hold a slot, at most one per round and slot (D-054, D-062).
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
@@ -66,7 +70,8 @@ export const maskedNameSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(3
 export type MaskedName = v.InferOutput<typeof maskedNameSchema>;
 
 /**
- * A bet as its owner sees it in `state.sync`. Client-side form of the internal `BetView`.
+ * A bet as its owner sees it in `state.sync`. Client-side form of the internal `BetView`. The
+ * lists of `state.sync` never hold a `CANCELLED` bet (D-054).
  *
  * `multiplier` and `payout` are set if and only if `status` is `CASHED`: a confirmed cashout
  * can never be shown without its payout, and no other status can carry one (EC-27, EC-38).

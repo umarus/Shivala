@@ -15,7 +15,6 @@ const BET_ID = '3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11';
 const SECOND_BET_ID = '9d1b6c0f-2a4e-4f7b-8c3d-5e6f7a8b9c0d';
 const PLACE_REQUEST_ID = 'c0a8012e-7f3b-4d6a-b1f0-2e9d4a5c6b70';
 const CASHOUT_REQUEST_ID = '5b1e7c42-0c6d-4b4e-8f0a-6a1d2c3b4e5f';
-const CANCEL_REQUEST_ID = '7e2f9a10-4c3b-4d8e-9f21-0b6c5d4e3f2a';
 const NEXT_ROUND_ID = 'r-000043';
 const FAKE_SEED_HASH = 'ab'.repeat(32);
 const FAKE_SEED = 'cd'.repeat(32);
@@ -50,7 +49,6 @@ export const CLIENT_MESSAGE_EXAMPLES = {
   'bet.cancel': {
     type: 'bet.cancel',
     betId: BET_ID,
-    requestId: CANCEL_REQUEST_ID,
   },
   'bet.cashout': {
     type: 'bet.cashout',
@@ -128,14 +126,12 @@ export const SERVER_MESSAGE_EXAMPLES = {
   },
   'bet.cancelled': {
     type: 'bet.cancelled',
-    requestId: CANCEL_REQUEST_ID,
     betId: BET_ID,
     roundId: ROUND_ID,
     balance: 25_000,
   },
   'bet.cancel_rejected': {
     type: 'bet.cancel_rejected',
-    requestId: CANCEL_REQUEST_ID,
     betId: BET_ID,
     code: 'BETTING_CLOSED',
   },

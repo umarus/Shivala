@@ -20,6 +20,7 @@ import {
   wallClockMsSchema,
 } from '../shared/primitives.js';
 import type { RoundId } from '../shared/primitives.js';
+import { holdsSlot } from '../shared/transitions.js';
 import { RECENT_ROUNDS_MAX } from '../internal/bets-api.js';
 import {
   liveRoundEntries,
@@ -137,8 +138,9 @@ export const betAcceptedMessageSchema = v.strictObject({
 export type BetAcceptedMessage = v.InferOutput<typeof betAcceptedMessageSchema>;
 
 /**
- * Answer to `bet.place`: refused; nothing stays debited. The slot is not taken by the refused
- * bet: the player may bet on it at once, in the same round, with a new `requestId`.
+ * Answer to `bet.place`: refused; any debit taken for it is rolled back (D-057). The slot is
+ * not taken by the refused bet: the player may bet on it at once, in the same round, with a new
+ * `requestId` (D-054).
  */
 export const betRejectedMessageSchema = v.strictObject({
   type: v.literal('bet.rejected'),
@@ -163,30 +165,34 @@ export const betCashedMessageSchema = v.strictObject({
   /** Cashout multiplier in hundredths. */
   multiplier: multiplierCentsSchema,
   payout: amountXofSchema,
-  /** Balance known at the decision; it does not wait for the wallet credit (R-11). */
+  /**
+   * Last balance returned by the wallet that the bets service knows, or `null`. Never a balance
+   * to which the game added the payout: the game computes no balance (D-062, EC-42, R-11).
+   */
   balance: knownBalanceSchema,
 });
 export type BetCashedMessage = v.InferOutput<typeof betCashedMessageSchema>;
 
 /**
  * Addition to SPEC §5. Answer to `bet.cancel`: the bet is cancelled, its debit rolled back. Its
- * slot is free again: the player may bet on it at once, in the same round.
+ * slot is free again: the player may bet on it at once, in the same round, with a new
+ * `requestId` (D-054). No `requestId` here: `bet.cancel` has none, `betId` names the request
+ * (D-062). Every replay of a successful cancellation gets this message again.
  */
 export const betCancelledMessageSchema = v.strictObject({
   type: v.literal('bet.cancelled'),
-  /** `requestId` of the `bet.cancel` this message answers. */
-  requestId: requestIdSchema,
   betId: betIdSchema,
   roundId: roundIdSchema,
   balance: knownBalanceSchema,
 });
 export type BetCancelledMessage = v.InferOutput<typeof betCancelledMessageSchema>;
 
-/** Addition to SPEC §5. Answer to `bet.cancel`: refused; the bet is unchanged. */
+/**
+ * Addition to SPEC §5. Answer to `bet.cancel`: refused; the bet is unchanged. A refusal is not
+ * remembered: it reflects the state of the bet at each call (D-062). `betId` names the request.
+ */
 export const betCancelRejectedMessageSchema = v.strictObject({
   type: v.literal('bet.cancel_rejected'),
-  /** `requestId` of the `bet.cancel` this message answers. */
-  requestId: requestIdSchema,
   betId: betIdSchema,
   code: cancelRejectionCodeSchema,
 });
@@ -251,6 +257,19 @@ export const syncRoundSchema = v.variant('state', [
 ]);
 export type SyncRound = v.InferOutput<typeof syncRoundSchema>;
 
+/**
+ * A list of bets as the internal `playerState` route returns them (D-054, D-062): only bets that
+ * hold a slot (`holdsSlot`: never a `CANCELLED` one), at most one per round and slot.
+ */
+const slotHoldingBetsSchema = v.pipe(
+  v.array(playerBetSchema),
+  v.check((bets) => bets.every((bet) => holdsSlot(bet.status)), 'a CANCELLED bet holds no slot and is not listed (D-054)'),
+  v.check(
+    (bets) => new Set(bets.map((bet) => `${bet.roundId}:${String(bet.slot)}`)).size === bets.length,
+    'at most one bet per round and slot (D-054)',
+  ),
+);
+
 /** Complete state, sent at connection and reconnection (SPEC §5, §9). */
 export const stateSyncMessageSchema = v.strictObject({
   type: v.literal('state.sync'),
@@ -260,17 +279,18 @@ export const stateSyncMessageSchema = v.strictObject({
   /** Round in progress, or `null` when the game has no round (engine starting or failing over). */
   round: v.nullable(syncRoundSchema),
   /**
-   * The player's bets in that round, whatever their status. Empty when there is none. A slot
-   * may appear more than once: a cancelled or refused bet frees it for a new bet.
+   * The player's bets that hold a slot in that round: at most one per slot, never a `CANCELLED`
+   * one (a cancelled or refused bet frees its slot and is not listed, D-054). Empty when there
+   * is none.
    */
-  bets: v.array(playerBetSchema),
+  bets: slotHoldingBetsSchema,
   /**
-   * The player's bets in the round that ended just before `round` (the most recent round whose
-   * crash or voiding is recorded and that is not `round` itself), whatever their status. Empty
-   * when the player had none. A client that reconnects after the end of a round learns here
-   * whether its cashout was confirmed (EC-27).
+   * The player's bets that hold a slot in the most recently ended round, when that round is
+   * not `round` itself (D-062, EC-27): same rule as `bets`. Empty when the player had none, or
+   * when `round` is itself the most recently ended round. A client that reconnects after the
+   * end of a round learns here whether its cashout was confirmed.
    */
-  previousRoundBets: v.array(playerBetSchema),
+  previousRoundBets: slotHoldingBetsSchema,
   balance: knownBalanceSchema,
 });
 export type StateSyncMessage = v.InferOutput<typeof stateSyncMessageSchema>;
