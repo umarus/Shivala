@@ -20,3 +20,33 @@ export {
   MIGRATIONS_DIRECTORY,
   readMigrationStatus,
 } from './migrator.js';
+
+// J2-M1: business schema (migrations 0002 to 0006), reference queries, development data set.
+export type { DevSeedOptions } from './dev-seed.js';
+export { DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, seedDevelopmentGameConfig } from './dev-seed.js';
+export {
+  DEBITS_TO_WATCH_SQL,
+  PENDING_WALLET_TX_SQL,
+  RECENT_ROUNDS_SQL,
+  ROUND_TOTALS_SQL,
+  VOIDED_ROUNDS_SQL,
+} from './queries.js';
+export type { DbBetStatus, DbBetTransitionTrigger, DbTableName, WalletTxStatus } from './schema.js';
+export {
+  APPEND_ONLY_TABLES,
+  DB_BET_STATUS_TRANSITIONS,
+  DB_BET_STATUSES,
+  DB_BET_TRANSITION_TRIGGERS,
+  DB_CONSTRAINTS,
+  DB_DRAW_PARAMETER_NOTICE_HOURS,
+  DB_ENGINE_EVENT_ANOMALIES,
+  DB_NOTICE_BOUND_CONFIG_KEYS,
+  DB_ROUND_STATES,
+  DB_ROUND_VOID_REASONS,
+  DB_TABLE_NAMES,
+  DB_TABLES,
+  DB_VOIDABLE_ROUND_STATES,
+  DB_WALLET_TX_TYPES,
+  FINAL_WALLET_TX_STATUSES,
+  WALLET_TX_STATUSES,
+} from './schema.js';
