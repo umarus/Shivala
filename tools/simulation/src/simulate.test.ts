@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadFairnessApi, referenceCrashPointCents } from '@shivala/tests';
+import { referenceCrashPointCents } from '@shivala/tests';
 
 import { createTerminalSeed, ephemeralSeedChain } from './seed-chain.js';
 import { distributionBounds, runSimulation, type SimulationParameters } from './simulate.js';
-import { createFairnessSource, createReferenceSource, type CrashPointSource } from './sources.js';
+import { createCrossCheckedSource, createFairnessSource, createReferenceSource, type CrashPointSource } from './sources.js';
 
 const PARAMETERS: SimulationParameters = {
   houseEdge: '0.03',
@@ -47,7 +47,7 @@ describe('RTP simulation (PLAN J1-S3)', () => {
     expect(result.distribution.buckets.map((bucket) => bucket.count)).toEqual([2, 1, 0, 1, 2, 0, 0, 1, 0, 1, 1, 1]);
   });
 
-  it('treats a crash point equal to the target as a loss under the "lose" tie rule (R-2 undecided)', () => {
+  it('treats a crash point equal to the target as a loss under the "lose" tie rule (counter-hypothesis to R-2, D-020)', () => {
     const script = [100, 100, 101, 199, 200, 201, 1_000, 5_000, 10_000, 100_000];
     const result = runSimulation(seeds(10), scriptedSource(script), { ...PARAMETERS, tieRule: 'lose' });
     expect(result.targets.map((target) => target.wins)).toEqual([7, 5, 3, 1]);
@@ -109,12 +109,39 @@ describe('crash point sources', () => {
     expect(source.crashPointCents(seed)).toBe(referenceCrashPointCents(seed, DRAW.publicSalt, '0.03', 100_000));
   });
 
-  it('fairness source is refused with a clear message while @shivala/fairness has no computeCrashPoint', async () => {
-    const api = await loadFairnessApi();
-    if (api.computeCrashPoint === undefined) {
-      await expect(createFairnessSource(DRAW)).rejects.toThrow(/does not export computeCrashPoint/);
-    } else {
-      await expect(createFairnessSource(DRAW)).resolves.toMatchObject({ name: 'fairness' });
+  it('fairness source returns the crash point of @shivala/fairness, equal to the oracle on a chained run', () => {
+    const fairnessSource = createFairnessSource(DRAW);
+    const referenceSource = createReferenceSource(DRAW);
+    expect(fairnessSource.name).toBe('fairness');
+    for (const seed of ephemeralSeedChain(2_000, createTerminalSeed('sources-unit-test'))) {
+      expect(fairnessSource.crashPointCents(seed)).toBe(referenceSource.crashPointCents(seed));
     }
+  });
+
+  it('fairness source refuses a house edge that is not a whole number of basis points', () => {
+    expect(() => createFairnessSource({ ...DRAW, houseEdge: '0.00005' })).toThrow(/basis points/);
+  });
+
+  it('cross-checked source counts every disagreement and keeps the seed and both values', () => {
+    const checked = createCrossCheckedSource(scriptedSource([100, 250, 300, 400]), scriptedSource([100, 251, 300, 399]));
+    const result = runSimulation(['aa', 'bb', 'cc', 'dd'].map((byte) => byte.repeat(32)), checked, { ...PARAMETERS, targetsCents: [200] });
+    expect(result.source).toBe('scripted');
+    expect(result.rounds).toBe(4);
+    expect(checked.summary()).toEqual({
+      primary: 'scripted',
+      other: 'scripted',
+      rounds: 4,
+      mismatches: 2,
+      firstMismatches: [
+        { roundIndex: 1, seed: 'bb'.repeat(32), primaryCents: 250, otherCents: 251 },
+        { roundIndex: 3, seed: 'dd'.repeat(32), primaryCents: 400, otherCents: 399 },
+      ],
+    });
+  });
+
+  it('cross-checked simulation: reference and fairness agree round for round on 20 000 chained seeds', () => {
+    const checked = createCrossCheckedSource(createFairnessSource(DRAW), createReferenceSource(DRAW));
+    runSimulation(ephemeralSeedChain(20_000, createTerminalSeed('cross-check-unit-test')), checked, PARAMETERS);
+    expect(checked.summary()).toMatchObject({ primary: 'fairness', other: 'reference', rounds: 20_000, mismatches: 0, firstMismatches: [] });
   });
 });

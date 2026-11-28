@@ -6,8 +6,8 @@ import { chiSquareGoodnessOfFit, intervalContains, scaleInterval, wilsonInterval
 
 /**
  * What happens when the crash point equals the auto-cashout target exactly.
- * 'win' is the hypothesis behind SPEC §4 "P(reach x) = (1 − edge) / x"; the product rule is still
- * open (GAME-RULES R-2), so the other reading can be simulated too.
+ * 'win' is the product rule (GAME-RULES R-2, decision D-020 of 2026-11-28) and the hypothesis behind
+ * SPEC §4 "P(reach x) = (1 − edge) / x"; 'lose' stays available as a counter-hypothesis.
  */
 export type TieRule = 'win' | 'lose';
 

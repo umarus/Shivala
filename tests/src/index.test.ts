@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { VERSION, loadFairnessApi, readFairnessApi, referenceCrashPointCents } from './index.js';
+import { VERSION, fairnessCrashPointCents, houseEdgeToBasisPoints, referenceCrashPointCents } from './index.js';
 
 describe('@shivala/tests public API', () => {
   it('exposes a version string and the reference oracle', () => {
@@ -8,11 +8,13 @@ describe('@shivala/tests public API', () => {
     expect(referenceCrashPointCents('0'.repeat(64), 'shivala-test-salt-not-a-real-block-hash', '0.03', 100_000)).toBe(101);
   });
 
-  it('detects the expected functions of @shivala/fairness by name, and only functions', async () => {
-    const present = readFairnessApi({ computeCrashPoint: () => 100, hashSeed: 'not a function' });
-    expect(present.computeCrashPoint).toBeTypeOf('function');
-    expect(present.hashSeed).toBeUndefined();
-    expect(present.computeCrashPointFromHash).toBeUndefined();
-    await expect(loadFairnessApi()).resolves.toHaveProperty('computeCrashPoint');
+  it('exposes the adapter to @shivala/fairness, with an exact conversion of the house edge to basis points', () => {
+    expect(houseEdgeToBasisPoints('0.03')).toBe(300);
+    expect(houseEdgeToBasisPoints(0.035)).toBe(350);
+    expect(houseEdgeToBasisPoints({ numerator: 1n, denominator: 2n })).toBe(5_000);
+    expect(houseEdgeToBasisPoints('0')).toBe(0);
+    expect(() => houseEdgeToBasisPoints('0.00001')).toThrow(/basis points/);
+    expect(() => houseEdgeToBasisPoints({ numerator: 1n, denominator: 3n })).toThrow(/basis points/);
+    expect(fairnessCrashPointCents('0'.repeat(64), 'shivala-test-salt-not-a-real-block-hash', '0.03', 100_000)).toBe(101);
   });
 });

@@ -14,6 +14,8 @@ export interface CliOptions {
   readonly targetsCents: readonly number[];
   readonly tieRule: TieRule;
   readonly source: SourceName;
+  /** Also compute every round with the other source and count the disagreements. */
+  readonly crossCheck: boolean;
   readonly publicSalt: string;
   readonly chainLabel: string | null;
   readonly json: boolean;
@@ -29,8 +31,10 @@ export const USAGE = `Usage: npm run simulate -w @shivala/simulation -- [options
   --house-edge <d>       house edge as a decimal (default 0.03)
   --max-multiplier <x>   maximum multiplier (default ${DEFAULT_MAX_MULTIPLIER}, a test value)
   --targets <list>       auto-cashout targets, comma separated (default 1.01,2,10,100)
-  --tie-rule <win|lose>  outcome when the crash point equals the target (default win; GAME-RULES R-2)
+  --tie-rule <win|lose>  outcome when the crash point equals the target (default win: GAME-RULES R-2, D-020)
   --source <name>        crash point source: reference (default, independent oracle) or fairness (@shivala/fairness)
+  --cross-check          also compute every round with the other source; any disagreement is listed
+                         with its seed and the exit code is 1
   --salt <text>          public salt (default: a test value)
   --chain-label <text>   derive the throwaway seed chain from a public label, for reproducible runs
                          (default: random chain, never written anywhere)
@@ -54,6 +58,7 @@ export function parseCliOptions(argv: readonly string[]): CliOptions {
       targets: { type: 'string', default: '1.01,2,10,100' },
       'tie-rule': { type: 'string', default: 'win' },
       source: { type: 'string', default: 'reference' },
+      'cross-check': { type: 'boolean', default: false },
       salt: { type: 'string', default: DEFAULT_PUBLIC_SALT },
       'chain-label': { type: 'string' },
       json: { type: 'boolean', default: false },
@@ -79,6 +84,7 @@ export function parseCliOptions(argv: readonly string[]): CliOptions {
     targetsCents: values.targets.split(',').map((target) => parseMultiplierToCents(target.trim())),
     tieRule,
     source: values.source,
+    crossCheck: values['cross-check'],
     publicSalt: values.salt,
     chainLabel: values['chain-label'] ?? null,
     json: values.json,

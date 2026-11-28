@@ -1,5 +1,6 @@
 /** Human-readable and JSON renderings of a simulation result. */
 import type { SimulationResult } from './simulate.js';
+import type { CrossCheckSummary } from './sources.js';
 import type { Interval } from './stats.js';
 
 export interface RunMetadata {
@@ -7,6 +8,8 @@ export interface RunMetadata {
   readonly chainLabel: string | null;
   readonly publicSalt: string;
   readonly elapsedMs: number;
+  /** Round-by-round comparison with another source, or null when it was not requested. */
+  readonly crossCheck: CrossCheckSummary | null;
 }
 
 const percent = (value: number, digits = 3): string => `${(value * 100).toFixed(digits)} %`;
@@ -19,6 +22,22 @@ function table(rows: readonly (readonly string[])[]): string[] {
   return rows.map((row) => row.map((cell, column) => (column === 0 ? cell.padEnd(widths[column] ?? 0) : cell.padStart(widths[column] ?? 0))).join('  ').trimEnd());
 }
 
+function crossCheckLines(crossCheck: CrossCheckSummary | null): string[] {
+  if (crossCheck === null) {
+    return [];
+  }
+  return [
+    '',
+    `Round-by-round cross-check: ${crossCheck.primary} against ${crossCheck.other}`,
+    `rounds compared   : ${crossCheck.rounds}`,
+    `disagreements     : ${crossCheck.mismatches}${crossCheck.mismatches === 0 ? ' (identical round for round)' : ' <-- THE TWO SOURCES DIFFER'}`,
+    ...crossCheck.firstMismatches.map(
+      (mismatch) =>
+        `  round ${mismatch.roundIndex} seed ${mismatch.seed}: ${crossCheck.primary}=${mismatch.primaryCents} ${crossCheck.other}=${mismatch.otherCents} (cents)`,
+    ),
+  ];
+}
+
 export function formatTextReport(result: SimulationResult, metadata: RunMetadata): string {
   const { parameters, floorShare, distribution } = result;
   const lines: string[] = [
@@ -27,7 +46,7 @@ export function formatTextReport(result: SimulationResult, metadata: RunMetadata
     `rounds            : ${result.rounds}`,
     `house edge        : ${parameters.houseEdge} (theoretical RTP ${percent(1 - Number(parameters.houseEdge), 2)})`,
     `max multiplier    : ${multiplier(parameters.maxMultiplierCents)} (test value, not a product decision)`,
-    `tie rule          : crash point equal to the target ${parameters.tieRule === 'win' ? 'WINS' : 'LOSES'} (GAME-RULES R-2 is undecided)`,
+    `tie rule          : crash point equal to the target ${parameters.tieRule === 'win' ? 'WINS (GAME-RULES R-2, decision D-020)' : 'LOSES (counter-hypothesis: decision D-020 says it wins)'}`,
     `public salt       : ${JSON.stringify(metadata.publicSalt)} (test value)`,
     `seed chain        : throwaway, in memory only, ${metadata.chainLabel === null ? 'random (not reproducible)' : `derived from label ${JSON.stringify(metadata.chainLabel)}`}`,
     `elapsed           : ${(metadata.elapsedMs / 1000).toFixed(1)} s`,
@@ -58,6 +77,7 @@ export function formatTextReport(result: SimulationResult, metadata: RunMetadata
     ]),
     `lowest / highest  : ${multiplier(distribution.minObservedCents)} / ${multiplier(distribution.maxObservedCents)}`,
     `chi-square fit    : ${distribution.chiSquare.statistic.toFixed(2)} with ${distribution.chiSquare.degreesOfFreedom} degrees of freedom, p ~ ${distribution.chiSquare.pValueApprox.toFixed(3)}${distribution.chiSquare.reliable ? '' : ' (unreliable: some expected counts are below 5)'}`,
+    ...crossCheckLines(metadata.crossCheck),
     '',
     'Note: each interval has a 1 % chance of missing the true value; with several targets, one miss in a run is not proof of a defect. Rerun with another chain before concluding.',
   ];

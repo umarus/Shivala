@@ -5,11 +5,9 @@
  * frozen by the owner of @shivala/fairness (packages/fairness/vectors/*.json, PLAN J1-K1).
  * A vector that cannot be understood is an error, never a silent skip.
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import { parseMultiplierToCents, type HouseEdgeInput } from './reference.js';
 
 export interface SeedVector {
   readonly name: string;
@@ -43,18 +41,8 @@ export interface ReferenceVectors {
   readonly chainVectors: readonly ChainVector[];
 }
 
-/** A vector published by another implementation, normalised to the oracle's units. */
-export interface ForeignVector {
-  readonly origin: string;
-  readonly seed: string;
-  readonly publicSalt: string;
-  readonly houseEdge: HouseEdgeInput;
-  readonly maxMultiplierCents: number;
-  readonly crashPointCents: number;
-}
-
 const REFERENCE_VECTORS_PATH = fileURLToPath(new URL('../../vectors/reference-vectors.json', import.meta.url));
-/** Where PLAN J1-K1 says the owner of @shivala/fairness freezes its vectors. */
+/** Where the owner of @shivala/fairness freezes its vectors (packages/fairness/README.md). */
 export const FAIRNESS_VECTORS_DIRECTORY = fileURLToPath(
   new URL('../../../packages/fairness/vectors/', import.meta.url),
 );
@@ -122,102 +110,147 @@ export function loadReferenceVectors(): ReferenceVectors {
   };
 }
 
-function pick(source: JsonObject, keys: readonly string[]): unknown {
-  for (const key of keys) {
-    if (source[key] !== undefined) {
-      return source[key];
-    }
-  }
-  return undefined;
+/** One case of packages/fairness/vectors/crash-point.json: seed + salt -> HMAC, draw, crash point. */
+export interface FairnessSeedVector {
+  readonly origin: string;
+  readonly name: string;
+  readonly seed: string;
+  readonly publicSalt: string;
+  readonly houseEdgeBps: number;
+  readonly maxMultiplierCents: number;
+  readonly hmac: string;
+  readonly drawHex: string;
+  readonly draw: number;
+  readonly crashPointCents: number;
 }
 
-function toCents(source: JsonObject, centsKeys: readonly string[], multiplierKeys: readonly string[], origin: string): number {
-  const cents = pick(source, centsKeys);
-  if (typeof cents === 'number' && Number.isSafeInteger(cents)) {
-    return cents;
-  }
-  const multiplier = pick(source, multiplierKeys);
-  if (typeof multiplier === 'string') {
-    return parseMultiplierToCents(multiplier);
-  }
-  if (typeof multiplier === 'number' && Number.isFinite(multiplier)) {
-    return parseMultiplierToCents(String(multiplier));
-  }
-  throw new TypeError(
-    `${origin}: expected an integer in one of [${centsKeys.join(', ')}] or a multiplier in one of [${multiplierKeys.join(', ')}]`,
-  );
+/** One case of packages/fairness/vectors/crash-point-from-draw.json: draw -> crash point. */
+export interface FairnessDrawVector {
+  readonly origin: string;
+  readonly name: string;
+  readonly drawHex: string;
+  readonly draw: number;
+  readonly houseEdgeBps: number;
+  readonly maxMultiplierCents: number;
+  readonly crashPointCents: number;
 }
 
-/**
- * Normalises one vector of another implementation. Expected fields (aliases accepted):
- *  - seed | seedHex : 64 hex characters;
- *  - publicSalt | salt : string;
- *  - houseEdge | edge : number or decimal string (default taken from the file's "defaults" if absent);
- *  - maxMultiplierCents (integer cents) or maxMultiplier (multiplier, e.g. 1000);
- *  - crashPointCents | expectedCrashPointCents | expectedCents (integer cents) or crashPoint (multiplier).
- */
-export function normalizeForeignVector(entry: JsonObject, defaults: JsonObject, origin: string): ForeignVector {
-  const merged: JsonObject = { ...defaults, ...entry };
-  const seed = pick(merged, ['seed', 'seedHex']);
-  const publicSalt = pick(merged, ['publicSalt', 'salt']);
-  const houseEdge = pick(merged, ['houseEdge', 'edge']);
-  if (typeof seed !== 'string') {
-    throw new TypeError(`${origin}: missing seed`);
+export interface FairnessChainRound {
+  readonly index: number;
+  readonly seed: string;
+  /** Fingerprint published before the round. */
+  readonly seedHash: string;
+  readonly crashPointCents: number;
+}
+
+/** packages/fairness/vectors/chain.json: one complete small chain built from a test origin seed. */
+export interface FairnessChainVector {
+  readonly originSeed: string;
+  readonly length: number;
+  readonly commitment: string;
+  readonly publicSalt: string;
+  readonly houseEdgeBps: number;
+  readonly maxMultiplierCents: number;
+  readonly rounds: readonly FairnessChainRound[];
+}
+
+export const FAIRNESS_SEED_VECTORS_FILE = 'crash-point.json';
+export const FAIRNESS_DRAW_VECTORS_FILE = 'crash-point-from-draw.json';
+export const FAIRNESS_CHAIN_VECTOR_FILE = 'chain.json';
+/** Every vector file this suite knows how to read. A file outside this list is an error, never a silent skip. */
+export const KNOWN_FAIRNESS_VECTOR_FILES: readonly string[] = [
+  FAIRNESS_CHAIN_VECTOR_FILE,
+  FAIRNESS_DRAW_VECTORS_FILE,
+  FAIRNESS_SEED_VECTORS_FILE,
+];
+
+/** Names of the JSON files actually present in the vector directory, sorted. */
+export function listFairnessVectorFiles(directory: string = FAIRNESS_VECTORS_DIRECTORY): string[] {
+  return readdirSync(directory)
+    .filter((file) => file.endsWith('.json'))
+    .sort();
+}
+
+function readJsonObject(directory: string, file: string): JsonObject {
+  const parsed: unknown = JSON.parse(readFileSync(join(directory, file), 'utf8'));
+  if (!isObject(parsed)) {
+    throw new TypeError(`${file}: root must be an object`);
   }
-  if (typeof publicSalt !== 'string') {
-    throw new TypeError(`${origin}: missing publicSalt`);
+  return parsed;
+}
+
+function requireNonEmptyArray(source: JsonObject, key: string, origin: string): readonly JsonObject[] {
+  const entries = requireArray(source, key, origin);
+  if (entries.length === 0) {
+    throw new TypeError(`${origin}: field "${key}" must not be empty`);
   }
-  if (typeof houseEdge !== 'string' && typeof houseEdge !== 'number') {
-    throw new TypeError(`${origin}: missing houseEdge`);
-  }
-  return {
-    origin,
-    seed: seed.toLowerCase(),
-    publicSalt,
-    houseEdge,
-    maxMultiplierCents: toCents(merged, ['maxMultiplierCents', 'maxCents'], ['maxMultiplier'], origin),
-    crashPointCents: toCents(
-      merged,
-      ['crashPointCents', 'expectedCrashPointCents', 'expectedCents'],
-      ['crashPoint', 'expectedCrashPoint'],
+  return entries;
+}
+
+/** Parses the content of crash-point.json. A case that cannot be understood is an error. */
+export function parseFairnessSeedVectors(content: JsonObject, file: string): FairnessSeedVector[] {
+  return requireNonEmptyArray(content, 'cases', file).map((entry, index) => {
+    const origin = `${file}#${index}`;
+    return {
       origin,
-    ),
-  };
-}
-
-/** Accepts a JSON array of vectors, or an object `{ defaults?, vectors: [...] }`. */
-export function parseForeignVectorFile(content: unknown, origin: string): ForeignVector[] {
-  let entries: unknown;
-  let defaults: JsonObject = {};
-  if (Array.isArray(content)) {
-    entries = content;
-  } else if (isObject(content)) {
-    entries = content['vectors'];
-    if (isObject(content['defaults'])) {
-      defaults = content['defaults'];
-    }
-  }
-  if (!Array.isArray(entries) || entries.length === 0) {
-    throw new TypeError(`${origin}: expected a non-empty array of vectors, or { defaults?, vectors: [...] }`);
-  }
-  return entries.map((entry: unknown, index) => {
-    if (!isObject(entry)) {
-      throw new TypeError(`${origin}#${index}: a vector must be an object`);
-    }
-    return normalizeForeignVector(entry, defaults, `${origin}#${index}`);
+      name: requireString(entry, 'name', origin),
+      seed: requireString(entry, 'seed', origin),
+      publicSalt: requireString(entry, 'publicSalt', origin),
+      houseEdgeBps: requireInteger(entry, 'houseEdgeBps', origin),
+      maxMultiplierCents: requireInteger(entry, 'maxMultiplierCents', origin),
+      hmac: requireString(entry, 'hmac', origin),
+      drawHex: requireString(entry, 'drawHex', origin),
+      draw: requireInteger(entry, 'draw', origin),
+      crashPointCents: requireInteger(entry, 'crashPointCents', origin),
+    };
   });
 }
 
-/** Loads every packages/fairness/vectors/*.json file. Returns undefined when the directory is absent. */
-export function loadFairnessVectors(directory: string = FAIRNESS_VECTORS_DIRECTORY): ForeignVector[] | undefined {
-  if (!existsSync(directory)) {
-    return undefined;
-  }
-  return readdirSync(directory)
-    .filter((file) => file.endsWith('.json'))
-    .sort()
-    .flatMap((file) => {
-      const content: unknown = JSON.parse(readFileSync(join(directory, file), 'utf8'));
-      return parseForeignVectorFile(content, file);
-    });
+/** Parses the content of crash-point-from-draw.json. A case that cannot be understood is an error. */
+export function parseFairnessDrawVectors(content: JsonObject, file: string): FairnessDrawVector[] {
+  return requireNonEmptyArray(content, 'cases', file).map((entry, index) => {
+    const origin = `${file}#${index}`;
+    return {
+      origin,
+      name: requireString(entry, 'name', origin),
+      drawHex: requireString(entry, 'drawHex', origin),
+      draw: requireInteger(entry, 'draw', origin),
+      houseEdgeBps: requireInteger(entry, 'houseEdgeBps', origin),
+      maxMultiplierCents: requireInteger(entry, 'maxMultiplierCents', origin),
+      crashPointCents: requireInteger(entry, 'crashPointCents', origin),
+    };
+  });
+}
+
+/** Parses the content of chain.json. */
+export function parseFairnessChainVector(content: JsonObject, file: string): FairnessChainVector {
+  return {
+    originSeed: requireString(content, 'originSeed', file),
+    length: requireInteger(content, 'length', file),
+    commitment: requireString(content, 'commitment', file),
+    publicSalt: requireString(content, 'publicSalt', file),
+    houseEdgeBps: requireInteger(content, 'houseEdgeBps', file),
+    maxMultiplierCents: requireInteger(content, 'maxMultiplierCents', file),
+    rounds: requireNonEmptyArray(content, 'rounds', file).map((entry, index) => {
+      const origin = `${file}#rounds[${index}]`;
+      return {
+        index: requireInteger(entry, 'index', origin),
+        seed: requireString(entry, 'seed', origin),
+        seedHash: requireString(entry, 'seedHash', origin),
+        crashPointCents: requireInteger(entry, 'crashPointCents', origin),
+      };
+    }),
+  };
+}
+
+export function loadFairnessSeedVectors(directory: string = FAIRNESS_VECTORS_DIRECTORY): FairnessSeedVector[] {
+  return parseFairnessSeedVectors(readJsonObject(directory, FAIRNESS_SEED_VECTORS_FILE), FAIRNESS_SEED_VECTORS_FILE);
+}
+
+export function loadFairnessDrawVectors(directory: string = FAIRNESS_VECTORS_DIRECTORY): FairnessDrawVector[] {
+  return parseFairnessDrawVectors(readJsonObject(directory, FAIRNESS_DRAW_VECTORS_FILE), FAIRNESS_DRAW_VECTORS_FILE);
+}
+
+export function loadFairnessChainVector(directory: string = FAIRNESS_VECTORS_DIRECTORY): FairnessChainVector {
+  return parseFairnessChainVector(readJsonObject(directory, FAIRNESS_CHAIN_VECTOR_FILE), FAIRNESS_CHAIN_VECTOR_FILE);
 }

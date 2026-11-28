@@ -15,7 +15,14 @@ export type {
   TargetResult,
   TieRule,
 } from './simulate.js';
-export { SOURCE_NAMES, createFairnessSource, createReferenceSource, createSource } from './sources.js';
-export type { CrashPointSource, DrawParameters, SourceName } from './sources.js';
+export { SOURCE_NAMES, createCrossCheckedSource, createFairnessSource, createReferenceSource, createSource } from './sources.js';
+export type {
+  CrashPointSource,
+  CrossCheckMismatch,
+  CrossCheckSummary,
+  CrossCheckedSource,
+  DrawParameters,
+  SourceName,
+} from './sources.js';
 export { Z_99, chiSquareGoodnessOfFit, intervalContains, normalCdf, scaleInterval, wilsonInterval } from './stats.js';
 export type { ChiSquareResult, Interval } from './stats.js';
