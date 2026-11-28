@@ -15,13 +15,13 @@ Ce plan découpe la spécification en tâches courtes. Il ne fixe aucune durée 
 1. Le propriétaire lit `JOURNAL.md`, réalise la tâche **dans ses dossiers uniquement**, avec ses tests, et écrit son entrée de journal.
 2. Awa relit (tâche de relecture du jalon) : conformité à la spécification et aux conventions ; elle intègre ou renvoie.
 3. Seydou vérifie le résultat intégré (tâches `S` du jalon) sans avoir suivi son écriture, et consigne les écarts dans `TEST-REPORT.md`. Il ne corrige pas.
-4. Le décideur produit tranche les questions ouvertes du jalon (§9).
+4. Le décideur produit tranche les questions ouvertes du jalon (§10).
 
 ### 1.3 Critères communs à toute tâche
 
 Ils ne sont pas répétés dans les fiches ; une tâche qui n'y satisfait pas est renvoyée.
 
-- `npm run typecheck && npm test && npm run lint` passent depuis la racine.
+- `npm run typecheck && npm test && npm run lint && npm run build` passent depuis la racine.
 - Aucun fichier modifié hors des dossiers du propriétaire (contrôle : `git diff --stat`).
 - Tout code qui touche à l'argent ou au tirage a ses tests, dont un test de rejeu pour chaque chemin d'argent.
 - Aucun secret, aucune graine, aucun jeton dans le code, les tests ou les journaux.
@@ -30,6 +30,8 @@ Ils ne sont pas répétés dans les fiches ; une tâche qui n'y satisfait pas es
 ### 1.4 Tâches bloquées par une décision produit
 
 Une tâche marquée **« Décision requise : R-x / Q-x »** dépend d'une règle que la spécification ne tranche pas (`GAME-RULES.md` §6.2 pour les `R-`, `JOURNAL.md` pour les `Q-`). Le développeur peut construire tout ce qui ne dépend pas de la règle ; **la règle elle-même n'est ni codée ni testée avant la décision, et la tâche ne peut pas être close sans elle.** Les paramètres chiffrés non décidés (`GAME-RULES.md` §5.2) ne bloquent pas le développement : il utilise les valeurs de test, fictives ; ils bloquent la mise en ligne.
+
+Une mention **« Décision prise : R-x (D-nnn) »** signale une règle tranchée par le décideur produit : elle se code et se teste telle qu'énoncée dans `GAME-RULES.md` §6.2. État au 2026-11-28 : §10.
 
 ### 1.5 Environnement des tests
 
@@ -41,7 +43,7 @@ Une tâche marquée **« Décision requise : R-x / Q-x »** dépend d'une règle
 
 ```mermaid
 flowchart LR
-    J0[J0 Fondations<br/>fait] --> J1[J1 Contrats<br/>et tirage]
+    J0[J0 Fondations<br/>fait] --> J1[J1 Contrats<br/>et tirage<br/>clôture en cours]
     J1 --> J2[J2 Moteur, mises,<br/>portefeuille simulé, base]
     J2 --> J3[J3 Passerelle<br/>et bout en bout]
     J1 --> J4a[J4 Client<br/>sur serveur scripté]
@@ -71,6 +73,26 @@ Structure du dépôt, dix espaces de travail, configuration TypeScript stricte, 
 
 But : à la fin de J1, tout message, tout appel et tout événement échangé entre deux composants a un type, un schéma de validation et un exemple ; le tirage est implémenté, documenté et recalculé par une seconde implémentation indépendante.
 
+### État au 2026-11-28 (relecture de clôture J1-A2, puis décisions de clôture J1-A3)
+
+| Tâche | Propriétaire | État | Verdict de relecture (détail : `JOURNAL.md`, entrée J1-A2) |
+| --- | --- | --- | --- |
+| J1-A1 | Awa | **Faite** | Contrats internes complétés à la clôture : `publicConfig` (D-046), route `recentRounds` (D-047) |
+| J1-K1 | Koffi | **Faite** | Acceptée |
+| J1-K2 | Koffi | **Faite** | Acceptée avec réserves : `FAIRNESS.md` en retard sur les décisions (J1-CK1) ; libellé « manche vérifiée » (J2-K4) |
+| J1-K3 | Koffi | **Faite** | Acceptée |
+| J1-M1 | Mariam | **Faite** | Acceptée avec réserves : contrat `1.0.0-draft.2` attendu (J1-CM1) |
+| J1-M2 | Mariam | **Faite** | Acceptée avec une réserve : jamais exécutée sur l'image PostgreSQL 17 (à faire avec J2-A1) |
+| J1-Y1 | Yao | **Faite** | Acceptée avec réserves : protocole version 2 attendu (J1-CY1) ; solde et statuts d'un joueur resté connecté (J2-Y1) |
+| J1-S1 | Seydou | **Faite** | T-2 prouvé : 0 écart entre les deux implémentations du tirage |
+| J1-S3 | Seydou | **Faite** | RTP conforme sur 2 × 1 000 000 de manches |
+| J1-S2 | Seydou | **Faite** | 22 écarts ouverts (EC-21 à EC-42). Chacun a une réponse écrite : `JOURNAL.md`, entrée « Awa — J1-A3 » |
+| J1-A2 | Awa | **En cours** | Relecture faite pour tout ce qui ne dépend pas de J1-S2 ; version `0.1.0` préparée, pas publiée |
+| J1-CY1, J1-CM1, J1-CK1 | Yao, Mariam, Koffi | **En cours** (à intégrer avant de démarrer J2) | Corrections issues de la relecture (fiches ci-dessous) |
+| J1-A3 | Awa | **Faite** | Décisions produit du 2026-11-28 au soir inscrites (D-054 à D-057), décisions techniques D-058 à D-062, contrats internes complétés, réponse à chaque écart EC-21 à EC-42 |
+| J1-CS1 | Seydou | **À faire avant de démarrer J2** | Réexamen de ses tests de contrat après les changements de J1-A2, J1-A3 et des trois corrections (fiche ci-dessous) |
+| J1-CY2 | Yao | **À faire avant de démarrer J2 et J4** | Corrections de `PROTOCOL.md` issues des écarts de J1-S2 (fiche ci-dessous) |
+
 ### Ordre et parallélisme
 
 | Vague | Tâches | En parallèle ? |
@@ -79,10 +101,12 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 | 2 | J1-Y1, J1-M1 | Oui, entre elles ; **après J1-A1** |
 | 3 | J1-S1 (comparaison), J1-S2 | Oui, entre elles ; après J1-K1 et après J1-Y1 + J1-M1 |
 | 4 | J1-A2 | Non : clôture |
+| 5 | J1-CY1, J1-CM1, J1-CK1 (corrections de relecture) ; J1-A3 (décisions de clôture) | Oui, toutes entre elles ; **avant le démarrage de J2 et de J4** |
+| 6 | J1-CY2 (après J1-CY1), J1-CS1 (après l'intégration de J1-A3, J1-CY1, J1-CM1, J1-CK1 ; J1-CY2 peut suivre) | Oui, entre elles ; **avant le démarrage de J2 et de J4** |
 
 ### J1-A1 — Types transverses et contrats internes
 
-- **Propriétaire :** Awa. **Dossiers :** `packages/protocol/src/shared/`, `packages/protocol/src/internal/` (dans le dossier de Yao, avec son accord écrit au journal — D-016), `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/GAME-RULES.md`.
+- **Propriétaire :** Awa. **Dossiers :** `packages/protocol/src/shared/`, `packages/protocol/src/internal/` (dans le dossier de Yao, sur autorisation du décideur produit — D-016), `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/GAME-RULES.md`.
 - **À produire :**
   - le choix de la bibliothèque de schémas de validation (légère, utilisable dans le navigateur), consigné dans `DECISIONS.md`, ajoutée à `@shivala/protocol` ;
   - les énumérations transverses : `RoundState` (4 états), `BetStatus` (6 statuts), types de mouvement (`DEBIT`, `CREDIT`, `ROLLBACK`), codes d'erreur stables (`INSUFFICIENT_FUNDS`, `BETTING_CLOSED`…), types de base (`AmountXof` entier, `MultiplierCents` entier, identifiants) ;
@@ -93,7 +117,7 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
   - le chemin par lequel le moteur reçoit la configuration du jeu et sa position dans la chaîne de graines sans requête SQL (Q-9) ;
   - les clés de `game_config` typées, avec leur schéma ;
   - la confirmation ou le remplacement de D-013, D-014, D-016 dans `DECISIONS.md`.
-- **Dépendances :** aucune. **Décision requise :** Q-1 (qui horodate l'encaissement), Q-2 (D-016).
+- **Dépendances :** aucune. **Décision prise (2026-11-28) :** Q-1 — le moteur horodate (D-013) ; Q-2 — Awa écrit `shared/` et `internal/` sur autorisation du décideur (D-016).
 - **Validation :**
   - `npm test -w @shivala/protocol` : chaque schéma accepte son exemple valide et refuse au moins un exemple invalide ;
   - un test prouve qu'aucun événement émis avant `CRASHED` n'a de champ `crashPoint` ni `seed` (vérification sur les schémas) ;
@@ -103,7 +127,7 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 
 - **Propriétaire :** Yao. **Dossiers :** `packages/protocol/src/client/`, `packages/protocol/src/index.ts`, `docs/PROTOCOL.md`.
 - **À produire :** types (unions discriminées sur `type`) et schémas de tous les messages de SPEC §5 ; fonctions `parseClientMessage` / `parseServerMessage` qui renvoient une valeur typée ou une erreur typée ; version du protocole et règle de compatibilité ; `docs/PROTOCOL.md` avec, pour chaque message, champs, sens, moment d'envoi et un exemple JSON. Les messages absents de SPEC §5 mais nécessaires (liste Q-8 du journal : réponse à `bet.cancel`, refus d'encaissement, manche invalidée, battement, erreur générique, éviction de session, historique des manches) sont **proposés** dans une section distincte de `PROTOCOL.md`, marqués « ajout hors SPEC §5, validé par Awa ».
-- **Dépendances :** J1-A1.
+- **Dépendances :** J1-A1. **Décision prise (2026-11-28) :** D-039 — `round.betting` porte, en plus des champs de SPEC §5, `houseEdgeBps` et `maxMultiplierCents` (entiers, mêmes noms que les contrats internes : `roundDrawParametersSchema`) ; `state.sync` et l'historique des manches les portent aussi, pour qu'une manche se revérifie avec ses propres paramètres.
 - **Validation :**
   - `npm test -w @shivala/protocol` : un test par message (exemple valide accepté, champ manquant refusé, champ inconnu refusé ou ignoré selon la règle écrite) ;
   - un test extrait tous les blocs JSON de `PROTOCOL.md` et les valide contre les schémas ;
@@ -124,13 +148,13 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 
 - **Propriétaire :** Mariam. **Dossiers :** `db/`.
 - **À produire :** choix de l'outil de migration (à faire consigner par Awa dans `DECISIONS.md`, D-005) ; commandes `npm run migrate -w @shivala/db` et `npm run migrate:status -w @shivala/db` ; une migration initiale vide ou de contrôle ; règle écrite : une migration appliquée n'est jamais modifiée.
-- **Dépendances :** aucune.
-- **Validation :** sur l'infrastructure locale (`npm run dev:infra`), `npm run migrate -w @shivala/db` réussit deux fois de suite (la seconde ne fait rien) ; `migrate:status` liste la migration appliquée.
+- **Dépendances :** aucune. **Décision prise (2026-11-28) :** `postgres-migrations` 5.3.0 derrière une surcouche ; base en UTF8 exigée (D-005, compléments).
+- **Validation :** sur l'infrastructure locale (`npm run dev:infra`), `npm run migrate -w @shivala/db` réussit deux fois de suite (la seconde ne fait rien) ; `migrate:status` liste la migration appliquée. **État au 2026-11-28 :** vérifié par Mariam sur un PostgreSQL 16.15 local, pas sur l'image `postgres:17-alpine` (Docker indisponible) ; à refaire tel qu'écrit avant la clôture de J1 ou, au plus tard, avec J2-A1.
 
 ### J1-K1 — Calcul et vérification du point d'arrêt
 
 - **Propriétaire :** Koffi. **Dossiers :** `packages/fairness/`.
-- **À produire :** fonctions pures, sans entrée/sortie : empreinte d'une graine (SHA-256), `computeCrashPoint(seed, publicSalt, houseEdge, maxMultiplier)` selon la formule exacte de SPEC §4 (HMAC-SHA256, 13 caractères hexadécimaux = 52 bits, arrondi inférieur à 2 décimales, plancher 1,00, plafond), résultat en **centièmes entiers** ; `verifyRound(seed, previousSeed, publicSalt, …)` qui redonne le point d'arrêt et contrôle le chaînage. L'arithmétique doit être décrite pas à pas (ordre des opérations, type numérique) pour qu'une autre implémentation donne **exactement** le même résultat. Le code doit s'exécuter dans Node **et dans le navigateur** (page de vérification, J4-I5). Fichier de vecteurs figés `packages/fairness/vectors/*.json` (graine, sel, marge, plafond → point d'arrêt), exporté.
+- **À produire :** fonctions pures, sans entrée/sortie : empreinte d'une graine (SHA-256), `computeCrashPoint(seed, publicSalt, houseEdgeBps, maxMultiplierCents)` — marge en points de base entiers (300 pour 3 %), plafond en centièmes entiers (unités fixées par D-040, le 2026-11-28 ; la fiche d'origine écrivait `houseEdge, maxMultiplier` sans unité) — selon la formule exacte de SPEC §4 (HMAC-SHA256, 13 caractères hexadécimaux = 52 bits, arrondi inférieur à 2 décimales, plancher 1,00, plafond), résultat en **centièmes entiers** ; `verifyRound(seed, previousSeed, publicSalt, …)` qui redonne le point d'arrêt et contrôle le chaînage. L'arithmétique doit être décrite pas à pas (ordre des opérations, type numérique) pour qu'une autre implémentation donne **exactement** le même résultat. Le code doit s'exécuter dans Node **et dans le navigateur** (page de vérification, J4-I5). Fichier de vecteurs figés `packages/fairness/vectors/*.json` (graine, sel, marge, plafond → point d'arrêt), exporté.
 - **Dépendances :** aucune.
 - **Validation :**
   - `npm test -w @shivala/fairness` : vecteurs figés, dont les cas limites U = 0, U maximal, brut < 1,00, brut dans [1,00 ; 1,01), plafond atteint ;
@@ -152,7 +176,7 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 
 - **Propriétaire :** Koffi. **Dossiers :** `packages/fairness/` (emplacement proposé : D-017).
 - **À produire :** fonctions pures partagées par le moteur et le client : `multiplierAt(elapsedMs, growthRatePerMs)` et son inverse `elapsedMsToReach(multiplierCents, growthRatePerMs)`, avec la règle d'arrondi du multiplicateur d'un encaissement manuel **laissée en paramètre** tant que R-3 n'est pas tranchée.
-- **Dépendances :** aucune. **Décision requise :** R-3 (arrondi) pour clore.
+- **Dépendances :** aucune. **Décision prise (2026-11-28) :** R-3 — arrondi à l'inférieur à deux décimales (D-021) ; le paramètre peut être figé sur cette règle.
 - **Validation :** `npm test -w @shivala/fairness` : repères de SPEC §3 retrouvés (2x à 11 552 ms, 10x à 38 376 ms, 100x à 76 753 ms, à ± 1 ms) ; `multiplierAt(0)` = 1,00 ; fonction croissante ; aller-retour `elapsedMsToReach` → `multiplierAt` cohérent au centième.
 
 ### J1-S1 — Seconde implémentation indépendante du tirage
@@ -172,16 +196,87 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 ### J1-S3 — Simulateur de RTP, première version
 
 - **Propriétaire :** Seydou. **Dossiers :** `tools/simulation/`.
-- **À produire :** outil en ligne de commande qui tire n manches avec `@shivala/fairness` sur une chaîne jetable et mesure : RTP pour des stratégies d'encaissement automatique à cible fixe (1,01x ; 2x ; 10x ; 100x), distribution des points d'arrêt, part des manches à 1,00x ; sortie lisible et sortie JSON.
+- **À produire :** outil en ligne de commande qui tire n manches avec `@shivala/fairness` (`--source fairness`) ou avec l'oracle indépendant de `tests/` (`--source reference`, source par défaut de la première version ; dépendance `tools/simulation → tests` autorisée par D-042) sur une chaîne jetable et mesure : RTP pour des stratégies d'encaissement automatique à cible fixe (1,01x ; 2x ; 10x ; 100x), distribution des points d'arrêt, part des manches à 1,00x ; sortie lisible et sortie JSON.
 - **Dépendances :** J1-K1 (interface), J1-K2.
-- **Validation :** `npm run simulate -w @shivala/simulation -- --rounds 1000000` se termine et affiche, pour chaque cible, un RTP dont l'intervalle de confiance à 99 % contient 97 % (ordre de grandeur sur 1 million de manches : ± 0,3 point à 2x, ± 0,8 point à 10x, ± 2,5 points à 100x ; l'outil calcule et affiche l'intervalle) ; la part mesurée des manches à 1,00x est consignée dans `TEST-REPORT.md` et comparée aux deux chiffres de R-5 (3 % annoncés, 3,96 % calculés).
+- **Validation :** `npm run simulate -w @shivala/simulation -- --rounds 1000000` se termine et affiche, pour chaque cible, un RTP dont l'intervalle de confiance à 99 % contient 97 % (ordre de grandeur sur 1 million de manches : ± 0,3 point à 2x, ± 0,8 point à 10x, ± 2,5 points à 100x ; l'outil calcule et affiche l'intervalle) ; la part mesurée des manches à 1,00x est consignée dans `TEST-REPORT.md` et comparée au chiffre de R-5 (3,96 %, D-023 ; l'ancien « environ 3 % » de la spécification est corrigé).
 
 ### J1-A2 — Relecture et clôture de J1
 
 - **Propriétaire :** Awa. **Dossiers :** `docs/`, `CHANGELOG.md`.
-- **À produire :** relecture de chaque tâche de J1 (spécification, conventions, périmètre des dossiers) ; intégration ou renvoi motivé ; mise à jour de `ARCHITECTURE.md`, `DECISIONS.md`, `GAME-RULES.md`, de ce plan ; version `0.1.0` dans `CHANGELOG.md` ; note de jalon au décideur produit (questions à trancher avant J2 : R-1 à R-4, R-7).
+- **À produire :** relecture de chaque tâche de J1 (spécification, conventions, périmètre des dossiers) ; intégration ou renvoi motivé ; mise à jour de `ARCHITECTURE.md`, `DECISIONS.md`, `GAME-RULES.md`, de ce plan ; version `0.1.0` dans `CHANGELOG.md` ; note de jalon au décideur produit (R-1 à R-4 et R-7 sont tranchées depuis le 2026-11-28 ; restent à rappeler les questions encore ouvertes du §10).
 - **Dépendances :** toutes les tâches de J1.
 - **Validation :** les trois commandes passent sur `main` ; `TEST-REPORT.md` n'a aucun écart ouvert non attribué ; le journal contient l'entrée de clôture.
+- **État au 2026-11-28 : en cours.** Fait : relecture des livrables, décisions D-044 à D-053, note de jalon, version `0.1.0` préparée. Reste, pour clore : les écarts de J1-S2 (attribués ou acceptés par écrit), la réception de J1-CY1, J1-CM1 et J1-CK1, puis la publication de `0.1.0`.
+
+### Corrections issues de la relecture J1-A2 — à faire avant de démarrer J2
+
+Courtes, sans dépendance entre elles, nommées comme les corrections du jalon 5 (`J<jalon>-C<initiale><numéro>`). Chacune change un contrat ou un document que J2 et J4 utilisent dès leur première tâche : c'est pourquoi elles passent avant.
+
+#### J1-CY1 — Protocole version 2 et `PROTOCOL.md` aligné sur les décisions
+
+- **Propriétaire :** Yao. **Dossiers :** `packages/protocol/src/client/`, `packages/protocol/tsconfig.build.json`, `docs/PROTOCOL.md`.
+- **À produire :**
+  - `round.betting` et les quatre formes de `round` dans `state.sync` portent `publicConfig` (`publicGameConfigSchema` de `src/shared/`, sans le redéfinir) : D-046 ; `PROTOCOL_VERSION` passe à 2 ; exemples, catalogue et liste relue de `secrecy.test.ts` mis à jour ;
+  - les paramètres du tirage viennent de `roundDrawParametersSchema.entries` (une seule définition) ; `HISTORY_MAX_ROUNDS` reprend `RECENT_ROUNDS_MAX` ;
+  - `PROTOCOL.md` : retrait des mentions « à valider par Awa » (§6, §8) au profit d'un renvoi à D-044 ; §2.2 cite D-045 ; nouveau paragraphe « qui construit chaque message » renvoyant à D-053 et à `ARCHITECTURE.md` §8.8 ; sources de `state.sync` (`PublicRoundSnapshot`, `playerState`) et de `history.rounds` (`recentRounds`, D-047) ; §6.4 corrigé (le « `state.sync` suivant » n'arrive qu'à une reconnexion : renvoyer à J2-Y1) ; §8 mis à jour ;
+  - `test-helpers.ts` exclu de la compilation.
+- **Dépendances :** décisions D-044 à D-047, D-053 (prises).
+- **Validation :** `npm test -w @shivala/protocol` ; les blocs JSON de `PROTOCOL.md` valident ; `round.betting` sans `publicConfig`, ou avec une clé interne (`maxRoundExposure`) dans `publicConfig`, est refusé ; aucun fichier `test-helpers` dans `dist/` après `npm run build`.
+
+#### J1-CM1 — Contrat portefeuille `1.0.0-draft.2`
+
+- **Propriétaire :** Mariam. **Dossiers :** `services/wallet-connector/src/contract/`, `docs/WALLET-API.md`.
+- **À produire :**
+  - D-049 : les schémas des **réponses** des cinq appels ignorent un champ inconnu (les champs connus restent obligatoires et validés) ; les requêtes restent strictes ; `WALLET-API.md` §2.1 et P-11 réécrits en conséquence, avec la phrase « seul `outcome` porte l'issue » ;
+  - D-048 : `playerId` dans la requête `rollback` ; §3.5 et exemple mis à jour ; ajout à SPEC §6 signalé au §11 ;
+  - D-051 : `DEBIT_ROLLED_BACK` parmi les refus de `debit` (débit arrivé après son annulation) ; §3.5, §6.1 et P-3 disent ce que le jeu demande (annulation d'un débit inconnu : `OK` sans effet ; débit annulé jamais appliqué) et que la réponse du portefeuille reste attendue ;
+  - §11 : renvoi aux décisions D-048 à D-051 à la place de « à relire par l'architecte » ; `WALLET_CONTRACT_VERSION` = `1.0.0-draft.2`.
+- **Dépendances :** décisions D-048 à D-051 (prises).
+- **Validation :** `npm test -w @shivala/wallet-connector` : une réponse `OK` de chaque appel avec un champ en plus est **acceptée** et le champ absent de la valeur typée ; la même réponse sans un champ attendu est refusée ; une requête avec un champ en plus est refusée ; `rollback` sans `playerId` refusé ; les blocs JSON de `WALLET-API.md` valident.
+
+#### J1-CK1 — `FAIRNESS.md` aligné sur les décisions (EC-17, EC-18, EC-19)
+
+- **Propriétaire :** Koffi. **Dossiers :** `docs/FAIRNESS.md`, `packages/fairness/` (commentaires et README seulement ; **aucun changement de calcul, aucun vecteur modifié**).
+- **À produire :**
+  - en-tête : SPEC §4 donne la formule ; le §6 de ce document fait foi pour le calcul exact (D-040) ;
+  - §2 : la marge et le multiplicateur maximal sont publiés **avec chaque manche**, dans `round.betting` (D-039), et archivés avec elle ; une manche invalidée révèle sa graine par `round.voided` ; la première empreinte doit être publiée **avant** que le sel soit connu (EC-12 ; les modalités restent R-10) ;
+  - §5 : où le joueur lit les paramètres de **sa** manche (`round.betting`, puis `history.rounds`) ; une manche ancienne se vérifie avec ses propres valeurs ; `crashPoint` est transmis en centièmes ;
+  - §6.1 : la configuration ne contient plus de fraction (`houseEdgeBps`, D-040) ; `houseEdgeToBps` n'est qu'une aide à la saisie ; forme du sel mis en service (D-041) ; même correction dans le commentaire de `houseEdgeToBps` ;
+  - §8 : longueur de la chaîne actée (D-043) ; forme du sel (D-041) ;
+  - §10 : R-2 et R-4 sont tranchées (D-020, D-022) ; ne garder que ce qui est réellement ouvert.
+- **Dépendances :** aucune.
+- **Validation :** `npm test -w @shivala/fairness` et la comparaison de Seydou passent sans qu'un vecteur ait changé (`git diff --stat` : aucun fichier de `vectors/`) ; Seydou reporte EC-17, EC-18 et EC-19 comme clos dans `TEST-REPORT.md`.
+
+### Décisions de clôture et suites de la vérification des contrats (J1-A3, J1-CS1, J1-CY2)
+
+#### J1-A3 — Décisions de clôture et réponse aux écarts de J1-S2 (faite le 2026-11-28)
+
+- **Propriétaire :** Awa. **Dossiers :** `docs/`, `README.md`, `CHANGELOG.md`, `packages/protocol/src/shared/`, `packages/protocol/src/internal/`, `packages/protocol/README.md`.
+- **Produit :** décisions produit D-054 (emplacement libéré), D-055 (préavis de 24 heures), D-056 (journal public des manches invalidées), D-057 (contrat portefeuille transmis ; comportement en attendant P-3) ; décisions techniques D-058 (ordre d'application des événements du moteur), D-059 (époque du moteur), D-060 (recoupement des décisions, cloisonnement), D-061 (arbitre du plafond par manche), D-062 (précisions) ; contrats correspondants et leurs tests ; `ARCHITECTURE.md` §8.9 ; réponse écrite à chaque écart EC-21 à EC-42 (`JOURNAL.md`).
+- **Validation :** les quatre commandes passent, à l'exception des tests de Seydou qui figent des listes de champs et de routes (quatre tests, à réexaminer par lui : J1-CS1).
+
+#### J1-CS1 — Réexamen des tests de contrat après les changements de clôture
+
+- **Propriétaire :** Seydou. **Dossiers :** `tests/`, `docs/TEST-REPORT.md`.
+- **À produire :**
+  - relecture, champ par champ, de ce que J1-A2 et J1-A3 ont ajouté aux contrats, puis mise à jour de ses listes figées : `publicConfig` dans `PublicRoundSnapshot` ; `engineEpoch` et `seq` dans les dix événements du moteur ; routes `recentRounds`, `voidedRounds`, `drawParameterSchedule` ; ce que J1-CY1 et J1-CM1 ajoutent de leur côté. Les quatre tests rouges redeviennent verts **par relecture**, pas par copie de la liste ;
+  - `event-order.test.ts` : le modèle de l'ancienne règle est remplacé par un contrôle indépendant de la nouvelle (D-058, `ARCHITECTURE.md` §8.9) : invariants O-1 à O-9, table des effets, et les deux scénarios de EC-22 ; le test `it.fails` « EC-22 » devient un test ordinaire ;
+  - contrôle, de l'extérieur, des contrats ajoutés : un changement de paramètre du tirage à moins de 24 heures est refusé par le schéma (D-055) ; une entrée du journal des manches invalidées ne peut exister sans graine ni motif (D-056) ; un `CANCELLED` n'occupe pas d'emplacement (D-054) ;
+  - `TEST-REPORT.md` : état de EC-21 à EC-42 d'après les réponses du journal (clos, tranché à vérifier, ouvert), sans reprendre le verdict d'Awa sans l'avoir contrôlé.
+- **Dépendances :** J1-A3, J1-CY1, J1-CM1, J1-CK1 intégrées.
+- **Validation :** `npm test` entièrement vert ; chaque `it.fails` restant porte un écart encore ouvert ; `TEST-REPORT.md` §4.6 à jour.
+
+#### J1-CY2 — `PROTOCOL.md` : corrections issues des écarts de J1-S2
+
+- **Propriétaire :** Yao. **Dossiers :** `docs/PROTOCOL.md`, `packages/protocol/src/client/` (commentaires et exemples seulement ; aucun champ ajouté ni retiré).
+- **À produire :**
+  - §2.3 : `REQUEST_ID_CONFLICT` ne concerne que `bet.place` (D-062, EC-29) ; portée d'un `requestId` : unique globalement, tiré d'un générateur cryptographique ; `bet.cancel` sans `requestId` est une exception voulue, avec la règle de réponse à un rejeu (D-062, EC-28) ;
+  - §2.4 : la liste des messages antérieurs à `round.crashed` cite `history.rounds` et `round.voided`, avec la règle « uniquement des manches dont l'arrêt ou l'invalidation est enregistré, jamais l'identifiant de la manche en cours » (EC-25) ;
+  - §5.10 : le refus `WALLET_UNAVAILABLE` ne promet plus « rien ne reste débité » ; il dit que la mise est refusée et que tout prélèvement est annulé (D-057, W-3, EC-21) ;
+  - §5.11 : `balance` de `bet.cashed` est le dernier solde rendu par le portefeuille, jamais un solde augmenté du gain ; exemple corrigé (D-062, EC-42) ;
+  - `SLOT_TAKEN` : une mise refusée ou annulée libère l'emplacement ; une nouvelle mise demande un nouveau `requestId` (D-054).
+- **Dépendances :** J1-CY1.
+- **Validation :** `npm test -w @shivala/protocol` ; les tests `it.fails` de Seydou sur EC-25, EC-28, EC-29 deviennent rouges, signal qu'il peut clore ces écarts (J1-CS1 ou J2-S1).
 
 ---
 
@@ -193,7 +288,8 @@ But : à la fin de J2, une manche complète se déroule entre le moteur, le serv
 
 | Vague | Tâches | En parallèle ? |
 | --- | --- | --- |
-| 1 | J2-A1, J2-M1, J2-M2, J2-K1 | Oui, toutes entre elles |
+| 0 | J1-CY1, J1-CM1, J1-CK1, puis J1-CY2 et J1-CS1 (corrections et suites de la clôture de J1, §4) | Oui ; **préalable** : J2-M2 attend J1-CM1, J2-K1 et J2-K3 attendent J1-CY1, **tout J2 attend J1-CS1** (`npm test` doit être vert avant de construire dessus) |
+| 1 | J2-A1, J2-M1, J2-M2, J2-K1, J2-K4, J2-Y1 | Oui, toutes entre elles |
 | 2 | J2-M3 (après J2-M1, J2-M2), J2-K2 et J2-K3 (après J2-K1) | Oui : Mariam et Koffi en parallèle ; J2-K2 et J2-K3 entre elles aussi |
 | 3 | J2-M4 (après J2-M3), J2-M5 (après J2-M1) | Oui, entre elles |
 | 4 | J2-S1, J2-S2 | Oui, entre elles ; après les tâches de développement |
@@ -201,40 +297,47 @@ But : à la fin de J2, une manche complète se déroule entre le moteur, le serv
 
 Koffi et Mariam ne s'attendent jamais l'un l'autre en J2 : chacun développe contre les contrats de J1-A1 et des doublures en mémoire de l'autre côté. Leur première rencontre réelle est le test d'intégration de J2-S1.
 
+Tâches ajoutées ou modifiées à la clôture de J1 (2026-11-28) : **nouvelles** J2-K4 et J2-Y1 ; **modifiées** J2-A1, J2-M1, J2-M2, J2-M3, J2-M4, J2-K1, J2-K2, J2-K3, J2-S1, J2-A2 (les ajouts sont signalés par « Ajout J1-A2 » dans chaque fiche). Tâches modifiées par les décisions de clôture D-054 à D-062 : J2-M1, J2-M2, J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-Y1, J2-S1, J2-A2 (« Ajout J1-A3 »).
+
 ### J2-A1 — Commande de tests d'intégration
 
 - **Propriétaire :** Awa. **Dossiers :** configuration racine (`package.json`, `vitest.config.ts`), `docs/CONVENTIONS.md`.
 - **À produire :** `npm run test:integration` (fichiers `*.integration.test.ts`, exclus de `npm test`), qui attend PostgreSQL et Redis de `npm run dev:infra`, applique les migrations sur une base de test et l'isole entre les fichiers ; convention de nommage écrite.
 - **Dépendances :** J1-M2.
 - **Validation :** avec l'infrastructure lancée, `npm run test:integration` passe (au moins un test de contrôle : connexion PostgreSQL et Redis) ; sans infrastructure, la commande échoue avec un message explicite ; `npm test` n'exécute aucun test d'intégration.
+- **Ajout J1-A2.** Le premier test d'intégration rejoue le critère resté ouvert de J1-M2 sur l'image `postgres:17-alpine` : `applyMigrations` deux fois de suite (la seconde ne fait rien), deux lancements simultanés (un seul applique), fichier appliqué modifié (refus). Si Docker manque aussi dans cet environnement, l'écrire : le critère reste ouvert et bloque J2-M1.
 
 ### J2-M1 — Schéma de base
 
 - **Propriétaire :** Mariam. **Dossiers :** `db/`.
 - **À produire :** migrations créant `rounds`, `bets`, `wallet_tx`, `game_config`, `audit_log` selon SPEC §7 : montants en `BIGINT` avec contrainte > 0 ; unicité sur (`round_id`, `player_id`, `slot`) et sur `request_id` ; `tx_id` unique ; statuts et états contraints aux valeurs des énumérations de J1-A1 ; `crash_point` et `seed` nuls tant que la manche n'est pas arrêtée ; `game_config` et `audit_log` en ajout seul, garanti par la base (droits ou déclencheur) ; jeu de données de développement pour `game_config` avec les **valeurs de test** de `GAME-RULES.md` §5.2, nommées comme telles.
-- **Dépendances :** J1-M2, J1-A1. **Décision requise :** Q-4 (portée exacte de « aucune ligne d'argent n'est modifiée » face aux colonnes `status` et `attempts`) pour clore.
-- **Validation (`npm run test:integration`) :** migrations appliquées sur base vide ; insertion d'une seconde mise sur le même (`round_id`, `player_id`, `slot`) refusée ; même `request_id` refusé ; même `tx_id` refusé ; `UPDATE` et `DELETE` sur `game_config` et `audit_log` refusés ; montant nul ou négatif refusé.
+- **Dépendances :** J1-M2, J1-A1. **Décision prise (2026-11-28) :** Q-4 — identité et montants immuables ; statut et compteur d'essais évoluent, chaque changement tracé (D-027). Le schéma prévoit aussi un marqueur de manche invalidée (D-037), et `rounds` archive la marge et le multiplicateur maximal de chaque manche (`houseEdgeBps`, `maxMultiplierCents`, entiers, lus dans `engine.round_opened.config` : D-039). La clé de `game_config` pour la marge est `houseEdgeBps` (300), plus `houseEdge` (D-040). **Ajout J1-A2 :** `rounds` doit pouvoir servir la route `recentRounds` (D-047) : dernières manches dont l'arrêt ou l'invalidation est enregistré, par ordre décroissant, avec `seed_hash`, `seed`, `crash_point`, les deux paramètres de tirage et le marqueur d'invalidation ; prévoir l'index correspondant. `wallet_tx.status` doit distinguer un mouvement abouti, en attente, refusé par le portefeuille, et sans objet (annulation d'un débit que le portefeuille dit ne pas connaître : D-050).
+- **Validation (`npm run test:integration`) :** migrations appliquées sur base vide ; insertion d'une seconde mise sur le même (`round_id`, `player_id`, `slot`) refusée ; même `request_id` refusé ; même `tx_id` refusé ; `UPDATE` et `DELETE` sur `game_config` et `audit_log` refusés ; montant nul ou négatif refusé ; une manche sans graine révélée ne sort pas de la requête de l'historique.
+- **Ajout J1-A3 (2026-11-28).** (D-054) l'unicité (`round_id`, `player_id`, `slot`) est un index unique **restreint aux lignes dont le statut n'est pas `CANCELLED`** ; plusieurs lignes `CANCELLED` peuvent partager un emplacement. (D-055) `game_config` a `created_at`, fixé par la base ; un déclencheur refuse, pour `houseEdgeBps` et `maxMultiplierCents`, une ligne qui n'est pas la première de sa clé et dont `valid_from < created_at + 24 h` ; pas deux lignes de la même clé au même `valid_from`. (D-056) `rounds` archive `chain_index`, le motif et l'état d'invalidation, et sert la route `voidedRounds` (pages par indice de chaîne décroissant, totaux). (D-058, D-059) une ligne de curseur des événements du moteur (époque, dernier `seq` appliqué) et la mémoire des événements appliqués (`seq`, `eventId`, événement entier pour une anomalie ou un gain en litige). (D-061) compteur d'exposition par manche, mis à jour sous condition. (D-057, D-062) `wallet_tx.status` distingue en plus « issue jamais connue » (débit annulé sans réponse) ; la liste des débits à surveiller est une requête sur ces lignes. **Validation ajoutée :** mise `CANCELLED` puis nouvelle ligne sur le même emplacement acceptée, seconde ligne non `CANCELLED` refusée ; changement de `houseEdgeBps` à 23 h 59 min 59 s refusé, à 24 h accepté, première ligne de la clé acceptée sans préavis ; `created_at` fourni par l'appelant ignoré ; deux incréments simultanés du compteur d'exposition au bord du plafond : un seul passe.
 
 ### J2-M2 — Connecteur portefeuille et portefeuille simulé
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/wallet-connector/`.
-- **À produire :** client HTTP implémentant `WalletClient` (signature HMAC, délai d'attente sur chaque appel, erreurs typées, mesure du délai des appels) ; portefeuille simulé Fastify implémentant le contrat de J1-M1 : soldes en mémoire, idempotence par `txId`, refus pour solde insuffisant ou joueur bloqué, `session/validate` sur des jetons de test ; **injection de pannes** pilotable par les tests : latence, délai dépassé, erreur 5xx, réponse perdue après effet, indisponibilité totale.
-- **Dépendances :** J1-M1.
-- **Validation (`npm test -w @shivala/wallet-connector`) :** même `txId` envoyé deux fois → un seul mouvement et deux réponses identiques, pour `debit`, `credit` et `rollback` ; débit au-delà du solde refusé ; `rollback` rétablit le solde une seule fois ; requête mal signée refusée ; « réponse perdue après effet » puis rejeu du même `txId` → solde débité une seule fois ; le simulateur refuse de démarrer si `NODE_ENV=production`.
+- **À produire :** client HTTP implémentant `WalletClient` (signature HMAC, délai d'attente sur chaque appel, erreurs typées, mesure du délai des appels) ; portefeuille simulé Fastify implémentant le contrat de J1-M1 : soldes en mémoire, idempotence par `txId`, refus pour solde insuffisant ou joueur bloqué, `session/validate` sur des jetons de test ; **injection de pannes** pilotable par les tests : latence, délai dépassé, erreur 5xx, réponse perdue après effet, indisponibilité totale. **Ajout J1-A2 :** (D-049) le client ignore un champ inconnu d'une réponse, journalise son nom et le compte ; il vérifie que le `txId` renvoyé est celui de la requête ; une réponse `200` illisible rend `UNKNOWN` / `INVALID_RESPONSE` et l'appelant doit pouvoir la distinguer d'un délai dépassé ; pannes à ajouter au simulateur : champ en plus dans une réponse, champ attendu manquant, `txId` renvoyé faux. (D-051) annulation d'un débit inconnu : `OK` sans mouvement par défaut, et un débit qui arrive ensuite avec ce `txId` est refusé `DEBIT_ROLLED_BACK` ; deux réglages pilotés par les tests (réponse `DEBIT_NOT_FOUND` ; débit tardif appliqué). Mémoire des nonces côté simulateur (`REPLAYED_REQUEST`).
+- **Dépendances :** J1-M1, **J1-CM1**.
+- **Validation (`npm test -w @shivala/wallet-connector`) :** même `txId` envoyé deux fois → un seul mouvement et deux réponses identiques, pour `debit`, `credit` et `rollback` ; débit au-delà du solde refusé ; `rollback` rétablit le solde une seule fois ; requête mal signée refusée ; « réponse perdue après effet » puis rejeu du même `txId` → solde débité une seule fois ; le simulateur refuse de démarrer si `NODE_ENV=production` ; réponse `OK` avec un champ en plus → `OK` ; réponse `OK` sans `balance` → `UNKNOWN` / `INVALID_RESPONSE`, jamais un succès ; débit sans réponse, annulé, puis délivré en retard → refusé, solde intact (mode par défaut) ; même scénario en mode « débit tardif appliqué » → le solde du simulateur est débité (ce mode sert aux tests de rapprochement) ; même nonce deux fois → `REPLAYED_REQUEST`.
+- **Ajout J1-A3 (2026-11-28).** (D-057) le simulateur sait **retenir une requête de débit et la délivrer après l'annulation**, dans chacun de ses modes ; le client garantit qu'une tentative dont le délai est dépassé est terminée de son côté (connexion fermée) avant de rendre `UNKNOWN`, pour que l'appelant puisse respecter W-2. (EC-31) la comparaison du `txId` et de l'`originalTxId` de la réponse à ceux de la requête, déjà demandée, est le critère de clôture de cet écart. (EC-37) la mémoire des nonces du simulateur dépasse la fenêtre de validité : un nonce est retenu au moins 90 s après sa première réception ; `WALLET-API.md` §7.3 est précisé à la prochaine version du contrat. **Validation ajoutée :** débit retenu, annulation `OK`, débit délivré → refusé `DEBIT_ROLLED_BACK`, solde intact ; requête rejouée 59 s après sa première réception avec le même nonce → `REPLAYED_REQUEST`.
 
 ### J2-M3 — Placement et annulation des mises
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/bets/`.
-- **À produire :** logique de placement : validation (manche en `BETTING`, emplacement 1 ou 2, mise minimale et maximale, plafond d'exposition de la manche), enregistrement `PENDING`, débit, passage à `ACTIVE` seulement après débit réussi **et** prise en compte par le moteur (protocole de fermeture de J1-A1) ; sinon refus et `rollback` ; annulation pendant `BETTING` avec `rollback` ; idempotence par `requestId` ; `txId` déterministes ; émission des événements « mise acceptée / annulée » vers le moteur ; reprise après redémarrage des mises restées `PENDING`.
-- **Dépendances :** J2-M1, J2-M2, J1-A1. **Décision requise :** Q-10 (calcul du « gain maximal possible » d'une mise pour le plafond de manche) pour clore la règle d'exposition.
-- **Validation (`npm test -w @shivala/bets`, portefeuille simulé et moteur doublé) :** même `bet.place` deux fois → une mise, un débit, même réponse ; débit refusé → aucune mise `ACTIVE` ; portefeuille muet jusqu'à la fermeture → mise refusée et `rollback` émis (SPEC §6) ; mise hors `BETTING` refusée avec `BETTING_CLOSED` ; troisième mise ou emplacement déjà pris refusé ; montant hors bornes refusé ; plafond de manche atteint → nouvelle mise refusée ; annulation → `CANCELLED` et solde rétabli, rejouée → aucun second `rollback`.
+- **À produire :** logique de placement : validation (manche en `BETTING`, emplacement 1 ou 2, mise minimale et maximale, plafond d'exposition de la manche), enregistrement `PENDING`, débit, passage à `ACTIVE` seulement après débit réussi **et** prise en compte par le moteur (protocole de fermeture de J1-A1) ; sinon refus et `rollback` ; annulation pendant `BETTING` avec `rollback` ; idempotence par `requestId` ; `txId` déterministes ; émission des événements « mise acceptée / annulée » vers le moteur ; reprise après redémarrage des mises restées `PENDING`. **Ajout J1-A2 :** la correspondance des issues du portefeuille vers les codes du joueur est une **table de données** conforme à D-050, pas des conditions dispersées ; la réponse à `bet.place` et à `bet.cancel` est la valeur de retour de la logique (future réponse HTTP), **jamais** une publication `bet.accepted` sur la diffusion (D-053) ; seul `feed.bet` est publié.
+- **Dépendances :** J2-M1, J2-M2, J1-A1. **Décision prise (2026-11-28) :** Q-10 — le plus petit de `maxPayoutPerBet`, `amount × multiplicateur maximal` et `amount × cible` (D-031).
+- **Validation (`npm test -w @shivala/bets`, portefeuille simulé et moteur doublé) :** même `bet.place` deux fois → une mise, un débit, même réponse ; débit refusé → aucune mise `ACTIVE` ; portefeuille muet jusqu'à la fermeture → mise refusée et `rollback` émis (SPEC §6) ; mise hors `BETTING` refusée avec `BETTING_CLOSED` ; troisième mise ou emplacement déjà pris refusé ; montant hors bornes refusé ; plafond de manche atteint → nouvelle mise refusée ; annulation → `CANCELLED` et solde rétabli, rejouée → aucun second `rollback` ; un test par ligne `debit` et `rollback` de la table D-050 (dont `PLAYER_NOT_FOUND` → `INTERNAL_ERROR` et alerte ; `rollback` refusé `DEBIT_NOT_FOUND` après un débit sans issue → rien à annuler, mise marquée pour le rapprochement).
+- **Ajout J1-A3 (2026-11-28).** (D-054) une mise `CANCELLED` libère son emplacement ; la nouvelle mise est neuve (`requestId`, `betId`, `txId`) et n'attend pas la fin de l'annulation précédente. (D-057) règles W-1 à W-6 : aucun débit après la fermeture ni après l'envoi de l'annulation ; annulation envoyée après la fin locale de la tentative de débit ; refus immédiat au joueur ; alerte `DEBIT_CANCELLED_UNRESOLVED` et ligne `audit_log` à chaque cas. (D-058, O-7) soumettre une mise au moteur et appliquer `engine.round_started` ou `engine.round_voided` se font sous le même verrou. (D-061) plafond par manche par mise à jour conditionnelle du compteur. (D-062) annulation rejouée après un succès : même réponse `ACCEPTED`, aucune seconde annulation ; `requestId` déjà utilisé par un autre joueur : `REQUEST_ID_CONFLICT`, sans rien révéler. **Validation ajoutée :** les cinq cas de D-054 ; débit retenu par le simulateur jusqu'après la fermeture → aucune nouvelle tentative, annulation envoyée après la fin du délai du débit, alerte levée, mise sur la liste à surveiller ; 50 placements simultanés au bord du plafond sur deux instances → total jamais dépassé.
 
 ### J2-M4 — Encaissements, gains, file des crédits, clôture de manche
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/bets/`.
-- **À produire :** consommation idempotente des décisions du moteur ; calcul du gain **en un seul endroit**, en entiers ; écriture `wallet_tx` puis crédit ; file BullMQ des crédits à retenter jusqu'au succès, reconstruite depuis `wallet_tx` si Redis l'a perdue ; alerte au-delà de `creditAlertAfterMs` (valeur à proposer) ; à l'arrêt : mises encore actives → `LOST`, persistance de la manche (`crash_point`, `seed`) ; manche invalidée : mises actives → `REFUNDED` avec `rollback`, encaissements confirmés conservés ; passage à `SETTLED`.
-- **Dépendances :** J2-M3, J1-A1. **Décision requise :** R-3 (arrondi du gain), R-7 (sens de « gains crédités » à `SETTLED`), Q-11 (montant versé lors d'un encaissement d'office au gain maximal).
-- **Validation (`npm test -w @shivala/bets` et `npm run test:integration`) :** même décision d'encaissement consommée deux fois → un seul crédit ; crédit en échec dix fois puis succès → gain versé une fois, `attempts` = 11 ; portefeuille indisponible pendant toute la manche → aucun gain perdu une fois revenu ; file vidée de force → reconstruite depuis `wallet_tx` ; manche invalidée en `RUNNING` → encaissées intactes, actives remboursées une fois ; invalidée en `BETTING` → toutes remboursées ; `crash_point` absent de la base avant l'événement d'arrêt (contrôle SQL pendant une manche de test).
+- **À produire :** consommation idempotente des décisions du moteur ; calcul du gain **en un seul endroit**, en entiers ; écriture `wallet_tx` puis crédit ; file BullMQ des crédits à retenter jusqu'au succès, reconstruite depuis `wallet_tx` si Redis l'a perdue ; alerte au-delà de `creditAlertAfterMs` (valeur à proposer) ; **ajout J1-A2 :** alerte **immédiate** quand un crédit ou une annulation reçoit un refus, une requête rejetée ou une réponse illisible (D-049, D-050), sans arrêter les rejeux ; publication de `bet.cashed` et `feed.cashout` par la diffusion (D-053) ; choix écrit du mode de consommation du flux du moteur par un service répliqué (`ARCHITECTURE.md` §8.2) ; à l'arrêt : mises encore actives → `LOST`, persistance de la manche (`crash_point`, `seed`) ; manche invalidée : mises actives → `REFUNDED` avec `rollback`, encaissements confirmés conservés ; passage à `SETTLED`.
+- **Dépendances :** J2-M3, J1-A1. **Décision prise (2026-11-28) :** R-3 — gain arrondi à l'inférieur au franc (D-021) ; R-7 — `SETTLED` dès que les crédits sont enregistrés dans `wallet_tx` (D-025) ; Q-11 — exactement le plafond (D-032).
+- **Validation (`npm test -w @shivala/bets` et `npm run test:integration`) :** même décision d'encaissement consommée deux fois → un seul crédit ; crédit en échec dix fois puis succès → gain versé une fois, `attempts` = 11 ; portefeuille indisponible pendant toute la manche → aucun gain perdu une fois revenu ; file vidée de force → reconstruite depuis `wallet_tx` ; manche invalidée en `RUNNING` → encaissées intactes, actives remboursées une fois ; invalidée en `BETTING` → toutes remboursées ; `crash_point` absent de la base avant l'événement d'arrêt (contrôle SQL pendant une manche de test) ; crédit refusé `DEBIT_NOT_FOUND` → alerte levée au premier refus, mise toujours `CASHED`, ligne `wallet_tx` non aboutie ; crédit dont la réponse porte un champ inconnu → abouti, aucun rejeu.
+- **Ajout J1-A3 (2026-11-28).** (D-058, D-059) les événements du moteur sont appliqués selon `classifyEngineEvent` et `ENGINE_EVENT_BET_EFFECTS` de `@shivala/protocol`, et selon rien d'autre : curseur en base, avancé dans la transaction de l'effet ; invariants O-1 à O-9 et E-5 ; le « choix écrit du mode de consommation » demandé plus haut n'est plus qu'un choix de performance, à consigner dans `ARCHITECTURE.md` §8.9 avec le seuil de `ENGINE_EVENT_GAP`. (D-060) recoupement de chaque décision d'encaissement avant tout mouvement ; gain en litige et alerte `ENGINE_DECISION_REJECTED` sinon. (D-056) alerte `ROUND_VOIDED` et ligne `audit_log` à chaque invalidation. (D-062) un crédit **refusé** n'est plus rejoué (statut « refusé », alerte `WALLET_MOVEMENT_REFUSED`) ; un crédit sans réponse ou illisible l'est toujours ; `balance` de `bet.cashed` est le dernier solde rendu par le portefeuille. `bets.round_closed` n'est écrit que lorsqu'aucune mise de la manche n'est `PENDING`. **Validation ajoutée :** `engine.round_crashed` livré avant `engine.cashout_decided` → mise `CASHED`, un crédit ; `engine.round_started` livré avant `engine.bet_registered` → mise `ACTIVE`, aucune annulation ; mêmes événements livrés à deux instances dans des ordres différents → un seul effet chacun ; événement d'une époque destituée → aucun effet, alerte ; décision `AUTO` à un multiplicateur différent de la cible, ou au-dessus du multiplicateur maximal, ou pour un autre joueur → aucun crédit, alerte.
 
 ### J2-M5 — Configuration du jeu et journal d'audit
 
@@ -242,34 +345,54 @@ Koffi et Mariam ne s'attendent jamais l'un l'autre en J2 : chacun développe con
 - **À produire :** lecture typée et validée de `game_config` (dernière ligne valide par clé) ; refus de démarrer hors développement si un paramètre de `GAME-RULES.md` §5.2 manque ; un changement ne s'applique qu'à la manche suivante ; diffusion de la configuration de la manche au moteur par le chemin fixé en J1-A1 ; écriture dans `audit_log` de tout changement de configuration.
 - **Dépendances :** J2-M1, J1-A1.
 - **Validation :** paramètre manquant avec `NODE_ENV=production` → arrêt avec message nommant la clé ; changement inséré pendant une manche → la manche en cours garde l'ancienne valeur, la suivante prend la nouvelle ; chaque changement a sa ligne `audit_log`.
+- **Ajout J1-A3 (2026-11-28).** (D-055) le service recontrôle le préavis de 24 heures sur chaque ligne de `houseEdgeBps` et `maxMultiplierCents` avant de l'appliquer, avec l'horloge de la base ; une ligne non conforme n'est jamais appliquée (alerte `DRAW_PARAMETER_NOTICE_VIOLATED`, valeur précédente conservée) ; il publie une nouvelle configuration au moteur à l'instant d'entrée en vigueur ; il sait rendre les valeurs en vigueur et les changements annoncés (future route `drawParameterSchedule`, J3-M1), chaque réponse validée par `drawParameterScheduleResponseSchema`. **Validation ajoutée :** changement annoncé, non encore en vigueur → les manches créées gardent l'ancienne valeur et le changement figure comme « à venir » ; à l'instant d'entrée en vigueur (horloge simulée) → la manche suivante prend la nouvelle valeur ; ligne insérée en contournant le déclencheur avec un préavis de 1 h → jamais appliquée, alerte. L'essai « changement inséré pendant une manche » de la fiche se fait sur une clé sans préavis.
 
 ### J2-K1 — Machine à états de la manche
 
 - **Propriétaire :** Koffi. **Dossiers :** `services/engine/`.
 - **À produire :** cycle `BETTING → RUNNING → CRASHED → SETTLED` avec durées configurables, horloge **injectée** (interface `Clock`, monotone) ; à la création de la manche : graine suivante, point d'arrêt tiré par `@shivala/fairness`, gardé dans un objet non sérialisable ; instant d'arrêt calculé par `elapsedMsToReach` ; arrêt d'office au multiplicateur maximal ; émission des événements par des interfaces de sortie (doublures en mémoire dans les tests) ; révélation de la graine à `CRASHED`.
-- **Dépendances :** J1-A1, J1-K1, J1-K2, J1-K3. **Décision requise :** R-1 (sort des mises actives au multiplicateur maximal) pour clore.
-- **Validation (`npm test -w @shivala/engine`, horloge simulée, aucune attente réelle) :** les quatre états se suivent toujours dans l'ordre, sur 10 000 manches simulées ; `BETTING` dure 6 000 ms et `CRASHED` 3 000 ms avec la configuration par défaut ; `JSON.stringify` et `util.inspect` de l'objet manche avant `CRASHED` ne contiennent ni le point d'arrêt ni la graine ; aucun événement émis avant `CRASHED` ne les contient ; `round.crashed` porte le point d'arrêt et la graine, et `verifyRound` les valide ; la règle ESLint `Date.now()` ne signale rien.
+- **Dépendances :** J1-A1, J1-K1, J1-K2, J1-K3, J1-CY1. **Décision prise (2026-11-28) :** R-1 — les mises encore actives sont encaissées d'office au multiplicateur maximal (D-019) ; D-039 — le point d'arrêt est tiré avec `houseEdgeBps` et `maxMultiplierCents` de la configuration de la manche, et ce sont ces valeurs que le moteur publie à l'ouverture des mises et dans l'état public de la manche. **Ajout J1-A2 :** D-046 — le moteur publie aussi la configuration publique de la manche, obtenue par `toPublicGameConfig(config)` et par rien d'autre ; D-053 — les messages `round.*` qu'il émet sont validés contre `serverMessageSchema` (protocole version 2, J1-CY1) ; au chargement, un sel qui ne satisfait pas `publicSaltSchema` est refusé (D-041).
+- **Validation (`npm test -w @shivala/engine`, horloge simulée, aucune attente réelle) :** les quatre états se suivent toujours dans l'ordre, sur 10 000 manches simulées ; `BETTING` dure 6 000 ms et `CRASHED` 3 000 ms avec la configuration par défaut ; `JSON.stringify` et `util.inspect` de l'objet manche avant `CRASHED` ne contiennent ni le point d'arrêt ni la graine ; aucun événement émis avant `CRASHED` ne les contient ; `round.crashed` porte le point d'arrêt et la graine, et `verifyRound` les valide avec les paramètres publiés dans le `round.betting` de la même manche (verdict `VERIFIED`, D-052) ; `round.betting` porte `publicConfig` égal à `toPublicGameConfig` de la configuration de la manche ; la règle ESLint `Date.now()` ne signale rien.
+- **Ajout J1-A3 (2026-11-28).** (D-062, EC-26) `roundId` et tout identifiant fabriqué par le moteur viennent d'un compteur ou d'un tirage indépendant de la chaîne, jamais de la graine, de son empreinte ni du point d'arrêt ; la manche suivante n'est ni créée, ni écrite, ni annoncée avant la révélation de la graine courante. (EC-34) une seule fonction reçoit la configuration de la manche et rend à la fois le tirage et les valeurs publiées : il n'existe pas de second chemin par lequel une marge ou un plafond atteindrait le tirage. **Validation ajoutée :** sur 10 000 manches, aucun identifiant émis ne contient ni ne se déduit de la graine (contrôle par `auditServerMessages` de `@shivala/tests`) ; aucune empreinte de la manche N+1 n'apparaît avant la graine de la manche N.
 
 ### J2-K2 — Arbitrage des encaissements
 
 - **Propriétaire :** Koffi. **Dossiers :** `services/engine/`.
 - **À produire :** registre en mémoire des mises actives de la manche (alimenté par les événements du service de mises) ; encaissement manuel : heure prise à la réception, avant tout `await`, multiplicateur calculé à cette heure, refus si l'heure est postérieure à l'instant d'arrêt ; encaissement automatique au multiplicateur exact demandé ; encaissement d'office quand `amount × multiplicateur` atteint le gain maximal ; idempotence par `requestId` (même décision rendue) ; refus typés (mise inconnue, déjà encaissée, manche non `RUNNING`).
-- **Dépendances :** J2-K1. **Décision requise :** R-2 (cible automatique égale au point d'arrêt), R-3 (arrondi du multiplicateur), R-4 (manche à 1,00x, cible minimale).
-- **Validation (`npm test -w @shivala/engine`) :** demande reçue 1 ms avant l'instant d'arrêt acceptée, 1 ms après refusée (SPEC §8) ; multiplicateur retenu = `multiplierAt(heure de réception)` ; encaissement automatique à 2,00x décidé à 200 centièmes exactement, même sans connexion du joueur ; même `requestId` deux fois → une décision ; gain maximal atteint → décision d'office émise une fois ; 10 000 mises actives : traitement d'un battement d'horloge sans dépasser 5 ms (mesure consignée au journal).
+- **Dépendances :** J2-K1. **Décision prise (2026-11-28) :** R-2 — gagné si point d'arrêt ≥ cible (D-020) ; R-3 — multiplicateur arrondi à l'inférieur à deux décimales (D-021) ; R-4 — manche à 1,00x : tout est perdu, cible minimale 1,01x (D-022).
+- **Validation (`npm test -w @shivala/engine`) :** demande reçue 1 ms avant l'instant d'arrêt acceptée, 1 ms après refusée (SPEC §8) ; multiplicateur retenu = `multiplierAt(heure de réception)` ; encaissement automatique à 2,00x décidé à 200 centièmes exactement, même sans connexion du joueur ; même `requestId` deux fois → une décision ; gain maximal atteint → décision d'office émise une fois ; 10 000 mises actives : traitement d'un battement d'horloge sans dépasser 5 ms (mesure consignée au journal). **Ajout J1-A2 :** test de propriété sur 100 000 manches et instants de réception aléatoires, fractions de milliseconde comprises : le multiplicateur d'un encaissement manuel accepté n'est jamais supérieur au point d'arrêt de la manche ni à `maxMultiplierCents` (la courbe est en nombres à virgule : `FAIRNESS.md` §7) ; un refus `CASHOUT_TOO_LATE` n'est émis qu'après l'arrêt.
+- **Ajout J1-A3 (2026-11-28).** (D-054) le registre est indexé par `betId` et n'impose aucune unicité par joueur et emplacement : après un retrait (`engine.bet_unregistered`), une autre mise du même joueur sur le même emplacement s'inscrit. **Validation ajoutée :** inscription, retrait, nouvelle inscription du même joueur sur le même emplacement dans la même manche → la seconde joue et peut être encaissée.
 
 ### J2-K3 — Adaptateurs Redis du moteur
 
 - **Propriétaire :** Koffi. **Dossiers :** `services/engine/`.
-- **À produire :** publication Pub/Sub des événements de manche et du battement (toutes les 1 000 ms, heure serveur) ; écriture et lecture des flux durables moteur ↔ mises avec accusé de réception ; réception de la commande d'encaissement ; état public de la manche dans Redis (identifiant, état, heures) ; aucune autre entrée/sortie (pas de SQL, pas de portefeuille).
+- **À produire :** publication Pub/Sub des événements de manche et du battement (toutes les 1 000 ms, heure serveur) ; écriture et lecture des flux durables moteur ↔ mises avec accusé de réception ; réception de la commande d'encaissement ; état public de la manche dans Redis (identifiant, état, heures, paramètres du tirage, `publicConfig` : D-039, D-046) ; publication de `bet.cashout_rejected` au seul joueur concerné (D-053) ; aucune autre entrée/sortie (pas de SQL, pas de portefeuille).
 - **Dépendances :** J2-K1, J1-A1.
 - **Validation (`npm run test:integration`) :** pendant une manche de test, un balayage de toutes les clés, de tous les flux et de tous les messages Redis ne trouve ni le point d'arrêt ni la graine avant `CRASHED` ; un consommateur arrêté puis relancé reçoit tous les événements durables manqués, une seule fois chacun après déduplication ; le battement part à 1 000 ms ± 50 ms.
+- **Ajout J1-A3 (2026-11-28).** (D-058, D-059) chaque événement porte `engineEpoch` et `seq` ; l'écriture d'un événement est **une opération atomique** qui vérifie l'époque (`REDIS_KEYS.engineEpoch`) et le curseur (`REDIS_KEYS.engineEventCursor` à `seq − 1`), ajoute au flux et avance le curseur ; même condition d'époque pour le curseur de chaîne et l'état public ; curseur absent alors que des manches existent → le moteur ne démarre pas. La prise du verrou et l'incrément de l'époque restent en J3-K1 : en J2 l'époque est fournie au démarrage. **Validation ajoutée :** les `seq` d'une suite de manches sont 1, 2, 3… sans trou ni doublon ; après changement de l'époque dans Redis, toute écriture de l'ancien moteur échoue et rien n'apparaît dans le flux ; un moteur relancé continue à `lastSeq + 1`.
+
+### J2-K4 — Verdict de vérification d'une manche (EC-20)
+
+- **Propriétaire :** Koffi. **Dossiers :** `packages/fairness/`, `docs/FAIRNESS.md`. **Nouvelle tâche (J1-A2).**
+- **À produire :** D-052. `verifyRound` rend en plus un verdict à trois valeurs (`VERIFIED`, `CHAIN_ONLY`, `FAILED`) ; `valid` garde son sens et sa documentation dit qu'il ne signifie pas « vérifiée ». Outil `verify-round` : sans `--crash-point`, libellé « chaînage vérifié ; point d'arrêt recalculé, non comparé » et code de sortie 3 ; dans tous les cas, rappel des paramètres utilisés (sel, marge, multiplicateur maximal). `FAIRNESS.md` §5.1 et README du paquet mis à jour. Aucun changement du calcul ni des vecteurs.
+- **Dépendances :** aucune. À rendre avant J4-I5 (page de vérification).
+- **Validation (`npm test -w @shivala/fairness`) :** l'essai de `TEST-REPORT.md` EC-20 (graines de l'exemple, marge 500, sans `--crash-point`) n'affiche plus « manche vérifiée » et sort avec le code 3 ; avec `--crash-point 24.51` et la bonne marge : « manche vérifiée », code 0 ; avec la marge fausse : échec, code 1 ; la comparaison de Seydou sur `valid` passe sans modification.
+
+### J2-Y1 — Solde et statuts d'un joueur resté connecté ; codes de fermeture
+
+- **Propriétaire :** Yao. **Dossiers :** `packages/protocol/src/client/`, `docs/PROTOCOL.md`. **Nouvelle tâche (J1-A2).**
+- **À produire :** une **proposition**, validée par Awa avant d'entrer dans le protocole (même circuit que D-029), pour qu'un joueur resté connecté apprenne, sans se reconnecter : son solde après un crédit abouti ou un remboursement ; le statut `REFUNDED` de ses mises après `round.voided`. Contraintes : aucun appel supplémentaire au portefeuille (le solde est celui que rendent `credit` et `rollback`) ; aucun champ capable de porter le point d'arrêt avant l'arrêt ; perte tolérée (diffusion), rattrapée par `state.sync`. Dans la même proposition : la liste des codes de fermeture WebSocket décidés par la passerelle (jeton refusé, limite de débit, client lent, version de protocole) à côté de 4001.
+- **Dépendances :** J1-CY1. À rendre avant J3-Y2 et J4-I4.
+- **Validation :** proposition écrite dans `PROTOCOL.md`, marquée « proposition » ; schémas, exemples et tests comme pour J1-Y1 ; relecture d'Awa consignée dans `DECISIONS.md`.
+- **Ajout J1-A3 (2026-11-28).** La proposition couvre aussi, sur les sources écrites dans `src/internal/` : (D-055) comment le client reçoit les valeurs en vigueur et les changements annoncés des paramètres du tirage (`drawParameterSchedule`) ; (D-056) comment il consulte le journal des manches invalidées par pages (`voidedRounds`), et l'ajout de `reason` et `voidedInState` à `round.voided` ; (D-054, D-062, EC-27) `state.sync` porte les mises qui occupent un emplacement dans la manche en cours et dans la dernière manche terminée ; un joueur resté connecté qui n'a pas reçu `bet.cashed` ne voit pas sa mise « perdue » à `round.crashed` : il reçoit ou peut demander son résultat personnel sans se reconnecter ; (EC-38) le schéma de `state.sync` refuse les états impossibles (mise `LOST` ou `REFUNDED` dans une manche `RUNNING`, mise d'une autre manche que les deux admises). Tout nouveau message est relu pour le secret du point d'arrêt avant validation. **À rendre avant J3-M1** (qui sert ces routes) en plus de J3-Y2 et J4-I4.
 
 ### J2-S1 — Vérification de J2 : argent et secret du point d'arrêt
 
 - **Propriétaire :** Seydou. **Dossiers :** `tests/`, `docs/TEST-REPORT.md`.
-- **À produire :** tests d'intégration moteur + mises + portefeuille simulé + base, sans passerelle : manche complète ; **rejeu en double de chaque demande d'argent** (placement, annulation, encaissement, crédit, remboursement) ; portefeuille lent, muet, en erreur, à réponse perdue ; contrôle comptable de fin de manche (somme des débits − annulations − crédits = variation des soldes du simulateur) ; recherche du point d'arrêt dans les journaux, Redis et la base avant `CRASHED`.
+- **À produire :** tests d'intégration moteur + mises + portefeuille simulé + base, sans passerelle : manche complète ; **rejeu en double de chaque demande d'argent** (placement, annulation, encaissement, crédit, remboursement) ; portefeuille lent, muet, en erreur, à réponse perdue ; contrôle comptable de fin de manche (somme des débits − annulations − crédits = variation des soldes du simulateur) ; recherche du point d'arrêt dans les journaux, Redis et la base avant `CRASHED`. **Ajout J1-A2 :** portefeuille qui ajoute un champ à ses réponses (aucun effet attendu), qui rend une réponse illisible sur un crédit (alerte, gain non perdu), qui délivre un débit après son annulation dans les deux modes du simulateur (D-051) ; chaque manche jouée se revérifie avec les paramètres de son propre `round.betting`.
 - **Dépendances :** J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-A1.
 - **Validation :** `npm run test:integration` passe ; la matrice de `TEST-REPORT.md` est remplie pour SPEC §6 (quatre règles) et SPEC §8 « Encaissement » et « Plafonds » ; chaque écart a un propriétaire.
+- **Ajout J1-A3 (2026-11-28).** Essais des décisions de clôture, sur le code réel : (D-058) invariants O-1 à O-9 — événements du moteur redistribués dans le désordre et en double à deux instances du service de mises, résultat identique à l'ordre du moteur, aucun gain perdu, aucune mise jouée remboursée ; (D-059) écriture d'un moteur destitué ; (D-057) W-1 à W-6 avec le débit retenu par le simulateur, dans ses trois modes ; (D-054) les cinq cas ; (D-055) préavis au niveau de la base et du service ; (D-060) décisions d'encaissement falsifiées injectées dans le flux ; (D-061) concurrence au bord du plafond ; (EC-34) chaque manche se revérifie avec son `round.betting` ; (EC-26) aucun identifiant ne porte la graine.
 
 ### J2-S2 — RTP à travers le moteur
 
@@ -281,9 +404,10 @@ Koffi et Mariam ne s'attendent jamais l'un l'autre en J2 : chacun développe con
 ### J2-A2 — Relecture et clôture de J2
 
 - **Propriétaire :** Awa. **Dossiers :** `docs/`, `CHANGELOG.md`.
-- **À produire :** relecture de chaque tâche ; contrôle particulier : un seul endroit calcule un gain, aucun `Date.now()` dans une durée, aucune écriture SQL dans le moteur, dépendances entre espaces de travail conformes à `ARCHITECTURE.md` §5.8 ; arbitrage des demandes de changement de contrat ; version `0.2.0` ; note de jalon au décideur (questions à trancher avant J3 : R-6, R-8, R-11).
+- **À produire :** relecture de chaque tâche ; contrôle particulier : un seul endroit calcule un gain, aucun `Date.now()` dans une durée, aucune écriture SQL dans le moteur, dépendances entre espaces de travail conformes à `ARCHITECTURE.md` §5.8 ; arbitrage des demandes de changement de contrat ; version `0.2.0` ; note de jalon au décideur (questions à trancher avant J3 : Q-13, R-8, et les réponses du portefeuille à P-3 et P-4 ; R-6 et R-11 sont tranchées depuis le 2026-11-28). **Ajout J1-A2 :** validation de la proposition J2-Y1 ; contrôle que le service de mises ne publie aucune réponse à `bet.place` ou `bet.cancel` sur la diffusion (D-053) et qu'aucun code propre au portefeuille n'atteint un message client (D-050).
 - **Dépendances :** toutes les tâches de J2.
 - **Validation :** les trois commandes et `npm run test:integration` passent sur `main` ; journal et plan à jour.
+- **Ajout J1-A3 (2026-11-28).** Contrôles ajoutés : le service de mises n'applique un événement du moteur que par `classifyEngineEvent` et la table (aucun test de statut à la place) ; aucune tentative de débit possible après la fermeture (W-1) ; validation de la proposition J2-Y1 étendue ; point sur la réponse de l'équipe portefeuille à P-3 (D-057).
 
 ---
 
@@ -305,13 +429,14 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 
 - **Propriétaire :** Yao. **Dossiers :** `services/gateway/`.
 - **À produire :** serveur WebSocket (`ws`) ; authentification par jeton de session via `POST /session/validate` à chaque connexion ; un compte, une session active ; validation de chaque message entrant contre les schémas de J1-Y1 ; routage de `bet.place` et `bet.cancel` vers le service de mises, de `bet.cashout` vers le moteur **sans traitement asynchrone préalable**, avec horodatage de réception pour la mesure du transit ; `playerId` toujours tiré de la session, jamais du message ; point d'entrée du processus et arrêt propre.
-- **Dépendances :** J1-Y1, J1-A1, J2-M2. **Décision requise :** R-6 (seconde connexion : remplace ou refusée), Q-13 (jeton de session : format, durée, renouvellement).
+- **Dépendances :** J1-Y1, J1-CY1, J1-A1, J2-M2, J2-Y1. **Décision prise (2026-11-28) :** R-6 — la nouvelle connexion remplace l'ancienne, qui est évincée (D-024) ; D-050 — refus de `session/validate` traduits en `UNAUTHENTICATED`, `PLAYER_BLOCKED` ou `SERVICE_UNAVAILABLE`, jamais transmis tels quels ; D-053 — la passerelle construit `bet.accepted`, `bet.rejected`, `bet.cancelled` et `bet.cancel_rejected` à partir de la réponse HTTP du service de mises. **Décision requise :** Q-13 (jeton de session : format, durée, renouvellement).
 - **Validation (`npm test -w @shivala/gateway`, services doublés) :** connexion sans jeton ou avec jeton invalide fermée avec un code documenté ; message mal formé → réponse d'erreur typée, connexion conservée ; message bien formé → routé une fois ; un `betId` d'un autre joueur ne peut être ni annulé ni encaissé ; aucune règle de jeu dans le code de la passerelle (relecture).
+- **Ajout J1-A3 (2026-11-28).** (D-060) chaque appel de la passerelle à l'API interne des mises et au connecteur est authentifié ; choix du mécanisme avec Mariam, consigné à la clôture de J3. (EC-36) « un compte, une session » entre plusieurs passerelles : proposition de Yao pour le signal « ce joueur s'est connecté ailleurs » (contrat interne écrit par Awa sur cette proposition, dans `src/internal/`), y compris le cas d'une session évincée qui se reconnecte avec le même jeton (dépend de Q-13).
 
 ### J3-Y2 — Diffusion, battement, `state.sync`
 
 - **Propriétaire :** Yao. **Dossiers :** `services/gateway/`.
-- **À produire :** abonnement Pub/Sub et diffusion à tous de `round.*` et `feed.*` ; remise au seul joueur concerné de `bet.accepted`, `bet.rejected`, `bet.cashed` ; battement d'heure serveur chaque seconde ; `state.sync` à la connexion et à la reconnexion (manche en cours, mises actives du joueur, solde), construit à partir de l'état public Redis et de l'API du service de mises ; gestion des clients lents (file d'envoi bornée).
+- **À produire :** abonnement Pub/Sub et diffusion à tous de `round.*` et `feed.*` ; remise au seul joueur concerné de `bet.accepted`, `bet.rejected`, `bet.cashed` ; battement d'heure serveur chaque seconde ; `state.sync` à la connexion et à la reconnexion (manche en cours, mises actives du joueur, solde), construit à partir de l'état public Redis (`PublicRoundSnapshot`, dont les paramètres du tirage et `publicConfig`) et de l'API du service de mises ; `history.rounds` construit à partir de la route `recentRounds`, gardée en mémoire le temps d'une manche (D-047) ; gestion des clients lents (file d'envoi bornée). Les réponses à `bet.place` et `bet.cancel` ne viennent pas de la diffusion (D-053).
 - **Dépendances :** J3-Y1, J3-M1, J2-K3.
 - **Validation (`npm run test:integration`) :** un joueur déconnecté en `RUNNING` puis reconnecté reçoit un `state.sync` identique à l'état lu en base et dans Redis (manche, mises, solde) ; deux passerelles : un événement publié une fois est reçu une fois par chaque client, quel que soit son rattachement ; `bet.cashed` d'un joueur n'est jamais reçu par un autre ; un client qui ne lit plus est déconnecté sans retarder les autres.
 
@@ -325,9 +450,10 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 ### J3-M1 — API interne des mises, flux public, mesures
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/bets/`.
-- **À produire :** serveur Fastify interne (placer, annuler, état d'un joueur pour `state.sync`, historique des manches arrêtées) selon J1-A1 ; publication Pub/Sub de `bet.*`, `feed.bet`, `feed.cashout` ; mesures : exposition de la manche en cours, RTP glissant, crédits en attente, délai des appels portefeuille ; point d'entrée du processus, plusieurs instances sans état.
+- **À produire :** serveur Fastify interne (placer, annuler, état d'un joueur pour `state.sync`, historique des manches arrêtées : route `recentRounds`, D-047) selon J1-A1 ; publication Pub/Sub de `bet.cashed`, `feed.bet`, `feed.cashout` (D-053 : les réponses à une mise et à une annulation sont les réponses HTTP) ; mesures : exposition de la manche en cours, RTP glissant, crédits en attente, délai des appels portefeuille ; point d'entrée du processus, plusieurs instances sans état.
 - **Dépendances :** J2-M3, J2-M4, J2-M5. **Décision requise :** R-8 (pseudo masqué : format et source).
 - **Validation (`npm run test:integration`) :** deux instances traitant la même demande rejouée → une seule mise ; l'état d'un joueur renvoyé égale le contenu de la base ; l'historique ne contient que des manches arrêtées ; les mesures sont exposées et varient pendant une manche de test.
+- **Ajout J1-A3 (2026-11-28).** Routes `voidedRounds` (D-056) et `drawParameterSchedule` (D-055), six routes en tout ; `playerState` selon D-054 et D-062 ; appels authentifiés (D-060) ; mesures ajoutées : manches invalidées (nombre, proportion glissante), mises annulées par joueur et par manche, débits sur la liste à surveiller. **Validation ajoutée :** le journal des manches invalidées, lu page par page, rend toutes les manches invalidées de la base et aucune autre ; ni lui ni l'historique ne contiennent la manche en cours (EC-25).
 
 ### J3-M2 — Rapprochement quotidien
 
@@ -335,12 +461,13 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 - **À produire :** commande de rapprochement `wallet_tx` / portefeuille pour une journée : mouvements absents d'un côté, montants différents, crédits non aboutis ; rapport lisible et code de sortie non nul en cas d'écart. Le moyen d'obtenir le relevé du portefeuille réel est une question pour `WALLET-API.md` (non prévu par SPEC §6).
 - **Dépendances :** J2-M4.
 - **Validation :** sur le simulateur, une journée saine → aucun écart ; un mouvement supprimé à la main du simulateur → écart détecté et nommé.
+- **Ajout J1-A3 (2026-11-28).** (D-057) le rapprochement traite d'abord la liste des débits à surveiller, peut être lancé sur elle seule sans attendre la journée, et lève `LATE_DEBIT_REPORTED` pour un débit appliqué sans mise ; (D-062) il liste les crédits refusés. **Validation ajoutée :** simulateur en mode « débit tardif appliqué » → l'écart est détecté, nommé (mise, joueur, montant) et l'alerte levée.
 
 ### J3-M3 — Détection des encaissements systématiques juste avant l'arrêt
 
 - **Propriétaire :** Mariam (attribution proposée, Q-6). **Dossiers :** `services/bets/`.
 - **À produire :** requête ou tâche périodique qui signale les comptes dont les encaissements manuels tombent anormalement près de l'instant d'arrêt ; seuils configurables ; signalement dans `audit_log`, sans action automatique sur le compte.
-- **Dépendances :** J2-M4. **Décision requise :** Q-6 (propriétaire, seuils, suite donnée à un signalement).
+- **Dépendances :** J2-M4. **Décision prise (2026-11-28) :** Q-6 — Mariam en est propriétaire ; signalement seul, aucune action automatique sur le compte (D-028). **Décision requise :** Q-6, partie ouverte (seuils ; suite donnée par Bet360 à un signalement).
 - **Validation :** un joueur simulé qui encaisse toujours dans les 50 ms avant l'arrêt est signalé ; un joueur à cible fixe ne l'est pas.
 
 ### J3-K1 — Moteur actif et secours
@@ -349,6 +476,7 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 - **À produire :** verrou à durée limitée dans Redis ; reprise par le secours en moins de 10 s ; à la reprise : manche interrompue invalidée (événement durable), graine de la manche invalidée révélée quand même, position dans la chaîne reprise sans réutiliser ni sauter de graine, nouvelle manche ouverte ; protection contre deux moteurs actifs.
 - **Dépendances :** J2-K3.
 - **Validation (`npm run test:integration`) :** moteur actif tué en `BETTING`, en `RUNNING`, en `CRASHED` : le secours publie l'invalidation et ouvre une manche en moins de 10 s (mesuré) ; la graine révélée de la manche invalidée se vérifie avec `verifyRound` ; jamais deux manches ouvertes en même temps ; l'indice de chaîne est strictement monotone à travers la bascule.
+- **Ajout J1-A3 (2026-11-28).** (D-059) la prise du verrou incrémente l'époque ; la « protection contre deux moteurs actifs » est l'écriture conditionnelle de J2-K3, sans changement de contrat ; le moteur qui reprend continue la numérotation à `lastSeq + 1` et son premier événement sur la manche interrompue est `engine.round_voided`. **Validation ajoutée :** ancien moteur figé pendant la bascule puis relâché → aucune de ses écritures n'aboutit ; une décision d'encaissement écrite avant la bascule reste acquise, la manche est invalidée ensuite.
 
 ### J3-K2 — Processus du moteur et mesures
 
@@ -363,6 +491,7 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 - **À produire :** `npm run dev` : infrastructure, migrations, configuration de test, portefeuille simulé, moteur, mises, passerelle ; `npm run dev:down` ; jetons de session de test documentés ; script de joueur minimal en ligne de commande pour constater une manche.
 - **Dépendances :** J3-Y2, J3-M1, J3-K2.
 - **Validation :** sur un dépôt fraîchement cloné : `npm install && cp .env.example .env && npm run dev` puis, en moins de 60 s, un client WebSocket de test reçoit `round.betting`, `round.started`, `round.crashed` dans l'ordre.
+- **Ajout J1-A3 (2026-11-28).** (D-060) Redis démarre avec un compte par service et des droits limités à ses canaux ; fichier de droits dans la configuration d'infrastructure, sans mot de passe réel dans le dépôt.
 
 ### J3-S1 — Tests de bout en bout par WebSocket
 
@@ -377,6 +506,7 @@ But : à la fin de J3, `npm run dev` lance toute la pile et un joueur scripté j
 - **À produire :** capture de toutes les trames reçues par un client pendant 1 000 manches et preuve qu'aucune ne permet de connaître le point d'arrêt avant `round.crashed` (contenu, mais aussi cadence et taille des messages) ; encaissement après l'arrêt ; `betId` d'autrui ; jeton expiré ou rejoué ; messages hors protocole, surdimensionnés, en rafale ; `playerId` ou montant falsifié.
 - **Dépendances :** J3-A1, J3-Y3.
 - **Validation :** chaque tentative est refusée et consignée ; tout succès d'une attaque est un écart bloquant dans `TEST-REPORT.md`.
+- **Ajout J1-A3 (2026-11-28).** (D-060) écriture étrangère dans un flux avec le compte d'un autre service, appel non authentifié à l'API interne : refusés. (EC-25) `history.rounds` et le journal des manches invalidées observés pendant 1 000 manches avec `secrecy-monitor.ts` : jamais la manche en cours.
 
 ### J3-A2 — Relecture et clôture de J3
 
@@ -408,36 +538,39 @@ J4-I1 à J4-I5 commencent **dès la clôture de J1**, en parallèle de J2 et J3,
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
 - **À produire :** proposition motivée du moteur de rendu (Canvas 2D, PixiJS ou Phaser) et de l'outil de construction, avec le poids mesuré de chaque option, à faire consigner par Awa dans `DECISIONS.md` ; application minimale ; `npm run dev -w @shivala/game-client` et `npm run build -w @shivala/game-client` ; script de contrôle du poids ; serveur WebSocket scripté pour le développement (séquences : manche normale, arrêt à 1,00x, reconnexion, refus).
-- **Dépendances :** J1-Y1.
+- **Dépendances :** J1-Y1, J1-CY1 (protocole version 2).
 - **Validation :** `npm run build -w @shivala/game-client` produit un lot ; `npm run size -w @shivala/game-client` échoue au-delà de 1 Mo au premier chargement (SPEC §9) ; la page se charge sur une largeur de 360 px et affiche les messages du serveur scripté.
 
 ### J4-I2 — Connexion, reprise et état local
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
-- **À produire :** client WebSocket avec jeton ; reconnexion automatique avec attente croissante ; reprise par `state.sync` ; estimation du décalage d'horloge à partir du battement ; génération des `requestId` et renvoi de la même demande (même `requestId`) après coupure ; état local dérivé **uniquement** des messages du serveur.
+- **À produire :** client WebSocket avec jeton ; reconnexion automatique avec attente croissante ; reprise par `state.sync` ; estimation du décalage d'horloge à partir du battement ; génération des `requestId` et renvoi de la même demande (même `requestId`) après coupure ; état local dérivé **uniquement** des messages du serveur ; **un seul module** convertit entre l'affichage et les centièmes du fil (D-045).
 - **Dépendances :** J4-I1, J1-Y1.
-- **Validation (`npm test -w @shivala/game-client`) :** séquence scriptée avec coupure en `RUNNING` → l'état local après `state.sync` égale celui du script ; une demande sans réponse est renvoyée avec le même `requestId` ; aucun message entrant n'est utilisé sans passer par `parseServerMessage`.
+- **Validation (`npm test -w @shivala/game-client`) :** séquence scriptée avec coupure en `RUNNING` → l'état local après `state.sync` égale celui du script ; une demande sans réponse est renvoyée avec le même `requestId` ; aucun message entrant n'est utilisé sans passer par `parseServerMessage` ; conversion testée dans les deux sens (« 2,5 » → `250` ; `237` → « 2,37x » ; `100000` → « 1 000,00x »), et aucun autre fichier ne divise ni ne multiplie par 100.
+- **Ajout J1-A3 (2026-11-28).** (D-062) les `requestId` sont des UUID version 4 tirés de `crypto.getRandomValues` ; une nouvelle mise après un refus ou une annulation porte un nouvel identifiant (D-054).
 
 ### J4-I3 — Scène de la course dans la jungle
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
-- **À produire :** scène pilotée par les événements (tableau de SPEC §10) : aventurier adulte à l'arrêt et compte à rebours en `BETTING` ; départ et décor en parallaxe à `round.started`, multiplicateur calculé depuis `startedAt` avec la fonction partagée de J1-K3 ; changement de décor et d'animal aux paliers 2x, 10x, 100x ; capture à `round.crashed`, multiplicateur figé, graine affichée ; mode allégé ; son coupé par défaut. **Visuels provisoires entièrement originaux** (formes et couleurs simples), aucun nom, personnage ni visuel repris d'un jeu existant.
+- **À produire :** scène pilotée par les événements (tableau de SPEC §10) : aventurier adulte à l'arrêt et compte à rebours en `BETTING` ; départ et décor en parallaxe à `round.started`, multiplicateur calculé depuis `startedAt` avec la fonction partagée de J1-K3 et le `growthRatePerMs` de la manche (`publicConfig`, D-046), jamais une valeur codée en dur ; changement de décor et d'animal aux paliers 2x, 10x, 100x ; capture à `round.crashed`, multiplicateur figé, graine affichée ; mode allégé ; son coupé par défaut. **Visuels provisoires entièrement originaux** (formes et couleurs simples), aucun nom, personnage ni visuel repris d'un jeu existant.
 - **Dépendances :** J4-I1, J1-K3.
 - **Validation :** sur le serveur scripté, chaque ligne du tableau de SPEC §10 est observable ; l'animal poursuivant et le moment de la capture ne dépendent que de `round.crashed` et des paliers franchis (test : deux manches de points d'arrêt différents produisent des images identiques jusqu'à l'instant du premier arrêt) ; le mode allégé tient 30 images par seconde avec le processeur bridé ×4 dans les outils du navigateur (mesure consignée).
 
 ### J4-I4 — Panneaux de mise et d'encaissement
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
-- **À produire :** deux panneaux HTML par-dessus la scène : montant, cible d'encaissement automatique, miser, annuler, encaisser ; solde ; gain affiché à `bet.cashed` ; message clair pour chaque code de refus ; montants en francs CFA entiers ; boutons désactivés hors de l'état qui les autorise (confort d'affichage seulement : le serveur reste l'arbitre).
+- **À produire :** deux panneaux HTML par-dessus la scène : montant, cible d'encaissement automatique, miser, annuler, encaisser ; solde ; gain affiché à `bet.cashed` ; message clair pour chaque code de refus ; montants en francs CFA entiers ; boutons désactivés hors de l'état qui les autorise (confort d'affichage seulement : le serveur reste l'arbitre) ; bornes de saisie lues dans `publicConfig` de la manche (D-046) ; la cible affichée après la mise est celle de `bet.accepted` (D-045).
 - **Dépendances :** J4-I2.
 - **Validation (`npm test -w @shivala/game-client` et serveur scripté) :** le gain affiché est celui de `bet.cashed`, jamais un calcul local ; un double appui sur « Miser » n'envoie qu'une demande ou deux demandes au même `requestId` ; chaque code d'erreur de `packages/protocol` a un libellé ; saisie d'un montant non entier impossible.
+- **Ajout J1-A3 (2026-11-28).** (D-054) après `bet.rejected` ou `bet.cancelled`, le panneau redevient libre dans la même manche ; pendant qu'une annulation est en attente, il reste occupé. (D-057) le libellé de `WALLET_UNAVAILABLE` ne promet pas plus que l'annulation du prélèvement. (D-062) le solde affiché est celui des messages du serveur, jamais augmenté d'un gain par le client.
 
 ### J4-I5 — Historique et page de vérification de l'équité
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
 - **À produire :** liste des dernières manches (point d'arrêt, graine) ; page publique de vérification : le joueur saisit ou sélectionne une manche, la page recalcule le point d'arrêt et le chaînage **dans le navigateur** avec `@shivala/fairness` et affiche chaque étape ; lien vers `FAIRNESS.md` et vers le code de calcul.
-- **Dépendances :** J4-I2, J1-K1, J1-K2, J3-M1 (source de l'historique ; scriptée en attendant).
+- **Dépendances :** J4-I2, J1-K1, J1-K2, J2-K4, J3-M1 (source de l'historique ; scriptée en attendant). **Décision prise (2026-11-28) :** D-039 — la page recalcule chaque manche avec la marge et le multiplicateur maximal publiés pour **cette** manche (lus dans l'historique), jamais avec des valeurs codées en dur ; D-040 — même arithmétique entière que le serveur (`FAIRNESS.md` §6) ; D-052 — la page compare toujours au point d'arrêt publié et n'écrit « vérifiée » que sur le verdict `VERIFIED` de J2-K4 ; elle affiche les paramètres utilisés.
 - **Validation :** la page redonne le point d'arrêt des vecteurs figés de J1-K1 ; une graine altérée affiche un échec explicite ; la page fonctionne sans connexion au serveur de jeu une fois chargée.
+- **Ajout J1-A3 (2026-11-28).** (D-056) la page publique présente le journal des manches invalidées (manche, motif, état, graine, point d'arrêt qu'elle aurait eu, proportion) et permet de vérifier chacune ; (D-055) elle affiche les paramètres du tirage en vigueur et les changements annoncés avec leurs deux instants. Sources scriptées en attendant J3-M1.
 
 ### J4-I6 — Jouable de bout en bout sur mobile
 
@@ -501,7 +634,7 @@ But : chaque test « à passer avant mise en ligne » de SPEC §9 est exécuté,
 
 - **Propriétaire :** Seydou. **Dossiers :** `tools/simulation/`, `docs/TEST-REPORT.md`.
 - **À produire :** générateur de charge WebSocket à trois fois le pic attendu, avec réseau mobile dégradé (latence, pertes, coupures) ; mesures : traitement d'un encaissement (99e centile), écart d'affichage entre joueurs, retard de la boucle d'événements du moteur, délai des appels portefeuille.
-- **Dépendances :** J3-A1, J4-I6. **Décision requise :** `expectedPeakPlayers` (sans lui, le test tourne sur la valeur de test et **ne vaut pas validation**), R-11 (ce que mesure la cible de 50 ms).
+- **Dépendances :** J3-A1, J4-I6. **Décision requise :** `expectedPeakPlayers` (sans lui, le test tourne sur la valeur de test et **ne vaut pas validation**). **Décision prise (2026-11-28) :** R-11 — la cible de 50 ms se mesure jusqu'à la décision du moteur (D-026).
 - **Validation :** encaissement < 50 ms dans 99 % des cas ; écart d'affichage < 200 ms ; aucune erreur d'argent sous charge (contrôle comptable) ; description exacte de la machine de test, car un résultat obtenu sur un poste de développement n'est pas un résultat de production.
 
 ### J5-S5 — Revue de sécurité
@@ -517,6 +650,7 @@ But : chaque test « à passer avant mise en ligne » de SPEC §9 est exécuté,
 - **À produire :** démarrage et arrêt ; bascule du moteur ; manche invalidée ; crédits en attente et alerte ; rapprochement en écart ; perte de Redis ; procédure de génération de la chaîne de graines et de publication de la première empreinte et du sel (décrite, non exécutée) ; liste des alertes et de leur seuil.
 - **Dépendances :** J3-K1, J3-M2.
 - **Validation :** Seydou exécute chaque procédure du document sur la pile locale en ne suivant que le texte ; toute étape manquante est un écart.
+- **Ajout J1-A3 (2026-11-28).** Procédures à écrire en plus : débit appliqué après son annulation et liste des débits à surveiller (D-057) ; crédit refusé, versement du gain hors du jeu (D-062, Q-20) ; gain en litige après une décision rejetée ou une anomalie d'événement (D-058, D-060) ; conflit de séquence et curseur d'événements perdu (D-058, D-059) ; annonce d'un changement de paramètre du tirage, erreur d'annonce et suspension du jeu (D-055) ; lecture du journal des manches invalidées et seuil d'alerte (D-056).
 
 ### J5-C* — Corrections
 
@@ -536,35 +670,53 @@ Créées par Awa à partir des écarts de `TEST-REPORT.md`, une par écart, attr
 | Jalon | Tâches | Propriétaires | Parallélisable |
 | --- | --- | --- | --- |
 | J0 Fondations | Structure, configuration, conventions, plan, journal | Awa | Fait |
-| J1 Contrats et tirage | J1-A1, J1-Y1, J1-M1, J1-M2, J1-K1, J1-K2, J1-K3, J1-S1, J1-S2, J1-S3, J1-A2 | Awa, Yao, Mariam, Koffi, Seydou | **Oui** en vague 1 (J1-A1, J1-K1, J1-K2, J1-K3, J1-M2, J1-S1, J1-S3). **Non** pour J1-Y1 et J1-M1 (après J1-A1), J1-S2 (après les contrats), J1-A2 (clôture) |
-| J2 Moteur, mises, portefeuille simulé, base | J2-A1, J2-M1, J2-M2, J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-S1, J2-S2, J2-A2 | Awa, Mariam, Koffi, Seydou | **Oui** entre Mariam et Koffi, de bout en bout. **Non** au sein d'une même file (J2-M1/M2 → M3 → M4 ; J2-K1 → K2, K3), ni pour J2-S1, J2-S2 (après le développement), J2-A2 |
+| J1 Contrats et tirage (**clôture en cours** : restent J1-CY1, J1-CM1, J1-CK1 à intégrer, puis J1-CY2, J1-CS1 et la fin de J1-A2) | J1-A1, J1-Y1, J1-M1, J1-M2, J1-K1, J1-K2, J1-K3, J1-S1, J1-S2, J1-S3, J1-A2, J1-A3 ; corrections J1-CY1, J1-CM1, J1-CK1, J1-CY2, J1-CS1 | Awa, Yao, Mariam, Koffi, Seydou | **Oui** en vague 1 (J1-A1, J1-K1, J1-K2, J1-K3, J1-M2, J1-S1, J1-S3). **Non** pour J1-Y1 et J1-M1 (après J1-A1), J1-S2 (après les contrats), J1-A2 (clôture) |
+| J2 Moteur, mises, portefeuille simulé, base | J2-A1, J2-M1, J2-M2, J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-K4, J2-Y1, J2-S1, J2-S2, J2-A2 | Awa, Mariam, Koffi, Yao, Seydou | **Oui** entre Mariam et Koffi, de bout en bout. **Non** au sein d'une même file (J2-M1/M2 → M3 → M4 ; J2-K1 → K2, K3), ni pour J2-S1, J2-S2 (après le développement), J2-A2 |
 | J3 Passerelle et bout en bout | J3-Y1, J3-Y2, J3-Y3, J3-M1, J3-M2, J3-M3, J3-K1, J3-K2, J3-A1, J3-S1, J3-S2, J3-A2 | Yao, Mariam, Koffi, Awa, Seydou | **Oui** entre Yao, Mariam et Koffi. **Non** pour J3-A1 (après J3-Y2, J3-M1, J3-K2), J3-S1 et J3-S2 (après J3-A1), J3-A2 |
 | J4 Client de jeu | J4-I1, J4-I2, J4-I3, J4-I4, J4-I5, J4-I6, J4-S1, J4-A1 | Inès, Seydou, Awa | **Oui** par rapport à J2 et J3 (J4-I1 à J4-I5 démarrent dès la fin de J1). **Non** en interne (une seule développeuse) ; J4-I6 et J4-S1 attendent J3-A1 |
 | J5 Vérification complète | J5-S1, J5-S2, J5-S3, J5-S4, J5-S5, J5-K1, J5-M1, J5-C*, J5-A1 | Seydou, Koffi, Mariam, Awa (corrections : tous) | **Oui** pour J5-S1, J5-K1, J5-M1 et les corrections. **Non** pour J5-S4 (charge seule sur la machine), J5-S5 (état final), J5-A1 |
 
 ## 10. Décisions produit qui bloquent un jalon
 
-`R-x` : `GAME-RULES.md` §6.2. `Q-x` : `JOURNAL.md`, entrée du 2026-11-28. « Bloque » signifie : la tâche citée ne peut pas être close sans la réponse.
+`R-x` : `GAME-RULES.md` §6.2 (tranchées) et §6.3 (ouvertes). `Q-x` : `JOURNAL.md`, entrée du 2026-11-28 et index. « Bloque » signifie : la tâche citée ne peut pas être close sans la réponse.
+
+### 10.1 Tranchées le 2026-11-28 (ne bloquent plus)
+
+| Jalon | Décision | Référence | Débloque |
+| --- | --- | --- | --- |
+| J1 | Q-1 — Le moteur horodate un encaissement | D-013 | J1-A1, puis tout J2 |
+| J1 | Q-2 — Awa écrit les types transverses dans `packages/protocol` | D-016 | J1-A1 |
+| J1 | R-5 — Formule conservée ; 3,96 % de manches à 1,00x | D-023 | J1-K2 (`FAIRNESS.md`) |
+| J1 | R-3 — Multiplicateur arrondi à l'inférieur à deux décimales | D-021 | J1-K3 |
+| J1 | Q-8 — Messages hors SPEC §5 proposés par Yao, validés par Awa | D-029 | J1-Y1 |
+| J1 | Q-14 (EC-11) — Marge et multiplicateur maximal d'une manche publiés dans `round.betting` avant les mises | D-039 | J1-Y1, J1-S2, puis J2-K1, J2-M1, J4-I5 |
+| J2 | R-1 — Mises actives encaissées d'office au multiplicateur maximal | D-019 | J2-K1 |
+| J2 | R-2, R-4 — Égalité gagnante ; manche à 1,00x perdue ; cible minimale 1,01x | D-020, D-022 | J2-K2 |
+| J2 | R-3 — Gain arrondi à l'inférieur au franc | D-021 | J2-M4 |
+| J2 | R-7 — `SETTLED` dès que les crédits sont enregistrés | D-025 | J2-M4 |
+| J2 | Q-4 — Identité et montants immuables ; statut et essais tracés | D-027 | J2-M1 |
+| J2 | Q-9 — Configuration et position dans la chaîne sans SQL dans le moteur | D-030 | J2-M5, J2-K3 |
+| J2 | Q-10, Q-11 — Exposition : le plus petit de trois montants ; encaissement d'office : exactement le plafond | D-031, D-032 | J2-M3, J2-M4 |
+| J3 | R-6 — La nouvelle connexion remplace l'ancienne | D-024 | J3-Y1 |
+| J3 | Q-6 (propriétaire et nature) — Mariam ; signalement seul | D-028 | J3-M3 (démarrage) |
+| J5 | R-11 — La cible de 50 ms se mesure jusqu'à la décision du moteur | D-026 | J5-S4 |
+| — | Q-12 — Back-office hors périmètre de cette version | D-033 | J2-M5 |
+| J2 | Q-17 (EC-24) — Une mise refusée ou annulée libère son emplacement | D-054 | J2-M1, J2-M3 |
+| J2 | Q-14, reste (EC-33) — Préavis de 24 heures, imposé par la machine, pour la marge et le multiplicateur maximal | D-055 | J2-M1, J2-M5, puis J4-I5 |
+| J2 | Q-16 (EC-33) — Journal public des manches invalidées | D-056 | J2-M1, J2-M4, puis J3-M1, J4-I5 |
+| J2 | Q-15 — `WALLET-API.md` transmis à l'équipe du portefeuille le 2026-11-28 | D-057 | J2-M2, J2-M3 (comportement d'attente fixé) |
+
+### 10.2 Encore attendues
 
 | Jalon | Décision attendue | Bloque |
 | --- | --- | --- |
-| J1 | Q-1 — Confirmer que l'heure d'un encaissement est prise par le moteur (D-013) | J1-A1, puis tout J2 |
-| J1 | Q-2 — Autoriser Awa à écrire les types transverses dans `packages/protocol` (D-016) | J1-A1 |
-| J1 | R-5 — Part des manches à 1,00x : garder la formule et annoncer 3,96 %, ou changer la formule | J1-K2 (`FAIRNESS.md`) |
-| J1 | R-3 — Arrondi du multiplicateur d'un encaissement manuel | J1-K3 |
-| J2 | R-1 — Mises actives au multiplicateur maximal : encaissées ou perdues | J2-K1 |
-| J2 | R-2, R-4 — Cible automatique égale au point d'arrêt ; manche à 1,00x ; cible minimale | J2-K2 |
-| J2 | R-3 — Arrondi du gain | J2-M4 |
-| J2 | R-7 — Sens de « gains crédités » à `SETTLED` | J2-M4 |
-| J2 | Q-4 — Lignes d'argent « jamais modifiées » face aux colonnes `status` et `attempts` | J2-M1 |
-| J2 | Q-10, Q-11 — Calcul de l'exposition d'une manche ; montant d'un encaissement d'office | J2-M3, J2-M4 |
-| J3 | R-6 — Seconde connexion du même compte | J3-Y1 |
+| J2 | Réponses de l'équipe du portefeuille Bet360 (contrat transmis le 2026-11-28, D-057) à P-3 (débit annulé puis reçu en retard) et P-4 (jeton) | Rien en J2 (comportement d'attente et portefeuille simulé : D-051, D-057) ; J3-Y1 pour P-4 ; **la mise en ligne pour P-3** |
 | J3 | Q-13 — Jeton de session délivré par Bet360 : format, durée, renouvellement | J3-Y1 |
 | J3 | R-8 — Pseudo masqué : format et source | J3-M1 |
-| J3 | Q-6 — Détection des encaissements suspects : propriétaire, seuils, suite donnée | J3-M3 |
+| J3 | Q-6 (partie ouverte) — Seuils de détection ; suite donnée par Bet360 à un signalement | J3-M3 (clôture) |
 | J4 | Q-7 — Nom du jeu affiché, langue de l'écran, animaux des paliers | J4-I3, J4-I4 (libellés) |
 | J5 | `expectedPeakPlayers` — pic de joueurs simultanés | J5-S4 |
-| J5 | R-11 — Ce que mesure la cible de 50 ms | J5-S4 |
-| Mise en ligne (hors jalons) | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplier`, `maxRoundExposure`, `requestsPerSecondLimit` ; bonus et freebets ; R-9 ; R-10 (sel public) ; documentation du portefeuille réel (Q-3) ; back-office (Q-12) | L'ouverture au public, pas le développement |
+| J5 | Q-5 — Qui assure le déploiement, la relecture humaine du code d'argent, le test d'intrusion, le coffre de secrets | J5-A1 (dossier de décision) |
+| Mise en ligne (hors jalons) | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit` (D-038) ; bonus et freebets ; R-9 ; R-10 (sel public, et preuve datée de l'ordre de publication : EC-12) ; Q-19 (fréquence des changements de paramètres du tirage) ; Q-20 (versement d'un gain dont le crédit est refusé) ; documentation du portefeuille réel (Q-3) ; Q-18 (renvois à ajouter dans `SPEC.md`, que seul le décideur modifie ; numérotée Q-16 dans l'entrée J1-A2) | L'ouverture au public, pas le développement |
 
-Les décisions de J1 et de J2 sont les plus urgentes : sans Q-1 et Q-2, J1-A1 ne se clôt pas et rien de J2 ne commence.
+Plus rien ne bloque J1 ni J2 côté produit. La prochaine décision urgente est Q-13 (J3-Y1), puis R-8 (J3-M1). Le contrat du portefeuille est transmis (D-057) : la réponse à P-3 est le point à suivre, parce que son délai ne dépend pas de l'équipe et qu'elle bloque la mise en ligne. La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon du 2026-11-28 et dans l'entrée « Awa — J1-A3 » (`JOURNAL.md`).

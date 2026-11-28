@@ -1,0 +1,263 @@
+import * as v from 'valibot';
+
+import { drawParameterChangeSchema } from '../shared/draw-parameter-notice.js';
+import { betStatusSchema, roundVoidReasonSchema } from '../shared/enums.js';
+import { betRejectionCodeSchema, cancelRejectionCodeSchema } from '../shared/error-codes.js';
+import { roundDrawParametersSchema } from '../shared/game-config.js';
+import {
+  amountXofSchema,
+  autoCashoutCentsSchema,
+  balanceXofSchema,
+  betIdSchema,
+  chainIndexSchema,
+  multiplierCentsSchema,
+  playerIdSchema,
+  requestIdSchema,
+  roundIdSchema,
+  seedHashSchema,
+  seedSchema,
+  slotSchema,
+  wallClockMsSchema,
+} from '../shared/primitives.js';
+import { holdsSlot } from '../shared/transitions.js';
+
+/**
+ * Internal HTTP API gateway -> bets service (Fastify, internal network only).
+ *
+ * - The gateway authenticates the player and sets `playerId` itself: it never forwards a
+ *   `playerId` chosen by the client.
+ * - An expected refusal is a `200` response with `outcome: 'REJECTED'` and a stable code. Any
+ *   other HTTP status, or a timeout, means "outcome unknown": the gateway answers
+ *   `SERVICE_UNAVAILABLE` and the client replays the same request (same `requestId`).
+ * - Every route is idempotent: replaying a request returns the first answer.
+ * - `recentRounds` and `voidedRounds` are the only routes that carry a crash point and a seed:
+ *   those of rounds whose outcome is already public, never those of a round in `BETTING` or
+ *   `RUNNING`.
+ * - `drawParameterSchedule` (D-055) and `voidedRounds` (D-056) feed what the players may
+ *   consult: the announced changes of the draw parameters and the public log of voided rounds.
+ * - All bodies are JSON; `playerId` travels in the body (its format is not ours, see
+ *   `playerIdSchema`), never in the URL of this API. (The wallet's `GET /balance?playerId=` is
+ *   another contract, imposed by SPEC §6: WALLET-API question P-5.)
+ */
+export const BETS_INTERNAL_API = {
+  placeBet: { method: 'POST', path: '/internal/v1/bets/place' },
+  cancelBet: { method: 'POST', path: '/internal/v1/bets/cancel' },
+  playerState: { method: 'POST', path: '/internal/v1/players/state' },
+  recentRounds: { method: 'POST', path: '/internal/v1/rounds/recent' },
+  voidedRounds: { method: 'POST', path: '/internal/v1/rounds/voided' },
+  drawParameterSchedule: { method: 'POST', path: '/internal/v1/config/draw-parameters' },
+} as const;
+
+/** A bet as shown to its owner. */
+export const betViewSchema = v.strictObject({
+  betId: betIdSchema,
+  roundId: roundIdSchema,
+  slot: slotSchema,
+  amount: amountXofSchema,
+  autoCashoutCents: v.nullable(autoCashoutCentsSchema),
+  status: betStatusSchema,
+  /** Set when `status` is `CASHED`, otherwise `null`. */
+  cashoutMultiplierCents: v.nullable(multiplierCentsSchema),
+  /** Payout in XOF when `status` is `CASHED`, otherwise `null`. */
+  payout: v.nullable(amountXofSchema),
+});
+export type BetView = v.InferOutput<typeof betViewSchema>;
+
+/**
+ * Balance known to the bets service when it answers, or `null` when the wallet could not be
+ * read. Display only (SPEC §6): the game holds no balance.
+ */
+const knownBalanceSchema = v.nullable(balanceXofSchema);
+
+// --- Place a bet (SPEC §5 `bet.place`) ---
+
+export const placeBetRequestSchema = v.strictObject({
+  requestId: requestIdSchema,
+  playerId: playerIdSchema,
+  roundId: roundIdSchema,
+  slot: slotSchema,
+  amount: amountXofSchema,
+  autoCashoutCents: v.nullable(autoCashoutCentsSchema),
+});
+export type PlaceBetRequest = v.InferOutput<typeof placeBetRequestSchema>;
+
+/**
+ * `ACCEPTED` is answered only once the debit succeeded AND the engine registered the bet
+ * (`engine.bet_registered`): the bet is `ACTIVE`.
+ */
+export const placeBetResponseSchema = v.variant('outcome', [
+  v.strictObject({
+    outcome: v.literal('ACCEPTED'),
+    bet: betViewSchema,
+    balance: knownBalanceSchema,
+  }),
+  v.strictObject({
+    outcome: v.literal('REJECTED'),
+    code: betRejectionCodeSchema,
+    /** Identifier of the refused bet when one was recorded, otherwise `null`. */
+    betId: v.nullable(betIdSchema),
+    balance: knownBalanceSchema,
+  }),
+]);
+export type PlaceBetResponse = v.InferOutput<typeof placeBetResponseSchema>;
+
+// --- Cancel a bet (SPEC §5 `bet.cancel`) ---
+
+/**
+ * `bet.cancel` carries no `requestId` in SPEC §5: the bet itself is the idempotency key
+ * (deliberate exception to SPEC §1, D-062). Replay rule: once the player's cancellation
+ * succeeded, every replay answers `ACCEPTED` with the same bet (`CANCELLED`) and issues no
+ * second rollback; a refusal is not sticky, it reflects the state of the bet at each call.
+ */
+export const cancelBetRequestSchema = v.strictObject({
+  playerId: playerIdSchema,
+  betId: betIdSchema,
+});
+export type CancelBetRequest = v.InferOutput<typeof cancelBetRequestSchema>;
+
+export const cancelBetResponseSchema = v.variant('outcome', [
+  v.strictObject({
+    outcome: v.literal('ACCEPTED'),
+    bet: betViewSchema,
+    balance: knownBalanceSchema,
+  }),
+  v.strictObject({
+    outcome: v.literal('REJECTED'),
+    code: cancelRejectionCodeSchema,
+  }),
+]);
+export type CancelBetResponse = v.InferOutput<typeof cancelBetResponseSchema>;
+
+// --- State of a player, for `state.sync` (SPEC §5) ---
+
+export const playerStateRequestSchema = v.strictObject({
+  playerId: playerIdSchema,
+});
+export type PlayerStateRequest = v.InferOutput<typeof playerStateRequestSchema>;
+
+export const playerStateResponseSchema = v.strictObject({
+  playerId: playerIdSchema,
+  /**
+   * The player's bets that hold a slot (D-054: never a `CANCELLED` one) in the round in
+   * progress and in the most recently ended round (D-062), so that a reconnected client
+   * shows a bet it has already cashed out, including when it reconnects just after the end
+   * of the round. At most one bet per round and slot. Empty when there is none.
+   */
+  bets: v.pipe(
+    v.array(betViewSchema),
+    v.check((bets) => bets.every((bet) => holdsSlot(bet.status)), 'a CANCELLED bet holds no slot and is not listed (D-054)'),
+    v.check(
+      (bets) => new Set(bets.map((bet) => `${bet.roundId}:${String(bet.slot)}`)).size === bets.length,
+      'at most one bet per round and slot (D-054)',
+    ),
+  ),
+  balance: knownBalanceSchema,
+});
+export type PlayerStateResponse = v.InferOutput<typeof playerStateResponseSchema>;
+
+// --- Latest finished rounds, for `history.rounds` and the verification page (D-047) ---
+
+/** Most rounds one `recentRounds` call may return; also the size of `history.rounds`. */
+export const RECENT_ROUNDS_MAX = 50;
+
+export const recentRoundsRequestSchema = v.strictObject({
+  limit: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(RECENT_ROUNDS_MAX)),
+});
+export type RecentRoundsRequest = v.InferOutput<typeof recentRoundsRequestSchema>;
+
+/**
+ * A finished round as archived in `rounds`, with everything needed to verify it apart from
+ * the public salt: the published fingerprint, the draw parameters of THIS round (D-039), the
+ * revealed seed and the crash point.
+ */
+export const archivedRoundViewSchema = v.strictObject({
+  roundId: roundIdSchema,
+  seedHash: seedHashSchema,
+  ...roundDrawParametersSchema.entries,
+  /** Crash point in hundredths; for a voided round, the one it would have had. */
+  crashPointCents: multiplierCentsSchema,
+  seed: seedSchema,
+  /** `true` when the round was voided (D-037): bets were refunded, there was no crash. */
+  voided: v.boolean(),
+});
+export type ArchivedRoundView = v.InferOutput<typeof archivedRoundViewSchema>;
+
+/**
+ * Most recent first. Only rounds whose crash or voiding is recorded in the database: the
+ * bets service learns a crash point from `engine.round_crashed` / `engine.round_voided` and
+ * has none to give before (SPEC §3). May be empty.
+ */
+export const recentRoundsResponseSchema = v.strictObject({
+  rounds: v.pipe(v.array(archivedRoundViewSchema), v.maxLength(RECENT_ROUNDS_MAX)),
+});
+export type RecentRoundsResponse = v.InferOutput<typeof recentRoundsResponseSchema>;
+
+// --- Public log of voided rounds (D-056) ---
+
+/** Most voided rounds one `voidedRounds` call may return. The log itself is not bounded. */
+export const VOIDED_ROUNDS_PAGE_MAX = 50;
+
+export const voidedRoundsRequestSchema = v.strictObject({
+  limit: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(VOIDED_ROUNDS_PAGE_MAX)),
+  /** Page cursor: only rounds whose `chainIndex` is lower. `null` for the most recent page. */
+  beforeChainIndex: v.nullable(chainIndexSchema),
+});
+export type VoidedRoundsRequest = v.InferOutput<typeof voidedRoundsRequestSchema>;
+
+/**
+ * One entry of the public log of voided rounds: which round, why, in which state, and the
+ * revealed seed, with what is needed to recompute the crash point the round would have had.
+ * `chainIndex` lets anyone check that no round is missing between two entries of the history.
+ */
+export const voidedRoundViewSchema = v.strictObject({
+  roundId: roundIdSchema,
+  chainIndex: chainIndexSchema,
+  seedHash: seedHashSchema,
+  ...roundDrawParametersSchema.entries,
+  reason: roundVoidReasonSchema,
+  voidedInState: v.picklist(['BETTING', 'RUNNING']),
+  voidedAtMs: wallClockMsSchema,
+  /** Crash point the round would have had, in hundredths, recomputable from the seed. */
+  crashPointCents: multiplierCentsSchema,
+  seed: seedSchema,
+});
+export type VoidedRoundView = v.InferOutput<typeof voidedRoundViewSchema>;
+
+/**
+ * Most recent first. Only rounds whose voiding is recorded (`engine.round_voided` applied).
+ * `totals` covers every round recorded since the seed chain was put in service, so that the
+ * share of voided rounds is public too.
+ */
+export const voidedRoundsResponseSchema = v.strictObject({
+  rounds: v.pipe(v.array(voidedRoundViewSchema), v.maxLength(VOIDED_ROUNDS_PAGE_MAX)),
+  totals: v.pipe(
+    v.strictObject({
+      roundsRecorded: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+      roundsVoided: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    }),
+    v.check((totals) => totals.roundsVoided <= totals.roundsRecorded, 'roundsVoided cannot exceed roundsRecorded'),
+  ),
+});
+export type VoidedRoundsResponse = v.InferOutput<typeof voidedRoundsResponseSchema>;
+
+// --- Announced changes of the draw parameters (D-055) ---
+
+/** Most changes one `drawParameterSchedule` call returns: the pending ones, then the latest applied. */
+export const DRAW_PARAMETER_SCHEDULE_MAX = 50;
+
+export const drawParameterScheduleRequestSchema = v.strictObject({});
+export type DrawParameterScheduleRequest = v.InferOutput<typeof drawParameterScheduleRequestSchema>;
+
+/**
+ * What a player may consult about the draw parameters: the values a round created now would
+ * use, and the announced changes, most recent announcement first. A change whose
+ * `effectiveAtMs` is later than `asOfMs` is pending; it cannot be closer than 24 h to its
+ * announcement (`drawParameterChangeSchema`).
+ */
+export const drawParameterScheduleResponseSchema = v.strictObject({
+  /** Database clock when the answer was built. */
+  asOfMs: wallClockMsSchema,
+  current: roundDrawParametersSchema,
+  changes: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
+});
+export type DrawParameterScheduleResponse = v.InferOutput<typeof drawParameterScheduleResponseSchema>;

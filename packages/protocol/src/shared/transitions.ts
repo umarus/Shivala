@@ -1,0 +1,152 @@
+import type { BetStatus, RoundState, WalletTxType } from './enums.js';
+
+/**
+ * State machines as typed data, without logic. Services read these tables to accept or refuse
+ * a transition; tests and SQL constraints can be generated from them. Anything that is not
+ * listed here is forbidden.
+ */
+
+// ---------------------------------------------------------------------------
+// Rounds (SPEC §3, §8)
+// ---------------------------------------------------------------------------
+
+/**
+ * - `BETTING_WINDOW_ELAPSED`: `bettingDurationMs` elapsed on the engine's monotonic clock.
+ * - `CRASH_INSTANT_REACHED`: the multiplier reached the crash point (which is capped by the
+ *   maximum multiplier, SPEC §4).
+ * - `ROUND_CLOSED`: `crashedDurationMs` elapsed AND the bets service confirmed that every
+ *   outcome of the round is recorded (`bets.round_closed`, GAME-RULES R-7).
+ * - `ROUND_VOIDED`: engine failure; the round ends without a crash (SPEC §8, "Pannes"). The
+ *   round is then archived as `SETTLED` with a void marker, never as `CRASHED`.
+ */
+export type RoundTransitionTrigger =
+  | 'BETTING_WINDOW_ELAPSED'
+  | 'CRASH_INSTANT_REACHED'
+  | 'ROUND_CLOSED'
+  | 'ROUND_VOIDED';
+
+export interface RoundStateTransition {
+  readonly from: RoundState;
+  readonly to: RoundState;
+  readonly trigger: RoundTransitionTrigger;
+  /** `NOMINAL`: the cycle of SPEC §3. `VOID`: exceptional path of SPEC §8 ("Pannes"). */
+  readonly path: 'NOMINAL' | 'VOID';
+}
+
+export const ROUND_STATE_TRANSITIONS = [
+  { from: 'BETTING', to: 'RUNNING', trigger: 'BETTING_WINDOW_ELAPSED', path: 'NOMINAL' },
+  { from: 'RUNNING', to: 'CRASHED', trigger: 'CRASH_INSTANT_REACHED', path: 'NOMINAL' },
+  { from: 'CRASHED', to: 'SETTLED', trigger: 'ROUND_CLOSED', path: 'NOMINAL' },
+  { from: 'BETTING', to: 'SETTLED', trigger: 'ROUND_VOIDED', path: 'VOID' },
+  { from: 'RUNNING', to: 'SETTLED', trigger: 'ROUND_VOIDED', path: 'VOID' },
+] as const satisfies readonly RoundStateTransition[];
+
+/** States in which a round can still be voided. After `CRASHED` the result stands. */
+export const VOIDABLE_ROUND_STATES = ['BETTING', 'RUNNING'] as const satisfies readonly RoundState[];
+
+/** What a player may ask for in each state (SPEC §3). */
+export const PLAYER_ACTIONS_BY_ROUND_STATE = {
+  BETTING: ['bet.place', 'bet.cancel'],
+  RUNNING: ['bet.cashout'],
+  CRASHED: [],
+  SETTLED: [],
+} as const satisfies Record<RoundState, readonly ('bet.place' | 'bet.cancel' | 'bet.cashout')[]>;
+
+/** States before which neither the crash point nor the seed may leave the engine (SPEC §3). */
+export const SECRET_KEEPING_ROUND_STATES = ['BETTING', 'RUNNING'] as const satisfies readonly RoundState[];
+
+// ---------------------------------------------------------------------------
+// Bets (SPEC §7, GAME-RULES §3)
+// ---------------------------------------------------------------------------
+
+/**
+ * - `ENGINE_REGISTERED`: the debit succeeded and the engine registered the bet before the
+ *   start of the run (`engine.bet_registered`).
+ * - `DEBIT_REFUSED`: the wallet refused the debit; no money moved.
+ * - `DEBIT_UNRESOLVED_AT_CLOSE`: no usable wallet answer when betting closed (SPEC §6).
+ * - `ENGINE_REFUSED`: the debit succeeded but the engine received the bet after betting
+ *   closed (`engine.bet_refused`).
+ * - `PLAYER_CANCELLED`: `bet.cancel` during `BETTING`, confirmed by the engine
+ *   (`engine.bet_unregistered`).
+ * - `CASHOUT_DECIDED`: the engine decided a cashout (`engine.cashout_decided`).
+ * - `ROUND_CRASHED`: the bet was still active at the crash (`engine.round_crashed`).
+ * - `ROUND_VOIDED`: the round was voided (`engine.round_voided`).
+ */
+export type BetTransitionTrigger =
+  | 'ENGINE_REGISTERED'
+  | 'DEBIT_REFUSED'
+  | 'DEBIT_UNRESOLVED_AT_CLOSE'
+  | 'ENGINE_REFUSED'
+  | 'PLAYER_CANCELLED'
+  | 'CASHOUT_DECIDED'
+  | 'ROUND_CRASHED'
+  | 'ROUND_VOIDED';
+
+export interface BetStatusTransition {
+  readonly from: BetStatus;
+  readonly to: BetStatus;
+  readonly trigger: BetTransitionTrigger;
+  /**
+   * Wallet movement that must be recorded in `wallet_tx` together with the transition, if any.
+   * The `DEBIT` itself is issued while the bet is `PENDING` and is not tied to a transition.
+   * A `ROLLBACK` is only issued when a debit succeeded or when its outcome is unknown.
+   */
+  readonly walletMovement: WalletTxType | null;
+}
+
+export const BET_STATUS_TRANSITIONS = [
+  { from: 'PENDING', to: 'ACTIVE', trigger: 'ENGINE_REGISTERED', walletMovement: null },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'DEBIT_REFUSED', walletMovement: null },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'DEBIT_UNRESOLVED_AT_CLOSE', walletMovement: 'ROLLBACK' },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'ENGINE_REFUSED', walletMovement: 'ROLLBACK' },
+  { from: 'PENDING', to: 'REFUNDED', trigger: 'ROUND_VOIDED', walletMovement: 'ROLLBACK' },
+  { from: 'ACTIVE', to: 'CANCELLED', trigger: 'PLAYER_CANCELLED', walletMovement: 'ROLLBACK' },
+  { from: 'ACTIVE', to: 'CASHED', trigger: 'CASHOUT_DECIDED', walletMovement: 'CREDIT' },
+  { from: 'ACTIVE', to: 'LOST', trigger: 'ROUND_CRASHED', walletMovement: null },
+  { from: 'ACTIVE', to: 'REFUNDED', trigger: 'ROUND_VOIDED', walletMovement: 'ROLLBACK' },
+] as const satisfies readonly BetStatusTransition[];
+
+/** Statuses a bet never leaves. */
+export const TERMINAL_BET_STATUSES = [
+  'CASHED',
+  'LOST',
+  'CANCELLED',
+  'REFUNDED',
+] as const satisfies readonly BetStatus[];
+
+/** Status a bet is created in. */
+export const INITIAL_BET_STATUS = 'PENDING' satisfies BetStatus;
+
+/** State a round is created in. */
+export const INITIAL_ROUND_STATE = 'BETTING' satisfies RoundState;
+
+// ---------------------------------------------------------------------------
+// Slots (SPEC §5, §7; product decision D-054)
+// ---------------------------------------------------------------------------
+
+/**
+ * Statuses in which a bet holds its slot (`round_id`, `player_id`, `slot`).
+ *
+ * D-054: a bet that was refused or cancelled does not keep its slot. Both cases end in
+ * `CANCELLED`, so `CANCELLED` is the only status that releases the slot; the player may place
+ * a new bet on the same slot of the same round while betting is open. `REFUNDED` keeps the
+ * slot: the round was voided, nobody bets on it any more.
+ *
+ * Consequence for the database (SPEC §7): the uniqueness of (`round_id`, `player_id`, `slot`)
+ * holds among the rows whose status is in this list, not among all rows.
+ */
+export const SLOT_HOLDING_BET_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'CASHED',
+  'LOST',
+  'REFUNDED',
+] as const satisfies readonly BetStatus[];
+
+/** Statuses in which a bet has released its slot (D-054). */
+export const SLOT_RELEASING_BET_STATUSES = ['CANCELLED'] as const satisfies readonly BetStatus[];
+
+/** `true` when a bet in this status holds its slot: another bet on the slot is `SLOT_TAKEN`. */
+export function holdsSlot(status: BetStatus): boolean {
+  return (SLOT_HOLDING_BET_STATUSES as readonly BetStatus[]).includes(status);
+}
