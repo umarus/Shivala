@@ -3,16 +3,44 @@ import { describe, expect, it } from 'vitest';
 import { broadcastEnvelopeSchema } from '../internal/broadcast.js';
 import { validate } from '../shared/validation.js';
 import { SERVER_MESSAGE_CATALOG } from './catalog.js';
-import { SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
+import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
 import { parseServerMessage } from './parse.js';
 import {
+  historyRoundsMessageSchema,
+  openRoundIdOf,
   serverMessageSchema,
   stateSyncMessageSchema,
   syncRoundBettingSchema,
   syncRoundCrashedSchema,
   syncRoundRunningSchema,
 } from './server-messages.js';
-import { collectFieldNames } from './test-helpers.js';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Collects every field name a valibot schema allows, at any depth. */
+function collectFieldNames(
+  schema: unknown,
+  names: Set<string> = new Set(),
+  seen: Set<unknown> = new Set(),
+): Set<string> {
+  if (typeof schema !== 'object' || schema === null || seen.has(schema)) return names;
+  seen.add(schema);
+  const { entries, options, wrapped, item, items, pipe, rest } = schema as Record<string, unknown>;
+  if (isRecord(entries)) {
+    for (const [name, child] of Object.entries(entries)) {
+      names.add(name);
+      collectFieldNames(child, names, seen);
+    }
+  }
+  for (const group of [options, items, pipe]) {
+    if (Array.isArray(group)) {
+      for (const child of group) collectFieldNames(child, names, seen);
+    }
+  }
+  for (const child of [wrapped, item, rest]) collectFieldNames(child, names, seen);
+  return names;
+}
 
 /**
  * SPEC §9: "the client never receives the crash point before the stop". SPEC §5: `round.crashed`
@@ -47,20 +75,45 @@ const FORBIDDEN_EXTRA_FIELDS = {
  * reviewed and listed here.
  */
 const REVIEWED_FIELDS: Record<string, readonly string[]> = {
-  'round.betting': ['closesAt', 'houseEdgeBps', 'maxMultiplierCents', 'roundId', 'seedHash', 'type'],
+  'round.betting': [
+    'closesAt',
+    'growthRatePerMs',
+    'houseEdgeBps',
+    'maxBet',
+    'maxMultiplierCents',
+    'maxPayoutPerBet',
+    'minBet',
+    'publicConfig',
+    'roundId',
+    'seedHash',
+    'type',
+  ],
   'round.started': ['roundId', 'startedAt', 'type'],
   'feed.bet': ['amount', 'player', 'roundId', 'type'],
   'feed.cashout': ['amount', 'multiplier', 'payout', 'player', 'roundId', 'type'],
   'bet.accepted': ['amount', 'autoCashout', 'balance', 'betId', 'requestId', 'roundId', 'slot', 'type'],
   'bet.rejected': ['balance', 'betId', 'code', 'requestId', 'roundId', 'slot', 'type'],
   'bet.cashed': ['balance', 'betId', 'kind', 'multiplier', 'payout', 'requestId', 'roundId', 'type'],
-  'bet.cancelled': ['balance', 'betId', 'roundId', 'type'],
-  'bet.cancel_rejected': ['betId', 'code', 'type'],
+  'bet.cancelled': ['balance', 'betId', 'requestId', 'roundId', 'type'],
+  'bet.cancel_rejected': ['betId', 'code', 'requestId', 'type'],
   'bet.cashout_rejected': ['betId', 'code', 'requestId', 'type'],
   'sync.heartbeat': ['roundId', 'serverTime', 'state', 'type'],
   error: ['code', 'requestId', 'type'],
   'session.replaced': ['code', 'type'],
 };
+
+/** Reviewed fields of a round in progress, common to the `BETTING` and `RUNNING` forms of `state.sync`. */
+const LIVE_ROUND_FIELDS: readonly string[] = [
+  'growthRatePerMs',
+  'houseEdgeBps',
+  'maxBet',
+  'maxMultiplierCents',
+  'maxPayoutPerBet',
+  'minBet',
+  'publicConfig',
+  'roundId',
+  'seedHash',
+];
 
 const SERVER_EXAMPLES: Record<string, Record<string, unknown>> = SERVER_MESSAGE_EXAMPLES;
 const before = SERVER_MESSAGE_CATALOG.filter((descriptor) => !descriptor.mayCarryOutcome);
@@ -132,8 +185,8 @@ describe('no server -> client message sent before round.crashed can carry the cr
 
 describe('state.sync keeps the secret while the round is in BETTING or RUNNING (SPEC §9)', () => {
   it.each([
-    ['BETTING', syncRoundBettingSchema, ['closesAt', 'houseEdgeBps', 'maxMultiplierCents', 'roundId', 'seedHash', 'state']],
-    ['RUNNING', syncRoundRunningSchema, ['houseEdgeBps', 'maxMultiplierCents', 'roundId', 'seedHash', 'startedAt', 'state']],
+    ['BETTING', syncRoundBettingSchema, [...LIVE_ROUND_FIELDS, 'closesAt', 'state'].sort()],
+    ['RUNNING', syncRoundRunningSchema, [...LIVE_ROUND_FIELDS, 'startedAt', 'state'].sort()],
   ] as const)('the %s round has exactly its reviewed fields, none for the crash point or the seed', (_state, schema, fields) => {
     expect([...collectFieldNames(schema)].sort()).toEqual(fields);
     expect([...collectFieldNames(schema)].filter(mayRevealOutcome)).toEqual([]);
@@ -147,15 +200,98 @@ describe('state.sync keeps the secret while the round is in BETTING or RUNNING (
     }
   });
 
-  it('outside the round, state.sync has no field for the crash point or the seed (bets, balance)', () => {
+  it('outside the round, state.sync has no field for the crash point or the seed (bets, previousRoundBets, balance)', () => {
     const names = collectFieldNames({ ...stateSyncMessageSchema, entries: { ...stateSyncMessageSchema.entries, round: undefined } });
+    expect(names).toContain('previousRoundBets');
     expect([...names].filter(mayRevealOutcome)).toEqual([]);
+  });
+
+  it.each(['BETTING', 'RUNNING'] as const)('publicConfig of a %s round refuses a crash point, a seed or an internal key', (state) => {
+    const example = STATE_SYNC_EXAMPLES[state];
+    const planted = { ...FORBIDDEN_EXTRA_FIELDS, maxRoundExposure: 50_000_000 };
+    for (const [field, value] of Object.entries(planted)) {
+      const publicConfig = { ...example.round.publicConfig, [field]: value };
+      expect(parseServerMessage({ ...example, round: { ...example.round, publicConfig } }).ok, field).toBe(false);
+    }
+  });
+
+  it.each(['bets', 'previousRoundBets'] as const)('a bet of %s refuses a crash point or a seed', (list) => {
+    const example = STATE_SYNC_EXAMPLES.RUNNING;
+    const bet = example.bets[0];
+    expect(parseServerMessage({ ...example, [list]: [bet] }).ok).toBe(true);
+    for (const [field, value] of Object.entries(FORBIDDEN_EXTRA_FIELDS)) {
+      expect(parseServerMessage({ ...example, [list]: [{ ...bet, [field]: value }] }).ok, field).toBe(false);
+    }
   });
 
   it('the CRASHED form requires both values: the secret is all or nothing', () => {
     const crashed = STATE_SYNC_EXAMPLES.CRASHED;
     expect(parseServerMessage(crashed).ok).toBe(true);
     expect(parseServerMessage({ ...crashed, round: { ...crashed.round, state: 'RUNNING' } }).ok).toBe(false);
+  });
+});
+
+describe('history.rounds cannot list the round in progress (EC-25)', () => {
+  const history = SERVER_MESSAGE_EXAMPLES['history.rounds'];
+  const finished = history.rounds[0];
+  const running = STATE_SYNC_EXAMPLES.RUNNING;
+  const accepts = (message: unknown): boolean =>
+    validate(historyRoundsMessageSchema, message).ok && validate(serverMessageSchema, message).ok && parseServerMessage(message).ok;
+
+  it('the example names the round in progress and does not list it', () => {
+    expect(history.openRoundId).toBe(running.round.roundId);
+    expect(history.rounds.map((round) => round.roundId)).not.toContain(history.openRoundId);
+    expect(accepts(history)).toBe(true);
+  });
+
+  it('must say which round is in progress: openRoundId is required, null only when there is none', () => {
+    expect(accepts({ type: 'history.rounds', rounds: history.rounds })).toBe(false);
+    expect(accepts({ ...history, openRoundId: undefined })).toBe(false);
+    expect(accepts({ ...history, openRoundId: null })).toBe(true);
+  });
+
+  it('refuses a list that contains the round in progress, wherever it is in the list', () => {
+    const leaked = { ...finished, roundId: history.openRoundId };
+    expect(accepts({ ...history, rounds: [leaked] })).toBe(false);
+    expect(accepts({ ...history, rounds: [finished, leaked] })).toBe(false);
+    expect(accepts({ ...history, rounds: [leaked, finished] })).toBe(false);
+    expect(parseServerMessage(JSON.stringify({ ...history, rounds: [leaked] })).ok).toBe(false);
+  });
+
+  it('refuses the same list through the broadcast envelope', () => {
+    const leaked = { ...finished, roundId: history.openRoundId };
+    const envelopeSchema = broadcastEnvelopeSchema(serverMessageSchema);
+    const audience = { kind: 'PLAYER', playerId: 'player-1001' };
+    expect(validate(envelopeSchema, { audience, message: history }).ok).toBe(true);
+    expect(validate(envelopeSchema, { audience, message: { ...history, rounds: [leaked] } }).ok).toBe(false);
+  });
+
+  it('refuses a round listed twice', () => {
+    expect(accepts({ ...history, rounds: [finished, finished] })).toBe(false);
+    expect(accepts({ ...history, rounds: [finished, { ...finished, roundId: 'r-000040' }] })).toBe(true);
+  });
+
+  it.each([
+    ['BETTING', STATE_SYNC_EXAMPLES.BETTING.round.roundId],
+    ['RUNNING', STATE_SYNC_EXAMPLES.RUNNING.round.roundId],
+    ['CRASHED', null],
+    ['SETTLED', null],
+    ['NO_ROUND', null],
+  ] as const)('openRoundIdOf a %s state.sync is %j: only a round whose outcome is secret', (name, expected) => {
+    expect(openRoundIdOf(STATE_SYNC_EXAMPLES[name])).toBe(expected);
+  });
+
+  it('the pair state.sync + history.rounds of the examples is consistent', () => {
+    expect(history.openRoundId).toBe(openRoundIdOf(running));
+  });
+});
+
+describe('client -> server messages carry no outcome either', () => {
+  it('no client message has a field for the crash point or the seed', () => {
+    expect(Object.keys(CLIENT_MESSAGE_EXAMPLES).length).toBeGreaterThan(0);
+    for (const example of Object.values(CLIENT_MESSAGE_EXAMPLES)) {
+      expect(Object.keys(example).filter(mayRevealOutcome), example.type).toEqual([]);
+    }
   });
 });
 

@@ -1,12 +1,11 @@
 import * as v from 'valibot';
 
 import { betStatusSchema } from '../shared/enums.js';
-import { GAME_CONFIG_VALUE_SCHEMAS } from '../shared/game-config.js';
+import { publicGameConfigSchema, roundDrawParametersSchema } from '../shared/game-config.js';
 import {
   amountXofSchema,
   autoCashoutCentsSchema,
   betIdSchema,
-  houseEdgeBpsSchema,
   multiplierCentsSchema,
   roundIdSchema,
   seedHashSchema,
@@ -27,29 +26,36 @@ import {
 /**
  * Version of the client <-> server protocol. Bumped by one for ANY change of a message
  * (objects are strict: an added field is already a breaking change). See PROTOCOL.md §3.
+ *
+ * Version 2 (J1-CY1): `publicConfig` in `round.betting` and in `state.sync` (D-046);
+ * `requestId` in `bet.cancel` and its two answers; `previousRoundBets` in `state.sync`;
+ * `openRoundId` in `history.rounds`; a `CASHED` bet always carries its multiplier and payout.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
-
 /**
- * The two draw parameters of a round, published BEFORE betting opens (product decision D-039,
- * addition to SPEC §5): with the seed and the public salt, they are everything a player needs
- * to recompute the crash point. Same units as `@shivala/fairness`.
+ * What identifies a round and lets a player verify it, public as soon as betting opens: its
+ * identifier, the fingerprint of its seed and its two draw parameters (`houseEdgeBps`,
+ * `maxMultiplierCents`, product decision D-039). The draw parameters are the single definition
+ * of `src/shared/` (`roundDrawParametersSchema`), in the units of `@shivala/fairness`.
  */
-export const roundDrawParametersEntries = {
-  /** House edge of the round, in basis points (300 = 3 %). */
-  houseEdgeBps: houseEdgeBpsSchema,
-  /** Maximum multiplier of the round, in hundredths (100000 = 1000.00x). */
-  maxMultiplierCents: GAME_CONFIG_VALUE_SCHEMAS.maxMultiplierCents,
-} as const;
-
-/** What is public about a round as soon as betting opens. */
 export const publicRoundEntries = {
   roundId: roundIdSchema,
   seedHash: seedHashSchema,
-  ...roundDrawParametersEntries,
+  ...roundDrawParametersSchema.entries,
+} as const;
+
+/**
+ * Entries of a round that is announced or in progress (`round.betting`, `round` of
+ * `state.sync`): the public round plus the public part of its configuration (`publicConfig`,
+ * D-046: growth rate of the curve, stake limits, maximum payout per bet). `publicConfig` is the
+ * schema of `src/shared/`, strict: an internal key such as `maxRoundExposure` is refused.
+ */
+export const liveRoundEntries = {
+  ...publicRoundEntries,
+  publicConfig: publicGameConfigSchema,
 } as const;
 
 /**
@@ -59,18 +65,29 @@ export const publicRoundEntries = {
 export const maskedNameSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(32));
 export type MaskedName = v.InferOutput<typeof maskedNameSchema>;
 
-/** A bet as its owner sees it in `state.sync`. Client-side form of the internal `BetView`. */
-export const playerBetSchema = v.strictObject({
-  betId: betIdSchema,
-  roundId: roundIdSchema,
-  slot: slotSchema,
-  amount: amountXofSchema,
-  /** Auto-cashout target in hundredths (at least 101), or `null` when there is none. */
-  autoCashout: v.nullable(autoCashoutCentsSchema),
-  status: betStatusSchema,
-  /** Cashout multiplier in hundredths when `status` is `CASHED`, otherwise `null`. */
-  multiplier: v.nullable(multiplierCentsSchema),
-  /** Payout in XOF when `status` is `CASHED`, otherwise `null`. */
-  payout: v.nullable(amountXofSchema),
-});
+/**
+ * A bet as its owner sees it in `state.sync`. Client-side form of the internal `BetView`.
+ *
+ * `multiplier` and `payout` are set if and only if `status` is `CASHED`: a confirmed cashout
+ * can never be shown without its payout, and no other status can carry one (EC-27, EC-38).
+ */
+export const playerBetSchema = v.pipe(
+  v.strictObject({
+    betId: betIdSchema,
+    roundId: roundIdSchema,
+    slot: slotSchema,
+    amount: amountXofSchema,
+    /** Auto-cashout target in hundredths (at least 101), or `null` when there is none. */
+    autoCashout: v.nullable(autoCashoutCentsSchema),
+    status: betStatusSchema,
+    /** Cashout multiplier in hundredths when `status` is `CASHED`, otherwise `null`. */
+    multiplier: v.nullable(multiplierCentsSchema),
+    /** Payout in XOF when `status` is `CASHED`, otherwise `null`. */
+    payout: v.nullable(amountXofSchema),
+  }),
+  v.check(
+    (bet) => (bet.status === 'CASHED') === (bet.multiplier !== null) && (bet.status === 'CASHED') === (bet.payout !== null),
+    'multiplier and payout are set if and only if status is CASHED',
+  ),
+);
 export type PlayerBet = v.InferOutput<typeof playerBetSchema>;

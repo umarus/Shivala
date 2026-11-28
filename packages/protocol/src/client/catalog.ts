@@ -28,7 +28,7 @@ export interface ClientMessageDescriptor {
   readonly schema: v.GenericSchema;
   /** `true` when the message is listed in SPEC §5; `false` for an addition (PROTOCOL.md §6). */
   readonly inSpec: boolean;
-  /** `true` when the request moves money: it must carry an idempotency key. */
+  /** `true` when the request moves money: it must carry a `requestId` (SPEC §1). */
   readonly movesMoney: boolean;
 }
 
@@ -51,6 +51,8 @@ export interface ServerMessageDescriptor {
    * crash point or a seed. `true`: the message is sent at or after the end of a round, or about
    * finished rounds only. `state.sync` is `true` because of its `CRASHED` and `SETTLED` round
    * variants; its `BETTING` and `RUNNING` variants are checked apart (`secrecy.test.ts`).
+   * `history.rounds` is `true` and is sent while a round may be in progress: its schema refuses
+   * a list that contains the round it names as in progress (`openRoundId`, EC-25).
    */
   readonly mayCarryOutcome: boolean;
 }

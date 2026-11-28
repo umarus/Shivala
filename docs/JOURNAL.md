@@ -905,3 +905,61 @@ Par ailleurs `event-order.test.ts` de Seydou modélise la règle que D-058 suppr
 **Questions pour le décideur produit.**
 
 - **Q-15 (suite)** — la draft.1 a été transmise aujourd'hui ; la draft.2 la remplace et son historique dit ce qui change. À renvoyer en demandant **d'abord** la réponse à P-3 (§10.1), puis P-13, P-14, P-4.
+## 2026-11-28 — Yao — tâche J1-CY1 (protocole version 2, `PROTOCOL.md` aligné, écarts de J1-S2)
+
+**Fait.**
+
+- **Protocole version 2** (`PROTOCOL_VERSION = 2`, `packages/protocol/src/client/`). Aucun champ retiré ni renommé ; champs ajoutés :
+  - `round.betting` : `publicConfig` (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet`) — D-046, EC-35 ;
+  - `state.sync` : `publicConfig` dans les quatre formes de `round` (D-046) ; `previousRoundBets` (EC-27) ; dans une mise (`bets`, `previousRoundBets`), `multiplier` et `payout` sont renseignés si et seulement si `status` vaut `CASHED` (EC-27, EC-38 en partie) ;
+  - `bet.cancel` : `requestId` (EC-28) ; `bet.cancelled`, `bet.cancel_rejected` : `requestId` ;
+  - `history.rounds` : `openRoundId` ; le schéma refuse une liste qui contient cette manche, ou deux fois la même manche (EC-25).
+- Une seule définition : `publicConfig` est `publicGameConfigSchema` de `src/shared/` ; les paramètres du tirage sont `roundDrawParametersSchema.entries` (`roundDrawParametersEntries` de `src/client/` est supprimé) ; `HISTORY_MAX_ROUNDS` reprend `RECENT_ROUNDS_MAX`. Nouveaux exports : `liveRoundEntries`, `openRoundIdOf`, exemple `STATE_SYNC_EXAMPLES.AFTER_CASHOUT`.
+- `test-helpers.ts` supprimé : chaque aide n'était utilisée que par un fichier de test et y est maintenant ; plus rien de ce nom dans `dist/` (sans toucher `tsconfig.build.json`, hors de mon périmètre aujourd'hui).
+- Exemple de `bet.cashed` : `balance` passe de 25 370 à 24 000 (dernier solde lu au portefeuille, sans le gain non encore crédité) — EC-42, côté document.
+- `docs/PROTOCOL.md` : version 2 et tableau des changements (§3.1) ; §2.2 cite D-045 ; §2.3 réécrit (idempotence des trois demandes, rejeu de `bet.cancel`) ; §2.4 réécrit (quatre messages portent un résultat, règle de `history.rounds` : la contradiction relevée par EC-25 est supprimée) ; §2.6 nouveau (**une mise refusée ou annulée libère son emplacement** : décision produit du jour, Q-17, EC-24) ; §5.3 (ce que le client ne doit pas afficher « perdu » sans confirmation) ; §5.12 et §6.8 (sources : `PublicRoundSnapshot`, `playerState`, `recentRounds`, D-047) ; §6 (ajouts validés, D-044) ; §6.4 corrigé (réserve 1 de D-044, renvoi à J2-Y1) ; §7.1 nouveau (qui construit chaque message, D-053, `ARCHITECTURE.md` §8.8) ; §8 mis à jour.
+
+**Écarts de J1-S2.**
+
+| Écart | État |
+| --- | --- |
+| EC-25 | **Traité** dans le schéma et le document. Limite : un message isolé ne connaît pas l'état du serveur ; le schéma oblige l'émetteur à nommer la manche en cours et refuse la liste qui la contient. Un serveur qui mentirait sur `openRoundId` reste à observer (J3-S2) ; le client compare `openRoundId` à son `state.sync` |
+| EC-28 | **Traité** côté client (`requestId`). La clé d'idempotence de l'annulation reste la mise ; le rejeu redonne `bet.cancelled`. Reste à Awa : confirmer dans le contrat interne (ci-dessous) |
+| EC-27 | **Traité côté protocole** pour la reconnexion (`previousRoundBets`) et par une règle client (§5.3) pour le `bet.cashed` perdu. **Non traité** : la source (`playerState`, demande à Awa) et le joueur resté connecté sans reconnexion (J2-Y1) |
+| EC-35 | **Traité** (`publicConfig`) |
+| EC-41 (1) | **Traité** (§6) |
+| EC-42 | Document corrigé ; l'affichage du solde après crédit reste à J2-Y1 |
+| EC-38 | En partie (`CASHED` ⇔ gain). La cohérence statut de mise / état de manche n'est pas mise dans le schéma : les deux lectures de la passerelle ne sont pas simultanées, un schéma strict refuserait des messages honnêtes. À traiter en J3-Y1 |
+| EC-29 | **Non traité** : `REQUEST_ID_CONFLICT` absent de `CashoutRejectionCode` (`src/shared/`) ; le document ne l'annonce plus pour `bet.cashout` |
+| EC-23, EC-30, EC-36 | Non traités : J3-Y1 |
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28).
+
+- `npm run lint` : réussite. `npm run build` : réussite ; aucun fichier `test-helpers` dans `packages/protocol/dist/`.
+- `npm test -w @shivala/protocol` : réussite. `round.betting` sans `publicConfig`, ou avec `maxRoundExposure` dans `publicConfig`, est refusé ; tous les blocs JSON de `PROTOCOL.md` valident.
+- `npm test` (tout le dépôt) : **25 tests en échec, tous dans `tests/src/contracts/`** (3 l'étaient avant mes changements) ; aucun échec ailleurs.
+- `npm run typecheck` : **échec dans un seul fichier, `tests/src/contracts/secrecy-monitor.test.ts`** (12 erreurs : ses messages n'ont pas `publicConfig`, `previousRoundBets`, `openRoundId`). Les neuf autres espaces de travail passent.
+
+**Tests de `tests/src/contracts/` que mes changements font échouer** (22 ; je n'y ai pas touché).
+
+- `secrecy.test.ts` (4) : « carry exactly the reviewed fields » (+22 champs : `publicConfig/*` de `round.betting` et de `state.sync` `BETTING`/`RUNNING`, `previousRoundBets/[]/*`, `requestId` de `bet.cancelled` et `bet.cancel_rejected`) ; « no numeric field other than the reviewed ones » (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet`) ; les deux comptages de champs plantés (1885 → 2030 ; 1015 → 1305).
+- `secrecy-monitor.test.ts` (12, toutes les séquences) : `state.sync` sans `publicConfig` ni `previousRoundBets`, `round.betting` sans `publicConfig`, `history.rounds` sans `openRoundId`.
+- `draw-parameters.test.ts` (2) : « history.rounds, every entry » et « NOT guaranteed by the contract… » : `history.rounds` construit sans `openRoundId`, et avec deux entrées de même `roundId`.
+- `idempotency.test.ts` (2) : « bet.cancel has no requestId » (champ ajouté) ; `it.fails` EC-28 devenu rouge (écart corrigé).
+- `documents.test.ts` (2) : `it.fails` EC-25 et EC-41 devenus rouges (écarts corrigés).
+
+**Non vérifié.**
+
+- Rien n'a circulé sur un vrai WebSocket ; `previousRoundBets` n'a pas de source tant que `playerState` n'est pas étendu ; la règle du §5.3 n'a été exécutée par aucun client.
+- `publicConfig.growthRatePerMs` est un nombre à virgule : son aller-retour JSON n'est testé que sur la valeur d'essai `0.00006`.
+
+**En suspens.** `CHANGELOG.md` (entrée « protocole version 2 ») et `packages/protocol/README.md` (encore « version 1 », cite `test-helpers`) : hors de mon périmètre aujourd'hui.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) `playerStateResponseSchema` : rendre aussi les mises du joueur dans la dernière manche terminée (source de `previousRoundBets`), ou refuser le champ. (2) Rejeu de `bet.cancel` : confirmer « première réponse » (`ACCEPTED`) pour une mise déjà annulée ; le commentaire de `BET_NOT_ACTIVE` dit l'inverse. (3) EC-29 : `REQUEST_ID_CONFLICT` pour `bet.cashout`, et portée d'un `requestId`. (4) Relecture de la version 2, entrée de `CHANGELOG.md`, README du paquet. (5) `ARCHITECTURE.md` §8.8 : `bet.cancelled` et `bet.cancel_rejected` portent maintenant le `requestId` reçu par la passerelle.
+- **À Seydou** — réexaminer les 22 tests ci-dessus et le fichier qui ne compile plus ; `secrecy-monitor.ts` peut s'appuyer sur `openRoundId` et `openRoundIdOf`.
+- **À Mariam** — une mise refusée ou annulée libère son emplacement : la contrainte d'unicité de J2-M1 ne porte que sur les mises en attente ou actives.
+- **À Inès** — `PROTOCOL.md` §5.3 (mise « à confirmer ») et §6.8 (contrôle de `openRoundId`).
+
+**Questions pour le décideur produit.** Aucune nouvelle.
