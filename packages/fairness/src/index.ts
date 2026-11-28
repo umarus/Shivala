@@ -34,5 +34,8 @@ export {
 export type { RoundVerification, RoundVerificationInput } from './verify-round.js';
 export { verifyChainLink, verifyRound } from './verify-round.js';
 
+export type { ChainSeed, SeedChainOptions, SeedChainPublicInfo } from './hash-chain.js';
+export { buildSeedChain, generateOriginSeed, SeedChain } from './hash-chain.js';
+
 export type { ChainRoundVector, ChainVector, CrashPointVector, DrawVector } from './vectors.js';
 export { parseChainVector, parseCrashPointVectors, parseDrawVectors } from './vectors.js';

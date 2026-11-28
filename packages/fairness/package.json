@@ -16,10 +16,14 @@
     },
     "./vectors/*.json": "./vectors/*.json"
   },
+  "bin": {
+    "shivala-verify-round": "./dist/cli/verify-round-main.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. packages/fairness/src/",
+    "verify-round": "tsc -p tsconfig.build.json && node dist/cli/verify-round-main.js",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   }
 }
