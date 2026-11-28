@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du jalon 1 (entrée « Awa — J1-A3 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans l'entrée J1-A3.**
+Tenu par Awa. État au 2026-11-28 au soir, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
 
 **Numérotation.** Deux entrées écrites en parallèle ont employé le numéro Q-16 : Awa (J1-A2) pour les renvois à ajouter dans `SPEC.md`, Seydou (J1-S2) pour les manches invalidées. Le décideur a répondu sous la numérotation de Seydou. Dans cet index, **Q-16 = manches invalidées** (close), **Q-17 = emplacement après un refus** (close), et la question des renvois dans `SPEC.md` devient **Q-18**. Les entrées d'origine ne sont pas réécrites.
 
@@ -47,6 +47,8 @@ Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du 
 | Q-15 | **Décision du 2026-11-28 au soir.** `WALLET-API.md` est transmis ce jour à l'équipe du portefeuille Bet360. Ses réponses, P-3 en tête, sont attendues d'elle (ligne « Portefeuille » ci-dessous) | D-057 |
 | Q-16 (Seydou) | **Décision du 2026-11-28 au soir.** Les manches invalidées sont inscrites dans un journal public consultable par les joueurs (manche, motif, graine révélée) | D-056 |
 | Q-17 | **Décision du 2026-11-28 au soir.** Une mise refusée ou annulée ne garde pas son emplacement ; le joueur peut remiser aussitôt dans le même emplacement de la même manche, tant que les mises sont ouvertes | D-054 |
+| Q-20 | **Décision du 2026-11-28 au soir.** Un gain dont le crédit est refusé par le portefeuille est versé par le service client de Bet360 sous 24 heures ; le système produit pour lui une alerte immédiate et un état consultable de ces gains en attente | D-066 |
+| Q-21 (Seydou, EC-45) | **Décision du 2026-11-28 au soir.** Le préavis de 24 heures s'étend à `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` : à tout réglage qui permettrait d'obtenir le même effet qu'un changement de marge ou de multiplicateur maximal | D-063 |
 
 **Ouvertes.**
 
@@ -61,10 +63,12 @@ Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du 
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
 | Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
 | Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement (= P-4 de `WALLET-API.md`) | J3-Y1 | Entrée du jalon 0 |
-| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). À confirmer par le décideur : la version transmise (`1.0.0-draft.1` ou `draft.2`) | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
+| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). **Version : la `1.0.0-draft.2` a été remise au décideur pour transmission à cette équipe** (D-069) ; elle compte quatorze questions (P-13 et P-14 ajoutées) | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
 | Q-18 (posée sous le numéro Q-16 dans l'entrée J1-A2) | `SPEC.md` n'est modifié par aucun agent. Des renvois y manquent : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048) ; **et, depuis le 2026-11-28 au soir :** §7 → unicité de l'emplacement parmi les mises non annulées (D-054), colonnes ajoutées à `rounds` (D-037, D-039, D-056) ; §3 → exception de la décision `MAX_MULTIPLIER` (D-062) ; §1 → `bet.cancel` sans `requestId` (D-062). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrées J1-A2 et J1-A3 |
-| Q-19 | Faut-il limiter la **fréquence** des changements de marge ou de multiplicateur maximal ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis* | Mise en ligne | Entrée J1-A3 ; D-055 |
-| Q-20 | Qui, chez Bet360, verse un gain dont le **crédit a été refusé** pour de bon par le portefeuille, et sous quel délai ? Le gain est dû, le jeu ne peut pas le verser seul (D-062). *Recommandation : le service client de Bet360, par une opération manuelle dans le portefeuille référencée par l'identifiant de la mise, sous 24 heures ; à écrire dans `RUNBOOK.md`* | Mise en ligne | Entrée J1-A3 ; D-062 ; `WALLET-API.md` P-12 |
+| Q-19 | **Toujours ouverte : le décideur ne l'a pas tranchée le 2026-11-28 au soir.** Faut-il limiter la **fréquence** des changements des paramètres soumis au préavis (cinq clés depuis D-063) ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis* | Mise en ligne | Entrée J1-A3 ; D-055 |
+| Q-22 | Le principe de D-063 (« tout réglage qui permettrait d'obtenir le même effet ») couvre-t-il aussi `minBet` (le relever jusqu'à `maxBet` écarte les joueurs), `bettingDurationMs` (réduite à presque rien, personne ne mise) et `slotsPerPlayer` ? L'équipe n'a lié que les trois clés nommées. *Recommandation : oui pour `minBet` et `bettingDurationMs` ; `slotsPerPlayer` ne se change pas en exploitation* | Mise en ligne | Entrée J2-A1 ; D-063 |
+| Q-23 | Gain dont le crédit est refusé (D-066) : par quel **canal** le service client reçoit-il l'alerte et consulte-t-il l'état ; **qui inscrit** le versement une fois fait ; le **joueur** est-il prévenu, et par qui ? *Recommandation : un canal déjà suivi par le service client et une adresse de secours ; inscription par le responsable du service client, par la procédure de `RUNBOOK.md` ; message au joueur par le service client* | Mise en ligne | Entrée J2-A1 ; D-066 |
+| Q-24 | Faut-il une **preuve du préavis opposable à l'opérateur lui-même** (annonce signée, chaînée, ou horodatée par un tiers) ? Aujourd'hui l'instant d'annonce est attesté par la base de l'opérateur (EC-46). *Recommandation : la traiter avec R-10, même mécanisme d'horodatage public* | Mise en ligne | Entrée J2-A1 ; D-069 |
 
 ---
 
@@ -1087,3 +1091,86 @@ Branche `j1/seydou-cs1`, où sont intégrés J1-A3, J1-CY1, J1-CY2, J1-CM1 et J1
 
 - **Q-21** — Le préavis de 24 heures doit-il couvrir aussi le gain maximal par mise (`maxPayoutPerBet`), le plafond par manche (`maxRoundExposure`) et la mise maximale (`maxBet`) ? Aujourd'hui ces trois valeurs changent d'une manche à l'autre sans préavis, et les baisser pour une manche choisie produit l'effet d'une baisse du multiplicateur maximal, que le préavis interdit (EC-45). Le plafond par manche n'est publié nulle part. *Recommandation : oui pour les trois ; à défaut, publier le plafond par manche avec chaque manche et tracer publiquement chaque changement.*
 - **Rappel, déjà posé** — la version de `WALLET-API.md` que l'équipe portefeuille a en main (Q-15), et la réponse à P-3 : c'est le seul point qui bloque la mise en ligne sans dépendre de nous.
+
+## 2026-11-28 — Awa — J2-A1 (commande de tests d'intégration) et réponses aux réserves du testeur à l'ouverture du jalon 2
+
+Branche `j2/awa-a1`, partie de `main` (jalon 1 fusionné). Mariam (J2-M1, J2-M2), Koffi (J2-K1) et Yao (J2-Y1) travaillent en parallèle : je n'ai lu ni modifié leurs copies. Je n'ai touché ni `tests/`, ni `TEST-REPORT.md`, ni `PROTOCOL.md`, ni `WALLET-API.md`, ni `src/client/`.
+
+**Fait.**
+
+- **Trois décisions du décideur produit (Oumarou Sabaly), 2026-11-28 au soir, inscrites.** D-063 : le préavis de 24 heures s'étend à `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` (Q-21, EC-45) ; **Q-19, la fréquence des changements, n'est pas décidée et reste ouverte**. D-066 : un gain dont le crédit est refusé est versé par le service client de Bet360 sous 24 heures ; alerte immédiate et état consultable (Q-20, EC-39). D-069 : c'est la version `1.0.0-draft.2` de `WALLET-API.md` qui a été remise au décideur pour transmission à l'équipe portefeuille.
+- **Réponses aux réserves 1 à 5 du testeur** (`TEST-REPORT.md` §8.3), chacune par une décision et, quand il le fallait, par le contrat et son test.
+
+| Réserve | Réponse | Décision | Contrat |
+| --- | --- | --- | --- |
+| 1 — EC-44 | **La marque « soumise » en base d'abord, `bets.bet_placed` ensuite**, et l'événement est réémis au démarrage puis périodiquement tant que le moteur n'a pas répondu (règles S-1 à S-7). O-7 est reformulé : après le départ, plus aucune mise n'est *marquée* ; l'événement d'une mise déjà marquée peut encore partir, et le moteur la refuse. `engine.bet_registered` sur une mise non marquée reste une anomalie | D-064 | `BET_SUBMISSION_WRITE_ORDER`, `owesBetPlacedEvent`, alerte `BET_SUBMISSION_UNANSWERED` |
+| 2 — EC-43 | **Nouvelle fonction `resolveEngineEvent`** : à une position déjà appliquée, doublon seulement si même `eventId` et même époque que l'enregistrement de la position ; sinon, ou sans enregistrement, `CONFLICT`. **Le service garde toutes les positions, sans purge.** `classifyEngineEvent` reste la règle de position (signature inchangée) | D-065 | `resolveEngineEvent`, `appliedEngineEventSchema` |
+| 3 — EC-50 (b) | Un débit rejeté (`ERROR`, tous codes) se traite **comme une issue inconnue** : refus `INTERNAL_ERROR`, plus aucun débit, annulation envoyée et rejouée. **La ligne de D-050 est corrigée** | D-067 | `DEBIT_OUTCOMES`, `ROLLBACK_DUTY_BY_DEBIT_OUTCOME`, `debitOutcomeRequiresRollback` |
+| 4 — EC-41 (6) | `CHANGELOG.md` et le README de `@shivala/protocol` décrivent le protocole version 3 et le contrat `draft.2` ; plus aucun « changement annoncé, pas encore fait » | D-069 | — |
+| 5 — ambiguïtés de Yao | (1) réponses à `bet.cancel` sans `requestId` : **confirmé**. (2) « dernière manche terminée » : remplacé par **les deux manches les plus récentes enregistrées, quel que soit leur état** ; `previousRoundBets` n'est donc plus vide quand `round` est lui-même arrêté. (3) contrôles ajoutés à `state.sync` : **conservés** | D-068 | `PLAYER_STATE_ROUNDS`, contrôle de `playerStateResponseSchema` |
+
+- **Réponses à EC-46 à EC-51** (D-069) : EC-48 **fermé** dans le contrat (`publicGameConfigSchema` refuse une configuration publique qui se contredit) ; EC-41 (7) **fermé** (commentaires des deux alertes) ; EC-46 et EC-47 **attribués**, avec une révision groupée de `drawParameterSchedule` et de l'historique à la validation de J2-Y1 ; EC-49 **accepté pour J2**, à fermer par la proposition J2-Y1 ; EC-51 **attribué à Koffi**. Le reste de EC-50 est attribué dans D-067.
+- **J2-A1.** `npm run test:integration` : `vitest.integration.config.ts`, `scripts/integration/` (contrôle de l'infrastructure, préparation par fichier, trois fichiers de tests de contrôle), `scripts/dev-infra-local.sh` et les commandes `npm run dev:infra:local` / `dev:infra:local:down`. Convention écrite : `CONVENTIONS.md` §8. `npm test` exclut `*.integration.test.ts`.
+- **Documents.** `DECISIONS.md` (D-063 à D-069, ligne de D-050), `ARCHITECTURE.md` (§5.6, §5.9, §8.1, §8.2, §8.3 avec le tableau S-1 à S-7, §8.7, §8.9), `GAME-RULES.md`, `CONVENTIONS.md` §8, `PLAN.md` (état des tâches de J1 et J2, quinze fiches complétées par « Ajout J2-A1 », §1.5, §9, §10), `README.md`, `CHANGELOG.md`, README de `@shivala/protocol`, index des questions ci-dessus.
+
+**Ce qui a changé dans les contrats — liste exacte, pour Seydou, Mariam, Koffi et Yao.**
+
+| Où | Ajout ou changement |
+| --- | --- |
+| `shared/draw-parameter-notice.ts` | **`NOTICE_BOUND_GAME_CONFIG_KEYS` : cinq clés** au lieu de deux (`houseEdgeBps`, `maxMultiplierCents`, `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`). Nouveaux : `DRAW_PARAMETER_GAME_CONFIG_KEYS`, `NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS`, `noticeBoundChangeSchema`, `noticeBoundLimitsSchema`. `drawParameterChangeSchema` devient un alias de `noticeBoundChangeSchema` et accepte les cinq clés |
+| `internal/bets-api.ts` | `drawParameterScheduleResponseSchema` : **nouveau champ obligatoire `currentLimits`** (`maxPayoutPerBet`, `maxBet`, `maxRoundExposure`) ; `changes` accepte les cinq clés. `playerStateResponseSchema` : un contrôle de plus (mises de deux manches au plus), `PLAYER_STATE_ROUNDS` ; commentaire réécrit (deux manches les plus récentes) |
+| `internal/event-order.ts` | Nouveaux : `resolveEngineEvent`, `appliedEngineEventSchema`, `BET_SUBMISSION_WRITE_ORDER`, `owesBetPlacedEvent`. **Inchangés : `classifyEngineEvent` (signature et résultats), `ENGINE_EVENT_DISPOSITIONS`, `ENGINE_EVENT_BET_EFFECTS`** |
+| `shared/transitions.ts` | Nouveaux : `DEBIT_OUTCOMES`, `ROLLBACK_DUTY_BY_DEBIT_OUTCOME`, `debitOutcomeRequiresRollback`. La table des transitions ne change pas ; le sens de `DEBIT_UNRESOLVED_AT_CLOSE` est élargi au débit rejeté |
+| `shared/refused-credit.ts` (nouveau) | `REFUSED_CREDIT_PAYOUT_DEADLINE_MS`, `refusedCreditPayoutDueAtMs`, `REFUSED_CREDIT_PAYOUT_STATUSES`, `refusedCreditPayoutStatusSchema`, `refusedCreditSchema`, `refusedCreditsReportSchema`, `isRefusedCreditPayoutOverdue`, `REFUSED_CREDIT_EXAMPLE`. Aucun champ ne peut porter une graine ou un point d'arrêt (mon affirmation ; à contrôler) |
+| `shared/alerts.ts` | **Trois codes de plus, quinze en tout** : `CREDIT_REFUSED_PAYOUT_DUE` (immédiate), `REFUSED_CREDIT_PAYOUT_OVERDUE` (seuil), `BET_SUBMISSION_UNANSWERED` (seuil). Commentaires de `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` corrigés |
+| `shared/game-config.ts` | `publicGameConfigSchema` : deux contrôles de cohérence (`minBet ≤ maxBet ≤ maxPayoutPerBet`). Il sert `publicConfig` de `round.betting`, `state.sync` et `PublicRoundSnapshot` : **mêmes champs, mais une valeur incohérente ne valide plus** |
+| `shared/error-codes.ts` | Commentaire de `BET_NOT_ACTIVE` seulement |
+| `internal/examples.ts` | `currentLimits` dans `BETS_API_EXAMPLES.drawParameterScheduleResponse` |
+| Inchangés | Les événements `engine.*` et `bets.*`, la commande d'encaissement, `PublicRoundSnapshot` (champs), les clés Redis, les routes, les codes d'erreur, **tous les fichiers de `src/client/`** : protocole version 3 |
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite, aucun avertissement. `npm run build` : réussite.
+- `npm run test:integration`, contre un PostgreSQL **16.15** et un Redis **7.0.15** locaux lancés par `scripts/dev-infra-local.sh` (ports 55410 et 63710, dossier temporaire) : **3 fichiers, 10 tests, tous réussis**. Aussi exécuté avec un seul processus (`--no-file-parallelism`) : même résultat, donc l'isolation tient quand deux fichiers se suivent dans le même processus. Après l'exécution : aucune base `shivala_it_*` restante.
+- Sans infrastructure : arrêt avant le premier test, code de sortie 1, message qui nomme le service et l'adresse (essayé : PostgreSQL sur un port fermé, Redis sur un port fermé, variables absentes et pas de `.env`).
+- `npm test` : 59 fichiers, 1 656 tests : **1 613 réussis, 6 en échec, 9 écarts attendus, 28 à faire**. Aucun test d'intégration n'y est exécuté (`vitest list` : 0). `@shivala/protocol` seul : 18 fichiers, 892 tests, tous réussis.
+- **Les six échecs sont tous dans `tests/src/contracts/`, tous causés par mes changements ; je n'ai modifié aucun de ces tests.**
+
+| Fichier | Test | Pourquoi il échoue |
+| --- | --- | --- |
+| `closing-decisions.test.ts` | « the notice is a constant of the code — 24 hours — and binds the two draw parameters, and only them » | Liste figée à deux clés ; elle en a cinq (D-063) |
+| `closing-decisions.test.ts` | `it.fails` « EC-45 — every key that caps what a bet or a round can pay should be bound by the notice… » | L'écart est fermé : le test attendu en échec réussit |
+| `documents.test.ts` | `it.fails` « EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are… » | L'écart est fermé |
+| `secrecy.test.ts` | `it.fails` « EC-48 — the public configuration of a round should be refused when it contradicts itself… » | L'écart est fermé |
+| `secrecy.test.ts` | « the chain cursor, the event cursor, the configuration snapshot and the routes that carry no outcome have no field for it » | Liste figée des champs de `drawParameterSchedule` ; quatre noms de plus (`currentLimits`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure`) |
+| `spec-coverage.test.ts` | « D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code » | Liste figée à douze codes ; il y en a quinze |
+
+**Non vérifié.**
+
+- **Rien n'a tourné sur les images de `docker-compose.yml`** : pas de démon Docker ici. `npm run dev:infra` n'a pas été exécuté ; le critère de J1-M2 est prouvé sur PostgreSQL 16, pas 17. Je l'ai sorti des conditions de J2-M1 et mis dans celles de la clôture du jalon (J2-A2).
+- `scripts/dev-infra-local.sh` n'a été essayé que sous Linux, en `root` (PostgreSQL lancé sous l'utilisateur `postgres`), avec des ports choisis ; ni sous un compte ordinaire, ni sous macOS, ni avec les ports par défaut.
+- D-064, D-065 et D-067 sont prouvées sur des **contrats et des modèles** (`event-resolution.test.ts`, `decisions-j2-opening.test.ts`), pas sur un service : il n'en existe pas. En particulier, « une manche ne reste jamais bloquée » repose sur la réémission (S-4) et sur la réponse unique du moteur (S-5), toutes deux à écrire.
+- Je n'ai pas contrôlé que le schéma de J2-M1, en cours chez Mariam, porte déjà la marque « soumise », la mémoire par position et les cinq clés du déclencheur.
+
+**En suspens.**
+
+- Révision des contrats `drawParameterSchedule` et `archivedRoundViewSchema` (EC-46 a, b, d, e ; EC-47) : reportée à la validation de J2-Y1, pour ne changer ces contrats qu'une fois.
+- Constantes `VERSION` des paquets et étiquette `0.1.0` : non posées (chaque constante est dans le dossier de son propriétaire) ; à faire à la clôture de J2.
+- Seuils laissés à Mariam : `resubmitAfterMs` (proposé 2 000 ms), seuil de `BET_SUBMISSION_UNANSWERED` (proposé 30 s), seuil de `ENGINE_EVENT_GAP`.
+
+**Demandes aux autres.**
+
+- **À Mariam.** *J2-M1 / J2-M2 (en cours)* : lire les « Ajout J2-A1 » de tes deux fiches — déclencheur du préavis sur les cinq clés de `NOTICE_BOUND_GAME_CONFIG_KEYS` ; marque « soumise » horodatée sur la mise ; une ligne par position appliquée (`seq`, époque, `eventId`), jamais purgée ; instant d'ouverture d'une manche ; simulateur capable de rejouer une requête et de croiser deux réponses. Ce qui n'entre pas dans ta remise passe dans une migration de la tâche suivante : dis-le dans ton entrée. *J2-M3* : D-064 (S-1 à S-7) et D-067 ; tes tests d'intégration lisent `DATABASE_URL` et `REDIS_URL`, déjà isolés par fichier (`CONVENTIONS.md` §8). *J2-M4* : appliquer par `resolveEngineEvent`, jamais par `classifyEngineEvent` seule ; D-066 (état des gains à verser, deux alertes, alerte de retard, inscription du versement), avec sa migration.
+- **À Koffi.** J2-K2, J2-K3 : un `bets.bet_placed` peut arriver plusieurs fois pour une mise (S-5) : une seule réponse ; hors de `BETTING` ou pour une autre manche : `engine.bet_refused`. EC-51 sur `verify-round`, avant J4-I5.
+- **À Yao (J2-Y1, en cours).** D-068 : corriger `PROTOCOL.md` §5.12 et le commentaire de `previousRoundBets` (deux manches les plus récentes ; plus de « vide quand `round` est terminé ») ; la répartition par la passerelle est écrite dans D-068. Ta proposition couvre les cinq clés soumises au préavis (`currentLimits`), et, si tu le juges utile, `chainIndex` et l'instant d'ouverture dans `history.rounds`, la forme du `requestId`, une borne haute pour `growthRatePerMs`. **Attention :** `publicConfig` refuse désormais `minBet > maxBet` et `maxBet > maxPayoutPerBet` ; tes exemples actuels passent.
+- **À Seydou.** Les six tests listés ci-dessus sont à réexaminer. L'`it.fails` EC-43 vise `classifyEngineEvent` seule : il reste « en échec attendu » par construction ; la réponse à contrôler est `resolveEngineEvent` (D-065). Les `it.todo` EC-44 et EC-50 gardent leur tâche (J2-S1). Je ne conteste aucun écart.
+- **À Inès (J4-I4).** Une mise envoyée et absente de `state.sync` se traite comme refusée ou jamais reçue : rejouer le même `requestId` (remarque de Yao, retenue dans D-068).
+
+**Questions pour le décideur produit.**
+
+- **Q-19 (rappel, non décidée).** Limiter la fréquence des changements des paramètres soumis au préavis. Recommandation inchangée : au plus un changement par paramètre et par période de sept jours, imposé par la machine.
+- **Q-22.** Votre décision vise « tout réglage qui permettrait d'obtenir le même effet ». Nous avons lié les trois clés que vous avez nommées. Deux autres réglages ont un effet voisin : relever la **mise minimale** jusqu'à la mise maximale, et réduire la **durée des mises** à presque rien, écartent aussi les joueurs d'une manche choisie. Faut-il les soumettre au préavis ? *Recommandation : oui pour les deux.*
+- **Q-23.** Gain dont le crédit est refusé : par quel canal le service client de Bet360 reçoit-il l'alerte et consulte-t-il la liste des gains à verser ; qui inscrit le versement une fois fait ; le joueur est-il prévenu ? Sans canal convenu, le délai de 24 heures ne peut pas être tenu. *Recommandation dans l'index.*
+- **Q-24.** Aujourd'hui, la date d'annonce d'un changement est attestée par notre propre base. Voulez-vous une preuve qu'un tiers puisse vérifier (même mécanisme que pour le sel public, R-10) ?
+- **Pour information.** Conséquence de D-063 : la mise maximale, le gain maximal par mise et le plafond par manche ne peuvent plus être changés en moins de 24 heures. Pour réduire le risque plus vite, l'exploitation ne pourra que suspendre le jeu.
+
