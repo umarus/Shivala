@@ -236,8 +236,8 @@ describe('publicConfig travels with the round (D-046, protocol version 2)', () =
   const accepts = (message: unknown): boolean => validate(serverMessageSchema, message).ok;
   const LIVE_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
 
-  it('the protocol is at version 4', () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+  it('the protocol is at version 5', () => {
+    expect(PROTOCOL_VERSION).toBe(5);
   });
 
   it('round.betting carries exactly the public keys of the configuration, built by toPublicGameConfig', () => {
