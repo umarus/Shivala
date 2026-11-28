@@ -37,5 +37,13 @@ export { verifyChainLink, verifyRound } from './verify-round.js';
 export type { ChainSeed, SeedChainOptions, SeedChainPublicInfo } from './hash-chain.js';
 export { buildSeedChain, generateOriginSeed, SeedChain } from './hash-chain.js';
 
+export type { MultiplierRounding } from './multiplier-curve.js';
+export {
+  DEFAULT_MULTIPLIER_ROUNDING,
+  elapsedMsToReach,
+  multiplierAt,
+  multiplierCentsAt,
+} from './multiplier-curve.js';
+
 export type { ChainRoundVector, ChainVector, CrashPointVector, DrawVector } from './vectors.js';
 export { parseChainVector, parseCrashPointVectors, parseDrawVectors } from './vectors.js';
