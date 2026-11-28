@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { broadcastEnvelopeSchema } from '../internal/broadcast.js';
+import { NOTICE_BOUND_GAME_CONFIG_KEYS } from '../shared/draw-parameter-notice.js';
 import { validate } from '../shared/validation.js';
 import { SERVER_MESSAGE_CATALOG } from './catalog.js';
 import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
@@ -9,10 +10,12 @@ import {
   historyRoundsMessageSchema,
   openRoundIdOf,
   serverMessageSchema,
+  stateSyncFieldsSchema,
   stateSyncMessageSchema,
   syncRoundBettingSchema,
   syncRoundCrashedSchema,
   syncRoundRunningSchema,
+  voidedRoundsMessageSchema,
 } from './server-messages.js';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -83,6 +86,7 @@ const REVIEWED_FIELDS: Record<string, readonly string[]> = {
     'maxMultiplierCents',
     'maxPayoutPerBet',
     'minBet',
+    'openedAtMs',
     'publicConfig',
     'roundId',
     'seedHash',
@@ -100,6 +104,39 @@ const REVIEWED_FIELDS: Record<string, readonly string[]> = {
   'sync.heartbeat': ['roundId', 'serverTime', 'state', 'type'],
   error: ['code', 'requestId', 'type'],
   'session.replaced': ['code', 'type'],
+  // J2-Y1. `bet` is a bet of `state.sync`: a stake, a target, a status and, once cashed, its own
+  // multiplier and payout. None of them is the crash point of the round.
+  'balance.updated': [
+    'amount',
+    'autoCashout',
+    'balance',
+    'bet',
+    'betId',
+    'cause',
+    'multiplier',
+    'payout',
+    'roundId',
+    'slot',
+    'status',
+    'type',
+  ],
+  // J2-Y1. A change is a configuration key, its value and two instants of the database clock.
+  'parameters.announced': ['announcedAtMs', 'change', 'effectiveAtMs', 'key', 'type', 'value'],
+  // J2-Y1. `current` has one field per parameter bound by the notice period: the list of
+  // `src/shared/`, whatever its length. They are configuration values, fixed 24 h ahead.
+  'parameters.schedule': [
+    'announcedAtMs',
+    'applied',
+    'asOfMs',
+    'current',
+    'effectiveAtMs',
+    'key',
+    'noticeMs',
+    'pending',
+    'type',
+    'value',
+    ...NOTICE_BOUND_GAME_CONFIG_KEYS,
+  ].sort(),
 };
 
 /** Reviewed fields of a round in progress, common to the `BETTING` and `RUNNING` forms of `state.sync`. */
@@ -110,6 +147,7 @@ const LIVE_ROUND_FIELDS: readonly string[] = [
   'maxMultiplierCents',
   'maxPayoutPerBet',
   'minBet',
+  'openedAtMs',
   'publicConfig',
   'roundId',
   'seedHash',
@@ -129,12 +167,13 @@ describe('no server -> client message sent before round.crashed can carry the cr
     expect([...collectFieldNames(syncRoundCrashedSchema)].filter(mayRevealOutcome).sort()).toEqual(['crashPoint', 'seed']);
   });
 
-  it('only round.crashed, round.voided, history.rounds and state.sync may carry an outcome', () => {
+  it('only round.crashed, round.voided, history.rounds, voided.rounds and state.sync may carry an outcome', () => {
     expect(after.map((descriptor) => descriptor.type).sort()).toEqual([
       'history.rounds',
       'round.crashed',
       'round.voided',
       'state.sync',
+      'voided.rounds',
     ]);
     // The flag is not trusted: every message that has such a field must be in the list above.
     const carriers = SERVER_MESSAGE_CATALOG.filter((descriptor) =>
@@ -201,7 +240,7 @@ describe('state.sync keeps the secret while the round is in BETTING or RUNNING (
   });
 
   it('outside the round, state.sync has no field for the crash point or the seed (bets, previousRoundBets, balance)', () => {
-    const names = collectFieldNames({ ...stateSyncMessageSchema, entries: { ...stateSyncMessageSchema.entries, round: undefined } });
+    const names = collectFieldNames({ ...stateSyncFieldsSchema, entries: { ...stateSyncFieldsSchema.entries, round: undefined } });
     expect(names).toContain('previousRoundBets');
     expect([...names].filter(mayRevealOutcome)).toEqual([]);
   });
@@ -216,8 +255,9 @@ describe('state.sync keeps the secret while the round is in BETTING or RUNNING (
   });
 
   it.each(['bets', 'previousRoundBets'] as const)('a bet of %s refuses a crash point or a seed', (list) => {
-    const example = STATE_SYNC_EXAMPLES.RUNNING;
-    const bet = example.bets[0];
+    const example = { ...STATE_SYNC_EXAMPLES.RUNNING, bets: [] };
+    const first = STATE_SYNC_EXAMPLES.RUNNING.bets[0];
+    const bet = list === 'bets' ? first : { ...first, roundId: 'r-000041' };
     expect(parseServerMessage({ ...example, [list]: [bet] }).ok).toBe(true);
     for (const [field, value] of Object.entries(FORBIDDEN_EXTRA_FIELDS)) {
       expect(parseServerMessage({ ...example, [list]: [{ ...bet, [field]: value }] }).ok, field).toBe(false);
@@ -228,6 +268,138 @@ describe('state.sync keeps the secret while the round is in BETTING or RUNNING (
     const crashed = STATE_SYNC_EXAMPLES.CRASHED;
     expect(parseServerMessage(crashed).ok).toBe(true);
     expect(parseServerMessage({ ...crashed, round: { ...crashed.round, state: 'RUNNING' } }).ok).toBe(false);
+  });
+});
+
+describe('state.sync cannot tell that a round has ended before it says so (EC-38)', () => {
+  const lostOrRefunded = ['LOST', 'REFUNDED'] as const;
+
+  it.each(['BETTING', 'RUNNING'] as const)('a %s round refuses a LOST or a REFUNDED bet of that round', (state) => {
+    const example = STATE_SYNC_EXAMPLES[state];
+    const bet = { ...STATE_SYNC_EXAMPLES.RUNNING.bets[0], roundId: example.round.roundId };
+    expect(parseServerMessage({ ...example, bets: [bet] }).ok).toBe(true);
+    for (const status of lostOrRefunded) {
+      expect(parseServerMessage({ ...example, bets: [{ ...bet, status }] }).ok, status).toBe(false);
+      expect(validate(stateSyncMessageSchema, { ...example, bets: [{ ...bet, status }] }).ok, status).toBe(false);
+    }
+  });
+
+  it('a bet of another round cannot be written in bets, where no rule of the round would apply to it', () => {
+    const example = STATE_SYNC_EXAMPLES.RUNNING;
+    const foreign = { ...example.bets[0], roundId: 'r-000041', status: 'LOST' };
+    expect(parseServerMessage({ ...example, bets: [foreign] }).ok).toBe(false);
+    expect(parseServerMessage({ ...example, bets: [], previousRoundBets: [foreign] }).ok).toBe(true);
+  });
+
+  it('a bet of the round in progress cannot hide in previousRoundBets', () => {
+    const example = STATE_SYNC_EXAMPLES.RUNNING;
+    const lost = { ...example.bets[0], status: 'LOST' };
+    expect(parseServerMessage({ ...example, bets: [], previousRoundBets: [lost] }).ok).toBe(false);
+  });
+
+  it('refuses the same states through the broadcast envelope', () => {
+    const example = STATE_SYNC_EXAMPLES.RUNNING;
+    const envelopeSchema = broadcastEnvelopeSchema(serverMessageSchema);
+    const audience = { kind: 'PLAYER', playerId: 'player-1001' };
+    expect(validate(envelopeSchema, { audience, message: example }).ok).toBe(true);
+    const leaking = { ...example, bets: [{ ...example.bets[0], status: 'LOST' }] };
+    expect(validate(envelopeSchema, { audience, message: leaking }).ok).toBe(false);
+  });
+});
+
+describe('the messages of J2-Y1 sent during a round refuse an outcome at any depth', () => {
+  it('balance.updated: neither the message nor its bet takes a crash point or a seed', () => {
+    const example = SERVER_MESSAGE_EXAMPLES['balance.updated'];
+    for (const [field, value] of Object.entries(FORBIDDEN_EXTRA_FIELDS)) {
+      expect(parseServerMessage({ ...example, bet: { ...example.bet, [field]: value } }).ok, field).toBe(false);
+    }
+  });
+
+  it('balance.updated never carries a LOST bet: only a credit or a rollback that succeeded', () => {
+    const example = SERVER_MESSAGE_EXAMPLES['balance.updated'];
+    const lost = { ...example.bet, status: 'LOST', multiplier: null, payout: null };
+    expect(parseServerMessage({ ...example, bet: lost }).ok).toBe(false);
+    expect(parseServerMessage({ ...example, cause: 'ROLLBACK', bet: lost }).ok).toBe(false);
+  });
+
+  it('parameters.announced and parameters.schedule: a change takes no crash point and no seed', () => {
+    const announced = SERVER_MESSAGE_EXAMPLES['parameters.announced'];
+    const schedule = SERVER_MESSAGE_EXAMPLES['parameters.schedule'];
+    for (const [field, value] of Object.entries(FORBIDDEN_EXTRA_FIELDS)) {
+      expect(parseServerMessage({ ...announced, change: { ...announced.change, [field]: value } }).ok, field).toBe(false);
+      expect(parseServerMessage({ ...schedule, pending: [{ ...schedule.pending[0], [field]: value }] }).ok, field).toBe(false);
+      expect(parseServerMessage({ ...schedule, applied: [{ ...schedule.applied[0], [field]: value }] }).ok, field).toBe(false);
+      expect(parseServerMessage({ ...schedule, current: { ...schedule.current, [field]: value } }).ok, field).toBe(false);
+    }
+  });
+
+  it('a change cannot name a key that is not a parameter, nor carry a seed as its value', () => {
+    const announced = SERVER_MESSAGE_EXAMPLES['parameters.announced'];
+    const seed = SERVER_MESSAGE_EXAMPLES['round.crashed'].seed;
+    expect(parseServerMessage({ ...announced, change: { ...announced.change, key: 'seed', value: seed } }).ok).toBe(false);
+    expect(parseServerMessage({ ...announced, change: { ...announced.change, key: 'crashPoint', value: 250 } }).ok).toBe(false);
+    expect(parseServerMessage({ ...announced, change: { ...announced.change, value: seed } }).ok).toBe(false);
+  });
+});
+
+describe('voided.rounds cannot list the round in progress (D-056, EC-25)', () => {
+  const page = SERVER_MESSAGE_EXAMPLES['voided.rounds'];
+  const entry = page.rounds[0];
+  const accepts = (message: unknown): boolean =>
+    validate(voidedRoundsMessageSchema, message).ok && validate(serverMessageSchema, message).ok && parseServerMessage(message).ok;
+
+  it('the example names the round in progress and does not list it', () => {
+    expect(page.openRoundId).toBe(STATE_SYNC_EXAMPLES.RUNNING.round.roundId);
+    expect(page.rounds.map((round) => round.roundId)).not.toContain(page.openRoundId);
+    expect(accepts(page)).toBe(true);
+  });
+
+  it('must say which round is in progress: openRoundId is required, null only when there is none', () => {
+    expect(accepts({ ...page, openRoundId: undefined })).toBe(false);
+    const { openRoundId: _removed, ...withoutGuard } = page;
+    expect(accepts(withoutGuard)).toBe(false);
+    expect(accepts({ ...page, openRoundId: null })).toBe(true);
+  });
+
+  it('refuses a page that contains the round in progress, wherever it is in the page', () => {
+    const leaked = { ...entry, roundId: page.openRoundId, chainIndex: 42 };
+    const totals = { roundsRecorded: 43, roundsVoided: 2 };
+    expect(accepts({ ...page, totals, rounds: [leaked] })).toBe(false);
+    expect(accepts({ ...page, totals, rounds: [leaked, entry] })).toBe(false);
+    expect(accepts({ ...page, totals, rounds: [{ ...leaked, chainIndex: 39 }] })).toBe(false);
+    expect(accepts({ ...page, totals, rounds: [entry, { ...leaked, chainIndex: 39 }] })).toBe(false);
+    expect(accepts({ ...page, totals, rounds: [{ ...leaked, roundId: 'r-000039' }, entry] })).toBe(true);
+    expect(parseServerMessage(JSON.stringify({ ...page, totals, rounds: [leaked] })).ok).toBe(false);
+  });
+
+  it('refuses the same page through the broadcast envelope', () => {
+    const leaked = { ...entry, roundId: page.openRoundId };
+    const envelopeSchema = broadcastEnvelopeSchema(serverMessageSchema);
+    const audience = { kind: 'PLAYER', playerId: 'player-1001' };
+    expect(validate(envelopeSchema, { audience, message: page }).ok).toBe(true);
+    expect(validate(envelopeSchema, { audience, message: { ...page, rounds: [leaked] } }).ok).toBe(false);
+  });
+
+  it.each(['reason', 'voidedInState', 'voidedAtMs'] as const)(
+    'an entry cannot exist without "%s": a round that is not voided yet has none to give',
+    (field) => {
+      const { [field]: _removed, ...incomplete } = entry;
+      expect(accepts({ ...page, rounds: [incomplete] })).toBe(false);
+      expect(accepts({ ...page, rounds: [{ ...entry, [field]: null }] })).toBe(false);
+    },
+  );
+
+  it('an entry is voided in BETTING or RUNNING, never in a state the round has not left', () => {
+    expect(accepts({ ...page, rounds: [{ ...entry, voidedInState: 'BETTING' }] })).toBe(true);
+    for (const voidedInState of ['CRASHED', 'SETTLED', 'OPEN', null]) {
+      expect(accepts({ ...page, rounds: [{ ...entry, voidedInState }] }), String(voidedInState)).toBe(false);
+    }
+  });
+
+  it('an entry has no field for another round: nothing about the round to come', () => {
+    for (const field of ['nextSeed', 'nextSeedHash', 'nextRoundId', 'nextCrashPoint', 'previousSeed']) {
+      expect(accepts({ ...page, rounds: [{ ...entry, [field]: entry.seed }] }), field).toBe(false);
+    }
   });
 });
 

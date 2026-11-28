@@ -1282,5 +1282,61 @@ Branche `j2/mariam-m1-m2`. Je n'ai modifié que `db/`, `services/wallet-connecto
 - **À Awa** — EC-50 (b) : j'attends la ligne corrigée de D-050 avant J2-M3. Le simulateur sait produire le cas (`DUPLICATE_DELIVERY`).
 - **À Seydou** — les `it.todo` que ces deux tâches rendent écrivables : D-054 et D-055 de `closing-decisions.test.ts` (index et déclencheur), EC-31, EC-21 et EC-50 de `wallet-contract.test.ts` (client et simulateur), EC-41 (5) de `spec-coverage.test.ts`. Je n'en ai fermé aucun moi-même. Le test `OPEN GAP EC-50 (a)` de `connector.failures.test.ts` fixe un comportement fautif connu : il est à retourner quand les refus reprendront le `txId`.
 - **À Koffi** — rien. Le curseur en base attend `seq` contigu depuis 1 et une époque ≥ 1, comme le contrat.
+## 2026-11-28 — Yao — tâche J2-Y1 (protocole version 4, proposition : joueur resté connecté, préavis, journal des manches invalidées, codes de fermeture)
+
+Branche `j2/yao-y1`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. **Tout ce qui suit est une proposition** : elle entre dans le protocole après la relecture d'Awa, consignée dans `DECISIONS.md` (fiche J2-Y1).
+
+**Fait.** `PROTOCOL_VERSION = 4` ; détail message par message : `PROTOCOL.md` §3.3.
+
+| Message | Sens | Champs |
+| --- | --- | --- |
+| `balance.updated` (nouveau) | service de mises → joueur, diffusion | `type`, `balance` (jamais `null`), `cause` (`CREDIT` ou `ROLLBACK`), `bet` (forme d'une mise de `state.sync`) |
+| `state.request` (nouveau) | client → serveur | `type` ; réponse : `state.sync` |
+| `parameters.announced` (nouveau) | service de mises → tous, diffusion | `type`, `change` = `drawParameterChangeSchema` tel quel (`key`, `value`, `announcedAtMs`, `effectiveAtMs`) |
+| `parameters.request` (nouveau) | client → serveur | `type` |
+| `parameters.schedule` (nouveau) | passerelle → joueur | `type`, `asOfMs`, `noticeMs` (littéral 86 400 000), `current` (schéma de la source), `pending`, `applied` |
+| `voided.request` (nouveau) | client → serveur | `type`, `limit`, `beforeChainIndex` (champs de `voidedRoundsRequestSchema`) |
+| `voided.rounds` (nouveau) | passerelle → joueur | `type`, `openRoundId`, `beforeChainIndex`, `rounds` (entrée de `voidedRoundViewSchema`, `crashPointCents` renommé `crashPoint`), `totals` |
+| `round.voided` | modifié | ajout de `reason` |
+| `round.betting`, `round` de `state.sync` (quatre formes) | modifiés | ajout de `openedAtMs` ; `publicConfig` refusé s'il se contredit |
+| `state.sync` | modifié | mêmes champs de premier niveau ; nouvelles règles ci-dessous ; envoyé aussi en réponse à `state.request` |
+| `WS_CLOSE_CODES` | étendu | 4002 `unauthenticated`, 4003 `rateLimited`, 4004 `slowConsumer`, 4005 `protocolMismatch` ; `WS_CLOSE_CATALOG` (dernier message, conduite du client) |
+
+- **Joueur resté connecté (réserve 1 de D-044, EC-27, EC-42).** `balance.updated` porte le solde rendu par le portefeuille dans sa réponse à `credit` ou `rollback` : aucun appel supplémentaire. Le schéma lie la cause au statut de la mise, d'après `BET_STATUS_TRANSITIONS` (`CREDIT` → `CASHED` ; `ROLLBACK` → `REFUNDED` ou `CANCELLED`) : il ne peut pas porter une mise `LOST`. Pour le résultat personnel à `round.crashed`, le client envoie `state.request` au lieu de se reconnecter (§5.3).
+- **`state.sync` sans état impossible (EC-38, D-062).** Refusés par le schéma : mise de `bets` d'une autre manche que `round` ; statut que l'état de `round` n'admet pas (`betStatusesAllowedIn` : `LOST` ou `REFUNDED` en `BETTING` et `RUNNING`, `REFUNDED` hors manche invalidée, `LOST` dans une manche invalidée) ; `previousRoundBets` sur deux manches ou sur `round` ; même mise deux fois ; mise sans manche. Un statut **en retard** (`PENDING`, `ACTIVE`) reste admis partout : règle de lecture pour la passerelle, `playerState` d'abord, état de la manche ensuite, et relecture si le message n'est pas valide (§5.12).
+- **Préavis (D-055, EC-46).** Les deux messages réutilisent `drawParameterChangeSchema` et le `current` de `drawParameterScheduleResponseSchema` : ils portent tout paramètre que `src/shared/` soumet au préavis, sans changement de mon côté quand la liste s'allonge (décision produit du soir : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`). Ce que le schéma de `parameters.schedule` impose : `noticeMs` constant ; annonce au plus tard à `asOfMs` (EC-46 c) ; `applied` en vigueur ; un seul changement par paramètre et par instant (EC-46 e) ; `current` égal au dernier changement appliqué (EC-46 d) ; `pending` complet, une page pleine de changements en attente étant refusée (EC-46 a). `openedAtMs` dans la manche répond à EC-46 b pour une manche observée en direct. Procédure de vérification par un tiers : §6.13.
+- **Journal des manches invalidées (D-056, EC-47).** Garde `openRoundId` reprise de `history.rounds` ; une entrée n'existe pas sans motif, état et instant ; refusés aussi : doublon, ordre autre que `chainIndex` strictement décroissant, entrée hors du curseur, plus d'entrées que `totals.roundsVoided`.
+- **EC-48** (première moitié) : `minBet` ≤ `maxBet` ≤ `maxPayoutPerBet` dans `publicConfig` côté client.
+- Tests : `version-4.test.ts` (nouveau), `secrecy.test.ts`, `messages.test.ts`, `protocol-doc.test.ts`.
+
+**Secret du point d'arrêt, relu pour chaque ajout.** `balance.updated`, `parameters.announced`, `parameters.schedule` peuvent partir en cours de manche : objets stricts, liste de champs revue à toute profondeur, aucun nom ni champ pour un point d'arrêt ou une graine (testé avec cinq champs plantés, y compris dans `bet`, `change` et `current`). `voided.rounds` porte des graines : classé avec `history.rounds`, refusé s'il liste la manche qu'il nomme en cours. `state.sync` ne peut plus dire qu'une manche est finie avant son état.
+
+**Vérifié** (exécuté depuis la racine de ma copie, après `npm ci`).
+
+- `npm test -w` du paquet : 17 fichiers, 1 063 tests, tous réussis. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : 58 fichiers, 1 827 tests : 1 755 réussis, **34 en échec, tous dans `tests/src/contracts/`**, aucun ailleurs.
+- `npm run typecheck` : **échec dans `tests/src/contracts/` seulement** (15 erreurs : 14 dans `secrecy-monitor.test.ts`, messages construits sans `openedAtMs` ; 1 dans `secrecy.test.ts`, classement qui n'a pas les quatre nouveaux messages serveur). Tous les autres espaces de travail passent.
+
+**Pour Seydou — tests de `tests/src/contracts/` que mes changements font échouer** (je n'y ai pas touché).
+
+| Fichier | Tests | Cause |
+| --- | --- | --- |
+| `secrecy-monitor.test.ts` | 17 (tout ce qui rejoue une séquence) | `round.betting` et `round` de `state.sync` construits sans `openedAtMs` |
+| `secrecy.test.ts` | 11 | classement et drapeau `mayCarryOutcome` : quatre messages serveur nouveaux ; « only four messages » : `voided.rounds` est le cinquième ; listes figées de champs, de champs numériques, de chaînes et d'identifiants (`openedAtMs`, `reason`, et les champs des nouveaux messages) ; **`it.fails` EC-38 et EC-48 qui passent** (signal de clôture) ; « EC-38, the facts » : mise d'une autre manche dans `bets`, mise de la manche en cours dans `previousRoundBets`, même mise deux fois sont refusées |
+| `closing-decisions.test.ts` | 2 | `previousRoundBets` avec une mise de `round` (refusé) ; liste des messages client (trois `*.request` ajoutés) |
+| `draw-parameters.test.ts` | 2 | messages qui portent les paramètres du tirage : `voided.rounds`, `parameters.*` en plus ; manche construite sans `openedAtMs` |
+| `documents.test.ts` | 1 | `PROTOCOL_VERSION` attendu à 3 |
+| `idempotency.test.ts` | 1 | « all three move money » : trois demandes de lecture, `movesMoney: false`, sans `requestId` |
+
+**Non vérifié.** Rien n'a circulé sur un vrai WebSocket ; aucun service ne construit ces messages. La règle de lecture de `state.sync` et le calcul de `openRoundId` de `voided.rounds` sont décrits, pas exécutés.
+
+**En suspens.** `CHANGELOG.md` et `packages/protocol/README.md` (version 4) : hors de mon périmètre. L'exemple de `parameters.schedule` (§6.13 et `examples.ts`) suit le `current` de l'exemple interne ; quand la liste des paramètres soumis au préavis s'allonge, le bloc JSON du §6.13 est à régénérer (le test du document le signalera).
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire et valider la proposition. (2) `archivedRoundViewSchema` : `openedAtMs` et `chainIndex`, pour contrôler le préavis sur une manche archivée et l'absence de trou entre historique et journal (EC-46 b, EC-47). (3) `drawParameterSchedule` : un curseur ou un compte des changements en attente (EC-46 a ; aujourd'hui la complétude se déduit de l'ordre « en attente d'abord ») et l'accès aux changements appliqués anciens. (4) `maxRoundExposure` est soumis au préavis mais n'est publié avec aucune manche : sans lui dans `publicConfig`, le préavis de cette clé ne se vérifie pas manche par manche. (5) `playerState` : garantir qu'il ne lit pas le portefeuille quand il sert `state.request`. (6) `ARCHITECTURE.md` §8.8 : auteurs des nouveaux messages (`PROTOCOL.md` §7.1). (7) EC-49 (forme d'un `requestId`) et borne de `growthRatePerMs` : schémas partagés, non traités. (8) Si `drawParameterChangeSchema` ou `NOTICE_BOUND_GAME_CONFIG_KEYS` changent de nom, mes imports sont à suivre.
+- **À Mariam** — J2-M4, J2-M5 : publier `balance.updated` à chaque réponse `OK` d'un `credit` ou d'un `rollback`, `parameters.announced` à chaque insertion d'une clé soumise au préavis.
+- **À Koffi** — J2-K1, J2-K3 : `round.betting` porte `openedAtMs` (celui de `engine.round_opened`), `round.voided` porte `reason`.
+- **À Inès** — J4-I2, J4-I4 : `state.request` à `round.crashed` pour une mise « à confirmer » ; ne jamais additionner un gain à un solde ; conduite par code de fermeture (`WS_CLOSE_CATALOG`).
 
 **Questions pour le décideur produit.** Aucune nouvelle.

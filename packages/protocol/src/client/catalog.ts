@@ -1,7 +1,15 @@
 import type * as v from 'valibot';
 
-import { betCancelMessageSchema, betCashoutMessageSchema, betPlaceMessageSchema } from './client-messages.js';
 import {
+  betCancelMessageSchema,
+  betCashoutMessageSchema,
+  betPlaceMessageSchema,
+  parametersRequestMessageSchema,
+  stateRequestMessageSchema,
+  voidedRequestMessageSchema,
+} from './client-messages.js';
+import {
+  balanceUpdatedMessageSchema,
   betAcceptedMessageSchema,
   betCancelRejectedMessageSchema,
   betCancelledMessageSchema,
@@ -12,6 +20,8 @@ import {
   feedBetMessageSchema,
   feedCashoutMessageSchema,
   historyRoundsMessageSchema,
+  parametersAnnouncedMessageSchema,
+  parametersScheduleMessageSchema,
   roundBettingMessageSchema,
   roundCrashedMessageSchema,
   roundStartedMessageSchema,
@@ -19,6 +29,7 @@ import {
   sessionReplacedMessageSchema,
   stateSyncMessageSchema,
   syncHeartbeatMessageSchema,
+  voidedRoundsMessageSchema,
 } from './server-messages.js';
 import type { ClientMessageType } from './client-messages.js';
 import type { ServerMessageType } from './server-messages.js';
@@ -28,7 +39,10 @@ export interface ClientMessageDescriptor {
   readonly schema: v.GenericSchema;
   /** `true` when the message is listed in SPEC §5; `false` for an addition (PROTOCOL.md §6). */
   readonly inSpec: boolean;
-  /** `true` when the request moves money: it must carry a `requestId` (SPEC §1). */
+  /**
+   * `true` when the request moves money: it carries an idempotency key (SPEC §1; `bet.cancel`:
+   * the bet itself, D-062). `false` for a request that only reads.
+   */
   readonly movesMoney: boolean;
 }
 
@@ -37,6 +51,9 @@ export const CLIENT_MESSAGE_CATALOG = [
   { type: 'bet.place', schema: betPlaceMessageSchema, inSpec: true, movesMoney: true },
   { type: 'bet.cancel', schema: betCancelMessageSchema, inSpec: true, movesMoney: true },
   { type: 'bet.cashout', schema: betCashoutMessageSchema, inSpec: true, movesMoney: true },
+  { type: 'state.request', schema: stateRequestMessageSchema, inSpec: false, movesMoney: false },
+  { type: 'parameters.request', schema: parametersRequestMessageSchema, inSpec: false, movesMoney: false },
+  { type: 'voided.request', schema: voidedRequestMessageSchema, inSpec: false, movesMoney: false },
 ] as const satisfies readonly ClientMessageDescriptor[];
 
 export interface ServerMessageDescriptor {
@@ -51,8 +68,9 @@ export interface ServerMessageDescriptor {
    * crash point or a seed. `true`: the message is sent at or after the end of a round, or about
    * finished rounds only. `state.sync` is `true` because of its `CRASHED` and `SETTLED` round
    * variants; its `BETTING` and `RUNNING` variants are checked apart (`secrecy.test.ts`).
-   * `history.rounds` is `true` and is sent while a round may be in progress: its schema refuses
-   * a list that contains the round it names as in progress (`openRoundId`, EC-25).
+   * `history.rounds` and `voided.rounds` are `true` and are sent while a round may be in
+   * progress: their schema refuses a list that contains the round it names as in progress
+   * (`openRoundId`, EC-25).
    */
   readonly mayCarryOutcome: boolean;
 }
@@ -76,6 +94,10 @@ export const SERVER_MESSAGE_CATALOG = [
   { type: 'error', schema: errorMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: false },
   { type: 'session.replaced', schema: sessionReplacedMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: false },
   { type: 'history.rounds', schema: historyRoundsMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: true },
+  { type: 'balance.updated', schema: balanceUpdatedMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: false },
+  { type: 'parameters.announced', schema: parametersAnnouncedMessageSchema, audience: 'ALL', inSpec: false, mayCarryOutcome: false },
+  { type: 'parameters.schedule', schema: parametersScheduleMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: false },
+  { type: 'voided.rounds', schema: voidedRoundsMessageSchema, audience: 'PLAYER', inSpec: false, mayCarryOutcome: true },
 ] as const satisfies readonly ServerMessageDescriptor[];
 
 export const CLIENT_MESSAGE_TYPES: readonly ClientMessageType[] = CLIENT_MESSAGE_CATALOG.map(
