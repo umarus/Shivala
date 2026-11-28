@@ -168,3 +168,45 @@ Aucune question nouvelle. Trois points portés à sa connaissance, qui découlen
 - **Encaissement manuel à 1,00x.** Avec l'arrondi à l'inférieur (R-3), une demande reçue pendant les 166 premières millisecondes de la course est décidée à 1,00x : le joueur récupère sa mise, sans gain.
 - **Marge de fermeture des mises.** Pendant les 200 dernières millisecondes de `BETTING` (`betIntakeGuardMs`, valeur technique de départ, réglable jusqu'à 0), le service de mises n'engage plus de débit et répond « mises fermées », pour éviter des débits aussitôt annulés. Le compte à rebours affiché au joueur est donc en pratique raccourci d'autant.
 - **Manche suivante et service de mises.** Conséquence de R-7 : une nouvelle manche ne s'ouvre que lorsque le service de mises a confirmé l'enregistrement des résultats de la précédente. Un portefeuille lent n'arrête pas le jeu ; une panne du service de mises ou de la base, si.
+---
+
+## 2026-11-28 — Koffi — tâches J1-K1, J1-K2, J1-K3
+
+**Fait.** Tout est dans `packages/fairness/` et `docs/FAIRNESS.md` ; rien d'autre n'est modifié.
+
+- **J1-K1.** `computeCrashPoint(seed, publicSalt, houseEdgeBps, maxMultiplierCents)` (résultat en centièmes entiers), `crashPointFromDraw`, `roundHmac`, `drawFromHmac`, `drawFromSeed`, `seedHash`, `houseEdgeToBps`, `verifyRound`, `verifyChainLink`. Après le HMAC, le calcul est en **entiers exacts** (`BigInt`) : `q = ⌊(10 000 − houseEdgeBps) × 2^52 ÷ (100 × (2^52 − n))⌋`, puis plancher 100, puis plafond. Description normative pas à pas : `FAIRNESS.md` §6. Vecteurs figés : `vectors/crash-point-from-draw.json` (34 cas), `vectors/crash-point.json` (42 cas), `vectors/chain.json` (chaîne de 12 graines de test), exportés par le paquet avec leurs types et validateurs.
+- **Node et navigateur.** Interface `HashProvider` à deux implémentations identiques octet pour octet : `pureHashProvider` (SHA-256 en TypeScript, sans dépendance, défaut partout) et `nodeHashProvider` (`node:crypto`), ce dernier dans le point d'entrée séparé `@shivala/fairness/node`. `src/node.ts` est le seul fichier qui importe `node:crypto`. Détail : README du paquet.
+- **J1-K2.** `buildSeedChain(originSeed, length, { checkpointInterval?, hash? })` → `SeedChain` (`seedAt`, `seedHashAt`, `seeds()`, `commitment`), points de reprise tous les `ceil(sqrt(N))` indices, jamais N graines en mémoire, non sérialisable (`toJSON()` ne rend que des informations publiques). `generateOriginSeed()`. Outil `npm run verify-round -w @shivala/fairness -- …`. `docs/FAIRNESS.md`, avec le chiffre de R-5 (**3,96 %** des manches à 1,00x). **Proposition : `seedChainLength` = 10 000 000** (environ 8 ans au rythme moyen de 1,25 million de manches par an ; 5,6 s de fabrication ; environ 100 Ko en mémoire) : `FAIRNESS.md` §8.
+- **J1-K3.** `multiplierAt`, `multiplierCentsAt(elapsedMs, growthRatePerMs, rounding = 'floor')`, `elapsedMsToReach`. R-3 appliquée par défaut (arrondi inférieur au centième), règle laissée en paramètre (`'floor' | 'nearest' | 'ceil'`).
+
+**Vérifié** (exécuté depuis la racine de ma copie de travail, le 2026-11-28).
+
+- `npm run typecheck` : réussite. `npm test` : réussite, 18 fichiers, 159 tests (dont 150 dans `packages/fairness`, 9 fichiers). `npm run lint` : réussite, aucune erreur ni avertissement.
+- Vecteurs figés : passent ; recalculés par un programme Python séparé (`hashlib`, `hmac`, entiers natifs), résultats identiques.
+- 100 000 graines pseudo-aléatoires (générateur à graine fixe) : résultat toujours entier, ≥ 100 et ≤ plafond ; identique avec les deux fournisseurs de hachage.
+- 1 000 000 de tirages : « point d'arrêt ≥ 2,00x » observé **0,485864** (attendu 0,485 ± 0,002) ; manches à 1,00x **3,9483 %** (attendu 3,9604 %) ; plafond 1 000,00x atteint 0,0921 % (attendu 0,097 %). Durée de ce test : environ 4,7 s.
+- Chaîne de 10 000 graines : `sha256(graine[i]) = graine[i-1]` pour tout i ; accès par indice identique au parcours.
+- Outil de vérification sur la manche 8 de `vectors/chain.json` : « chaîne valide », 24,51x, code de sortie 0 ; avec le dernier caractère de la graine altéré : « CHAÎNE INVALIDE », code de sortie 1.
+- Courbe : 2x à 11 552 ms, 10x à 38 376 ms, 100x à 76 753 ms (± 1 ms) ; `multiplierAt(0)` = 1 ; croissante ; aller-retour exact pour chaque centième de 1,00x à 1 000,00x.
+- `git status` propre après `npm test` ; les tests n'écrivent aucun fichier.
+
+**Non vérifié.**
+
+- Exécution dans un navigateur réel : le code n'utilise que `BigInt`, `Uint8Array`, `TextEncoder` (et `crypto.getRandomValues` pour `generateOriginSeed`), mais aucun navigateur n'a été lancé. À faire avec J4-I5.
+- `Math.exp` n'est pas garanti identique au dernier bit entre moteurs JavaScript : la courbe du client peut différer d'un centième à une frontière. Sans effet sur les gains (seul le serveur compte).
+
+**En suspens.**
+
+- Mon calcul du point d'arrêt n'emploie aucun nombre à virgule. Une implémentation naïve en double précision de la formule de SPEC §4 donne un centième faux pour certains tirages proches d'une frontière (310 sur les 199 800 tirages de frontière testés ; exemple dans `FAIRNESS.md` §6.3). À l'attention de Seydou (J1-S1) : six de ces cas sont dans `crash-point-from-draw.json`.
+- Le calcul du gain (R-3, arrondi inférieur au franc) n'est pas dans ce paquet : CONVENTIONS §4 le veut en un seul endroit, dans le service de mises.
+- `buildSeedChain` est synchrone (5,6 s pour 10 millions de graines) : en J2, le moteur devra la lancer au démarrage, hors de la boucle des manches.
+
+**Demandes aux autres.**
+
+- À Awa : le `.gitignore` racine contient le motif `seed-chain*`, qui exclut aussi un fichier source nommé `seed-chain.ts` — le nom donné en exemple par CONVENTIONS §3. J'ai nommé le mien `hash-chain.ts` et le vecteur `chain.json`. Proposition : restreindre le motif (par exemple `*.seed`, `seed-chain*.bin`, `seed-chain*.txt`) ou corriger l'exemple.
+- À Awa (J1-A1) : la bibliothèque attend la marge en **points de base entiers** (`houseEdgeBps`, 300) et le plafond en **centièmes entiers** (`maxMultiplierCents`). Si `game_config` garde `houseEdge` = 0,03, la conversion est `houseEdgeToBps` (refuse une marge qui n'est pas un nombre entier de points de base). À confirmer dans le contrat ; la fiche J1-K1 écrivait `computeCrashPoint(seed, publicSalt, houseEdge, maxMultiplier)` sans préciser les unités.
+- À Awa : confirmer les précisions que SPEC §4 ne donne pas et que j'ai dû fixer (`FAIRNESS.md` §6.2) : la clé du HMAC est les 32 octets de la graine (pas le texte hexadécimal) ; SHA-256 du chaînage porte sur ces 32 octets ; le sel est encodé en UTF-8 tel que publié, jamais décodé ; les « 52 premiers bits » sont les 13 premiers caractères hexadécimaux, poids fort en tête.
+- À Seydou (J1-S1, J1-S3) : API et vecteurs dans le README du paquet. Les vecteurs se chargent par `@shivala/fairness/vectors/<fichier>.json`. Pour une chaîne jetable : `buildSeedChain(generateOriginSeed(), n)` puis `for (const { seed } of chain.seeds())`.
+- À Inès (J4-I5) : importer `@shivala/fairness` uniquement, jamais `@shivala/fairness/node`.
+
+**Questions pour le décideur produit.** Aucune nouvelle. R-10 (sel public) reste ouverte et `FAIRNESS.md` §8 l'attend. Décisions du 2026-11-28 appliquées : R-5 (3,96 %), R-3 (arrondi inférieur, par défaut), R-1 (pour information).

@@ -1,0 +1,83 @@
+{
+  "description": "Frozen vector: a complete chain of 12 seeds built from a TEST origin seed (SHA-256 of the text \"shivala-test-origin-seed-NOT-FOR-PRODUCTION\"), never used in production. rounds[i].seed is the seed of the i-th round played; seed[length-1] = originSeed; seed[i-1] = SHA-256(seed[i]) on raw bytes; commitment = SHA-256(seed[0]); rounds[i].seedHash is the fingerprint published before round i.",
+  "originSeed": "4a2fcd74d477fd1b3112cf3de245eb115856d8de57d656ecc6614ef1f27b7fa3",
+  "length": 12,
+  "commitment": "e4f48d3ccc354ce7343b034d1b63758dcbe4e8bb4e695d6de3af50b346ba113c",
+  "publicSalt": "shivala-test-public-salt-v1",
+  "houseEdgeBps": 300,
+  "maxMultiplierCents": 100000,
+  "rounds": [
+    {
+      "index": 0,
+      "seed": "d9f3bbdec8b602d18044af8bd503097342faf2056202e2102f2108ea5f412507",
+      "seedHash": "e4f48d3ccc354ce7343b034d1b63758dcbe4e8bb4e695d6de3af50b346ba113c",
+      "crashPointCents": 157
+    },
+    {
+      "index": 1,
+      "seed": "df762b562080c53fc47e4e38e40994702910f903321c84a2ad2afb1115732adf",
+      "seedHash": "d9f3bbdec8b602d18044af8bd503097342faf2056202e2102f2108ea5f412507",
+      "crashPointCents": 355
+    },
+    {
+      "index": 2,
+      "seed": "8293fcba94e7a202ad7a1e2eb43c40d909dde600b3b5474dfede18110274aa9c",
+      "seedHash": "df762b562080c53fc47e4e38e40994702910f903321c84a2ad2afb1115732adf",
+      "crashPointCents": 208
+    },
+    {
+      "index": 3,
+      "seed": "53af336ad7c59e667b82fcf4d0ed7035a9c1f12e1a4005c2d1a7a46961da4bbd",
+      "seedHash": "8293fcba94e7a202ad7a1e2eb43c40d909dde600b3b5474dfede18110274aa9c",
+      "crashPointCents": 162
+    },
+    {
+      "index": 4,
+      "seed": "75364854ed56824e46a90ce2c8d1865197fac2f5d636a45c8ea062b31d10e081",
+      "seedHash": "53af336ad7c59e667b82fcf4d0ed7035a9c1f12e1a4005c2d1a7a46961da4bbd",
+      "crashPointCents": 303
+    },
+    {
+      "index": 5,
+      "seed": "eacaa1419b4b412994548f2d94ba95e171334a3d8bd380264af0276df065a270",
+      "seedHash": "75364854ed56824e46a90ce2c8d1865197fac2f5d636a45c8ea062b31d10e081",
+      "crashPointCents": 435
+    },
+    {
+      "index": 6,
+      "seed": "b04cafd3e74324242f9f6f73f1f6103dc70c8bfaeeadd2520580fa3ccd8e9d39",
+      "seedHash": "eacaa1419b4b412994548f2d94ba95e171334a3d8bd380264af0276df065a270",
+      "crashPointCents": 415
+    },
+    {
+      "index": 7,
+      "seed": "286ece49446d1212bde699f9575a308496d77384150f4386de75c5f5e2bfffc8",
+      "seedHash": "b04cafd3e74324242f9f6f73f1f6103dc70c8bfaeeadd2520580fa3ccd8e9d39",
+      "crashPointCents": 137
+    },
+    {
+      "index": 8,
+      "seed": "f6ea929d0f76a7fb37e903238084b1842b08e48752f07705febe5ee841f199b7",
+      "seedHash": "286ece49446d1212bde699f9575a308496d77384150f4386de75c5f5e2bfffc8",
+      "crashPointCents": 2451
+    },
+    {
+      "index": 9,
+      "seed": "0712317859f774e016d0b22a75396fc373999bc6e2785b6df8afcd4266a8345a",
+      "seedHash": "f6ea929d0f76a7fb37e903238084b1842b08e48752f07705febe5ee841f199b7",
+      "crashPointCents": 122
+    },
+    {
+      "index": 10,
+      "seed": "1f574a3344382f9893c842b0e74c462f7b093eaaafbca1688515dbc5819f4cd7",
+      "seedHash": "0712317859f774e016d0b22a75396fc373999bc6e2785b6df8afcd4266a8345a",
+      "crashPointCents": 146
+    },
+    {
+      "index": 11,
+      "seed": "4a2fcd74d477fd1b3112cf3de245eb115856d8de57d656ecc6614ef1f27b7fa3",
+      "seedHash": "1f574a3344382f9893c842b0e74c462f7b093eaaafbca1688515dbc5819f4cd7",
+      "crashPointCents": 162
+    }
+  ]
+}
