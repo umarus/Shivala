@@ -701,3 +701,32 @@ Les trois corrections « avant J2 » sont courtes et indépendantes ; le jalon 2
 - **Q-15 (rappel, devenue bloquante pour J2-M2)** — P-3 doit partir à l'équipe portefeuille : que devient un débit qui arrive après son annulation ? En attendant, le portefeuille simulé a besoin d'une règle : *proposition : l'annulation d'un débit inconnu réussit sans mouvement et rend ce débit définitivement refusable.*
 - **Q-16 — Manches invalidées (EC-33).** L'opérateur connaît les graines et peut invalider une manche une fois les mises connues ; la manche reste « vérifiable ». *Proposition : motif publié dans `round.voided`, nombre d'invalidations publié et surveillé, toute invalidation tracée dans `audit_log` avec alerte.* S'ajoute au reste de Q-14 (préavis d'un changement de paramètre), toujours ouvert.
 - **Q-17 — Remiser après un refus ou une annulation (EC-24).** Un joueur dont la mise a été refusée, ou qui l'a annulée, peut-il remiser sur le même emplacement dans la même manche ? *Proposition : oui ; seule une mise en attente ou active occupe l'emplacement.* (Awa peut trancher si elle juge la question technique.)
+
+## 2026-11-28 — Koffi — tâches J1-CK1 et J2-K4 (avancée)
+
+**Fait.**
+
+- **J1-CK1 — `docs/FAIRNESS.md` aligné sur les décisions.** En-tête : SPEC §4 donne la formule, le §6 fait foi (D-040). §2 : marge et multiplicateur maximal publiés avec chaque manche dans `round.betting` et archivés avec elle (D-039) ; graine d'une manche invalidée révélée par `round.voided` ; première empreinte à publier avant que le sel soit connu (EC-12). §4 : ce que le point d'arrêt décide pour une mise (D-019, D-020, D-022). §5 : où le joueur lit chacune des six valeurs (`round.betting`, `round.crashed` ou `round.voided`, puis `history.rounds`), `crashPoint` en centièmes, une manche ancienne se vérifie avec ses propres valeurs. §6.1 : plus aucune fraction, `houseEdgeToBps` simple aide à la saisie, bornes, casse, forme du sel (D-041). §8 : longueur actée (D-043), forme et ordre de publication du sel. §10 : ne garde que ce qui est ouvert, et sépare « décidé, pas en service », « non décidé », « non vérifié ». Commentaire de `houseEdgeToBps` corrigé.
+- **Décisions produit du jour, écrites du point de vue du joueur.** §11 : préavis de 24 heures imposé par la machine pour tout changement de marge ou de multiplicateur maximal ; journal public des manches invalidées (manche, motif, graine révélée). §12 : ce que le joueur peut vérifier lui-même (9 points) et ce qu'il doit croire sur parole (10 points, dont : secret de la graine d'origine, ordre empreinte/sel tant que R-10 n'est pas décidée, heure de réception d'un encaissement manuel, motif d'une invalidation, date d'un changement choisie en connaissant les graines).
+- **J2-K4 — verdict de vérification (D-052, EC-20).** `verifyRound` rend en plus `verdict` : `VERIFIED` (chaînage valide et point d'arrêt comparé, conforme), `CHAIN_ONLY` (chaînage valide, rien de comparé), `FAILED`. Nouveaux exports : type `RoundVerdict`, constante `ROUND_VERDICTS`. **Ajout seulement** : `valid`, `chainValid`, `seedHash`, `crashPointCents`, `crashPointMatches` gardent nom, type et sens ; la documentation de `valid` dit qu'il ne signifie pas « vérifiée ». Outil `verify-round` : sans `--crash-point`, « Résultat : chaînage vérifié ; point d’arrêt recalculé, non comparé » et **code de sortie 3** (au lieu de « manche vérifiée », code 0) ; rappel du sel, de la marge et du multiplicateur maximal dans tous les cas ; la ligne « Point d’arrêt affiché » devient « Point d’arrêt publié ». `FAIRNESS.md` §5.1 et README du paquet mis à jour.
+- Aucun changement de `computeCrashPoint`, de `crashPointFromDraw` ni des vecteurs (`git diff --stat` : aucun fichier de `vectors/`).
+
+**Vérifié** (depuis la racine, 2026-11-28).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussis.
+- `npm test -w @shivala/fairness` : 161 tests réussis (150 avant ; 11 ajoutés sur le verdict et l'outil).
+- `npm test` : 1 313 réussis, **7 échecs**. Trois existaient avant mon travail et ne me concernent pas (`secrecy.test.ts` ×2, `spec-coverage.test.ts` ×1). **Quatre sont nouveaux et attendus** : les quatre `it.fails` « EC-19 » de `tests/src/contracts/documents.test.ts` (§2 `houseEdgeBps`, §2 `round.voided`, §6 sans `houseEdge` = 0,03, §10 sans « seront reportées ») réussissent maintenant, donc font échouer la suite, comme leur auteur l'a prévu (« it turns red the day the document is corrected »). Je ne les ai pas modifiés.
+- `tests/src/fairness/` (comparaison avec l'oracle) : 116 tests réussis, 0 écart.
+- Essai de l'outil compilé, graines de `FAIRNESS.md` §5.1 : marge 300 et `--crash-point 24.51` → « manche vérifiée », code 0 ; marge 500 sans `--crash-point` → 24,01x, libellé « non comparé », code 3 ; marge 500 avec `--crash-point 24.51` → échec, code 1.
+
+**Non vérifié.**
+
+- Le préavis de 24 heures et le journal des invalidations ne sont ni numérotés dans `DECISIONS.md` ni réalisés : `FAIRNESS.md` §10 et §11 le disent. Je les ai décrits tels qu'ils m'ont été transmis ; le support de l'annonce et du journal, et la liste des motifs, ne sont pas fixés.
+- Le programme du §5.2 n'a pas été modifié ni réexécuté ; il n'a toujours pas tourné dans un navigateur réel.
+
+**Demandes aux autres.**
+
+- **Seydou.** Passer les quatre `it.fails` EC-19 de `documents.test.ts` en `it`, et reporter EC-19 comme clos. Le test « EC-20 (still open) » de `draw-parameters.test.ts` continue de réussir (`valid` est inchangé) : il peut maintenant vérifier `verdict === 'CHAIN_ONLY'` et EC-20 se fermer pour la bibliothèque et l'outil (reste la page J4-I5). Tout test qui comparerait le résultat entier de `verifyRound` par égalité stricte doit ajouter `verdict`.
+- **Awa.** Inscrire dans `DECISIONS.md` les deux décisions produit du jour (préavis de 24 heures ; journal public des manches invalidées), fermer le reste de Q-14 et Q-16, mettre à jour `GAME-RULES.md` §6.2 et §6.3 qui disent encore « aucun préavis », et attribuer la réalisation : qui refuse une valeur à moins de 24 heures (écriture de `game_config`), où l'annonce et le journal sont publiés. `round.voided` ne porte pas de motif aujourd'hui (`PROTOCOL.md` §6.4) : à décider avec Yao si le motif passe par ce message ou seulement par le journal.
+- **Inès (J4-I5).** N'écrire « vérifiée » que sur `verdict === 'VERIFIED'` ; ne pas utiliser `valid`.
+- **Tout script** qui appelle `verify-round` sans `--crash-point` et attend le code 0 reçoit désormais 3.
