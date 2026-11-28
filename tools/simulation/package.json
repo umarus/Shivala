@@ -11,9 +11,14 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "npm run build -w @shivala/tests && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. tools/simulation/src/",
+    "simulate": "node --disable-warning=ExperimentalWarning --experimental-transform-types --conditions=@shivala/source --import ./ts-loader.mjs src/cli.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@shivala/fairness": "*",
+    "@shivala/tests": "*"
   }
 }
