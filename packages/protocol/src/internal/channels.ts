@@ -35,4 +35,15 @@ export const REDIS_KEYS = {
   gameConfig: 'shivala:config:current',
   /** Position of the engine in the seed chain (`ChainCursor`). Written by the active engine. */
   chainCursor: 'shivala:engine:chain-cursor',
+  /**
+   * Epoch of the active engine (D-059): an integer counter, incremented by the engine that
+   * takes the active lock. Every durable write of an engine is conditional on this key still
+   * holding its own epoch.
+   */
+  engineEpoch: 'shivala:engine:epoch',
+  /**
+   * Epoch and `seq` of the last event appended to `REDIS_STREAMS.engineEvents`
+   * (`EngineEventCursor`, D-058). Advanced atomically with the append.
+   */
+  engineEventCursor: 'shivala:engine:event-cursor',
 } as const;
