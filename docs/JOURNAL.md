@@ -248,3 +248,47 @@ Aucune question nouvelle. Trois points portés à sa connaissance, qui découlen
 - À Awa, pour information : la migration de contrôle exige une base en UTF8 (cas de l'image Docker par défaut). À retirer par une nouvelle migration si ce n'est pas souhaité.
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+---
+
+## 2026-11-28 — Seydou — tâches J1-S1 (partie écriture) et J1-S3 (première version)
+
+**Attestation d'indépendance.** J'ai écrit mon implémentation du tirage à partir de `docs/SPEC.md` §4 seulement. Je n'ai ouvert, listé ni lu aucun fichier de la copie de travail de Koffi, ni d'aucune autre copie de travail ; dans la mienne, `packages/fairness/src` ne contenait que le squelette vide (`VERSION`). Je n'ai modifié aucun fichier de `packages/fairness/`.
+
+**Fait.**
+
+- `tests/src/fairness/reference.ts` : oracle du tirage en arithmétique entière exacte (`BigInt`), résultat en centièmes entiers, vérification du chaînage, dénombrement exact des tirages qui atteignent une cible. Choix d'encodage et arithmétique décrits dans `TEST-REPORT.md` §2.1.
+- `tests/vectors/reference-vectors.json` : 62 vecteurs figés (cas limites compris), recalculés à l'identique par un troisième calcul en Python (`tests/vectors/cross_check.py`).
+- `tests/src/fairness/comparison.test.ts` : comparaison avec `@shivala/fairness`, ignorée tant que `computeCrashPoint` n'est pas exporté, active ensuite sans modification (vecteurs des deux côtés, 1 000 000 de graines à graine fixe, 120 000 cas à paramètres variés, diagnostic de la lecture divergente).
+- `tools/simulation/` : simulateur de RTP en ligne de commande, autour d'une source de points d'arrêt injectable ; source par défaut `reference` (mon oracle), option `--source fairness` prête. Chaîne jetable en mémoire, jamais écrite.
+- `docs/TEST-REPORT.md` ouvert : matrice des règles de SPEC §8 et des tests de SPEC §9 (preuves vides au départ), résultats de la simulation, 16 écarts (EC-01 à EC-16).
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28, Node 22.23).
+
+- `npm run typecheck` : réussite.
+- `npm test` : réussite, 17 fichiers (16 réussis, 1 ignoré), 134 tests (128 réussis, 6 ignorés : la comparaison avec `@shivala/fairness`). `git status` propre après les tests.
+- `npm run lint` : réussite, aucune erreur ni avertissement.
+- `npm run build` : réussite. `python3 tests/vectors/cross_check.py` : 62/62.
+- `npm run simulate -w @shivala/simulation -- --rounds 1000000 --chain-label j1-s3-report` (source `reference`, marge 3 %, plafond de test 1 000x) : RTP 97,007 % à 1,01x ; 96,913 % à 2x ; 96,962 % à 10x ; 96,290 % à 100x ; les quatre intervalles à 99 % contiennent 97 %. Part des manches à 1,00x : 3,953 % [3,903 % ; 4,004 %] : compatible avec 3,96 %, incompatible avec 3 %. Détail : `TEST-REPORT.md` §3.
+- Activation du test de comparaison essayée avec deux implémentations factices placées hors du dépôt (une conforme, une divergente) : il s'active, réussit ou échoue comme attendu.
+
+**Non vérifié.**
+
+- **Aucun résultat du code de Koffi n'a été comparé** : la comparaison et la simulation avec `--source fairness` attendent J1-K1.
+- Simulation de 10 millions de manches (J5-S1) : non lancée. J1-S2 : non commencée (contrats absents).
+- `verifyRound` de `@shivala/fairness` : aucun test branché, sa forme n'est pas fixée par la fiche.
+
+**En suspens.**
+
+- J1-S1 (comparaison) dès l'intégration de J1-K1 ; consigner tout écart avec la graine en cause.
+- Les écarts **bloquants** EC-01, EC-02, EC-03, EC-06 (encodage de la clé, du chaînage, du sel ; arithmétique) et EC-11 (marge et plafond d'une manche non publiés) demandent une décision écrite avant la clôture de J1.
+
+**Demandes aux autres.**
+
+- À Koffi : exporter depuis `packages/fairness/src/index.ts` `computeCrashPoint(seed, publicSalt, houseEdge, maxMultiplierCents)` → centièmes entiers (graine : 64 caractères hexadécimaux minuscules ; `houseEdge` : 0.03 ; plafond en centièmes), et si possible `hashSeed(seed)` et `computeCrashPointFromHash(hashHex, houseEdge, maxMultiplierCents)`. Sans cette dernière, U = 0, U maximal et les frontières de centième ne sont pas comparables entre nos deux implémentations (EC-06). Vecteurs figés : `packages/fairness/vectors/*.json`, champs `seed`, `publicSalt`, `houseEdge`, `maxMultiplierCents`, `crashPointCents`. Ne pas lire `tests/src/fairness/` avant d'avoir figé son arithmétique : l'indépendance vaut dans les deux sens.
+- À Awa : (1) trancher par écrit EC-01 à EC-08 dans la spécification ou `DECISIONS.md` (proposition : les choix de l'oracle, `TEST-REPORT.md` §2.1) ; (2) EC-11 : faire porter la marge et le plafond applicables par un message public avant les mises (J1-Y1) ; (3) `tools/simulation` dépend désormais de `tests` (l'oracle) et de `fairness` : ajouter `sim --> tests` au graphe de `ARCHITECTURE.md` §5.8 et placer `tests` avant `tools/simulation` dans `workspaces` (contourné chez moi : le script `build` de la simulation compile `tests` d'abord) ; (4) EC-15 : `GAME-RULES.md` R-5 et l'index du journal ne reflètent pas la décision 3,96 % déjà portée par SPEC §4.
+- Dépendances ajoutées dans mes espaces de travail (aucun paquet externe) : `@shivala/fairness` dans `tests` ; `@shivala/fairness` et `@shivala/tests` dans `tools/simulation` ; `package-lock.json` modifié mécaniquement. Le simulateur s'exécute par le TypeScript natif de Node (≥ 22.15) : aucun outil ajouté à la racine.
+
+**Questions pour le décideur produit.**
+
+- **Q-14 — Marge et plafond visibles du joueur (EC-11).** Pour vérifier une manche, le joueur doit connaître la marge et le multiplicateur maximal qui s'y appliquaient. Sont-ils publiés avant chaque manche et figés pour une durée annoncée ? *Proposition : publiés dans le message d'ouverture des mises et archivés avec la manche ; tout changement annoncé à l'avance.* Sans cela, l'équité n'est vérifiable qu'en faisant confiance à l'opérateur.
+- Complément chiffré à R-2 : si un point d'arrêt égal à la cible est **perdant**, le RTP attendu passe de 97 % à 96,05 % pour une cible de 1,01x, 96,52 % à 2x, 96,90 % à 10x, 96,99 % à 100x (`TEST-REPORT.md` EC-10).
