@@ -6,6 +6,7 @@ import {
   amountXofSchema,
   autoCashoutCentsSchema,
   betIdSchema,
+  houseEdgeBpsSchema,
   multiplierCentsSchema,
   roundIdSchema,
   seedHashSchema,
@@ -31,12 +32,6 @@ export const PROTOCOL_VERSION = 1;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
-/**
- * House edge in integer basis points (300 = 3 %), the unit of `@shivala/fairness`.
- * Bounds are those of `computeCrashPoint`: an integer in [0, 9999].
- */
-export const houseEdgeBpsSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(9_999));
-export type HouseEdgeBps = v.InferOutput<typeof houseEdgeBpsSchema>;
 
 /**
  * The two draw parameters of a round, published BEFORE betting opens (product decision D-039,
