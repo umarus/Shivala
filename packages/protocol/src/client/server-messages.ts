@@ -19,7 +19,15 @@ import {
   slotSchema,
   wallClockMsSchema,
 } from '../shared/primitives.js';
-import { maskedNameSchema, playerBetSchema, protocolVersionSchema, publicRoundEntries } from './common.js';
+import type { RoundId } from '../shared/primitives.js';
+import { RECENT_ROUNDS_MAX } from '../internal/bets-api.js';
+import {
+  liveRoundEntries,
+  maskedNameSchema,
+  playerBetSchema,
+  protocolVersionSchema,
+  publicRoundEntries,
+} from './common.js';
 
 /**
  * Server -> client messages (SPEC §5 and the additions of docs/PROTOCOL.md §6).
@@ -41,11 +49,12 @@ const knownBalanceSchema = v.nullable(balanceXofSchema);
 
 /**
  * Betting opens. Carries the draw parameters of the round (`houseEdgeBps`,
- * `maxMultiplierCents`): product decision D-039, addition to SPEC §5.
+ * `maxMultiplierCents`: product decision D-039) and the public part of its configuration
+ * (`publicConfig`: D-046). Both are additions to SPEC §5.
  */
 export const roundBettingMessageSchema = v.strictObject({
   type: v.literal('round.betting'),
-  ...publicRoundEntries,
+  ...liveRoundEntries,
   /** Indicative wall-clock end of betting. The engine's own clock decides (D-035). */
   closesAt: wallClockMsSchema,
 });
@@ -127,7 +136,10 @@ export const betAcceptedMessageSchema = v.strictObject({
 });
 export type BetAcceptedMessage = v.InferOutput<typeof betAcceptedMessageSchema>;
 
-/** Answer to `bet.place`: refused; nothing stays debited. */
+/**
+ * Answer to `bet.place`: refused; nothing stays debited. The slot is not taken by the refused
+ * bet: the player may bet on it at once, in the same round, with a new `requestId`.
+ */
 export const betRejectedMessageSchema = v.strictObject({
   type: v.literal('bet.rejected'),
   requestId: requestIdSchema,
@@ -156,9 +168,14 @@ export const betCashedMessageSchema = v.strictObject({
 });
 export type BetCashedMessage = v.InferOutput<typeof betCashedMessageSchema>;
 
-/** Addition to SPEC §5. Answer to `bet.cancel`: the bet is cancelled, its debit rolled back. */
+/**
+ * Addition to SPEC §5. Answer to `bet.cancel`: the bet is cancelled, its debit rolled back. Its
+ * slot is free again: the player may bet on it at once, in the same round.
+ */
 export const betCancelledMessageSchema = v.strictObject({
   type: v.literal('bet.cancelled'),
+  /** `requestId` of the `bet.cancel` this message answers. */
+  requestId: requestIdSchema,
   betId: betIdSchema,
   roundId: roundIdSchema,
   balance: knownBalanceSchema,
@@ -168,6 +185,8 @@ export type BetCancelledMessage = v.InferOutput<typeof betCancelledMessageSchema
 /** Addition to SPEC §5. Answer to `bet.cancel`: refused; the bet is unchanged. */
 export const betCancelRejectedMessageSchema = v.strictObject({
   type: v.literal('bet.cancel_rejected'),
+  /** `requestId` of the `bet.cancel` this message answers. */
+  requestId: requestIdSchema,
   betId: betIdSchema,
   code: cancelRejectionCodeSchema,
 });
@@ -195,19 +214,19 @@ export type BetCashoutRejectedMessage = v.InferOutput<typeof betCashoutRejectedM
  */
 export const syncRoundBettingSchema = v.strictObject({
   state: v.literal('BETTING'),
-  ...publicRoundEntries,
+  ...liveRoundEntries,
   closesAt: wallClockMsSchema,
 });
 
 export const syncRoundRunningSchema = v.strictObject({
   state: v.literal('RUNNING'),
-  ...publicRoundEntries,
+  ...liveRoundEntries,
   startedAt: wallClockMsSchema,
 });
 
 export const syncRoundCrashedSchema = v.strictObject({
   state: v.literal('CRASHED'),
-  ...publicRoundEntries,
+  ...liveRoundEntries,
   startedAt: wallClockMsSchema,
   crashPoint: multiplierCentsSchema,
   seed: seedSchema,
@@ -215,7 +234,7 @@ export const syncRoundCrashedSchema = v.strictObject({
 
 export const syncRoundSettledSchema = v.strictObject({
   state: v.literal('SETTLED'),
-  ...publicRoundEntries,
+  ...liveRoundEntries,
   /** `null` when the round was voided during `BETTING`. */
   startedAt: v.nullable(wallClockMsSchema),
   /** `true` when the round was voided: bets were refunded, there was no crash. */
@@ -240,8 +259,18 @@ export const stateSyncMessageSchema = v.strictObject({
   serverTime: wallClockMsSchema,
   /** Round in progress, or `null` when the game has no round (engine starting or failing over). */
   round: v.nullable(syncRoundSchema),
-  /** The player's bets in that round, whatever their status. Empty when there is none. */
+  /**
+   * The player's bets in that round, whatever their status. Empty when there is none. A slot
+   * may appear more than once: a cancelled or refused bet frees it for a new bet.
+   */
   bets: v.array(playerBetSchema),
+  /**
+   * The player's bets in the round that ended just before `round` (the most recent round whose
+   * crash or voiding is recorded and that is not `round` itself), whatever their status. Empty
+   * when the player had none. A client that reconnects after the end of a round learns here
+   * whether its cashout was confirmed (EC-27).
+   */
+  previousRoundBets: v.array(playerBetSchema),
   balance: knownBalanceSchema,
 });
 export type StateSyncMessage = v.InferOutput<typeof stateSyncMessageSchema>;
@@ -285,10 +314,24 @@ export const sessionReplacedMessageSchema = v.strictObject({
 });
 export type SessionReplacedMessage = v.InferOutput<typeof sessionReplacedMessageSchema>;
 
-/** Most rounds a `history.rounds` message may carry. */
-export const HISTORY_MAX_ROUNDS = 50;
+/**
+ * Identifier of the round of a `state.sync` whose outcome is still secret (`BETTING` or
+ * `RUNNING`), or `null`. It is the value `history.rounds.openRoundId` must have when both
+ * messages are built for the same connection: the gateway fills it with this function, the
+ * client checks it with this function.
+ */
+export function openRoundIdOf(sync: StateSyncMessage): RoundId | null {
+  const round = sync.round;
+  return round !== null && (round.state === 'BETTING' || round.state === 'RUNNING') ? round.roundId : null;
+}
 
-/** A finished round, with everything needed to verify it (apart from the public salt). */
+/** Most rounds a `history.rounds` message may carry: the size of one `recentRounds` answer (D-047). */
+export const HISTORY_MAX_ROUNDS = RECENT_ROUNDS_MAX;
+
+/**
+ * A finished round, with everything needed to verify it (apart from the public salt). Client
+ * form of the internal `ArchivedRoundView` (D-047): `crashPointCents` is renamed `crashPoint`.
+ */
 export const historyRoundSchema = v.strictObject({
   ...publicRoundEntries,
   crashPoint: multiplierCentsSchema,
@@ -298,11 +341,34 @@ export const historyRoundSchema = v.strictObject({
 });
 export type HistoryRound = v.InferOutput<typeof historyRoundSchema>;
 
-/** Latest finished rounds, most recent first. Sent once, right after `state.sync`. */
-export const historyRoundsMessageSchema = v.strictObject({
-  type: v.literal('history.rounds'),
-  rounds: v.pipe(v.array(historyRoundSchema), v.maxLength(HISTORY_MAX_ROUNDS)),
-});
+/**
+ * Latest finished rounds, most recent first. Sent once, right after `state.sync`.
+ *
+ * This message carries crash points and seeds and is sent while a round may be in progress
+ * (EC-25). The schema therefore makes its sender name the round whose outcome is still secret
+ * (`openRoundId`, see `openRoundIdOf`) and refuses the message when that round is listed, or
+ * when a round is listed twice. A list that reveals the round in progress is not a valid
+ * message: `parseServerMessage` rejects it, on the server before sending and in the client.
+ */
+export const historyRoundsMessageSchema = v.pipe(
+  v.strictObject({
+    type: v.literal('history.rounds'),
+    /**
+     * Round in `BETTING` or `RUNNING` when the list was built, or `null` when there is none.
+     * Equal to `openRoundIdOf` of the `state.sync` sent just before on the same connection.
+     */
+    openRoundId: v.nullable(roundIdSchema),
+    rounds: v.pipe(v.array(historyRoundSchema), v.maxLength(HISTORY_MAX_ROUNDS)),
+  }),
+  v.check(
+    (message) => message.rounds.every((round) => round.roundId !== message.openRoundId),
+    'history.rounds must not list the round in progress (openRoundId)',
+  ),
+  v.check(
+    (message) => new Set(message.rounds.map((round) => round.roundId)).size === message.rounds.length,
+    'history.rounds must not list a round twice',
+  ),
+);
 export type HistoryRoundsMessage = v.InferOutput<typeof historyRoundsMessageSchema>;
 
 /**

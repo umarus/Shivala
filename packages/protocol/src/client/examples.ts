@@ -1,3 +1,4 @@
+import { TEST_GAME_CONFIG, toPublicGameConfig } from '../shared/game-config.js';
 import type { ClientMessage } from './client-messages.js';
 import { PROTOCOL_VERSION } from './common.js';
 import type { ServerMessage, StateSyncMessage } from './server-messages.js';
@@ -14,6 +15,8 @@ const BET_ID = '3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11';
 const SECOND_BET_ID = '9d1b6c0f-2a4e-4f7b-8c3d-5e6f7a8b9c0d';
 const PLACE_REQUEST_ID = 'c0a8012e-7f3b-4d6a-b1f0-2e9d4a5c6b70';
 const CASHOUT_REQUEST_ID = '5b1e7c42-0c6d-4b4e-8f0a-6a1d2c3b4e5f';
+const CANCEL_REQUEST_ID = '7e2f9a10-4c3b-4d8e-9f21-0b6c5d4e3f2a';
+const NEXT_ROUND_ID = 'r-000043';
 const FAKE_SEED_HASH = 'ab'.repeat(32);
 const FAKE_SEED = 'cd'.repeat(32);
 const T0 = 1_795_000_000_000;
@@ -23,6 +26,12 @@ const PUBLIC_ROUND = {
   seedHash: FAKE_SEED_HASH,
   houseEdgeBps: 300,
   maxMultiplierCents: 100_000,
+} as const;
+
+/** A round announced or in progress: the public round and the public part of its configuration (D-046). */
+const LIVE_ROUND = {
+  ...PUBLIC_ROUND,
+  publicConfig: toPublicGameConfig(TEST_GAME_CONFIG),
 } as const;
 
 type ExamplesOf<TMessage extends { type: string }> = {
@@ -41,6 +50,7 @@ export const CLIENT_MESSAGE_EXAMPLES = {
   'bet.cancel': {
     type: 'bet.cancel',
     betId: BET_ID,
+    requestId: CANCEL_REQUEST_ID,
   },
   'bet.cashout': {
     type: 'bet.cashout',
@@ -52,7 +62,7 @@ export const CLIENT_MESSAGE_EXAMPLES = {
 export const SERVER_MESSAGE_EXAMPLES = {
   'round.betting': {
     type: 'round.betting',
-    ...PUBLIC_ROUND,
+    ...LIVE_ROUND,
     closesAt: T0 + 6_000,
   },
   'round.started': {
@@ -114,16 +124,18 @@ export const SERVER_MESSAGE_EXAMPLES = {
     kind: 'MANUAL',
     multiplier: 137,
     payout: 1_370,
-    balance: 25_370,
+    balance: 24_000,
   },
   'bet.cancelled': {
     type: 'bet.cancelled',
+    requestId: CANCEL_REQUEST_ID,
     betId: BET_ID,
     roundId: ROUND_ID,
     balance: 25_000,
   },
   'bet.cancel_rejected': {
     type: 'bet.cancel_rejected',
+    requestId: CANCEL_REQUEST_ID,
     betId: BET_ID,
     code: 'BETTING_CLOSED',
   },
@@ -139,7 +151,7 @@ export const SERVER_MESSAGE_EXAMPLES = {
     serverTime: T0 + 9_500,
     round: {
       state: 'RUNNING',
-      ...PUBLIC_ROUND,
+      ...LIVE_ROUND,
       startedAt: T0 + 6_000,
     },
     bets: [
@@ -164,6 +176,7 @@ export const SERVER_MESSAGE_EXAMPLES = {
         payout: 1_370,
       },
     ],
+    previousRoundBets: [],
     balance: 24_370,
   },
   'sync.heartbeat': {
@@ -183,6 +196,7 @@ export const SERVER_MESSAGE_EXAMPLES = {
   },
   'history.rounds': {
     type: 'history.rounds',
+    openRoundId: ROUND_ID,
     rounds: [
       {
         roundId: 'r-000041',
@@ -202,29 +216,58 @@ const EMPTY_SYNC = {
   protocolVersion: PROTOCOL_VERSION,
   serverTime: T0,
   bets: [],
+  previousRoundBets: [],
   balance: 25_000,
 };
 
-/** `state.sync` for each state of the round in progress, and without any round. */
+/**
+ * `state.sync` for each state of the round in progress, and without any round.
+ * `AFTER_CASHOUT`: the player reconnects once the next round has opened; the cashout confirmed
+ * in the round that just ended is in `previousRoundBets` (EC-27).
+ */
 export const STATE_SYNC_EXAMPLES = {
   NO_ROUND: { ...EMPTY_SYNC, round: null },
-  BETTING: { ...EMPTY_SYNC, round: { state: 'BETTING' as const, ...PUBLIC_ROUND, closesAt: T0 + 6_000 } },
+  BETTING: { ...EMPTY_SYNC, round: { state: 'BETTING' as const, ...LIVE_ROUND, closesAt: T0 + 6_000 } },
   RUNNING: SERVER_MESSAGE_EXAMPLES['state.sync'],
   CRASHED: {
     ...EMPTY_SYNC,
     serverTime: T0 + 22_000,
-    round: { state: 'CRASHED' as const, ...PUBLIC_ROUND, startedAt: T0 + 6_000, crashPoint: 250, seed: FAKE_SEED },
+    round: { state: 'CRASHED' as const, ...LIVE_ROUND, startedAt: T0 + 6_000, crashPoint: 250, seed: FAKE_SEED },
   },
   SETTLED: {
     ...EMPTY_SYNC,
     serverTime: T0 + 24_500,
     round: {
       state: 'SETTLED' as const,
-      ...PUBLIC_ROUND,
+      ...LIVE_ROUND,
       startedAt: T0 + 6_000,
       voided: false,
       crashPoint: 250,
       seed: FAKE_SEED,
     },
+  },
+  AFTER_CASHOUT: {
+    ...EMPTY_SYNC,
+    serverTime: T0 + 26_000,
+    round: {
+      state: 'BETTING' as const,
+      ...LIVE_ROUND,
+      roundId: NEXT_ROUND_ID,
+      seedHash: '12'.repeat(32),
+      closesAt: T0 + 31_000,
+    },
+    previousRoundBets: [
+      {
+        betId: SECOND_BET_ID,
+        roundId: ROUND_ID,
+        slot: 2 as const,
+        amount: 1_000,
+        autoCashout: null,
+        status: 'CASHED' as const,
+        multiplier: 137,
+        payout: 1_370,
+      },
+    ],
+    balance: 25_370,
   },
 } satisfies Record<string, StateSyncMessage>;
