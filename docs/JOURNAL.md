@@ -1340,3 +1340,18 @@ Branche `j2/yao-y1`. Je n'ai modifié que `packages/protocol/src/client/`, `docs
 - **À Inès** — J4-I2, J4-I4 : `state.request` à `round.crashed` pour une mise « à confirmer » ; ne jamais additionner un gain à un solde ; conduite par code de fermeture (`WS_CLOSE_CATALOG`).
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-28 (soir) — Coordinateur : mise en pause du projet
+
+Le décideur produit met le projet en pause jusqu'à la semaine suivante. État exact à la reprise :
+
+- **`main`** : jalons 0 et 1 fusionnés, vérifications vertes (1 585 tests).
+- **`j2/integration`** : vague 1 du jalon 2 intégrée (J2-A1, J2-K1, J2-M1, J2-M2, J2-Y1). **Ne compile pas en l'état** : `services/engine` n'envoie pas `openedAtMs` (`round.betting`) ni `reason` (`round.voided`), exigés par le protocole version 4 ; des tests à listes figées du testeur (`tests/src/contracts/`) attendent son réexamen.
+- **Vague 2, interrompue en cours.** Branches poussées, NON intégrées, NON relues :
+  - `j2/yao-y1b` : **terminée** (protocole version 5, `currentLimits`, D-068). À intégrer.
+  - `j2/koffi-k2-k3` : 2 commits (réparation du moteur pour le protocole 4, puis J2-K2 probablement ; J2-K3 non confirmée). Agent arrêté avant son rapport : **à vérifier avant d'intégrer**.
+  - `j2/mariam-m3` : 1 commit terminé + 1 commit « wip » (J2-M3 en cours, inachevée, non vérifiée).
+  - `j2/awa-review1` : 1 commit « wip » (relecture de la vague 1 et réponses aux demandes, inachevées).
+- **Reste à faire pour clore le jalon 2** : finir et intégrer la vague 2 ; J2-M4, J2-M5 ; réexamen des tests de contrat par Seydou ; J2-S1, J2-S2 ; J2-A2.
+- **Décisions produit en attente** : Q-19 (fréquence des changements de réglages), réponse de l'équipe portefeuille Bet360 à P-3 (`WALLET-API.md` `draft.2` remis au décideur), paramètres chiffrés, R-8, R-9, R-10, Q-5, Q-7, Q-13.
+- **Infrastructure** : aucune exécution sur Docker ni PostgreSQL 17 à ce jour (PostgreSQL 16 et Redis locaux seulement).
