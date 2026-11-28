@@ -174,6 +174,10 @@ describe('public part of the configuration of a round (D-046)', () => {
       const { [key]: _removed, ...incomplete } = publicConfig;
       expect(validate(publicGameConfigSchema, incomplete).ok, `missing "${key}"`).toBe(false);
     }
+    // EC-48: the public extract keeps the coherence rules of the complete configuration.
+    expect(validate(publicGameConfigSchema, { ...publicConfig, minBet: publicConfig.maxBet + 1 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, maxBet: publicConfig.maxPayoutPerBet + 1 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, minBet: publicConfig.maxBet }).ok).toBe(true);
     expect(validate(publicGameConfigSchema, { ...publicConfig, maxRoundExposure: 50_000_000 }).ok).toBe(false);
     expect(validate(publicGameConfigSchema, { ...publicConfig, houseEdgeBps: 300 }).ok).toBe(false);
     expect(validate(publicGameConfigSchema, { ...publicConfig, minBet: 100.5 }).ok).toBe(false);

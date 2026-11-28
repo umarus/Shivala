@@ -362,6 +362,11 @@ export const BETS_API_EXAMPLES = {
       houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
       maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
     },
+    currentLimits: {
+      maxPayoutPerBet: TEST_GAME_CONFIG.maxPayoutPerBet,
+      maxBet: TEST_GAME_CONFIG.maxBet,
+      maxRoundExposure: TEST_GAME_CONFIG.maxRoundExposure,
+    },
     changes: [
       // Announced one hour ago, effective exactly 24 h after its announcement: still pending.
       { key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0 - 3_600_000, effectiveAtMs: T0 + 82_800_000 },

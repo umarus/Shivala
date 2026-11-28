@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /**
- * Stable codes of the operational alerts the decisions require (D-049, D-050, D-055 to D-060).
+ * Stable codes of the operational alerts the decisions require (D-049, D-050, D-055 to D-060, D-064 to D-066).
  * An alert is raised for the operator, never shown to a player. Same rule as the error codes:
  * a code is never renamed nor reused with another meaning.
  *
@@ -15,6 +15,14 @@ export const OPERATIONAL_ALERTS = {
   LATE_DEBIT_REPORTED: 'IMMEDIATE',
   /** A credit or a rollback was refused, rejected or unreadable (D-049, D-050). */
   WALLET_MOVEMENT_REFUSED: 'IMMEDIATE',
+  /**
+   * A credit was refused for good by the wallet: the gain is owed and Bet360 customer service
+   * pays it by hand within 24 hours (D-066). Addressed to customer service, raised together
+   * with `WALLET_MOVEMENT_REFUSED`; carries what `refusedCreditSchema` describes.
+   */
+  CREDIT_REFUSED_PAYOUT_DUE: 'IMMEDIATE',
+  /** A refused credit is still not recorded as paid 24 hours after its refusal (D-066). */
+  REFUSED_CREDIT_PAYOUT_OVERDUE: 'THRESHOLD',
   /** A credit is still not delivered after `creditAlertAfterMs` (SPEC §6). */
   CREDIT_PENDING_TOO_LONG: 'THRESHOLD',
   /** A round was voided: every voiding is traced and published (D-056). */
@@ -23,9 +31,15 @@ export const OPERATIONAL_ALERTS = {
   DRAW_PARAMETER_NOTICE_VIOLATED: 'IMMEDIATE',
   /** An engine event of a deposed engine epoch was read (D-059). */
   STALE_ENGINE_EPOCH: 'IMMEDIATE',
-  /** An engine event is missing in the sequence of its round for too long (D-058). */
+  /**
+   * An engine event is missing for too long in the sequence of the stream; `seq` is global,
+   * not per round (D-058).
+   */
   ENGINE_EVENT_GAP: 'THRESHOLD',
-  /** Two different engine events claim the same position in a round (D-058, D-059). */
+  /**
+   * A position of the stream that is already applied is claimed by a newer epoch or by an
+   * event that is not the one recorded there (D-058, D-059, D-065).
+   */
   ENGINE_SEQUENCE_CONFLICT: 'IMMEDIATE',
   /** An engine event applied in order met a bet in a status the table does not allow (D-058). */
   ENGINE_EVENT_ANOMALY: 'IMMEDIATE',
@@ -33,6 +47,11 @@ export const OPERATIONAL_ALERTS = {
   ENGINE_DECISION_REJECTED: 'IMMEDIATE',
   /** `registeredBetCount` of `engine.round_started` differs from the bets service's count. */
   REGISTERED_BET_COUNT_MISMATCH: 'IMMEDIATE',
+  /**
+   * A bet marked as submitted has no answer of the engine although `bets.bet_placed` was
+   * written again: its round cannot close (D-064).
+   */
+  BET_SUBMISSION_UNANSWERED: 'THRESHOLD',
 } as const satisfies Record<string, 'IMMEDIATE' | 'THRESHOLD'>;
 
 export type OperationalAlertCode = keyof typeof OPERATIONAL_ALERTS;

@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { drawParameterChangeSchema } from '../shared/draw-parameter-notice.js';
+import { noticeBoundChangeSchema, noticeBoundLimitsSchema } from '../shared/draw-parameter-notice.js';
 import { betStatusSchema, roundVoidReasonSchema } from '../shared/enums.js';
 import { betRejectionCodeSchema, cancelRejectionCodeSchema } from '../shared/error-codes.js';
 import { roundDrawParametersSchema } from '../shared/game-config.js';
@@ -34,7 +34,8 @@ import { holdsSlot } from '../shared/transitions.js';
  *   those of rounds whose outcome is already public, never those of a round in `BETTING` or
  *   `RUNNING`.
  * - `drawParameterSchedule` (D-055) and `voidedRounds` (D-056) feed what the players may
- *   consult: the announced changes of the draw parameters and the public log of voided rounds.
+ *   consult: the announced changes of the keys bound by the notice (the draw parameters and,
+ *   since D-063, three limits) and the public log of voided rounds.
  * - All bodies are JSON; `playerId` travels in the body (its format is not ours, see
  *   `playerIdSchema`), never in the URL of this API. (The wallet's `GET /balance?playerId=` is
  *   another contract, imposed by SPEC §6: WALLET-API question P-5.)
@@ -135,13 +136,19 @@ export const playerStateRequestSchema = v.strictObject({
 });
 export type PlayerStateRequest = v.InferOutput<typeof playerStateRequestSchema>;
 
+/** Number of rounds whose bets `playerState` returns: the latest recorded and the one before (D-068). */
+export const PLAYER_STATE_ROUNDS = 2;
+
 export const playerStateResponseSchema = v.strictObject({
   playerId: playerIdSchema,
   /**
-   * The player's bets that hold a slot (D-054: never a `CANCELLED` one) in the round in
-   * progress and in the most recently ended round (D-062), so that a reconnected client
-   * shows a bet it has already cashed out, including when it reconnects just after the end
-   * of the round. At most one bet per round and slot. Empty when there is none.
+   * The player's bets that hold a slot (D-054: never a `CANCELLED` one) in the TWO MOST RECENT
+   * ROUNDS the bets service has recorded: the one with the highest chain index, whatever its
+   * state, and the one before it (D-062 as made precise by D-068). While the latest round is in
+   * progress, the other one is "the most recently ended round"; when the latest round has
+   * itself crashed or been voided, the one before is still returned, so that a client that
+   * reconnects between two rounds still learns that its cashout was confirmed. At most one
+   * bet per round and slot. Empty when there is none.
    */
   bets: v.pipe(
     v.array(betViewSchema),
@@ -149,6 +156,10 @@ export const playerStateResponseSchema = v.strictObject({
     v.check(
       (bets) => new Set(bets.map((bet) => `${bet.roundId}:${String(bet.slot)}`)).size === bets.length,
       'at most one bet per round and slot (D-054)',
+    ),
+    v.check(
+      (bets) => new Set(bets.map((bet) => bet.roundId)).size <= PLAYER_STATE_ROUNDS,
+      'bets of the two most recent rounds only (D-068)',
     ),
   ),
   balance: knownBalanceSchema,
@@ -240,7 +251,7 @@ export const voidedRoundsResponseSchema = v.strictObject({
 });
 export type VoidedRoundsResponse = v.InferOutput<typeof voidedRoundsResponseSchema>;
 
-// --- Announced changes of the draw parameters (D-055) ---
+// --- Announced changes of the keys bound by the notice (D-055, D-063) ---
 
 /** Most changes one `drawParameterSchedule` call returns: the pending ones, then the latest applied. */
 export const DRAW_PARAMETER_SCHEDULE_MAX = 50;
@@ -249,15 +260,21 @@ export const drawParameterScheduleRequestSchema = v.strictObject({});
 export type DrawParameterScheduleRequest = v.InferOutput<typeof drawParameterScheduleRequestSchema>;
 
 /**
- * What a player may consult about the draw parameters: the values a round created now would
- * use, and the announced changes, most recent announcement first. A change whose
- * `effectiveAtMs` is later than `asOfMs` is pending; it cannot be closer than 24 h to its
- * announcement (`drawParameterChangeSchema`).
+ * What a player may consult about the keys bound by the notice: the values a round created
+ * now would use (`current` for the two draw parameters, `currentLimits` for the three limits
+ * bound since D-063), and the announced changes of any of the five keys, most recent
+ * announcement first. A change whose `effectiveAtMs` is later than `asOfMs` is pending; it
+ * cannot be closer than 24 h to its announcement (`noticeBoundChangeSchema`).
+ *
+ * Known limit (EC-46 (a), reworked when the J2-Y1 proposal is validated, J2-A2): the answer
+ * is capped and the request has no cursor. Until then the bets service fills the list with
+ * the pending changes first.
  */
 export const drawParameterScheduleResponseSchema = v.strictObject({
   /** Database clock when the answer was built. */
   asOfMs: wallClockMsSchema,
   current: roundDrawParametersSchema,
-  changes: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
+  currentLimits: noticeBoundLimitsSchema,
+  changes: v.pipe(v.array(noticeBoundChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
 });
 export type DrawParameterScheduleResponse = v.InferOutput<typeof drawParameterScheduleResponseSchema>;
