@@ -1,6 +1,8 @@
 import * as v from 'valibot';
 
-import { cashoutKindSchema, roundStateSchema } from '../shared/enums.js';
+import { drawParameterChangeSchema, DRAW_PARAMETER_NOTICE_MS } from '../shared/draw-parameter-notice.js';
+import { cashoutKindSchema, roundStateSchema, roundVoidReasonSchema } from '../shared/enums.js';
+import type { BetStatus, WalletTxType } from '../shared/enums.js';
 import {
   betRejectionCodeSchema,
   cancelRejectionCodeSchema,
@@ -12,6 +14,7 @@ import {
   autoCashoutCentsSchema,
   balanceXofSchema,
   betIdSchema,
+  chainIndexSchema,
   multiplierCentsSchema,
   requestIdSchema,
   roundIdSchema,
@@ -20,8 +23,16 @@ import {
   wallClockMsSchema,
 } from '../shared/primitives.js';
 import type { RoundId } from '../shared/primitives.js';
-import { holdsSlot } from '../shared/transitions.js';
-import { RECENT_ROUNDS_MAX } from '../internal/bets-api.js';
+import type { ErrorCode } from '../shared/error-codes.js';
+import { BET_STATUS_TRANSITIONS, holdsSlot } from '../shared/transitions.js';
+import {
+  DRAW_PARAMETER_SCHEDULE_MAX,
+  drawParameterScheduleResponseSchema,
+  RECENT_ROUNDS_MAX,
+  VOIDED_ROUNDS_PAGE_MAX,
+  voidedRoundsResponseSchema,
+  voidedRoundViewSchema,
+} from '../internal/bets-api.js';
 import {
   liveRoundEntries,
   maskedNameSchema,
@@ -35,7 +46,9 @@ import {
  *
  * Secrecy rule (SPEC §3, §9): `round.crashed` is the first message of a round that may carry
  * its crash point or its seed. Every message that can be sent earlier is a strict object with
- * no field able to hold either of them; `secrecy.test.ts` proves it on the schemas.
+ * no field able to hold either of them; `secrecy.test.ts` proves it on the schemas. The two
+ * lists of ended rounds that are sent while a round may be in progress (`history.rounds`,
+ * `voided.rounds`) name that round and are refused when they list it.
  */
 
 /**
@@ -82,11 +95,13 @@ export type RoundCrashedMessage = v.InferOutput<typeof roundCrashedMessageSchema
 
 /**
  * Addition to SPEC §5. The round is voided (SPEC §8, "Pannes"): confirmed cashouts stand, bets
- * still pending or active are refunded. The seed is revealed anyway.
+ * still pending or active are refunded. The seed is revealed anyway. `reason` is the one the
+ * engine declares in `engine.round_voided`, the same that enters the public log (D-056).
  */
 export const roundVoidedMessageSchema = v.strictObject({
   type: v.literal('round.voided'),
   roundId: roundIdSchema,
+  reason: roundVoidReasonSchema,
   voidedInState: v.picklist(['BETTING', 'RUNNING']),
   /** Crash point the round would have had, in hundredths, so that it can still be verified. */
   crashPoint: multiplierCentsSchema,
@@ -210,8 +225,53 @@ export const betCashoutRejectedMessageSchema = v.strictObject({
 });
 export type BetCashoutRejectedMessage = v.InferOutput<typeof betCashoutRejectedMessageSchema>;
 
+/**
+ * Wallet movements after which the bets service learns a balance without asking for it: the
+ * wallet returns the balance in its answer to `credit` and to `rollback` (SPEC §6).
+ */
+export const BALANCE_UPDATE_CAUSES = ['CREDIT', 'ROLLBACK'] as const satisfies readonly WalletTxType[];
+export type BalanceUpdateCause = (typeof BALANCE_UPDATE_CAUSES)[number];
+
+/**
+ * Statuses a bet can have once the wallet movement `cause` was owed to it, read from the table of
+ * transitions: `CREDIT` -> `CASHED`; `ROLLBACK` -> `CANCELLED` (refused or cancelled bet) or
+ * `REFUNDED` (voided round).
+ */
+export function betStatusesAfterWalletMovement(cause: BalanceUpdateCause): readonly BetStatus[] {
+  return [
+    ...new Set(
+      BET_STATUS_TRANSITIONS.filter((transition) => transition.walletMovement === cause).map((transition) => transition.to),
+    ),
+  ];
+}
+
+/**
+ * Addition to SPEC §5 (J2-Y1, proposal). A credit or a rollback of the player has succeeded at
+ * the wallet: `balance` is the balance the wallet returned in that very answer, and `bet` is the
+ * bet the movement belongs to, as recorded when the answer arrived. No call to the wallet is
+ * made for this message. A player who stayed connected learns here his balance after a payout
+ * or a refund, the `REFUNDED` status of a bet of a voided round, and, a second time, a cashout
+ * whose `bet.cashed` was lost (EC-27, EC-42).
+ *
+ * Sent on the broadcast, to the player: it may be lost; `state.sync` catches up.
+ */
+export const balanceUpdatedMessageSchema = v.pipe(
+  v.strictObject({
+    type: v.literal('balance.updated'),
+    /** Balance returned by the wallet in its answer to the movement. Never computed by the game. */
+    balance: balanceXofSchema,
+    cause: v.picklist(BALANCE_UPDATE_CAUSES),
+    bet: playerBetSchema,
+  }),
+  v.check(
+    (message) => betStatusesAfterWalletMovement(message.cause).includes(message.bet.status),
+    'balance.updated: a CREDIT belongs to a CASHED bet, a ROLLBACK to a CANCELLED or REFUNDED bet',
+  ),
+);
+export type BalanceUpdatedMessage = v.InferOutput<typeof balanceUpdatedMessageSchema>;
+
 // ---------------------------------------------------------------------------
-// State of the game for one player (connection and reconnection)
+// State of the game for one player (connection, reconnection, `state.request`)
 // ---------------------------------------------------------------------------
 
 /**
@@ -270,8 +330,34 @@ const slotHoldingBetsSchema = v.pipe(
   ),
 );
 
-/** Complete state, sent at connection and reconnection (SPEC §5, §9). */
-export const stateSyncMessageSchema = v.strictObject({
+/**
+ * Statuses a bet of the player may have in `bets`, given the round it belongs to (EC-38).
+ *
+ * A status may lag behind the round (the two are read from two sources, the bets first): a bet
+ * still `PENDING` or `ACTIVE` in a round that has ended is allowed, the client asks again. A
+ * status may never be ahead of the round, nor contradict it:
+ * - no outcome (`CASHED`, `LOST`, `REFUNDED`) while the round is in `BETTING`;
+ * - no `LOST` and no `REFUNDED` while the round is in `RUNNING`: either would tell that the
+ *   round has ended before the message says so;
+ * - `REFUNDED` only in a voided round, `LOST` only in a round that crashed;
+ * - no `CASHED` in a round voided before its start.
+ */
+export function betStatusesAllowedIn(round: SyncRound): readonly BetStatus[] {
+  switch (round.state) {
+    case 'BETTING':
+      return ['PENDING', 'ACTIVE'];
+    case 'RUNNING':
+      return ['PENDING', 'ACTIVE', 'CASHED'];
+    case 'CRASHED':
+      return ['PENDING', 'ACTIVE', 'CASHED', 'LOST'];
+    case 'SETTLED':
+      if (!round.voided) return ['PENDING', 'ACTIVE', 'CASHED', 'LOST'];
+      return round.startedAt === null ? ['PENDING', 'ACTIVE', 'REFUNDED'] : ['PENDING', 'ACTIVE', 'CASHED', 'REFUNDED'];
+  }
+}
+
+/** Fields of `state.sync`. The message itself is `stateSyncMessageSchema`, which adds the rules that tie them. */
+export const stateSyncFieldsSchema = v.strictObject({
   type: v.literal('state.sync'),
   protocolVersion: protocolVersionSchema,
   /** Server wall-clock time when the message was built: reference for `closesAt`, `startedAt`. */
@@ -279,20 +365,53 @@ export const stateSyncMessageSchema = v.strictObject({
   /** Round in progress, or `null` when the game has no round (engine starting or failing over). */
   round: v.nullable(syncRoundSchema),
   /**
-   * The player's bets that hold a slot in that round: at most one per slot, never a `CANCELLED`
-   * one (a cancelled or refused bet frees its slot and is not listed, D-054). Empty when there
-   * is none.
+   * The player's bets that hold a slot in `round`, and in no other round: at most one per slot,
+   * never a `CANCELLED` one (a cancelled or refused bet frees its slot and is not listed,
+   * D-054), each in a status that `round` allows (`betStatusesAllowedIn`). Empty when there is
+   * none, and always empty when `round` is `null`.
    */
   bets: slotHoldingBetsSchema,
   /**
-   * The player's bets that hold a slot in the most recently ended round, when that round is
-   * not `round` itself (D-062, EC-27): same rule as `bets`. Empty when the player had none, or
-   * when `round` is itself the most recently ended round. A client that reconnects after the
-   * end of a round learns here whether its cashout was confirmed.
+   * The player's bets that hold a slot in ONE other round, the round that ended just before
+   * `round` (D-062, EC-27): same form as `bets`. Empty when the player had none. A client that
+   * reconnects after the end of a round learns here whether its cashout was confirmed.
    */
   previousRoundBets: slotHoldingBetsSchema,
   balance: knownBalanceSchema,
 });
+
+/**
+ * Complete state (SPEC §5, §9). Sent at connection and reconnection, and in answer to
+ * `state.request` (J2-Y1): a player who stayed connected asks for his personal result without
+ * reconnecting.
+ *
+ * The schema refuses the states that cannot exist (EC-38, D-062): a bet of `bets` that is not a
+ * bet of `round`, or whose status `round` does not allow (a `LOST` or `REFUNDED` bet in a
+ * `RUNNING` round); bets of two different rounds, or of `round` itself, in `previousRoundBets`;
+ * the same bet twice; bets of a round in progress when there is no round.
+ */
+export const stateSyncMessageSchema = v.pipe(
+  stateSyncFieldsSchema,
+  v.check(
+    ({ round, bets }) => (round === null ? bets.length === 0 : bets.every((bet) => bet.roundId === round.roundId)),
+    'state.sync: bets holds only bets of round, and none when there is no round',
+  ),
+  v.check(({ round, bets }) => {
+    if (round === null) return true;
+    const allowed = betStatusesAllowedIn(round);
+    return bets.every((bet) => allowed.includes(bet.status));
+  }, 'state.sync: a bet of bets has a status that the state of round does not allow'),
+  v.check(
+    ({ round, previousRoundBets }) =>
+      new Set(previousRoundBets.map((bet) => bet.roundId)).size <= 1 &&
+      previousRoundBets.every((bet) => bet.roundId !== round?.roundId),
+    'state.sync: previousRoundBets holds bets of one round, which is not round',
+  ),
+  v.check(({ bets, previousRoundBets }) => {
+    const betIds = [...bets, ...previousRoundBets].map((bet) => bet.betId);
+    return new Set(betIds).size === betIds.length;
+  }, 'state.sync: a bet is listed once'),
+);
 export type StateSyncMessage = v.InferOutput<typeof stateSyncMessageSchema>;
 
 // ---------------------------------------------------------------------------
@@ -391,14 +510,206 @@ export const historyRoundsMessageSchema = v.pipe(
 );
 export type HistoryRoundsMessage = v.InferOutput<typeof historyRoundsMessageSchema>;
 
+// ---------------------------------------------------------------------------
+// Notice period of the game parameters (D-055), as the players see it
+// ---------------------------------------------------------------------------
+
+/**
+ * Addition to SPEC §5 (J2-Y1, proposal). A change of a parameter bound by the notice period has
+ * just been recorded: which parameter, its value to come, when it was announced and when it
+ * takes effect. Sent to everyone as soon as the row is inserted.
+ *
+ * `change` is the single definition of `src/shared/` (`drawParameterChangeSchema`): the message
+ * carries any parameter that this schema binds, and a change that leaves less than the notice
+ * period is not a valid message.
+ */
+export const parametersAnnouncedMessageSchema = v.strictObject({
+  type: v.literal('parameters.announced'),
+  change: drawParameterChangeSchema,
+});
+export type ParametersAnnouncedMessage = v.InferOutput<typeof parametersAnnouncedMessageSchema>;
+
+type ScheduledChange = v.InferOutput<typeof drawParameterChangeSchema>;
+const changeSlot = (change: ScheduledChange): string => `${change.key}:${String(change.effectiveAtMs)}`;
+
+/**
+ * Most pending changes one `parameters.schedule` may list. The source returns at most
+ * `DRAW_PARAMETER_SCHEDULE_MAX` changes, the pending ones first: a page filled with pending
+ * changes only cannot prove that none is hidden (EC-46), so such a page is not a valid message.
+ */
+export const SCHEDULE_MAX_PENDING_CHANGES = DRAW_PARAMETER_SCHEDULE_MAX - 1;
+
+/**
+ * Addition to SPEC §5 (J2-Y1, proposal). Answer to `parameters.request`: the values in force of
+ * the parameters bound by the notice period, EVERY change announced and not yet in force, and the
+ * latest changes already in force. Client form of the internal `drawParameterSchedule` answer
+ * (D-055), split in two lists by `asOfMs`.
+ *
+ * What the schema imposes, so that the notice can be checked from outside (EC-46):
+ * - `noticeMs` is the constant of the code: the promised period is part of the message;
+ * - every change respects the period (`drawParameterChangeSchema`);
+ * - a pending change takes effect after `asOfMs` and was announced at or before `asOfMs`: an
+ *   announcement dated in the future of the answer that publishes it is refused;
+ * - a change of `applied` is in force at `asOfMs`;
+ * - a parameter has at most one change per instant of effect (D-055, rule 6);
+ * - `current` is tied to the changes: the value in force of a parameter is the value of its
+ *   latest change of `applied`, when there is one;
+ * - `pending` is complete: see `SCHEDULE_MAX_PENDING_CHANGES`.
+ */
+export const parametersScheduleMessageSchema = v.pipe(
+  v.strictObject({
+    type: v.literal('parameters.schedule'),
+    /** Database clock when the source built its answer (`asOfMs` of `drawParameterSchedule`). */
+    asOfMs: wallClockMsSchema,
+    /** Notice period in ms: `DRAW_PARAMETER_NOTICE_MS`, a constant of the code (D-055). */
+    noticeMs: v.literal(DRAW_PARAMETER_NOTICE_MS),
+    /** Values a round created at `asOfMs` would use. Same schema as the source. */
+    current: drawParameterScheduleResponseSchema.entries.current,
+    /** Every change announced and not yet in force at `asOfMs`. */
+    pending: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(SCHEDULE_MAX_PENDING_CHANGES)),
+    /** Latest changes in force at `asOfMs`. */
+    applied: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
+  }),
+  v.check(
+    ({ pending, applied }) => pending.length + applied.length <= DRAW_PARAMETER_SCHEDULE_MAX,
+    'parameters.schedule: more changes than one answer of the source holds',
+  ),
+  v.check(
+    ({ asOfMs, pending }) => pending.every((change) => change.announcedAtMs <= asOfMs && asOfMs < change.effectiveAtMs),
+    'parameters.schedule: a pending change is announced at or before asOfMs and takes effect after it',
+  ),
+  v.check(
+    ({ asOfMs, applied }) => applied.every((change) => change.effectiveAtMs <= asOfMs),
+    'parameters.schedule: a change of applied is in force at asOfMs',
+  ),
+  v.check(({ pending, applied }) => {
+    const slots = [...pending, ...applied].map(changeSlot);
+    return new Set(slots).size === slots.length;
+  }, 'parameters.schedule: at most one change of a parameter per instant of effect (D-055)'),
+  v.check(({ current, applied }) => {
+    const values: Record<string, unknown> = current;
+    return Object.keys(values).every((key) => {
+      const ofKey = applied.filter((change) => change.key === key);
+      const latest = ofKey.reduce<ScheduledChange | null>(
+        (found, change) => (found === null || change.effectiveAtMs > found.effectiveAtMs ? change : found),
+        null,
+      );
+      return latest === null || latest.value === values[key];
+    });
+  }, 'parameters.schedule: the value in force of a parameter is the value of its latest applied change'),
+);
+export type ParametersScheduleMessage = v.InferOutput<typeof parametersScheduleMessageSchema>;
+
+// ---------------------------------------------------------------------------
+// Public log of voided rounds (D-056), as the players read it
+// ---------------------------------------------------------------------------
+
+/** Most rounds one `voided.rounds` message may carry: one page of the `voidedRounds` route. */
+export const VOIDED_MAX_ROUNDS = VOIDED_ROUNDS_PAGE_MAX;
+
+/**
+ * One entry of the public log of voided rounds. Client form of the internal `VoidedRoundView`
+ * (D-056): same fields, `crashPointCents` renamed `crashPoint` (D-045).
+ */
+export const voidedRoundSchema = v.strictObject({
+  ...v.omit(voidedRoundViewSchema, ['crashPointCents']).entries,
+  /** Crash point the round would have had, in hundredths, recomputable from the seed. */
+  crashPoint: multiplierCentsSchema,
+});
+export type VoidedRound = v.InferOutput<typeof voidedRoundSchema>;
+
+/**
+ * Addition to SPEC §5 (J2-Y1, proposal). Answer to `voided.request`: one page of the public log
+ * of voided rounds, most recent first, with the totals that make the share of voided rounds
+ * public (D-056).
+ *
+ * This message carries crash points and seeds and is sent while a round may be in progress. Same
+ * guard as `history.rounds` (EC-25): its sender names the round whose outcome is still secret
+ * (`openRoundId`) and the schema refuses the page when that round is listed. An entry cannot
+ * exist without the reason, the state and the instant of its voiding. The schema also refuses
+ * what EC-47 showed a page could hold: a round twice, an order other than strictly decreasing
+ * `chainIndex`, an entry outside the page asked for, more entries than the published total.
+ */
+export const voidedRoundsMessageSchema = v.pipe(
+  v.strictObject({
+    type: v.literal('voided.rounds'),
+    /** Round in `BETTING` or `RUNNING` when the page was built, or `null` when there is none. */
+    openRoundId: v.nullable(roundIdSchema),
+    /** Cursor of the `voided.request` this page answers: every entry has a lower `chainIndex`. */
+    beforeChainIndex: v.nullable(chainIndexSchema),
+    rounds: v.pipe(v.array(voidedRoundSchema), v.maxLength(VOIDED_MAX_ROUNDS)),
+    /** Rounds recorded and rounds voided since the seed chain was put in service. Same schema as the source. */
+    totals: voidedRoundsResponseSchema.entries.totals,
+  }),
+  v.check(
+    (message) => message.rounds.every((round) => round.roundId !== message.openRoundId),
+    'voided.rounds must not list the round in progress (openRoundId)',
+  ),
+  v.check(
+    (message) => new Set(message.rounds.map((round) => round.roundId)).size === message.rounds.length,
+    'voided.rounds must not list a round twice',
+  ),
+  v.check(
+    (message) => message.rounds.every((round, index) => index === 0 || round.chainIndex < (message.rounds[index - 1]?.chainIndex ?? 0)),
+    'voided.rounds lists rounds by strictly decreasing chainIndex',
+  ),
+  v.check(
+    ({ beforeChainIndex, rounds }) => beforeChainIndex === null || rounds.every((round) => round.chainIndex < beforeChainIndex),
+    'voided.rounds: every entry is below the cursor of the page',
+  ),
+  v.check(
+    ({ rounds, totals }) => rounds.length <= totals.roundsVoided,
+    'voided.rounds: more entries than the published number of voided rounds',
+  ),
+);
+export type VoidedRoundsMessage = v.InferOutput<typeof voidedRoundsMessageSchema>;
+
+// ---------------------------------------------------------------------------
+// WebSocket close codes
+// ---------------------------------------------------------------------------
+
 /**
  * WebSocket close codes set by the gateway (application range 4000-4999).
- * Addition to SPEC §5.
+ * Addition to SPEC §5. 4001: D-044. 4002 to 4005: J2-Y1, proposal.
  */
 export const WS_CLOSE_CODES = {
   /** Sent after `session.replaced`. The client must not reconnect on its own. */
   sessionReplaced: 4001,
+  /** The session token is missing, refused or expired, at the opening or during the session. */
+  unauthenticated: 4002,
+  /** The client keeps exceeding the request rate after `error` / `RATE_LIMITED`. */
+  rateLimited: 4003,
+  /** The client does not read fast enough: its outgoing queue passed the bound of the gateway. */
+  slowConsumer: 4004,
+  /** The client announced a protocol version that this gateway does not speak. */
+  protocolMismatch: 4005,
 } as const;
+export type WsCloseCode = (typeof WS_CLOSE_CODES)[keyof typeof WS_CLOSE_CODES];
+
+/**
+ * What a client does after a close decided by the gateway.
+ * - `PLAYER_ACTION`: never on its own; it waits for the player.
+ * - `NEW_TOKEN`: it gets a new session token from Bet360 first.
+ * - `BACKOFF`: it reconnects after a growing delay.
+ * - `RELOAD`: it reloads the application (new version of the client), then connects.
+ */
+export type WsReconnectPolicy = 'PLAYER_ACTION' | 'NEW_TOKEN' | 'BACKOFF' | 'RELOAD';
+
+export interface WsCloseDescriptor {
+  readonly code: WsCloseCode;
+  /** Code of the `error` (or `session.replaced`) sent just before the close when it can be, or `null`. */
+  readonly lastMessageCode: ErrorCode | null;
+  readonly reconnect: WsReconnectPolicy;
+}
+
+/** Every close code of the gateway, as data. Any other code is a network close: reconnect with `BACKOFF`. */
+export const WS_CLOSE_CATALOG = [
+  { code: WS_CLOSE_CODES.sessionReplaced, lastMessageCode: 'SESSION_REPLACED', reconnect: 'PLAYER_ACTION' },
+  { code: WS_CLOSE_CODES.unauthenticated, lastMessageCode: 'UNAUTHENTICATED', reconnect: 'NEW_TOKEN' },
+  { code: WS_CLOSE_CODES.rateLimited, lastMessageCode: 'RATE_LIMITED', reconnect: 'BACKOFF' },
+  { code: WS_CLOSE_CODES.slowConsumer, lastMessageCode: null, reconnect: 'BACKOFF' },
+  { code: WS_CLOSE_CODES.protocolMismatch, lastMessageCode: null, reconnect: 'RELOAD' },
+] as const satisfies readonly WsCloseDescriptor[];
 
 export const serverMessageSchema = v.variant('type', [
   roundBettingMessageSchema,
@@ -418,6 +729,10 @@ export const serverMessageSchema = v.variant('type', [
   errorMessageSchema,
   sessionReplacedMessageSchema,
   historyRoundsMessageSchema,
+  balanceUpdatedMessageSchema,
+  parametersAnnouncedMessageSchema,
+  parametersScheduleMessageSchema,
+  voidedRoundsMessageSchema,
 ]);
 export type ServerMessage = v.InferOutput<typeof serverMessageSchema>;
 export type ServerMessageType = ServerMessage['type'];

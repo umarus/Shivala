@@ -10,6 +10,7 @@ import {
   roundIdSchema,
   seedHashSchema,
   slotSchema,
+  wallClockMsSchema,
 } from '../shared/primitives.js';
 
 /**
@@ -34,8 +35,14 @@ import {
  * Version 3 (J1-CY2): `requestId` removed from `bet.cancel` and its two answers (D-062: the bet
  * is the key, deliberate exception to SPEC §1); `bets` and `previousRoundBets` of `state.sync`
  * list only bets that hold a slot, at most one per round and slot (D-054, D-062).
+ *
+ * Version 4 (J2-Y1, proposal): `balance.updated`, `parameters.announced`, `parameters.schedule`,
+ * `voided.rounds` and the requests `state.request`, `parameters.request`, `voided.request`;
+ * `reason` in `round.voided`; `openedAtMs` in `round.betting` and in the round of `state.sync`;
+ * `publicConfig` must be coherent; `state.sync` refuses impossible states (EC-38) and also
+ * answers `state.request`; four WebSocket close codes next to 4001. See PROTOCOL.md §3.3.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
@@ -52,14 +59,32 @@ export const publicRoundEntries = {
 } as const;
 
 /**
+ * `publicConfig` as a client receives it: the schema of `src/shared/` (strict: an internal key
+ * such as `maxRoundExposure` is refused) plus the two coherence rules that the complete
+ * configuration of a round already obeys (`gameConfigSchema`) and that the extract had lost
+ * (EC-48): a published configuration cannot contradict itself.
+ */
+export const roundPublicConfigSchema = v.pipe(
+  publicGameConfigSchema,
+  v.check((config) => config.minBet <= config.maxBet, 'minBet must not exceed maxBet'),
+  v.check((config) => config.maxBet <= config.maxPayoutPerBet, 'maxBet must not exceed maxPayoutPerBet'),
+);
+
+/**
  * Entries of a round that is announced or in progress (`round.betting`, `round` of
- * `state.sync`): the public round plus the public part of its configuration (`publicConfig`,
- * D-046: growth rate of the curve, stake limits, maximum payout per bet). `publicConfig` is the
- * schema of `src/shared/`, strict: an internal key such as `maxRoundExposure` is refused.
+ * `state.sync`): the public round, the public part of its configuration (`publicConfig`,
+ * D-046: growth rate of the curve, stake limits, maximum payout per bet) and the instant it was
+ * opened.
+ *
+ * `openedAtMs` is `openedAtMs` of the engine (`engine.round_opened`, `PublicRoundSnapshot`): the
+ * wall-clock instant the round was created, hence the instant its configuration was taken. It
+ * is what lets anyone check the notice period from outside (D-055, EC-46): a round opened
+ * before the `effectiveAtMs` of an announced change must not carry the announced value.
  */
 export const liveRoundEntries = {
   ...publicRoundEntries,
-  publicConfig: publicGameConfigSchema,
+  publicConfig: roundPublicConfigSchema,
+  openedAtMs: wallClockMsSchema,
 } as const;
 
 /**
@@ -70,8 +95,8 @@ export const maskedNameSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(3
 export type MaskedName = v.InferOutput<typeof maskedNameSchema>;
 
 /**
- * A bet as its owner sees it in `state.sync`. Client-side form of the internal `BetView`. The
- * lists of `state.sync` never hold a `CANCELLED` bet (D-054).
+ * A bet as its owner sees it in `state.sync` and in `balance.updated`. Client-side form of the
+ * internal `BetView`. The lists of `state.sync` never hold a `CANCELLED` bet (D-054).
  *
  * `multiplier` and `payout` are set if and only if `status` is `CASHED`: a confirmed cashout
  * can never be shown without its payout, and no other status can carry one (EC-27, EC-38).
