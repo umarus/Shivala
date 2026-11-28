@@ -12,4 +12,7 @@ coverage/
 !.vscode/extensions.json
 # Seed chain material must never be committed (SPEC §1, §4)
 *.seed
-seed-chain*
+# Generated seed-chain artefacts only: source files named seed-chain.ts stay tracked.
+seed-chain*.json
+seed-chain*.bin
+seed-chain*.txt
