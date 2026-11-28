@@ -1,17 +1,25 @@
 import { formatMultiplierCents } from '../crash-point.js';
 import { FairnessInputError } from '../errors.js';
-import type { RoundVerificationInput } from '../verify-round.js';
+import type { RoundVerdict, RoundVerificationInput } from '../verify-round.js';
 import { verifyRound } from '../verify-round.js';
 
 /**
- * Command-line verification of one round (J1-K2). This module is pure: it turns arguments
- * into text and an exit code. `verify-round-main.ts` does the actual printing.
+ * Command-line verification of one round (J1-K2, verdict and exit codes: J2-K4, D-052).
+ * "Manche vérifiée" and exit code 0 are reserved for the `VERIFIED` verdict.
+ * This module is pure: it turns arguments into text and an exit code.
+ * `verify-round-main.ts` does the actual printing.
  * Messages are in French: the tool is meant for players.
  */
 
 export const EXIT_VERIFIED = 0;
 export const EXIT_VERIFICATION_FAILED = 1;
 export const EXIT_USAGE = 2;
+/** Chain link checked, crash point recomputed but compared with nothing (D-052). */
+export const EXIT_CHAIN_ONLY = 3;
+
+export const LABEL_VERIFIED = 'Résultat : manche vérifiée';
+export const LABEL_CHAIN_ONLY = 'Résultat : chaînage vérifié ; point d’arrêt recalculé, non comparé';
+export const LABEL_FAILED = 'Résultat : ÉCHEC DE LA VÉRIFICATION';
 
 export interface CliResult {
   readonly exitCode: number;
@@ -31,9 +39,12 @@ export const USAGE = [
   '  --salt                  sel public, exactement tel que publié',
   '  --house-edge-bps        marge en points de base (3 % = 300)',
   '  --max-multiplier-cents  multiplicateur maximal en centièmes (1000,00x = 100000)',
-  '  --crash-point           point d’arrêt affiché, à comparer (exemple : 2.37) ; facultatif',
+  '  --crash-point           point d’arrêt publié, à comparer (exemple : 2.37) ; nécessaire',
+  '                          pour conclure « manche vérifiée »',
   '',
-  'Code de sortie : 0 manche vérifiée ; 1 vérification en échec ; 2 arguments invalides.',
+  'Code de sortie : 0 manche vérifiée (chaînage ET point d’arrêt comparé) ; 1 vérification en échec ;',
+  '                 2 arguments invalides ; 3 chaînage vérifié, point d’arrêt recalculé mais non comparé',
+  '                 (--crash-point absent).',
   '',
 ].join('\n');
 
@@ -100,6 +111,12 @@ function display(multiplierCents: number): string {
   return `${formatMultiplierCents(multiplierCents).replace('.', ',')}x`;
 }
 
+const OUTCOMES: Readonly<Record<RoundVerdict, { readonly label: string; readonly exitCode: number }>> = {
+  VERIFIED: { label: LABEL_VERIFIED, exitCode: EXIT_VERIFIED },
+  CHAIN_ONLY: { label: LABEL_CHAIN_ONLY, exitCode: EXIT_CHAIN_ONLY },
+  FAILED: { label: LABEL_FAILED, exitCode: EXIT_VERIFICATION_FAILED },
+};
+
 /** Runs the verification for the given arguments (without the node binary and script path). */
 export function runVerifyRoundCli(argv: readonly string[]): CliResult {
   if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {
@@ -130,13 +147,25 @@ export function runVerifyRoundCli(argv: readonly string[]): CliResult {
     if (input.claimedCrashPointCents !== undefined) {
       lines.push(
         result.crashPointMatches === true
-          ? `Point d’arrêt affiché   : ${display(input.claimedCrashPointCents)} — conforme`
-          : `Point d’arrêt affiché   : ${display(input.claimedCrashPointCents)} — NON CONFORME`,
+          ? `Point d’arrêt publié    : ${display(input.claimedCrashPointCents)} — conforme`
+          : `Point d’arrêt publié    : ${display(input.claimedCrashPointCents)} — NON CONFORME`,
       );
     }
-    lines.push(result.valid ? 'Résultat : manche vérifiée' : 'Résultat : ÉCHEC DE LA VÉRIFICATION', '');
+    lines.push(
+      'Paramètres utilisés (à comparer à ceux publiés pour cette manche) :',
+      `  sel public             : ${input.publicSalt}`,
+      `  marge                  : ${input.houseEdgeBps} points de base`,
+      `  multiplicateur maximal : ${display(input.maxMultiplierCents)} (${input.maxMultiplierCents} centièmes)`,
+    );
+    if (result.verdict === 'CHAIN_ONLY') {
+      lines.push(
+        'Point d’arrêt publié    : non fourni (--crash-point) — aucune comparaison faite.',
+        'Un sel, une marge ou un multiplicateur maximal faux ne sont pas détectés sans cette comparaison.',
+      );
+    }
+    lines.push(OUTCOMES[result.verdict].label, '');
     return {
-      exitCode: result.valid ? EXIT_VERIFIED : EXIT_VERIFICATION_FAILED,
+      exitCode: OUTCOMES[result.verdict].exitCode,
       stdout: lines.join('\n'),
       stderr: '',
     };

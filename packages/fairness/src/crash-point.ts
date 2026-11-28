@@ -48,8 +48,10 @@ function assertPublicSalt(publicSalt: string): void {
 }
 
 /**
- * Converts a house edge given as a fraction (configuration key `houseEdge`, e.g. 0.03)
- * into integer basis points (300). The fraction must be a whole number of basis points.
+ * Input helper for a person: converts a house edge typed as a fraction (e.g. 0.03) into
+ * integer basis points (300). The fraction must be a whole number of basis points.
+ * No service calls it: since D-040 the configuration stores `houseEdgeBps`, an integer, and
+ * that integer is what is drawn with and published to players. There is no `houseEdge` key.
  */
 export function houseEdgeToBps(houseEdge: number): number {
   if (typeof houseEdge !== 'number' || !Number.isFinite(houseEdge)) {
