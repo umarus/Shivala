@@ -6,5 +6,6 @@ export * from './channels.js';
 export * from './engine-commands.js';
 export * from './engine-events.js';
 export * from './event-id.js';
+export * from './event-order.js';
 export * from './examples.js';
 export * from './round-snapshot.js';

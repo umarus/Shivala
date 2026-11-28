@@ -119,3 +119,34 @@ export const INITIAL_BET_STATUS = 'PENDING' satisfies BetStatus;
 
 /** State a round is created in. */
 export const INITIAL_ROUND_STATE = 'BETTING' satisfies RoundState;
+
+// ---------------------------------------------------------------------------
+// Slots (SPEC §5, §7; product decision D-054)
+// ---------------------------------------------------------------------------
+
+/**
+ * Statuses in which a bet holds its slot (`round_id`, `player_id`, `slot`).
+ *
+ * D-054: a bet that was refused or cancelled does not keep its slot. Both cases end in
+ * `CANCELLED`, so `CANCELLED` is the only status that releases the slot; the player may place
+ * a new bet on the same slot of the same round while betting is open. `REFUNDED` keeps the
+ * slot: the round was voided, nobody bets on it any more.
+ *
+ * Consequence for the database (SPEC §7): the uniqueness of (`round_id`, `player_id`, `slot`)
+ * holds among the rows whose status is in this list, not among all rows.
+ */
+export const SLOT_HOLDING_BET_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'CASHED',
+  'LOST',
+  'REFUNDED',
+] as const satisfies readonly BetStatus[];
+
+/** Statuses in which a bet has released its slot (D-054). */
+export const SLOT_RELEASING_BET_STATUSES = ['CANCELLED'] as const satisfies readonly BetStatus[];
+
+/** `true` when a bet in this status holds its slot: another bet on the slot is `SLOT_TAKEN`. */
+export function holdsSlot(status: BetStatus): boolean {
+  return (SLOT_HOLDING_BET_STATUSES as readonly BetStatus[]).includes(status);
+}

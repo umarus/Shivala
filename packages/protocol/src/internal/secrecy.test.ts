@@ -5,8 +5,11 @@ import {
   cancelBetResponseSchema,
   placeBetResponseSchema,
   playerStateResponseSchema,
+  drawParameterScheduleResponseSchema,
   recentRoundsRequestSchema,
   recentRoundsResponseSchema,
+  voidedRoundsRequestSchema,
+  voidedRoundsResponseSchema,
 } from './bets-api.js';
 import { INTERNAL_MESSAGE_CATALOG } from './catalog.js';
 import { ARCHIVED_ROUND_EXAMPLE, BETS_API_EXAMPLES, BETS_EVENT_EXAMPLES, ENGINE_COMMAND_EXAMPLES, ENGINE_EVENT_EXAMPLES, ROUND_SNAPSHOT_EXAMPLES } from './examples.js';
@@ -129,7 +132,16 @@ describe('the public round snapshot keeps the secret during BETTING and RUNNING'
 });
 
 describe('the bets API carries a crash point or a seed for finished rounds only', () => {
-  it('recentRounds is the one route that reveals outcomes, and its request reveals nothing (D-047)', () => {
+  it('voidedRounds reveals outcomes of voided rounds only; the draw-parameter schedule reveals none (D-055, D-056)', () => {
+    expect([...collectFieldNames(voidedRoundsResponseSchema)].filter(mayRevealOutcome).sort()).toEqual([
+      'crashPointCents',
+      'seed',
+    ]);
+    expect([...collectFieldNames(voidedRoundsRequestSchema)].filter(mayRevealOutcome)).toEqual([]);
+    expect([...collectFieldNames(drawParameterScheduleResponseSchema)].filter(mayRevealOutcome)).toEqual([]);
+  });
+
+  it('recentRounds reveals outcomes of finished rounds, and its request reveals nothing (D-047)', () => {
     expect([...collectFieldNames(recentRoundsResponseSchema)].filter(mayRevealOutcome).sort()).toEqual([
       'crashPointCents',
       'seed',

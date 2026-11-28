@@ -4,7 +4,7 @@ Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement
 
 ## 0.1.0 — préparée le 2026-11-28, non publiée — Contrats et tirage (jalon 1)
 
-**État : version préparée.** Elle sera publiée (numéros de version des paquets, étiquette) à la clôture du jalon 1, quand la vérification des contrats par Seydou (J1-S2) sera rendue et ses écarts traités, et quand les trois corrections demandées à la relecture (J1-CY1, J1-CM1, J1-CK1) seront intégrées. Les constantes `VERSION` des paquets valent encore `0.0.0`.
+**État : version préparée.** Elle sera publiée (numéros de version des paquets, étiquette) à la clôture du jalon 1 : quand les trois corrections demandées à la relecture (J1-CY1, J1-CM1, J1-CK1) seront intégrées, puis J1-CY2 (Yao) et J1-CS1 (Seydou). La vérification des contrats (J1-S2) est rendue ; chacun de ses 22 écarts a une réponse (journal, entrée « Awa — J1-A3 »). Les constantes `VERSION` des paquets valent encore `0.0.0`.
 
 Ce que la version contient : tous les contrats (messages client ↔ serveur, échanges entre services, API du portefeuille), la bibliothèque de tirage et sa seconde implémentation indépendante, l'outil de migration. **Aucun service ne tourne encore.**
 
@@ -28,10 +28,22 @@ Ce que la version contient : tous les contrats (messages client ↔ serveur, éc
 - **Configuration publique de la manche (D-046), ajoutée à la clôture.** `publicGameConfigSchema`, `PUBLIC_GAME_CONFIG_KEYS`, `toPublicGameConfig` : `growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet`. `PublicRoundSnapshot` porte `publicConfig`, **obligatoire**, dans ses quatre variantes : changement incompatible pour qui construisait un instantané à la main.
 - **Historique des manches (D-047), ajouté à la clôture.** Quatrième route de l'API interne des mises : `BETS_INTERNAL_API.recentRounds` (`POST /internal/v1/rounds/recent`), `recentRoundsRequestSchema`, `recentRoundsResponseSchema`, `archivedRoundViewSchema`, `RECENT_ROUNDS_MAX` (50), exemple `ARCHIVED_ROUND_EXAMPLE`.
 
+**Décisions de clôture du 2026-11-28 au soir — `@shivala/protocol`, `src/shared/` et `src/internal/` (J1-A3, Awa).** Changements **incompatibles** pour qui construisait ces objets à la main ; aucun service ne les utilise encore.
+
+- **Événements du moteur : époque et numéro d'ordre (D-058, D-059).** Les dix événements `engine.*` exigent deux champs nouveaux : `engineEpoch` (entier ≥ 1) et `seq` (entier ≥ 1, continu). Nouveau module `event-order.ts` : `engineEpochSchema`, `engineEventSeqSchema`, `engineEventCursorSchema`, `INITIAL_ENGINE_EVENT_CURSOR`, `classifyEngineEvent` (`APPLY`, `DUPLICATE`, `EARLY`, `STALE`, `CONFLICT`), `BET_ORDERING_STATES`, `BET_AFFECTING_ENGINE_EVENT_TYPES`, `ENGINE_EVENT_BET_EFFECTS`. Nouvelles clés Redis `REDIS_KEYS.engineEpoch` et `REDIS_KEYS.engineEventCursor`. **La règle de « tolérance au désordre » d'`ARCHITECTURE.md` §8.2 est supprimée** et remplacée par le §8.9.
+- **Emplacement d'une mise (D-054).** `SLOT_HOLDING_BET_STATUSES`, `SLOT_RELEASING_BET_STATUSES`, `holdsSlot` : seul `CANCELLED` libère l'emplacement. Conséquence pour le schéma de base (J2-M1) : unicité (`round_id`, `player_id`, `slot`) parmi les mises non `CANCELLED`.
+- **Préavis de 24 heures (D-055).** Nouveau module `draw-parameter-notice.ts` : `DRAW_PARAMETER_NOTICE_MS`, `NOTICE_BOUND_GAME_CONFIG_KEYS`, `isNoticeBoundGameConfigKey`, `earliestEffectiveAtMs`, `satisfiesDrawParameterNotice`, `drawParameterChangeSchema`.
+- **API interne des mises : deux routes nouvelles, six en tout.** `BETS_INTERNAL_API.voidedRounds` (`POST /internal/v1/rounds/voided`, journal public des manches invalidées, D-056) : `voidedRoundsRequestSchema`, `voidedRoundsResponseSchema`, `voidedRoundViewSchema`, `VOIDED_ROUNDS_PAGE_MAX`. `BETS_INTERNAL_API.drawParameterSchedule` (`POST /internal/v1/config/draw-parameters`, D-055) : `drawParameterScheduleRequestSchema`, `drawParameterScheduleResponseSchema`, `DRAW_PARAMETER_SCHEDULE_MAX`.
+- **`playerStateResponseSchema` plus strict (D-054, D-062).** `bets` ne contient que des mises qui occupent un emplacement (aucune `CANCELLED`), au plus une par manche et par emplacement ; il couvre la manche en cours et la dernière manche terminée.
+- **Codes d'alerte d'exploitation.** Nouveau module `alerts.ts` : `OPERATIONAL_ALERTS`, `OPERATIONAL_ALERT_CODES`, `operationalAlertCodeSchema` (douze codes, dont `DEBIT_CANCELLED_UNRESOLVED`, `ROUND_VOIDED`, `ENGINE_DECISION_REJECTED`).
+- Exemples ajoutés : `VOIDED_ROUND_EXAMPLE`, `ENGINE_EVENT_CURSOR_EXAMPLE`, quatre entrées de `BETS_API_EXAMPLES` ; les dix exemples d'événements du moteur portent `engineEpoch` et `seq`.
+- **Aucun message client ↔ serveur ne change dans cette livraison.** Les messages que ces décisions demandent (annonce des changements de paramètres, journal des manches invalidées, motif dans `round.voided`) sont à proposer par Yao (J2-Y1).
+
 **API du portefeuille — `@shivala/wallet-connector`, `src/contract/`, contrat `1.0.0-draft.1` (J1-M1, Mariam).**
 
 - Requêtes et réponses des cinq appels de SPEC §6, codes de refus et de requête rejetée, interface `WalletClient` (issues `OK`, `REFUSED`, `ERROR`, `UNKNOWN`), signature HMAC-SHA256 (`signWalletRequest`, `verifyWalletSignature`), délais de départ, exemples. Document à remettre à l'équipe portefeuille Bet360 : `docs/WALLET-API.md`, avec douze questions (P-1 à P-12).
 - Précisions apportées à SPEC §6, validées (D-048) : refus métier en `200` ; `balance` dans les réponses aux mouvements ; `rollback` avec son propre `txId` et `originalTxId` ; codes propres au portefeuille.
+- **Transmis à l'équipe du portefeuille Bet360 le 2026-11-28** (décision produit, D-057) ; ses réponses sont attendues, P-3 en tête.
 - **Changements annoncés, pas encore faits (J1-CM1, contrat `1.0.0-draft.2`) :** les réponses du portefeuille ignoreront un champ inconnu au lieu de le refuser (D-049) ; `rollback` portera `playerId` (D-048) ; `debit` pourra être refusé `DEBIT_ROLLED_BACK` (D-051).
 
 ### Ajouté
@@ -44,6 +56,9 @@ Ce que la version contient : tous les contrats (messages client ↔ serveur, éc
 
 ### Modifié
 
+- `README.md` de la racine : décrit l'état réel à la clôture du jalon 1 (il décrivait encore le jalon 0).
+- `docs/ARCHITECTURE.md` : §8.2 (ordre), §8.3, §8.4, §8.5, §8.7, nouveau §8.9 « Ordre d'application des événements du moteur » ; `docs/GAME-RULES.md` : emplacement libéré, préavis, journal public ; `docs/PLAN.md` : tâches J1-A3, J1-CS1, J1-CY2, vingt et une fiches complétées (« Ajout J1-A3 »).
+
 - Ordre des espaces de travail à la racine : `tests` est compilé avant `tools/simulation`, qui en dépend (D-042, EC-16). `package-lock.json` suit.
 - `.gitignore` : le motif des artefacts de chaîne de graines est restreint à `*.seed` et `seed-chain*.json|.bin|.txt` ; un fichier source `seed-chain.ts` n'est plus ignoré.
 - `docs/CONVENTIONS.md` : objets stricts pour nos contrats et pour ce que nous émettons, champs inconnus ignorés dans les réponses d'un système extérieur (D-049) ; noms de SPEC §5 conservés dans les messages client (D-045) ; `npm run build` ajouté aux vérifications avant de rendre une tâche.
@@ -53,6 +68,10 @@ Ce que la version contient : tous les contrats (messages client ↔ serveur, éc
 - La comparaison des deux implémentations du tirage échouait sur quatre tests (le raccord passait la marge en fraction à une fonction qui attend des points de base). Raccord réécrit par Seydou : `npm test` passe en entier.
 
 ### Défauts connus et limites
+
+- **Quatre tests de `tests/src/contracts/` échouent** tant que J1-CS1 n'est pas faite : ils figent des listes de champs et de routes que J1-A2 et J1-A3 ont étendues (`publicConfig`, `recentRounds`, `voidedRounds`, `drawParameterSchedule`, `engineEpoch`, `seq`). Leur auteur les réexamine ; personne d'autre ne les modifie.
+- **Un débit arrivé au portefeuille après son annulation** peut prélever un joueur pour une mise qui n'existe pas si le portefeuille réel ne l'empêche pas (question P-3, sans réponse). Le comportement d'attente du jeu est fixé (D-057) ; le point bloque la mise en ligne.
+- La règle d'ordre des événements du moteur (D-058) est prouvée sur un modèle, pas sur du code de service : il n'en existe pas encore.
 
 - `npm run verify-round` sans `--crash-point` conclut « manche vérifiée » sur le seul chaînage, même avec une marge fausse (EC-20). Règle fixée par D-052 ; correction : J2-K4.
 - `docs/FAIRNESS.md` est en retard sur D-039, D-020, D-022, D-041 et D-043 (EC-19). Correction : J1-CK1. Le calcul et son §6 ne sont pas en cause.

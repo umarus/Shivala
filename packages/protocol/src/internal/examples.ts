@@ -10,10 +10,16 @@ import type {
   ArchivedRoundView,
   RecentRoundsRequest,
   RecentRoundsResponse,
+  DrawParameterScheduleRequest,
+  DrawParameterScheduleResponse,
+  VoidedRoundView,
+  VoidedRoundsRequest,
+  VoidedRoundsResponse,
 } from './bets-api.js';
 import type { BetsEvent } from './bets-events.js';
 import type { EngineCommand } from './engine-commands.js';
 import type { EngineEvent } from './engine-events.js';
+import type { EngineEventCursor } from './event-order.js';
 import type { ChainCursor, PublicRoundSnapshot } from './round-snapshot.js';
 
 /**
@@ -44,6 +50,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.round_opened:${ROUND_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0,
+    engineEpoch: 3,
+    seq: 1001,
     chainIndex: 42,
     seedHash: FAKE_SEED_HASH,
     openedAtMs: T0,
@@ -56,6 +64,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.bet_registered:${ROUND_ID}:${BET_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 1_200,
+    engineEpoch: 3,
+    seq: 1002,
     betId: BET_ID,
   },
   'engine.bet_refused': {
@@ -63,6 +73,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.bet_refused:${ROUND_ID}:${BET_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 6_003,
+    engineEpoch: 3,
+    seq: 1003,
     betId: BET_ID,
     code: 'BETTING_CLOSED',
   },
@@ -71,6 +83,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.bet_unregistered:${ROUND_ID}:${BET_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 3_000,
+    engineEpoch: 3,
+    seq: 1004,
     betId: BET_ID,
   },
   'engine.cancel_refused': {
@@ -78,6 +92,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.cancel_refused:${ROUND_ID}:${BET_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 6_010,
+    engineEpoch: 3,
+    seq: 1005,
     betId: BET_ID,
     code: 'BETTING_CLOSED',
   },
@@ -86,6 +102,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.round_started:${ROUND_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 6_000,
+    engineEpoch: 3,
+    seq: 1006,
     startedAtMs: T0 + 6_000,
     registeredBetCount: 128,
   },
@@ -94,6 +112,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.cashout_decided:${ROUND_ID}:${BET_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 17_553,
+    engineEpoch: 3,
+    seq: 1007,
     betId: BET_ID,
     playerId: PLAYER_ID,
     kind: 'MANUAL',
@@ -106,6 +126,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.round_crashed:${ROUND_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 21_270,
+    engineEpoch: 3,
+    seq: 1008,
     crashPointCents: 250,
     seed: FAKE_SEED,
     crashedAtMs: T0 + 21_270,
@@ -116,6 +138,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.round_voided:${ROUND_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 19_000,
+    engineEpoch: 3,
+    seq: 1009,
     reason: 'ENGINE_FAILOVER',
     voidedInState: 'RUNNING',
     crashPointCents: 250,
@@ -127,6 +151,8 @@ export const ENGINE_EVENT_EXAMPLES = {
     eventId: `engine.round_settled:${ROUND_ID}`,
     roundId: ROUND_ID,
     emittedAtMs: T0 + 24_270,
+    engineEpoch: 3,
+    seq: 1010,
     voided: false,
     settledAtMs: T0 + 24_270,
   },
@@ -243,6 +269,26 @@ export const ARCHIVED_ROUND_EXAMPLE = {
   voided: false,
 } as const satisfies ArchivedRoundView;
 
+/** One entry of the public log of voided rounds (D-056). */
+export const VOIDED_ROUND_EXAMPLE = {
+  roundId: ROUND_ID,
+  chainIndex: 42,
+  seedHash: FAKE_SEED_HASH,
+  houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
+  maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+  reason: 'ENGINE_FAILOVER',
+  voidedInState: 'RUNNING',
+  voidedAtMs: T0 + 19_000,
+  crashPointCents: 250,
+  seed: FAKE_SEED,
+} as const satisfies VoidedRoundView;
+
+/** Position of the engine in its own event stream (D-058). */
+export const ENGINE_EVENT_CURSOR_EXAMPLE = {
+  engineEpoch: 3,
+  lastSeq: 1_010,
+} as const satisfies EngineEventCursor;
+
 export const BETS_API_EXAMPLES = {
   placeBetRequest: {
     requestId: REQUEST_ID,
@@ -301,4 +347,24 @@ export const BETS_API_EXAMPLES = {
   recentRoundsResponse: {
     rounds: [ARCHIVED_ROUND_EXAMPLE],
   } satisfies RecentRoundsResponse,
+  voidedRoundsRequest: {
+    limit: 50,
+    beforeChainIndex: null,
+  } satisfies VoidedRoundsRequest,
+  voidedRoundsResponse: {
+    rounds: [VOIDED_ROUND_EXAMPLE],
+    totals: { roundsRecorded: 43, roundsVoided: 1 },
+  } satisfies VoidedRoundsResponse,
+  drawParameterScheduleRequest: {} satisfies DrawParameterScheduleRequest,
+  drawParameterScheduleResponse: {
+    asOfMs: T0,
+    current: {
+      houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
+      maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+    },
+    changes: [
+      // Announced one hour ago, effective exactly 24 h after its announcement: still pending.
+      { key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0 - 3_600_000, effectiveAtMs: T0 + 82_800_000 },
+    ],
+  } satisfies DrawParameterScheduleResponse,
 } as const;

@@ -14,6 +14,7 @@ import {
   wallClockMsSchema,
 } from '../shared/primitives.js';
 import { eventIdSchema } from './event-id.js';
+import { engineEpochSchema, engineEventSeqSchema } from './event-order.js';
 
 /**
  * Durable events engine -> bets service (`REDIS_STREAMS.engineEvents`, D-014).
@@ -21,6 +22,8 @@ import { eventIdSchema } from './event-id.js';
  * - Strict objects: an unknown field is refused. No optional field: absent data is `null`.
  * - `emittedAtMs` and the other `...AtMs` fields are wall-clock times for display and archive.
  *   They never take part in a decision: decisions are made on the engine's monotonic clock.
+ * - Order (D-058) and engine identity (D-059): every event carries `engineEpoch` and `seq`.
+ *   The rule the consumer follows is in `event-order.ts`.
  * - Secrecy (SPEC §3): the crash point and the seed appear in `engine.round_crashed` and
  *   `engine.round_voided` only. Every other event can be emitted while the round is in
  *   `BETTING` or `RUNNING` and carries neither.
@@ -30,6 +33,18 @@ const roundEventHeader = {
   eventId: eventIdSchema,
   roundId: roundIdSchema,
   emittedAtMs: wallClockMsSchema,
+  /**
+   * Epoch of the engine instance that wrote the event (D-059): the value of the Redis counter
+   * `REDIS_KEYS.engineEpoch`, incremented each time an engine takes the active lock. An event
+   * whose epoch is lower than one already applied comes from a deposed engine and is ignored.
+   */
+  engineEpoch: engineEpochSchema,
+  /**
+   * Position of the event in `REDIS_STREAMS.engineEvents` (D-058): 1 for the first event ever
+   * written, then +1 for each event, without gap, across rounds and across engine epochs. The
+   * bets service applies the events in this order and in no other.
+   */
+  seq: engineEventSeqSchema,
 };
 
 /** Milliseconds elapsed since the start of the run, on the engine's monotonic clock. */
@@ -101,7 +116,9 @@ export type EngineRoundStarted = v.InferOutput<typeof engineRoundStartedSchema>;
 
 /**
  * The engine decided a cashout (D-013). The bets service computes the payout, records it and
- * credits the wallet; it never questions the decision.
+ * credits the wallet. It does not redo the decision (it cannot: it does not know the crash
+ * point), but it cross-checks it against what it knows before moving money (D-060): owner of
+ * the bet, maximum multiplier of the round, target of an `AUTO`, threshold of a `MAX_PAYOUT`.
  */
 export const engineCashoutDecidedSchema = v.strictObject({
   type: v.literal('engine.cashout_decided'),

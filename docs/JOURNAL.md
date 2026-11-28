@@ -18,7 +18,9 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28, après la relecture de clôture du jalon 1 (entrée « Awa — J1-A2 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2.**
+Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du jalon 1 (entrée « Awa — J1-A3 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans l'entrée J1-A3.**
+
+**Numérotation.** Deux entrées écrites en parallèle ont employé le numéro Q-16 : Awa (J1-A2) pour les renvois à ajouter dans `SPEC.md`, Seydou (J1-S2) pour les manches invalidées. Le décideur a répondu sous la numérotation de Seydou. Dans cet index, **Q-16 = manches invalidées** (close), **Q-17 = emplacement après un refus** (close), et la question des renvois dans `SPEC.md` devient **Q-18**. Les entrées d'origine ne sont pas réécrites.
 
 **Closes.**
 
@@ -41,6 +43,10 @@ Tenu par Awa. État au 2026-11-28, après la relecture de clôture du jalon 1 (e
 | Q-11 | Encaissement d'office au gain maximal : exactement le plafond | D-032 |
 | Q-12 | Back-office hors périmètre ; configuration par insertion contrôlée | D-033 |
 | Q-14 (publication) | Marge et multiplicateur maximal d'une manche publiés dans `round.betting` avant l'ouverture des mises ; valeur publiée = valeur du tirage ; changement applicable seulement à une manche pas encore ouverte | D-039 |
+| Q-14 (reste) | **Décision du 2026-11-28 au soir.** Tout changement de la marge ou du multiplicateur maximal est soumis à un préavis de 24 heures imposé par la machine : annoncé publiquement, appliqué au plus tôt 24 heures après | D-055 |
+| Q-15 | **Décision du 2026-11-28 au soir.** `WALLET-API.md` est transmis ce jour à l'équipe du portefeuille Bet360. Ses réponses, P-3 en tête, sont attendues d'elle (ligne « Portefeuille » ci-dessous) | D-057 |
+| Q-16 (Seydou) | **Décision du 2026-11-28 au soir.** Les manches invalidées sont inscrites dans un journal public consultable par les joueurs (manche, motif, graine révélée) | D-056 |
+| Q-17 | **Décision du 2026-11-28 au soir.** Une mise refusée ou annulée ne garde pas son emplacement ; le joueur peut remiser aussitôt dans le même emplacement de la même manche, tant que les mises sont ouvertes | D-054 |
 
 **Ouvertes.**
 
@@ -50,14 +56,15 @@ Tenu par Awa. État au 2026-11-28, après la relecture de clôture du jalon 1 (e
 | R-8 | Pseudo masqué du flux public : format et source | J3-M1 | `GAME-RULES.md` §6.3 |
 | R-9 | Contenu des « limites » de `session/validate` | Mise en ligne | `GAME-RULES.md` §6.3 |
 | R-10 | Sel public : quel événement, annoncé par qui et quand. **Complément (EC-12) :** quelle preuve datée que la première empreinte de la chaîne a été publiée avant que le sel soit connu ? *Proposition de l'équipe : publier l'empreinte initiale et désigner à l'avance un bloc Bitcoin futur par sa hauteur, sur un support public daté que Bet360 ne peut pas modifier après coup ; le sel est l'empreinte de ce bloc, en hexadécimal minuscule (forme : D-041).* Le choix du support et du délai revient au décideur | Mise en ligne | `GAME-RULES.md` §6.3 ; `TEST-REPORT.md` EC-12 |
-| Q-14 (reste) | Un changement de marge ou de multiplicateur maximal doit-il être annoncé à l'avance, et avec quel délai ? D-039 les fait publier avant chaque manche, sans préavis : l'opérateur, qui connaît les graines à venir, peut encore changer un paramètre juste avant une manche choisie (le joueur le voit avant de miser, mais ne peut pas l'anticiper). *Proposition de Seydou : tout changement annoncé à l'avance ; délai à fixer* | Mise en ligne | Entrée de Seydou ; `GAME-RULES.md` §6.3 |
 | Q-3 | Documentation du portefeuille réel et interlocuteur technique | Mise en ligne | Entrée du jalon 0 |
 | Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand | J5-A1 | Entrée du jalon 0 |
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
 | Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
 | Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement (= P-4 de `WALLET-API.md`) | J3-Y1 | Entrée du jalon 0 |
-| Q-15 | Remise de `WALLET-API.md` à l'équipe du portefeuille Bet360 : qui la fait, et à qui ? Le document porte douze questions (P-1 à P-12) ; les plus pressantes sont P-3 (un débit annulé puis reçu en retard peut-il encore être appliqué ?), P-4 (jeton), P-1 et P-2 (limites, bonus et freebets) | J3-Y1 (P-4) ; mise en ligne (P-3, P-1, P-2) | Entrée de Mariam (J1-M1) ; `WALLET-API.md` §10 ; D-051 |
-| Q-16 | `SPEC.md` n'est modifié par aucun agent. Trois renvois y manquent depuis les décisions du jalon 1 : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrée J1-A2 |
+| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). À confirmer par le décideur : la version transmise (`1.0.0-draft.1` ou `draft.2`) | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
+| Q-18 (posée sous le numéro Q-16 dans l'entrée J1-A2) | `SPEC.md` n'est modifié par aucun agent. Des renvois y manquent : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048) ; **et, depuis le 2026-11-28 au soir :** §7 → unicité de l'emplacement parmi les mises non annulées (D-054), colonnes ajoutées à `rounds` (D-037, D-039, D-056) ; §3 → exception de la décision `MAX_MULTIPLIER` (D-062) ; §1 → `bet.cancel` sans `requestId` (D-062). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrées J1-A2 et J1-A3 |
+| Q-19 | Faut-il limiter la **fréquence** des changements de marge ou de multiplicateur maximal ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis* | Mise en ligne | Entrée J1-A3 ; D-055 |
+| Q-20 | Qui, chez Bet360, verse un gain dont le **crédit a été refusé** pour de bon par le portefeuille, et sous quel délai ? Le gain est dû, le jeu ne peut pas le verser seul (D-062). *Recommandation : le service client de Bet360, par une opération manuelle dans le portefeuille référencée par l'identifiant de la mise, sous 24 heures ; à écrire dans `RUNBOOK.md`* | Mise en ligne | Entrée J1-A3 ; D-062 ; `WALLET-API.md` P-12 |
 
 ---
 
@@ -701,3 +708,128 @@ Les trois corrections « avant J2 » sont courtes et indépendantes ; le jalon 2
 - **Q-15 (rappel, devenue bloquante pour J2-M2)** — P-3 doit partir à l'équipe portefeuille : que devient un débit qui arrive après son annulation ? En attendant, le portefeuille simulé a besoin d'une règle : *proposition : l'annulation d'un débit inconnu réussit sans mouvement et rend ce débit définitivement refusable.*
 - **Q-16 — Manches invalidées (EC-33).** L'opérateur connaît les graines et peut invalider une manche une fois les mises connues ; la manche reste « vérifiable ». *Proposition : motif publié dans `round.voided`, nombre d'invalidations publié et surveillé, toute invalidation tracée dans `audit_log` avec alerte.* S'ajoute au reste de Q-14 (préavis d'un changement de paramètre), toujours ouvert.
 - **Q-17 — Remiser après un refus ou une annulation (EC-24).** Un joueur dont la mise a été refusée, ou qui l'a annulée, peut-il remiser sur le même emplacement dans la même manche ? *Proposition : oui ; seule une mise en attente ou active occupe l'emplacement.* (Awa peut trancher si elle juge la question technique.)
+
+## 2026-11-28 — Awa — J1-A3 (décisions de clôture du jalon 1, réponse aux écarts de J1-S2)
+
+Branche `j1/awa-decisions`. Yao (J1-CY1), Mariam (J1-CM1) et Koffi (J1-CK1) corrigent en parallèle : je n'ai lu ni modifié leurs dossiers. Je n'ai touché ni `tests/` ni `TEST-REPORT.md`.
+
+**Fait.**
+
+- **Quatre décisions du décideur produit (Oumarou Sabaly), prises le 2026-11-28 en fin de journée, inscrites :** D-054 (une mise refusée ou annulée libère son emplacement : Q-17, EC-24), D-055 (préavis de 24 heures, imposé par la machine, pour la marge et le multiplicateur maximal : reste de Q-14, EC-33), D-056 (journal public des manches invalidées : Q-16, EC-33), D-057 (`WALLET-API.md` transmis ce jour à l'équipe du portefeuille Bet360 : Q-15).
+- **Cinq décisions techniques :** D-057, seconde partie (comportement en attendant la réponse à P-3 : EC-21), D-058 (ordre d'application des événements du moteur : EC-22), D-059 (époque du moteur : EC-32), D-060 (recoupement d'une décision d'encaissement, cloisonnement interne : EC-30), D-061 (arbitre du plafond par manche : EC-40), D-062 (sept précisions : EC-26, EC-27, EC-28, EC-29, EC-39, EC-41, EC-42).
+- **Contrats** (`packages/protocol/src/shared/` et `src/internal/`, commit séparé, tests compris) : liste exacte ci-dessous, à l'attention de Seydou.
+- **Documents :** `DECISIONS.md` (D-054 à D-062), `ARCHITECTURE.md` (§5.3, §5.5, §5.6, §5.9, §8.1 à §8.5, §8.7, **nouveau §8.9**), `GAME-RULES.md` (§3, §4, §5, §6.1, §6.2, §6.3), `PLAN.md` (J1-A3, **J1-CS1**, **J1-CY2**, vingt et une fiches de J2 à J5 complétées par « Ajout J1-A3 », §9, §10), `README.md` de la racine (il décrivait le jalon 0), `CHANGELOG.md`, `packages/protocol/README.md`, index des questions en tête de ce journal.
+
+**Ce qui a changé dans les contrats — liste exacte, pour le réexamen de Seydou (J1-CS1).**
+
+| Où | Ajout ou changement |
+| --- | --- |
+| Les dix événements `engine.*` (`engine-events.ts`) | Deux champs **obligatoires** dans l'en-tête : `engineEpoch` (entier ≥ 1) et `seq` (entier ≥ 1). Aucun autre champ ajouté ni retiré |
+| `internal/event-order.ts` (nouveau) | `engineEpochSchema`, `engineEventSeqSchema`, `engineEventCursorSchema` (champs `engineEpoch`, `lastSeq`), `INITIAL_ENGINE_EVENT_CURSOR`, `ENGINE_EVENT_DISPOSITIONS`, `classifyEngineEvent`, `BET_ORDERING_STATES`, `betStatusOfOrderingState`, `BET_AFFECTING_ENGINE_EVENT_TYPES`, `ENGINE_EVENT_BET_EFFECTS` |
+| `internal/channels.ts` | Deux clés Redis : `REDIS_KEYS.engineEpoch`, `REDIS_KEYS.engineEventCursor` |
+| `internal/bets-api.ts` | Deux routes : `BETS_INTERNAL_API.voidedRounds` (`POST /internal/v1/rounds/voided`) et `BETS_INTERNAL_API.drawParameterSchedule` (`POST /internal/v1/config/draw-parameters`) ; six routes en tout |
+| | `voidedRoundsRequestSchema` : `limit`, `beforeChainIndex`. `voidedRoundsResponseSchema` : `rounds`, `totals` (`roundsRecorded`, `roundsVoided`). `voidedRoundViewSchema` : `roundId`, `chainIndex`, `seedHash`, `houseEdgeBps`, `maxMultiplierCents`, `reason`, `voidedInState`, `voidedAtMs`, `crashPointCents`, `seed`. **Cette route porte une graine et un point d'arrêt**, ceux de manches invalidées seulement |
+| | `drawParameterScheduleRequestSchema` : aucun champ. `drawParameterScheduleResponseSchema` : `asOfMs`, `current` (`houseEdgeBps`, `maxMultiplierCents`), `changes` (chacun : `key`, `value`, `announcedAtMs`, `effectiveAtMs`) |
+| | `playerStateResponseSchema` : mêmes champs, deux contrôles en plus sur `bets` (aucune mise `CANCELLED` ; au plus une mise par manche et par emplacement) |
+| `shared/transitions.ts` | `SLOT_HOLDING_BET_STATUSES`, `SLOT_RELEASING_BET_STATUSES`, `holdsSlot`. La table des transitions ne change pas |
+| `shared/draw-parameter-notice.ts` (nouveau) | `DRAW_PARAMETER_NOTICE_MS`, `NOTICE_BOUND_GAME_CONFIG_KEYS`, `isNoticeBoundGameConfigKey`, `earliestEffectiveAtMs`, `satisfiesDrawParameterNotice`, `drawParameterChangeSchema` |
+| `shared/alerts.ts` (nouveau) | `OPERATIONAL_ALERTS` (douze codes), `OPERATIONAL_ALERT_CODES`, `operationalAlertCodeSchema` |
+| `internal/examples.ts` | `engineEpoch` et `seq` dans les dix exemples d'événements du moteur ; `VOIDED_ROUND_EXAMPLE`, `ENGINE_EVENT_CURSOR_EXAMPLE` ; quatre entrées de `BETS_API_EXAMPLES` |
+| Inchangés | Les événements `bets.*`, la commande `gateway.cashout_requested`, `PublicRoundSnapshot`, `ChainCursor`, `GameConfigSnapshot`, les codes d'erreur, **tous les messages client ↔ serveur** |
+
+Aucun de ces ajouts ne peut porter le point d'arrêt ou la graine d'une manche en cours : `engineEpoch`, `seq` et le curseur sont des compteurs ; les deux routes ne rendent que des manches dont l'issue est enregistrée. C'est mon affirmation et mon test (`internal/secrecy.test.ts`) : à Seydou de la contrôler.
+
+**Tests de Seydou qui échouent sur cette branche (4), non modifiés.** Tous figent une liste que mes ajouts étendent.
+
+1. `secrecy.test.ts` — « the BETTING and RUNNING snapshots carry exactly the reviewed fields » : `publicConfig` (J1-A2). Attendu.
+2. `secrecy.test.ts` — « a BETTING or RUNNING snapshot refuses planted fields… » : même cause. Attendu.
+3. `spec-coverage.test.ts` — « the internal API has the three routes… » : `recentRounds` (J1-A2), et maintenant `voidedRounds`, `drawParameterSchedule`. Attendu, étendu.
+4. **Nouveau :** `secrecy.test.ts` — « the numeric fields of the engine events that precede the crash are the reviewed ones » : `engineEpoch` et `seq`.
+
+Par ailleurs `event-order.test.ts` de Seydou modélise la règle que D-058 supprime ; son `it.fails` « EC-22 » reste vert parce que son modèle n'a pas changé. À remplacer (J1-CS1).
+
+**Réponse à chaque écart EC-21 à EC-42.**
+
+| Écart | Réponse | Décision | Propriétaire, tâche, jalon |
+| --- | --- | --- | --- |
+| EC-21 (débit après annulation) | **Décidé pour notre côté ; reste ouvert chez le portefeuille.** Règles W-1 à W-6, simulateur fixé, alerte `DEBIT_CANCELLED_UNRESOLVED`, tableau de ce qui dépend de la réponse à P-3. Le code `DEBIT_ROLLED_BACK` dans les refus de `debit` arrive avec J1-CM1 | D-057, D-051 | Mariam : J1-CM1, J2-M2, J2-M3 ; J3-M2. Yao : J1-CY2 (§5.10). **Bloque la mise en ligne**, plus J2 |
+| EC-22 (ordre des événements) | **Décidé.** Règle réécrite : numéro d'ordre `seq`, application dans l'ordre et dans aucun autre, invariants O-1 à O-9, table des effets ; prouvée sur un modèle | D-058 | Mariam : J2-M1, J2-M4. Koffi : J2-K3. Seydou : J1-CS1, J2-S1 |
+| EC-23 (refus du portefeuille sans code joueur) | **Déjà décidé** à la relecture J1-A2 : table de correspondance, aucun code nouveau | D-050 | Mariam : J2-M3, J2-M4. Yao : J3-Y1 |
+| EC-24 (emplacement après refus ou annulation) | **Décidé par le produit.** `CANCELLED` libère l'emplacement ; unicité parmi les mises non `CANCELLED` | D-054 | Mariam : J2-M1, J2-M3. Koffi : J2-K2. Yao : J1-CY2. Inès : J4-I4 |
+| EC-25 (`history.rounds` en cours de manche) | **Accepté.** Règle écrite (`ARCHITECTURE.md` §8.7) : seules des manches dont l'issue est enregistrée, jamais l'identifiant de la manche en cours ; vaut aussi pour le journal des manches invalidées | D-047, D-056 | Yao : J1-CY2 (§2.4). Mariam : J3-M1. Seydou : J3-S2 |
+| EC-26 (graine sous un autre nom) | **Décidé.** `roundId` et tout identifiant du moteur ne dérivent jamais de la graine ; la manche suivante n'existe pas avant la révélation de la courante | D-062 | Koffi : J2-K1. Seydou : J2-S1 |
+| EC-27 (encaissement confirmé jamais vu) | **Accepté ; une part décidée.** `playerState` couvre la dernière manche terminée (contrat fait). Reste une proposition de protocole pour le joueur resté connecté | D-062 | Yao : J2-Y1, avant J4-I4 |
+| EC-28 (`bet.cancel` sans `requestId`) | **Décidé.** Exception voulue ; réponse à un rejeu définie | D-062 | Yao : J1-CY2. Mariam : J2-M3 |
+| EC-29 (`REQUEST_ID_CONFLICT`, portée du `requestId`) | **Décidé, et contesté sur un point.** Portée globale (SPEC §7), identifiants tirés d'un générateur cryptographique. Je n'ajoute **pas** le code aux refus d'encaissement : la clé d'un encaissement est la mise ; c'est `PROTOCOL.md` §2.3 qui est faux | D-062 | Yao : J1-CY2. Inès : J4-I2 |
+| EC-30 (décision du moteur non bornée, flux et API sans authentification) | **Décidé.** Cinq contrôles avant tout mouvement, gain en litige sinon ; comptes Redis par service et API interne authentifiée avant la mise en ligne | D-060 | Mariam : J2-M4, J3-M1. Yao : J3-Y1. Awa : J3-A1. Seydou : J2-S1, J3-S2 |
+| EC-31 (réponse du portefeuille prise pour un succès) | **Déjà décidé** (comparaison du `txId` renvoyé : D-049, point 3) et déjà dans la fiche J2-M2 ; c'en est le critère de clôture. La signature des réponses dépend de P-7 (équipe portefeuille) | D-049 | Mariam : J2-M2 |
+| EC-32 (époque du moteur) | **Décidé, avant J2-K3.** Époque = compteur incrémenté à chaque prise du verrou ; écriture conditionnelle ; `engineEpoch` dans les dix événements | D-059 | Koffi : J2-K3, J3-K1. Mariam : J2-M4 |
+| EC-33 (invalidation choisie, paramètres choisis) | **Décidé par le produit**, deux fois : préavis de 24 heures ; journal public. Un risque résiduel est soumis au décideur (Q-19) | D-055, D-056 | Mariam : J2-M1, J2-M4, J2-M5, J3-M1. Yao : J2-Y1. Inès : J4-I5 |
+| EC-34 (valeur publiée = valeur du tirage) | **Accepté.** Un contrat ne peut pas le garantir ; exigence de construction (une seule fonction rend le tirage et les valeurs publiées) et preuve à l'exécution | D-039 | Koffi : J2-K1. Seydou : J2-S1 |
+| EC-35 (paramètres dont le client a besoin) | **Sans objet à cette date.** Tranché avant le rapport : `publicConfig` (contrat interne fait) ; les messages client suivent avec J1-CY1 | D-046 | Yao : J1-CY1 |
+| EC-36 (une session entre plusieurs passerelles) | **Accepté.** Le contrat interne sera écrit sur proposition de Yao | D-024 | Yao : J3-Y1 (contrat : Awa) |
+| EC-37 (mémoire des nonces) | **Accepté.** Nonce retenu au moins 90 s | — | Mariam : J2-M2 ; `WALLET-API.md` §7.3 à la prochaine version |
+| EC-38 (`state.sync` accepte des états impossibles) | **Accepté.** À traiter avec la refonte de `state.sync` | — | Yao : J2-Y1 |
+| EC-39 (crédit qui ne peut pas aboutir) | **Décidé.** Champ inconnu : D-049. Crédit refusé : plus rejoué, statut « refusé », alerte, procédure humaine. Qui paie est une question au décideur (Q-20) | D-049, D-062 | Mariam : J2-M4 ; J5-M1 (`RUNBOOK.md`) |
+| EC-40 (plafond par manche sans arbitre) | **Décidé.** La base : mise à jour conditionnelle d'un compteur | D-061 | Mariam : J2-M1, J2-M3. Seydou : J2-S1 |
+| EC-41 (documents désaccordés) | (1) accepté : Yao, J1-CY1. (2) **contesté** : le complément du 2026-11-28 à D-040 déclare déjà ce paragraphe dépassé ; la branche de Seydou ne l'avait pas. (3) décidé : exception consignée (D-062, `ARCHITECTURE.md` §8.4). (4) corrigé : commentaire de `bets-api.ts`. (5) déjà attribué : J2-M1 ; le renvoi dans `SPEC.md` est demandé au décideur (Q-18) | D-062 | Yao, Mariam, décideur |
+| EC-42 (sens de `balance` dans `bet.cashed`) | **Décidé.** Dernier solde rendu par le portefeuille, jamais un solde calculé | D-062 | Yao : J1-CY2 (exemple). Mariam : J2-M4 |
+
+**À traiter avant le démarrage de J2.**
+
+- **Seydou — J1-CS1** : réexamen de ses listes figées et de `event-order.test.ts` ; `npm test` doit être vert avant que quiconque construise dessus. État de EC-21 à EC-42 dans `TEST-REPORT.md`.
+- **Yao — J1-CY2** (après J1-CY1) : `PROTOCOL.md` §2.3, §2.4, §5.10, §5.11, `SLOT_TAKEN` (EC-21, EC-24, EC-25, EC-28, EC-29, EC-42). Document seulement.
+- **Mariam, Koffi** : rien de plus que J1-CM1 et J1-CK1. Les décisions qui les concernent sont des entrées de leurs tâches de J2, déjà écrites dans les fiches.
+- EC-21, EC-22, EC-24 et EC-32, qui bloquaient J2, sont tranchés par cette entrée.
+
+**Demandes aux autres.**
+
+À Mariam :
+
+1. **J2-M1** — index unique (`round_id`, `player_id`, `slot`) restreint aux lignes non `CANCELLED` (D-054, sept règles) ; `game_config.created_at` fixé par la base et déclencheur du préavis (D-055) ; `rounds` : indice de chaîne, motif et état d'invalidation (D-056) ; curseur et mémoire des événements du moteur (D-058) ; compteur d'exposition (D-061) ; statut « issue jamais connue » dans `wallet_tx` (D-057).
+2. **J2-M2** — simulateur capable de retenir un débit et de le délivrer après l'annulation ; nonces retenus 90 s.
+3. **J2-M3, J2-M4** — W-1 à W-6 ; appliquer les événements du moteur par `classifyEngineEvent` et `ENGINE_EVENT_BET_EFFECTS`, sans test de statut à la place ; recoupement de D-060 ; crédit refusé non rejoué.
+4. **`WALLET-API.md`** est transmis : toute modification passe désormais par une nouvelle version annoncée à l'équipe portefeuille. À y porter à la prochaine version : la demande de repli de D-057 (débit à échéance, ou lecture de l'état d'un `txId`) dans P-3, et EC-37.
+
+À Koffi :
+
+1. **J2-K3** — `engineEpoch` et `seq` dans chaque événement ; écriture atomique conditionnée à l'époque et au curseur (D-058, D-059).
+2. **J2-K1, J2-K2** — identifiants indépendants de la graine (D-062) ; registre indexé par `betId`, sans unicité par emplacement (D-054) ; une seule fonction pour le tirage et les valeurs publiées (EC-34).
+3. **J3-K1** n'a plus de contrat à changer : l'époque existe.
+
+À Yao :
+
+1. **J1-CY2**, ci-dessus.
+2. **J2-Y1 étendue** : messages pour les changements annoncés des paramètres du tirage (D-055) et pour le journal des manches invalidées (D-056), `reason` et `voidedInState` dans `round.voided`, `state.sync` sur deux manches et sans état impossible (D-062, EC-27, EC-38), résultat personnel d'un joueur resté connecté. Les sources sont écrites dans `src/internal/bets-api.ts`. À rendre avant J3-M1.
+3. **Rien à changer dans `src/client/` du fait de cette entrée** : aucun schéma client ne dépend de mes ajouts.
+
+À Seydou : J1-CS1 ; puis en J2-S1 les essais listés dans la fiche (O-1 à O-9, W-1 à W-6, D-054, D-055, D-060, D-061). Ton modèle avait raison sur les deux scénarios ; ma règle n'est pas « lecture ordonnée par manche » mais un ordre total du flux, pour couvrir aussi les refus tardifs écrits après la fin d'une manche et la bascule du moteur.
+
+À Inès (J4) : UUID version 4 pour les `requestId` ; panneau libéré après un refus ou une annulation ; page publique avec le journal des manches invalidées et les changements annoncés.
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- Avant mes changements : `npm test` : 3 tests en échec (les trois attendus), 1 308 réussis, 17 écarts attendus, 5 à faire.
+- Après : `npm run typecheck` : réussite. `npm run lint` : réussite, aucune erreur ni avertissement. `npm run build` : réussite. `npm test` : **55 fichiers, 1 385 tests : 1 359 réussis, 4 en échec (ceux listés plus haut, tous dans `tests/src/contracts/`), 17 écarts attendus, 5 à faire.** `@shivala/protocol` seul : 16 fichiers, 790 tests, tous réussis.
+- Les deux scénarios de EC-22 exécutés sur le modèle de la nouvelle règle : arrêt livré avant la décision d'encaissement → mise `CASHED` ; départ livré avant l'inscription → mise `ACTIVE`.
+
+**Non vérifié.**
+
+- D-058 est prouvée **sur un modèle écrit par moi**, dans le paquet des contrats. Ce n'est ni une vérification indépendante (elle revient à Seydou) ni une preuve du code de J2-M4, qui n'existe pas.
+- L'écriture atomique conditionnelle du moteur (D-059) et le déclencheur du préavis (D-055) sont décrits, pas écrits : aucun essai sur Redis ni sur PostgreSQL.
+- Je ne sais pas quelle version de `WALLET-API.md` a été transmise ; je n'ai pas lu le travail en cours de Mariam.
+- Aucun de mes ajouts n'a de consommateur : ils n'ont été confrontés qu'à leurs propres tests.
+- Je n'ai pas relu `PROTOCOL.md`, `WALLET-API.md` ni `FAIRNESS.md` dans leur état corrigé : les corrections sont en cours ailleurs.
+
+**En suspens.**
+
+- Clôture de J1 : intégration de J1-CY1, J1-CM1, J1-CK1, de cette branche, puis J1-CY2 et J1-CS1 ; fin de J1-A2 (publication de `0.1.0`).
+- Le seuil de `ENGINE_EVENT_GAP` et le mode de lecture du flux (J2-M4) ; le mécanisme d'authentification interne (J3).
+
+**Questions pour le décideur produit.**
+
+- **Q-18** (ancienne Q-16 de mon entrée J1-A2, renumérotée : voir l'index) — renvois à ajouter dans `SPEC.md`, liste allongée par les décisions de ce soir (§7 pour l'emplacement, §3, §1). *Recommandation : oui, quelques phrases de renvoi ; vous seul modifiez la spécification.*
+- **Q-19** — Limiter la fréquence des changements de marge ou de multiplicateur maximal ? Le préavis de 24 heures rend un changement visible un jour avant ; il n'empêche pas un opérateur, qui connaît les graines et peut en déduire la durée des manches, de viser la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis.*
+- **Q-20** — Qui, chez Bet360, verse un gain dont le crédit a été refusé pour de bon par le portefeuille, et sous quel délai ? *Recommandation : le service client, par une opération manuelle référencée par l'identifiant de la mise, sous 24 heures.*
+- **À confirmer** — la version de `WALLET-API.md` transmise aujourd'hui. Si c'est `1.0.0-draft.1`, la version `1.0.0-draft.2` (J1-CM1) doit suivre dès son intégration : elle ajoute le refus d'un débit déjà annulé, qui est précisément l'objet de P-3.
+- **À suivre, hors de votre décision** — la réponse de l'équipe portefeuille à P-3. Selon elle (D-057, cas A, B ou C), soit rien ne change, soit le contrat change, soit une décision de votre part sera nécessaire avant la mise en ligne.
