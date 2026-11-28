@@ -73,7 +73,7 @@ point_arret = max(1.00, arrondi_inférieur(brut, 2 décimales))
 point_arret = min(point_arret, multiplicateur_max)
 ```
 
-Marge par défaut : 3 % (RTP 97 %). La probabilité d'atteindre x vaut (1 − marge) / x ; environ 3 % des manches s'arrêtent à 1,00x.
+Marge par défaut : 3 % (RTP 97 %). La probabilité d'atteindre x vaut (1 − marge) / x ; 3,96 % des manches s'arrêtent à 1,00x (3 % ont un tirage brut inférieur à 1, et 0,96 % un tirage brut entre 1,00 et 1,01, ramené à 1,00 par l'arrondi). Le RTP reste de 97 % pour toute cible à partir de 1,01x.
 
 Vérification par le joueur : le SHA-256 de la graine révélée égale la graine de la manche précédente, et le calcul redonne le point d'arrêt affiché. Prévoir une page publique de vérification et le code de calcul publié.
 
