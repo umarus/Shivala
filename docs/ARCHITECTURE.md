@@ -42,7 +42,7 @@ flowchart LR
     W -->|HTTP signé| X
 ```
 
-`packages/protocol` (types et schémas) est importé par tous les services et par le client ; `packages/fairness` par le moteur, la simulation et la page de vérification.
+`packages/protocol` (types et schémas) est importé par tous les services et par le client ; `packages/fairness` par le moteur, la simulation, les tests et la page de vérification.
 
 ## 2. Responsabilités et frontières
 
@@ -88,8 +88,8 @@ sequenceDiagram
     participant B as Mises
     participant W as Connecteur
 
-    Note over E: Nouvelle manche : graine suivante, point d'arrêt tiré et gardé en mémoire
-    E-->>G: round.betting (roundId, seedHash, closesAt)
+    Note over E: Nouvelle manche : graine suivante, point d'arrêt tiré avec la marge et le plafond de la manche, gardé en mémoire
+    E-->>G: round.betting (roundId, seedHash, closesAt, houseEdgeBps, maxMultiplierCents)
     G-->>C: round.betting
     C->>G: bet.place (roundId, slot, amount, autoCashout, requestId)
     G->>B: placer la mise
@@ -161,7 +161,9 @@ Un seul moteur actif, désigné par un verrou à durée limitée dans Redis ; le
 
 ### 5.6 Configuration du jeu
 
-Les paramètres de jeu (durées, marge, plafonds) vivent dans la table `game_config`, en ajout seul [SPEC §7]. Les variables d'environnement ne portent que l'infrastructure (`.env.example`). Un changement de paramètre ne s'applique qu'à partir de la manche suivante, jamais à une manche en cours. Valeurs par défaut : [`GAME-RULES.md`](GAME-RULES.md). Le moteur ne fait pas de SQL : le service de mises lui transmet la configuration (§8.6, D-030).
+Les paramètres de jeu (durées, marge, plafonds) vivent dans la table `game_config`, en ajout seul [SPEC §7]. Les variables d'environnement ne portent que l'infrastructure (`.env.example`). Un changement de paramètre ne s'applique qu'à une manche pas encore ouverte, jamais à une manche en cours. Valeurs par défaut : [`GAME-RULES.md`](GAME-RULES.md). Le moteur ne fait pas de SQL : le service de mises lui transmet la configuration (§8.6, D-030).
+
+**Paramètres du tirage publiés [décision produit D-039].** La marge (`houseEdgeBps`, points de base entiers) et le multiplicateur maximal (`maxMultiplierCents`, centièmes entiers) d'une manche sont publiés dans `round.betting` avant l'ouverture des mises. Une seule source pour trois usages : la configuration de la manche, figée par le moteur à sa création (`engine.round_opened.config`). Le moteur **tire** le point d'arrêt avec ces deux valeurs, les **publie** telles quelles (diffusion `round.betting`, puis `PublicRoundSnapshot` pour `state.sync`), et le service de mises les **archive** avec la manche (`rounds`). Aucun composant ne relit `game_config` pour connaître les paramètres d'une manche déjà créée. Le calcul lui-même est fixé par `FAIRNESS.md` §6 (D-040, D-041).
 
 ### 5.7 Secrets
 
@@ -198,12 +200,17 @@ flowchart TD
     client --> protocol
     client --> fairness
     sim --> fairness
+    sim --> tests
     tests --> protocol
     tests --> fairness
     tests --> wallet
 ```
 
-Un service n'importe jamais le code d'un autre service, à une exception près : le contrat et le client du connecteur portefeuille. `tests/` peut tout importer. Les paquets (`packages/*`) n'importent aucun service.
+Un service n'importe jamais le code d'un autre service, à une exception près : le contrat et le client du connecteur portefeuille. `tests/` peut tout importer, **sauf `tools/simulation`**. Les paquets (`packages/*`) n'importent aucun service.
+
+`tools/simulation` dépend de `tests/` (D-042) : l'oracle indépendant du tirage vit dans `tests/` et le simulateur s'en sert comme source de points d'arrêt, à côté de `@shivala/fairness`. Il n'en importe que ce que `@shivala/tests` exporte. L'interdiction inverse évite tout cycle.
+
+Ordre de compilation (`workspaces` du `package.json` racine, une dépendance toujours avant ce qui l'importe) : `packages/protocol`, `packages/fairness`, `db`, `services/wallet-connector`, `services/bets`, `services/engine`, `services/gateway`, `apps/game-client`, `tests`, `tools/simulation`. Qui ajoute une dépendance entre espaces de travail vérifie cet ordre et met ce graphe à jour dans le même commit.
 
 ## 6. Mesures à exposer [SPEC §9]
 
@@ -218,7 +225,7 @@ Un service n'importe jamais le code d'un autre service, à une exception près :
 
 ## 7. Ce que la spécification ne précise pas
 
-Les lacunes et ambiguïtés relevées à la lecture ont été soumises au décideur produit. Ses réponses du 2026-11-28 sont dans [`DECISIONS.md`](DECISIONS.md) (D-013, D-016, D-019 à D-033, D-038) et, pour les règles de jeu, dans [`GAME-RULES.md`](GAME-RULES.md) §6.2. Ce qui reste ouvert est listé dans l'index de [`JOURNAL.md`](JOURNAL.md) et dans `GAME-RULES.md` §6.3. Aucune question n'a été tranchée en silence.
+Les lacunes et ambiguïtés relevées à la lecture ont été soumises au décideur produit. Ses réponses du 2026-11-28 sont dans [`DECISIONS.md`](DECISIONS.md) (D-013, D-016, D-019 à D-033, D-038, D-039) et, pour les règles de jeu, dans [`GAME-RULES.md`](GAME-RULES.md) §6.2. Ce qui reste ouvert est listé dans l'index de [`JOURNAL.md`](JOURNAL.md) et dans `GAME-RULES.md` §6.3. Aucune question n'a été tranchée en silence.
 
 ## 8. Contrats internes (J1-A1)
 
@@ -232,7 +239,7 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 | `REDIS_STREAMS.betsEvents` | Flux durable | Service de mises → moteur actif | `BetsEvent` |
 | `REDIS_STREAMS.engineCommands` | Flux durable | Passerelles → moteur actif | `EngineCommand` |
 | `REDIS_PUBSUB_CHANNELS.broadcast` | Pub/Sub | Moteur, mises → passerelles | `BroadcastEnvelope` : audience (tous, ou un joueur) et message serveur → client de J1-Y1, que la passerelle transmet tel quel |
-| `REDIS_KEYS.roundSnapshot` | Clé | Moteur → passerelles | `PublicRoundSnapshot`, pour `state.sync` |
+| `REDIS_KEYS.roundSnapshot` | Clé | Moteur → passerelles | `PublicRoundSnapshot`, pour `state.sync` ; porte la marge et le multiplicateur maximal de la manche (D-039) |
 | `REDIS_KEYS.gameConfig` | Clé | Mises → moteur | `GameConfigSnapshot` |
 | `REDIS_KEYS.chainCursor` | Clé | Moteur → moteur (reprise, bascule) | `ChainCursor` |
 | `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur |
@@ -241,7 +248,7 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 
 | Type | Sens | Rôle | Effet chez le destinataire |
 | --- | --- | --- | --- |
-| `engine.round_opened` | Moteur → mises | Manche créée, mises ouvertes ; porte `seedHash`, l'indice de chaîne et **la configuration de la manche** | Enregistre la manche ; accepte les demandes de mise |
+| `engine.round_opened` | Moteur → mises | Manche créée, mises ouvertes ; porte `seedHash`, l'indice de chaîne et **la configuration de la manche**, dont `houseEdgeBps` et `maxMultiplierCents`, les deux paramètres du tirage publiés aux joueurs (D-039) | Enregistre la manche avec ces deux paramètres ; accepte les demandes de mise |
 | `bets.bet_placed` | Mises → moteur | Mise débitée, soumise au moteur (montant, cible automatique, seuil d'encaissement d'office) | Inscrit la mise si la manche est encore en `BETTING` |
 | `engine.bet_registered` | Moteur → mises | La mise joue | `PENDING` → `ACTIVE`, puis `bet.accepted` au joueur |
 | `engine.bet_refused` | Moteur → mises | Mise lue trop tard, ou pour une autre manche | `PENDING` → `CANCELLED`, annulation du débit |
@@ -293,6 +300,7 @@ L'annulation suit la même logique : `bets.cancel_requested`, puis `engine.bet_u
 
 - Le service de mises est le seul à lire `game_config`. Il publie un `GameConfigSnapshot` complet et versionné dans `REDIS_KEYS.gameConfig` et par `bets.config_published`.
 - Le moteur lit la clé à son démarrage, suit les publications, et applique la version la plus haute à la prochaine manche qu'il crée. `engine.round_opened` porte la configuration de la manche ; c'est elle que le service de mises applique à cette manche.
+- La configuration d'une manche est figée **avant** le tirage de son point d'arrêt : le moteur tire avec `config.houseEdgeBps` et `config.maxMultiplierCents`, puis publie ces deux valeurs dans `round.betting` et dans l'état public de la manche (D-039). Une version de configuration reçue après la création d'une manche ne la concerne pas.
 - Le moteur écrit `REDIS_KEYS.chainCursor` avant de publier l'ouverture d'une manche. Au démarrage, il exige que le curseur soit supérieur ou égal à `chainWatermark` (plus haut `rounds.chain_index` connu de la base). En cas d'incohérence, il ne démarre pas. La procédure de reprise manuelle est à écrire dans `RUNBOOK.md` (J5-K1).
 
 ### 8.7 API interne passerelle → mises

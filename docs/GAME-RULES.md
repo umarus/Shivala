@@ -12,7 +12,7 @@ Le moment de la capture (le « point d'arrêt ») est tiré par le serveur avant
 
 | État | Ce qui se passe | Durée | Le joueur peut |
 | --- | --- | --- | --- |
-| `BETTING` | Empreinte de la graine publiée, mises ouvertes | 6 s | Miser, annuler |
+| `BETTING` | Empreinte de la graine, marge et multiplicateur maximal de la manche publiés (D-039), mises ouvertes | 6 s | Miser, annuler |
 | `RUNNING` | Le multiplicateur monte depuis 1,00x | Jusqu'au point d'arrêt | Encaisser |
 | `CRASHED` | Point d'arrêt atteint, graine révélée | 3 s | Rien |
 | `SETTLED` | Gains crédités, manche archivée, suivante créée | Immédiat | Rien |
@@ -71,17 +71,20 @@ point_arret = max(1,00 ; arrondi_inférieur(brut, 2 décimales))
 point_arret = min(point_arret ; multiplicateur_max)
 ```
 
+Ce bloc est la formule de SPEC §4, en nombres réels. **Le calcul exact, celui que tout code exécute, est décrit pas à pas dans [`FAIRNESS.md`](FAIRNESS.md) §6, qui fait foi (D-040)** : clé du HMAC = les 32 octets décodés de la graine ; SHA-256 du chaînage sur ces mêmes octets ; sel encodé en UTF-8 tel que publié, jamais décodé ; 52 bits lus poids fort en tête ; arithmétique entière exacte, sans nombre à virgule ; plancher à 1,00x puis plafond. La marge y entre en points de base entiers (`houseEdgeBps`, 300 pour 3 %), le multiplicateur maximal en centièmes entiers (`maxMultiplierCents`).
+
+- **La marge et le multiplicateur maximal d'une manche sont publiés dans `round.betting`, avant l'ouverture des mises (D-039).** Ce sont les valeurs utilisées pour le tirage de cette manche ; elles sont archivées avec elle. Un changement ne peut s'appliquer qu'à une manche pas encore ouverte.
 - Les graines forment une chaîne : chaque graine est le SHA-256 de la suivante. L'empreinte est publiée avant les mises, la graine après l'arrêt.
-- Le joueur vérifie que le SHA-256 de la graine révélée égale la graine de la manche précédente, et que le calcul redonne le point d'arrêt affiché.
+- Le joueur vérifie que le SHA-256 de la graine révélée égale la graine de la manche précédente, et que le calcul, fait avec le sel public et les deux paramètres publiés de la manche, redonne le point d'arrêt affiché.
 - La probabilité que la course atteigne un multiplicateur x vaut (1 − marge) / x.
 - **3,96 % des manches s'arrêtent à 1,00x** (R-5) : 3 % ont un tirage brut inférieur à 1, et 0,96 % un tirage brut entre 1,00 et 1,01, ramené à 1,00 par l'arrondi. Dans ces manches, toutes les mises sont perdues (R-4). Le RTP reste de 97 % pour toute cible à partir de 1,01x.
 - Le client ne reçoit jamais le point d'arrêt avant l'arrêt (SPEC §9).
 
-Le document destiné aux joueurs est `FAIRNESS.md` (Koffi, jalon 1).
+Le document destiné aux joueurs est `FAIRNESS.md` (Koffi). Domaine du calcul (D-041) : graine et empreinte en 64 caractères hexadécimaux minuscules ; sel de 1 à 256 caractères ASCII imprimables sans espace, utilisé octet pour octet ; `houseEdgeBps` de 0 à 9 999 ; hors de ces bornes, une erreur, jamais une correction silencieuse.
 
 ## 5. Paramètres configurables
 
-Toutes les valeurs chiffrées de la spécification sont des propositions de départ, configurables (SPEC, préambule). Elles vivent dans la table `game_config` ; chaque changement crée une nouvelle ligne et ne s'applique qu'à la manche suivante. Les clés et le schéma de chaque valeur sont typés dans `@shivala/protocol` (`GAME_CONFIG_VALUE_SCHEMAS`, `gameConfigSchema`) : seize clés, toutes obligatoires, aucune clé inconnue acceptée.
+Toutes les valeurs chiffrées de la spécification sont des propositions de départ, configurables (SPEC, préambule). Elles vivent dans la table `game_config` ; chaque changement crée une nouvelle ligne et ne s'applique qu'à une manche pas encore ouverte (D-015, D-039). Les clés et le schéma de chaque valeur sont typés dans `@shivala/protocol` (`GAME_CONFIG_VALUE_SCHEMAS`, `gameConfigSchema`) : seize clés, toutes obligatoires, aucune clé inconnue acceptée.
 
 ### 5.1 Paramètres dont la valeur par défaut est donnée par la spécification
 
@@ -90,7 +93,7 @@ Toutes les valeurs chiffrées de la spécification sont des propositions de dép
 | `bettingDurationMs` | Durée de `BETTING` | 6 000 ms | SPEC §3 |
 | `crashedDurationMs` | Durée de `CRASHED` | 3 000 ms | SPEC §3 |
 | `growthRatePerMs` | Coefficient de la courbe | 0,00006 | SPEC §3 |
-| `houseEdge` | Marge | 0,03 (RTP 97 %) | SPEC §4 |
+| `houseEdgeBps` | Marge, en points de base entiers (D-040). Publiée avec chaque manche (D-039) | 300 (3 %, RTP 97 %) | SPEC §4 |
 | `slotsPerPlayer` | Mises par joueur et par manche | 2 | SPEC §5 |
 | `syncIntervalMs` | Battement de synchronisation | 1 000 ms | SPEC §5 |
 | `currency` | Devise | XOF, sans décimales | SPEC §1 |
@@ -98,7 +101,7 @@ Toutes les valeurs chiffrées de la spécification sont des propositions de dép
 | `creditAlertAfterMs` | Alerte sur un crédit non abouti | « quelques minutes » : valeur à fixer par Mariam (J2-M4) ; valeur de test 180 000 ms | SPEC §6 |
 | `betIntakeGuardMs` | Fin de `BETTING` pendant laquelle le service de mises n'engage plus de nouveau débit (D-035) | 200 ms, valeur technique de départ, à mesurer en J2 | Choix technique |
 
-Hors `game_config` : la longueur N de la chaîne de graines (« plusieurs années de manches », à proposer par Koffi en J1-K2) et le sel public sont fixés une fois, à la préparation de la chaîne (SPEC §4), pas à chaque manche.
+Hors `game_config` : la longueur N de la chaîne de graines (10 000 000, soit environ 8 ans de manches : D-043) et le sel public (forme : D-041 ; origine : R-10, ouverte) sont fixés une fois, à la préparation de la chaîne (SPEC §4), pas à chaque manche.
 
 ### 5.2 Paramètres sans valeur dans la spécification — À DÉCIDER PAR LE PRODUIT
 
@@ -109,7 +112,7 @@ Hors `game_config` : la longueur N de la chaîne de graines (« plusieurs année
 | `minBet` | Mise minimale par mise | **À DÉCIDER PAR LE PRODUIT** | 100 XOF |
 | `maxBet` | Mise maximale par mise | **À DÉCIDER PAR LE PRODUIT** | 100 000 XOF |
 | `maxPayoutPerBet` | Gain maximal par mise ; encaissement d'office quand `amount × multiplicateur` l'atteint | **À DÉCIDER PAR LE PRODUIT** | 5 000 000 XOF |
-| `maxMultiplierCents` | Multiplicateur maximal, en centièmes ; la manche s'arrête d'office et les mises encore actives sont encaissées (R-1) | **À DÉCIDER PAR LE PRODUIT** | 100 000 (1 000,00x) |
+| `maxMultiplierCents` | Multiplicateur maximal, en centièmes entiers, au moins 101 (D-041) ; la manche s'arrête d'office et les mises encore actives sont encaissées (R-1). Publié avec chaque manche (D-039) | **À DÉCIDER PAR LE PRODUIT** | 100 000 (1 000,00x) |
 | `maxRoundExposure` | Plafond par manche : somme des gains maximaux possibles des mises acceptées (calcul : Q-10, §6.2) ; au-delà, nouvelles mises refusées | **À DÉCIDER PAR LE PRODUIT** | 50 000 000 XOF |
 | `requestsPerSecondLimit` | Limite de demandes par seconde et par joueur | **À DÉCIDER PAR LE PRODUIT** (proposition technique à venir, J3-Y3) | 10 |
 | Pic de joueurs simultanés (`expectedPeakPlayers`) | La charge est testée à trois fois ce pic. Paramètre de la campagne de charge (J5-S4), pas une clé de `game_config` | **À DÉCIDER PAR LE PRODUIT** | 1 000 (test local) |
@@ -155,12 +158,14 @@ Ces points étaient ambigus ou absents de la spécification. Le décideur produi
 | Q-1 | **Heure d'un encaissement.** C'est le **moteur** qui horodate, à la réception, sur son horloge monotone. Le délai de transit interne joue contre le joueur, jamais pour lui. | D-013 |
 | Q-10 | **Exposition d'une mise.** Son « gain maximal possible » est le plus petit de : `maxPayoutPerBet` ; `amount × multiplicateur maximal` ; `amount × cible automatique` si une cible est fixée. | D-031 |
 | Q-11 | **Encaissement d'office au gain maximal.** Le joueur reçoit **exactement** `maxPayoutPerBet`. | D-032 |
+| Q-14 | **Paramètres du tirage visibles du joueur.** La marge et le multiplicateur maximal d'une manche sont publiés dans `round.betting`, avant l'ouverture des mises ; la valeur publiée est celle du tirage ; un changement ne s'applique qu'à une manche pas encore ouverte. | D-039 |
 
 Conséquences à connaître, qui découlent de ces règles sans en ajouter :
 
 - **Encaissement manuel à 1,00x.** Une demande reçue pendant les 166 premières millisecondes de la course (avant que le multiplicateur atteigne 1,01x) est décidée à 1,00x (SPEC §8 et R-3) : le joueur récupère sa mise, sans gain. Signalé au décideur pour information.
 - **Manche à 1,00x et encaissement manuel.** L'instant d'arrêt d'une manche à 1,00x est l'instant de départ : aucune demande ne peut le précéder, donc toutes sont refusées (cohérent avec R-4).
 - **Cible automatique et gain maximal.** Si le gain maximal est atteint avant la cible, l'encaissement d'office au plafond l'emporte.
+- **Changement de marge ou de plafond.** D-039 n'impose aucun préavis : les deux valeurs peuvent changer d'une manche à la suivante, et le joueur les lit avant de miser. Savoir s'il faut annoncer un changement à l'avance est une question ouverte (Q-14, reste : §6.3).
 
 ### 6.3 Encore ouverts — À DÉCIDER PAR LE PRODUIT
 
@@ -170,6 +175,7 @@ Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranché
 | --- | --- | --- | --- |
 | R-8 | Format du « pseudo masqué » du flux public et source du pseudo (non fourni par `session/validate`). | Vie privée des joueurs. | J3-M1 (flux public) |
 | R-9 | Contenu des « limites » renvoyées par `session/validate` (limites de mise propres au joueur ? jeu responsable ?). À préciser avec la documentation du portefeuille. | Conformité. | Mise en ligne |
-| R-10 | Sel public : quel événement externe, annoncé par qui et quand ? La spécification cite l'empreinte d'un futur bloc Bitcoin « par exemple ». | Crédibilité de l'équité ; opération à faire une fois avant le lancement. | Mise en ligne |
+| R-10 | Sel public : quel événement externe, annoncé par qui et quand ? La spécification cite l'empreinte d'un futur bloc Bitcoin « par exemple ». **Et quelle preuve datée** que la première empreinte de la chaîne a été publiée avant que le sel soit connu (EC-12) ? Sans cette preuve, rien n'exclut que l'opérateur ait essayé plusieurs chaînes. | Crédibilité de l'équité ; opération à faire une fois avant le lancement. | Mise en ligne |
+| Q-14 (reste) | Un changement de marge ou de multiplicateur maximal doit-il être annoncé à l'avance, et combien de temps ? D-039 les fait publier avant chaque manche, sans préavis. | L'opérateur connaît les graines à venir : sans préavis, il peut baisser le plafond ou changer la marge juste avant une manche choisie. Le joueur le voit, mais ne peut pas l'anticiper. | Mise en ligne |
 
 Les autres questions ouvertes (paramètres chiffrés du §5.2 ; Q-3, Q-5, Q-6 pour les seuils, Q-7, Q-13) sont suivies dans l'index de `JOURNAL.md`. Les messages absents de SPEC §5 sont proposés par Yao dans `PROTOCOL.md` (J1-Y1, D-029).

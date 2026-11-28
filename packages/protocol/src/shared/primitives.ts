@@ -50,6 +50,35 @@ export const autoCashoutCentsSchema = v.pipe(
 );
 export type AutoCashoutCents = v.InferOutput<typeof autoCashoutCentsSchema>;
 
+/**
+ * Smallest value of the game parameter `maxMultiplierCents`: 1.01x. A cap of 1.00x would
+ * leave no round to play (D-041). The draw library itself accepts 100 (FAIRNESS §6.1).
+ */
+export const MIN_MAX_MULTIPLIER_CENTS = 101;
+
+/**
+ * The maximum multiplier of a round, in integer hundredths (1 000.00x -> 100 000), from
+ * 1.01x up to the largest safe integer (D-040, D-041). Published with the round (D-039).
+ */
+export const maxMultiplierCentsSchema = v.pipe(multiplierCentsSchema, v.minValue(MIN_MAX_MULTIPLIER_CENTS));
+export type MaxMultiplierCents = v.InferOutput<typeof maxMultiplierCentsSchema>;
+
+// ---------------------------------------------------------------------------
+// House edge: integer basis points (3 % -> 300). Never a float (D-040).
+// ---------------------------------------------------------------------------
+
+/** Largest house edge the draw accepts: 99.99 % (FAIRNESS §6.1, D-041). */
+export const MAX_HOUSE_EDGE_BPS = 9_999;
+
+/** The house edge in integer basis points: 1 point = 1/10 000, so 300 means 3 %. */
+export const houseEdgeBpsSchema = v.pipe(
+  v.number(),
+  v.safeInteger(),
+  v.minValue(0),
+  v.maxValue(MAX_HOUSE_EDGE_BPS),
+);
+export type HouseEdgeBps = v.InferOutput<typeof houseEdgeBpsSchema>;
+
 // ---------------------------------------------------------------------------
 // Identifiers
 // ---------------------------------------------------------------------------
@@ -112,7 +141,10 @@ export type DurationMs = v.InferOutput<typeof durationMsSchema>;
 // Fairness values that travel in messages (SPEC §4)
 // ---------------------------------------------------------------------------
 
-/** 256 bits as 64 lowercase hexadecimal characters. */
+/**
+ * 256 bits as 64 lowercase hexadecimal characters. Lowercase is the only form our services
+ * emit, store and accept (D-041); a verification tool may normalise what a person types.
+ */
 export const HEX_256_PATTERN = /^[0-9a-f]{64}$/;
 
 /** SHA-256 of the seed of a round, published when betting opens. */
@@ -122,6 +154,19 @@ export type SeedHash = v.InferOutput<typeof seedHashSchema>;
 /** Seed of a round. Secret until the round has crashed or has been voided. */
 export const seedSchema = v.pipe(v.string(), v.regex(HEX_256_PATTERN, 'seed: 64 lowercase hex chars'));
 export type Seed = v.InferOutput<typeof seedSchema>;
+
+/**
+ * Form of the public salt of a seed chain (D-041): 1 to 256 printable ASCII characters, no
+ * space. The salt enters the draw as the UTF-8 bytes of this text, exactly as published: it
+ * is never decoded, trimmed or normalised (D-040, FAIRNESS §6.2), so its form must leave no
+ * room for two readings. Which event fixes the salt is a product decision (R-10).
+ */
+export const PUBLIC_SALT_PATTERN = /^[\x21-\x7E]{1,256}$/;
+export const publicSaltSchema = v.pipe(
+  v.string(),
+  v.regex(PUBLIC_SALT_PATTERN, 'publicSalt: 1-256 printable ASCII chars, no space'),
+);
+export type PublicSalt = v.InferOutput<typeof publicSaltSchema>;
 
 /**
  * Rank of a round's seed in consumption order: each round uses the index right after the

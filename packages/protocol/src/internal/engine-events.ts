@@ -35,7 +35,13 @@ const roundEventHeader = {
 /** Milliseconds elapsed since the start of the run, on the engine's monotonic clock. */
 const elapsedMsSchema = v.pipe(v.number(), v.finite(), v.minValue(0));
 
-/** A round was created and betting is open. Carries the configuration the round runs with. */
+/**
+ * A round was created and betting is open. Carries the configuration the round runs with.
+ *
+ * D-039: `config.houseEdgeBps` and `config.maxMultiplierCents` are the parameters of the draw of
+ * this round. The engine used exactly these values to compute the crash point, publishes them
+ * in `round.betting` before betting opens, and the bets service archives them with the round.
+ */
 export const engineRoundOpenedSchema = v.strictObject({
   type: v.literal('engine.round_opened'),
   ...roundEventHeader,

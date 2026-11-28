@@ -16,8 +16,8 @@
     "services/engine",
     "services/gateway",
     "apps/game-client",
-    "tools/simulation",
-    "tests"
+    "tests",
+    "tools/simulation"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
