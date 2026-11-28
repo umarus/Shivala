@@ -1,0 +1,595 @@
+{
+  "description": "Frozen vectors computed by the independent reference implementation (tests/src/fairness/reference.ts, SPEC §4). All seeds are throwaway test values. Cross-checked by tests/vectors/cross_check.py.",
+  "formatVersion": 1,
+  "conventions": {
+    "seed": "64 lowercase hex chars; HMAC key = its 32 raw bytes",
+    "publicSalt": "string; HMAC message = its UTF-8 bytes",
+    "houseEdge": "exact decimal string",
+    "multipliers": "integer cents",
+    "draw": "first 52 bits of the HMAC digest, decimal string",
+    "rawCents": "floor(100 * raw) before the 1.00 floor and the cap, decimal string",
+    "seedHash": "SHA-256 over the 32 raw seed bytes; seedHash(seed of round k) = seed of round k-1"
+  },
+  "seedVectors": [
+    {
+      "name": "ordinary-0",
+      "seed": "62bddbb0d1491bb661d6ba33a6a3323326f6fb3d977685a3a2701c5fa4d96087",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "14cc835c070a98044ab3166bcf3e1410afafc476188441092907d3f7681857d8",
+      "draw": "365897755685033",
+      "rawCents": "105",
+      "crashPointCents": 105
+    },
+    {
+      "name": "ordinary-1",
+      "seed": "87680c3ed209bc619befc8056b958b2a0da4c8ca80e8eeb32b1f8b153539d59c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "784fd38312cd03c221f7e13061de6a9d5b249d97a92389140d33cacc05480c28",
+      "draw": "2116547941313744",
+      "rawCents": "183",
+      "crashPointCents": 183
+    },
+    {
+      "name": "ordinary-2",
+      "seed": "9a4d77edf651836b49ff4ef8872594cf046e36e388532a7dc4a7f50bc4361c7a",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "44afe365c66c230b0ee65d1233b0c5c270a1a80aa69bca022be7c50e623d83ae",
+      "draw": "1208355601016514",
+      "rawCents": "132",
+      "crashPointCents": 132
+    },
+    {
+      "name": "ordinary-3",
+      "seed": "03e1b106c5ae71b50667419a05e1037dae8a1dd5856697a8c57ad77bd0769188",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "9f128ac0e68eec6a6c650a40e561dc4954315022f564959ca6308d5c712509f7",
+      "draw": "2798431778007278",
+      "rawCents": "256",
+      "crashPointCents": 256
+    },
+    {
+      "name": "ordinary-4",
+      "seed": "8fd5c6f6ca0ae65c39a016707136ecd0788337c128118583110ffc03ca0265c7",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "3021edbb9ece0b7c1ea8cced98738f193fbcdbd24b8df862b39d3dedb31b3107",
+      "draw": "846756488801504",
+      "rawCents": "119",
+      "crashPointCents": 119
+    },
+    {
+      "name": "ordinary-5",
+      "seed": "c5eb052ae2eb48e385e2221e164d178e2d88340b0830b44fd5f675e0b84975ac",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "977af3ac5fb4e0ecf48d2d5da9fbc73ca56a00a996538537ceaff11751ab1b0b",
+      "draw": "2664869279431502",
+      "rawCents": "237",
+      "crashPointCents": 237
+    },
+    {
+      "name": "ordinary-6",
+      "seed": "5c50e0d95cb9916c7920962f0c639da1f075ad7f3cbe1b4e49bf55af768d4690",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "c081b541387005dde0d9a528768fa37161c769c04b35eba33e573c3a2ed18e28",
+      "draw": "3386613188232960",
+      "rawCents": "391",
+      "crashPointCents": 391
+    },
+    {
+      "name": "ordinary-7",
+      "seed": "2f08f799187c65e8817aa368f3df1bf5529979635055f561bfe23fd18c493864",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "d430522af9ed3e5c8ef57a0c10e36fe6b535fe453ede7bc1c25369967e93983a",
+      "draw": "3732864033070803",
+      "rawCents": "566",
+      "crashPointCents": 566
+    },
+    {
+      "name": "raw-below-1.00",
+      "seed": "84d49883a86a526408c1c03fad866eda5345284a256880a8278646f3c9aa09d6",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "07a08f68f1369b3996a3cd581c3754362cd44f204f428a7a646e368f8400147e",
+      "draw": "134178914898793",
+      "rawCents": "99",
+      "crashPointCents": 100
+    },
+    {
+      "name": "raw-in-[1.00,1.01)",
+      "seed": "8d2837a44bef2acf644dc1c32f5bacf5e4bc6ef7ba9d14ea3f62c17c7d9cbb6b",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "097bdf07f4264267d00d94c2a8fc39ff3df82bda1c417447d188561d2a6ff190",
+      "draw": "166842039485028",
+      "rawCents": "100",
+      "crashPointCents": 100
+    },
+    {
+      "name": "first-step-1.01",
+      "seed": "1909a6a18c1c643b07e157781612813fbcac2ae024047547f2bf6660ba73ca7c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "0b2d69546ce8e3b47b5afeade95f901c94f8420f9eff56ff1bc7e8f5f3c78e0d",
+      "draw": "196634697191054",
+      "rawCents": "101",
+      "crashPointCents": 101
+    },
+    {
+      "name": "exactly-2.00",
+      "seed": "77d189d2606b0fd58a4c4e83f2bf7957bf1a8245d8d2eb6a6ad6fc58de67d111",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "83eecf6e8ce1078deca8273e587dd0c1b47f1b48235faf095234905f4e30534f",
+      "draw": "2320987289341456",
+      "rawCents": "200",
+      "crashPointCents": 200
+    },
+    {
+      "name": "just-below-2.00",
+      "seed": "0d0d04ae49751c52b2d8e7b4dc100a2f459cf4479a02201b7059d33400f2e012",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "83761e43d3a593dcf28bf35dabf5aeae34901db89d80c2f6c37bbddd3f13a20f",
+      "draw": "2312693394258521",
+      "rawCents": "199",
+      "crashPointCents": 199
+    },
+    {
+      "name": "cap-reached-1000x",
+      "seed": "6f3f20caf3c546911a01873944a063296ac615e4600a3f298f589bbe7d126fd9",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "ffd217ec5e660f30f13d5504a3f9e723edbe9c5604c5cedc404e9c64010a82c2",
+      "draw": "4500444953306720",
+      "rawCents": "138476",
+      "crashPointCents": 100000
+    },
+    {
+      "name": "same-seed-higher-cap",
+      "seed": "6f3f20caf3c546911a01873944a063296ac615e4600a3f298f589bbe7d126fd9",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000000,
+      "digest": "ffd217ec5e660f30f13d5504a3f9e723edbe9c5604c5cedc404e9c64010a82c2",
+      "draw": "4500444953306720",
+      "rawCents": "138476",
+      "crashPointCents": 138476
+    },
+    {
+      "name": "cap-reached-low-cap-2.00x",
+      "seed": "300874e4510fa70ba6c05b954864cc1a48604e5ba50460914eaa3623d6724d04",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 200,
+      "digest": "f39ab91b5da4410688c04e7b7c040131369108f72d77df776c693ae64bb5260a",
+      "draw": "4285533697464900",
+      "rawCents": "2003",
+      "crashPointCents": 200
+    },
+    {
+      "name": "same-seed-default-cap",
+      "seed": "300874e4510fa70ba6c05b954864cc1a48604e5ba50460914eaa3623d6724d04",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "f39ab91b5da4410688c04e7b7c040131369108f72d77df776c693ae64bb5260a",
+      "draw": "4285533697464900",
+      "rawCents": "2003",
+      "crashPointCents": 2003
+    },
+    {
+      "name": "cap-equals-floor-1.00x",
+      "seed": "62bddbb0d1491bb661d6ba33a6a3323326f6fb3d977685a3a2701c5fa4d96087",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100,
+      "digest": "14cc835c070a98044ab3166bcf3e1410afafc476188441092907d3f7681857d8",
+      "draw": "365897755685033",
+      "rawCents": "105",
+      "crashPointCents": 100
+    },
+    {
+      "name": "edge-0-a",
+      "seed": "87680c3ed209bc619befc8056b958b2a0da4c8ca80e8eeb32b1f8b153539d59c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0",
+      "maxMultiplierCents": 100000,
+      "digest": "784fd38312cd03c221f7e13061de6a9d5b249d97a92389140d33cacc05480c28",
+      "draw": "2116547941313744",
+      "rawCents": "188",
+      "crashPointCents": 188
+    },
+    {
+      "name": "edge-0-b",
+      "seed": "c5eb052ae2eb48e385e2221e164d178e2d88340b0830b44fd5f675e0b84975ac",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0",
+      "maxMultiplierCents": 100000,
+      "digest": "977af3ac5fb4e0ecf48d2d5da9fbc73ca56a00a996538537ceaff11751ab1b0b",
+      "draw": "2664869279431502",
+      "rawCents": "244",
+      "crashPointCents": 244
+    },
+    {
+      "name": "edge-0.01-a",
+      "seed": "87680c3ed209bc619befc8056b958b2a0da4c8ca80e8eeb32b1f8b153539d59c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.01",
+      "maxMultiplierCents": 100000,
+      "digest": "784fd38312cd03c221f7e13061de6a9d5b249d97a92389140d33cacc05480c28",
+      "draw": "2116547941313744",
+      "rawCents": "186",
+      "crashPointCents": 186
+    },
+    {
+      "name": "edge-0.01-b",
+      "seed": "c5eb052ae2eb48e385e2221e164d178e2d88340b0830b44fd5f675e0b84975ac",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.01",
+      "maxMultiplierCents": 100000,
+      "digest": "977af3ac5fb4e0ecf48d2d5da9fbc73ca56a00a996538537ceaff11751ab1b0b",
+      "draw": "2664869279431502",
+      "rawCents": "242",
+      "crashPointCents": 242
+    },
+    {
+      "name": "edge-0.05-a",
+      "seed": "87680c3ed209bc619befc8056b958b2a0da4c8ca80e8eeb32b1f8b153539d59c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.05",
+      "maxMultiplierCents": 100000,
+      "digest": "784fd38312cd03c221f7e13061de6a9d5b249d97a92389140d33cacc05480c28",
+      "draw": "2116547941313744",
+      "rawCents": "179",
+      "crashPointCents": 179
+    },
+    {
+      "name": "edge-0.05-b",
+      "seed": "c5eb052ae2eb48e385e2221e164d178e2d88340b0830b44fd5f675e0b84975ac",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.05",
+      "maxMultiplierCents": 100000,
+      "digest": "977af3ac5fb4e0ecf48d2d5da9fbc73ca56a00a996538537ceaff11751ab1b0b",
+      "draw": "2664869279431502",
+      "rawCents": "232",
+      "crashPointCents": 232
+    },
+    {
+      "name": "edge-0.5-a",
+      "seed": "87680c3ed209bc619befc8056b958b2a0da4c8ca80e8eeb32b1f8b153539d59c",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.5",
+      "maxMultiplierCents": 100000,
+      "digest": "784fd38312cd03c221f7e13061de6a9d5b249d97a92389140d33cacc05480c28",
+      "draw": "2116547941313744",
+      "rawCents": "94",
+      "crashPointCents": 100
+    },
+    {
+      "name": "edge-0.5-b",
+      "seed": "c5eb052ae2eb48e385e2221e164d178e2d88340b0830b44fd5f675e0b84975ac",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.5",
+      "maxMultiplierCents": 100000,
+      "digest": "977af3ac5fb4e0ecf48d2d5da9fbc73ca56a00a996538537ceaff11751ab1b0b",
+      "draw": "2664869279431502",
+      "rawCents": "122",
+      "crashPointCents": 122
+    },
+    {
+      "name": "edge-0-raw-in-[1.00,1.01)",
+      "seed": "60261801b29c1547a76413fce1776ac2e61ae1dce7e78ae8b1a557e055a85dcb",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0",
+      "maxMultiplierCents": 100000,
+      "digest": "00faaff560d2143f8fa019fd2ed7b6e17470ddb954d4454b0c6a5ab3e5f5b186",
+      "draw": "17227102686497",
+      "rawCents": "100",
+      "crashPointCents": 100
+    },
+    {
+      "name": "hex-looking-salt-read-as-utf8-text",
+      "seed": "9a4d77edf651836b49ff4ef8872594cf046e36e388532a7dc4a7f50bc4361c7a",
+      "publicSalt": "0000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "d2859aa5551c05b2831a52b3ff584e46fe075baf73df578ce82fd174f3426fb1",
+      "draw": "3703540272157120",
+      "rawCents": "546",
+      "crashPointCents": 546
+    },
+    {
+      "name": "hex-looking-salt-b",
+      "seed": "03e1b106c5ae71b50667419a05e1037dae8a1dd5856697a8c57ad77bd0769188",
+      "publicSalt": "0000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "54bf94969dd45befe5c48861ac2ca30a37540051a853120c9a91a85ebee49ff6",
+      "draw": "1490908934167877",
+      "rawCents": "145",
+      "crashPointCents": 145
+    },
+    {
+      "name": "non-ascii-salt-utf8",
+      "seed": "9a4d77edf651836b49ff4ef8872594cf046e36e388532a7dc4a7f50bc4361c7a",
+      "publicSalt": "sel-éphémère-✓",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "6cc4f573a3430573ced91e270d4a93c617714b23f047f467fa4f4837fb329677",
+      "draw": "1913490998178864",
+      "rawCents": "168",
+      "crashPointCents": 168
+    },
+    {
+      "name": "seed-all-zero-bytes",
+      "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "0bcd9b01a7b3c913c6f6ec41c4c02b8a1153650752871e40d0391d27994d5cbe",
+      "draw": "207643148450620",
+      "rawCents": "101",
+      "crashPointCents": 101
+    },
+    {
+      "name": "seed-all-ff-bytes",
+      "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "publicSalt": "shivala-test-salt-not-a-real-block-hash",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "digest": "c75ef7afdc1332864cf30bb04ba2f16bd09fec529f31b05a872b3e0dfbce8508",
+      "draw": "3507371141611827",
+      "rawCents": "438",
+      "crashPointCents": 438
+    }
+  ],
+  "drawVectors": [
+    {
+      "name": "u-zero",
+      "draw": "0",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "97",
+      "crashPointCents": 100
+    },
+    {
+      "name": "u-smallest-positive",
+      "draw": "1",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "97",
+      "crashPointCents": 100
+    },
+    {
+      "name": "u-max",
+      "draw": "4503599627370495",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "436849163854938112",
+      "crashPointCents": 100000
+    },
+    {
+      "name": "u-max-huge-cap",
+      "draw": "4503599627370495",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 9007199254740991,
+      "rawCents": "436849163854938112",
+      "crashPointCents": 9007199254740991
+    },
+    {
+      "name": "last-draw-with-raw-below-1.00",
+      "draw": "135107988821114",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "99",
+      "crashPointCents": 100
+    },
+    {
+      "name": "first-draw-with-raw-at-1.00",
+      "draw": "135107988821115",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "100",
+      "crashPointCents": 100
+    },
+    {
+      "name": "last-draw-at-1.00x",
+      "draw": "178360381281999",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "100",
+      "crashPointCents": 100
+    },
+    {
+      "name": "first-draw-at-1.01x",
+      "draw": "178360381282000",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "101",
+      "crashPointCents": 101
+    },
+    {
+      "name": "exact-frontier-1.94-u-half",
+      "draw": "2251799813685248",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "194",
+      "crashPointCents": 194
+    },
+    {
+      "name": "just-below-frontier-1.94",
+      "draw": "2251799813685247",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "193",
+      "crashPointCents": 193
+    },
+    {
+      "name": "exact-frontier-3.88",
+      "draw": "3377699720527872",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "388",
+      "crashPointCents": 388
+    },
+    {
+      "name": "exact-frontier-1.28",
+      "draw": "1090715534753792",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "128",
+      "crashPointCents": 128
+    },
+    {
+      "name": "just-below-frontier-1.28",
+      "draw": "1090715534753791",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "127",
+      "crashPointCents": 127
+    },
+    {
+      "name": "exact-frontier-2.56",
+      "draw": "2797157581062144",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "256",
+      "crashPointCents": 256
+    },
+    {
+      "name": "exact-frontier-10.24",
+      "draw": "4076989115793408",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "1024",
+      "crashPointCents": 1024
+    },
+    {
+      "name": "float-trap-exact-1.02-float-1.03",
+      "draw": "262345609361388",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "102",
+      "crashPointCents": 102
+    },
+    {
+      "name": "float-trap-exact-1.03-float-1.04",
+      "draw": "303126897996091",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "103",
+      "crashPointCents": 103
+    },
+    {
+      "name": "float-trap-exact-1.04-float-1.05",
+      "draw": "343131400180609",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "104",
+      "crashPointCents": 104
+    },
+    {
+      "name": "float-trap-exact-1.14-float-1.13",
+      "draw": "671589418116653",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "114",
+      "crashPointCents": 114
+    },
+    {
+      "name": "last-draw-below-cap",
+      "draw": "4499231135731946",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "99999",
+      "crashPointCents": 99999
+    },
+    {
+      "name": "first-draw-at-cap",
+      "draw": "4499231135731947",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "100000",
+      "crashPointCents": 100000
+    },
+    {
+      "name": "first-draw-above-cap",
+      "draw": "4499231179416427",
+      "houseEdge": "0.03",
+      "maxMultiplierCents": 100000,
+      "rawCents": "100001",
+      "crashPointCents": 100000
+    },
+    {
+      "name": "edge-0-u-zero-raw-exactly-1.00",
+      "draw": "0",
+      "houseEdge": "0",
+      "maxMultiplierCents": 100000,
+      "rawCents": "100",
+      "crashPointCents": 100
+    },
+    {
+      "name": "edge-0-u-half-raw-exactly-2.00",
+      "draw": "2251799813685248",
+      "houseEdge": "0",
+      "maxMultiplierCents": 100000,
+      "rawCents": "200",
+      "crashPointCents": 200
+    },
+    {
+      "name": "edge-0.01-u-half-raw-exactly-1.98",
+      "draw": "2251799813685248",
+      "houseEdge": "0.01",
+      "maxMultiplierCents": 100000,
+      "rawCents": "198",
+      "crashPointCents": 198
+    },
+    {
+      "name": "edge-0.035-u-half-raw-exactly-1.93",
+      "draw": "2251799813685248",
+      "houseEdge": "0.035",
+      "maxMultiplierCents": 100000,
+      "rawCents": "193",
+      "crashPointCents": 193
+    }
+  ],
+  "chainVectors": [
+    {
+      "seed": "25c7a10435082911d608ffcab58b58e8092a2b82816dd3f45f74bd881674efd1",
+      "seedHash": "6ac5ef53b4a330fa0f2fdde2413ed569a2c61d20243f45a3c168dcf114cc4eb8"
+    },
+    {
+      "seed": "6ac5ef53b4a330fa0f2fdde2413ed569a2c61d20243f45a3c168dcf114cc4eb8",
+      "seedHash": "2937477a7369cff7374ec55145c43daeaa5a743b842d0b337450fc8359185689"
+    },
+    {
+      "seed": "2937477a7369cff7374ec55145c43daeaa5a743b842d0b337450fc8359185689",
+      "seedHash": "7e1c243addfb4ac4c26db0feb600235253b4301ae2f20b1ccd8ed4b2eb7db5fe"
+    },
+    {
+      "seed": "7e1c243addfb4ac4c26db0feb600235253b4301ae2f20b1ccd8ed4b2eb7db5fe",
+      "seedHash": "351273807c61cfbd844f8a60eaac2c79fff0a72052940200875dbb5c41978299"
+    }
+  ]
+}
