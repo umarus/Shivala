@@ -12,6 +12,7 @@ import {
   configSnapshot,
   crashPointOf,
   fictitiousSeed,
+  findSeed,
   scriptedSeedSource,
   sha256Hex,
 } from './testing/fixtures.js';
@@ -79,12 +80,21 @@ function traffic(machine: RoundMachine, atMs: number): void {
 }
 
 function observe(seed: string, untilMs: number, abortAtMs: number | null = null): Observation {
+  return observeRounds([seed, FILLER_SEED], seed, untilMs, abortAtMs);
+}
+
+/**
+ * Same observation over several rounds. `maskedSeed` is the seed whose published fingerprint
+ * is masked: the one round that differs between the two runs that are compared.
+ */
+function observeRounds(roundSeeds: readonly string[], maskedSeed: string, untilMs: number, abortAtMs: number | null = null): Observation {
+  const seed = maskedSeed;
   const transcript = new Transcript();
   const clock = new ManualClock();
   const machine = new RoundMachine(
     {
       clock,
-      seedSource: scriptedSeedSource([seed, FILLER_SEED]),
+      seedSource: scriptedSeedSource(roundSeeds),
       roundIds: createSequentialRoundIdSource(),
       output: transcript.sink,
       logger: transcript.logger,
@@ -197,6 +207,63 @@ describe('RoundMachine — non-interference: nothing that leaves the machine bef
     expect(first).not.toBe(second);
     expect(observe(first, 2_000).ticks).toEqual(observe(second, 2_000).ticks);
     expect(leaky(first, 40)).not.toEqual(leaky(second, 40));
+  });
+});
+
+describe('RoundMachine — openedAtMs, published since protocol version 4, says nothing of the round it opens (SPEC §3, EC-46)', () => {
+  // A first round that is the same in every run and crashes early: it is closed at 7 000 ms by
+  // the traffic above, settles 3 000 ms after its crash, and the second round opens then.
+  const firstSeed = findSeed((cents) => cents >= 102 && cents <= 104);
+  const secondRoundOpensAtMs = BETTING_MS + elapsedMsToReach(crashPointOf(firstSeed), K) + TEST_GAME_CONFIG.crashedDurationMs;
+  const SECOND_ROUND_CONFIG = { ...TEST_GAME_CONFIG, houseEdgeBps: 700, maxMultiplierCents: 900 };
+  const secondSeeds = Array.from({ length: 25 }, (_, i) => fictitiousSeed(`opened-at-${String(i)}`));
+
+  function openedAtOfSecondRound(observation: Observation): string[] {
+    return [...observation.ticks.join('\n').matchAll(/"roundId":"r-000002"[^{}]*?"openedAtMs":(\d+)/g)].map((match) => match[1] ?? '');
+  }
+
+  it('two second rounds that differ only by their seed carry the same openedAtMs and are indistinguishable until the earlier one crashes', () => {
+    let comparedTicks = 0;
+    const published = new Set<string>();
+    for (let i = 0; i + 1 < secondSeeds.length; i += 1) {
+      const [seedA, seedB] = [secondSeeds[i] ?? '', secondSeeds[i + 1] ?? ''];
+      // The second round runs with configuration version 2, published at 3 000 ms by the traffic.
+      const crashAtMs = (seed: string): number =>
+        secondRoundOpensAtMs + BETTING_MS + elapsedMsToReach(crashPointOf(seed, SECOND_ROUND_CONFIG), K);
+      const sealedTicks = Math.min(Math.ceil(crashAtMs(seedA) / STEP_MS), Math.ceil(crashAtMs(seedB) / STEP_MS));
+      const untilMs = (sealedTicks + 2) * STEP_MS;
+      const a = observeRounds([firstSeed, seedA, FILLER_SEED], seedA, untilMs);
+      const b = observeRounds([firstSeed, seedB, FILLER_SEED], seedB, untilMs);
+      for (let tick = 0; tick < sealedTicks; tick += 1) {
+        if (a.ticks[tick] !== b.ticks[tick]) {
+          expect(a.ticks[tick]).toBe(b.ticks[tick]);
+        }
+      }
+      comparedTicks += sealedTicks;
+      // The instant is published (round.betting, engine.round_opened, snapshot) and is the same in both runs.
+      const [openedA, openedB] = [openedAtOfSecondRound(a), openedAtOfSecondRound(b)];
+      expect(openedA.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(openedA).size).toBe(1);
+      expect(new Set(openedB)).toEqual(new Set(openedA));
+      published.add(openedA[0] ?? '');
+    }
+    // One value over the 24 pairs: the wall-clock time of the instant the first round settled.
+    expect([...published]).toEqual([String(1_893_456_000_000 + Math.round(secondRoundOpensAtMs))]);
+    expect(comparedTicks).toBeGreaterThan(4_000);
+  }, 120_000);
+
+  it('openedAtMs is the instant the configuration of the round was taken: a version received later is not the one of that round', () => {
+    // The traffic publishes configuration version 2 at 3 000 ms: the round opened at 0 keeps version 1,
+    // the round opened after it carries version 2, and each openedAtMs is on the right side of that instant.
+    const observation = observeRounds([firstSeed, secondSeeds[0] ?? '', FILLER_SEED], secondSeeds[0] ?? '', Math.ceil(secondRoundOpensAtMs / STEP_MS) * STEP_MS + STEP_MS);
+    const text = observation.ticks.join('\n');
+    const opened = [...text.matchAll(/"type":"engine.round_opened"[^\n]*?"roundId":"(r-\d+)"[^\n]*?"openedAtMs":(\d+)[^\n]*?"configVersion":(\d+)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
+    expect(opened).toEqual([
+      ['r-000001', 1_893_456_000_000, 1],
+      ['r-000002', 1_893_456_000_000 + Math.round(secondRoundOpensAtMs), 2],
+    ]);
+    expect(1_893_456_000_000 + 3_000).toBeGreaterThan(Number(opened[0]?.[1]));
+    expect(1_893_456_000_000 + 3_000).toBeLessThan(Number(opened[1]?.[1]));
   });
 });
 

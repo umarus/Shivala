@@ -425,6 +425,9 @@ export class RoundMachine {
       houseEdgeBps: round.published.houseEdgeBps,
       maxMultiplierCents: round.published.maxMultiplierCents,
       publicConfig: round.published.publicConfig,
+      // Same value as `engine.round_opened.openedAtMs` and the public snapshot (PROTOCOL §5.1,
+      // version 4): the wall-clock instant the round was created, taken BEFORE its draw.
+      openedAtMs: round.openedAtMs,
       closesAt: round.closesAtMs,
     });
     this.#logger.info('round_opened', { roundId, chainIndex: round.chainIndex, configVersion: round.configVersion });
@@ -520,6 +523,7 @@ export class RoundMachine {
     this.#broadcastAll({
       type: 'round.voided',
       roundId: round.roundId,
+      reason,
       voidedInState,
       crashPoint: outcome.crashPointCents,
       seed: outcome.seed,

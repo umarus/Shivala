@@ -98,8 +98,12 @@ describe('RoundMachine — cycle of a round (SPEC §3)', () => {
       houseEdgeBps: 450,
       maxMultiplierCents: 25_000,
       publicConfig: toPublicGameConfig(roundConfig),
+      openedAtMs: opened?.openedAtMs,
       closesAt: opened?.closesAtMs,
     });
+    // Protocol version 4 (EC-46): one opening instant, the same in the three places it is published.
+    expect(opened?.openedAtMs).toBe(engine.clock.wallClockMs());
+    expect(snapshot?.openedAtMs).toBe(opened?.openedAtMs);
     expect(snapshot).toMatchObject({
       state: 'BETTING',
       houseEdgeBps: 450,
@@ -107,7 +111,7 @@ describe('RoundMachine — cycle of a round (SPEC §3)', () => {
       publicConfig: toPublicGameConfig(roundConfig),
       seedHash: opened?.seedHash,
     });
-    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(2);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(4);
   });
 
   it('BETTING lasts 6 000 ms on the monotonic clock with the default configuration', () => {
@@ -580,6 +584,7 @@ describe('RoundMachine — voided round (SPEC §8, D-037, D-056)', () => {
     expect(engine.output.messages.at(-1)).toEqual({
       type: 'round.voided',
       roundId: 'r-000001',
+      reason: 'ENGINE_ABORT',
       voidedInState: 'BETTING',
       crashPoint: crashPointOf(seed),
       seed,
