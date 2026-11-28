@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (entrée « J1-A1 ») et la décision D-039 (entrée « Awa — suites de la vague 1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans l'entrée du jalon 0 ci-dessous, inchangé.
+Tenu par Awa. État au 2026-11-28, après la relecture de clôture du jalon 1 (entrée « Awa — J1-A2 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2.**
 
 **Closes.**
 
@@ -35,7 +35,7 @@ Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (en
 | Q-1 | Le moteur horodate un encaissement | D-013 |
 | Q-2 | Awa écrit `packages/protocol/src/shared/` et `src/internal/` | D-016 |
 | Q-4 | Identité et montants immuables ; statut et essais évoluent, tracés | D-027 |
-| Q-8 | Messages hors SPEC §5 proposés par Yao dans `PROTOCOL.md`, validés par Awa | D-029 |
+| Q-8 | Messages hors SPEC §5 proposés par Yao dans `PROTOCOL.md`, validés par Awa. **Validation faite le 2026-11-28 : les huit messages sont acceptés** | D-029, D-044 |
 | Q-9 | Configuration transmise par le service de mises ; position tenue dans Redis et recoupée avec `rounds` | D-030 |
 | Q-10 | Exposition d'une mise : le plus petit de trois montants | D-031 |
 | Q-11 | Encaissement d'office au gain maximal : exactement le plafond | D-032 |
@@ -55,7 +55,9 @@ Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (en
 | Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand | J5-A1 | Entrée du jalon 0 |
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
 | Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
-| Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement | J3-Y1 | Entrée du jalon 0 |
+| Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement (= P-4 de `WALLET-API.md`) | J3-Y1 | Entrée du jalon 0 |
+| Q-15 | Remise de `WALLET-API.md` à l'équipe du portefeuille Bet360 : qui la fait, et à qui ? Le document porte douze questions (P-1 à P-12) ; les plus pressantes sont P-3 (un débit annulé puis reçu en retard peut-il encore être appliqué ?), P-4 (jeton), P-1 et P-2 (limites, bonus et freebets) | J3-Y1 (P-4) ; mise en ligne (P-3, P-1, P-2) | Entrée de Mariam (J1-M1) ; `WALLET-API.md` §10 ; D-051 |
+| Q-16 | `SPEC.md` n'est modifié par aucun agent. Trois renvois y manquent depuis les décisions du jalon 1 : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrée J1-A2 |
 
 ---
 
@@ -491,3 +493,165 @@ Rappel : les paramètres chiffrés (D-038), R-8, R-9, Q-3, Q-5, Q-6 (seuils), Q-
 - À Seydou (J1-S2) — `SERVER_MESSAGE_CATALOG` donne pour chaque message `inSpec` et `mayCarryOutcome` ; `CLIENT_MESSAGE_CATALOG` donne `movesMoney`.
 
 **Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) reste ouverte : `feed.bet` / `feed.cashout` ne bornent que la longueur du champ `player`. Q-13 (jeton de session) reste ouverte.
+
+---
+
+## 2026-11-28 — Awa — J1-A2 (relecture de clôture du jalon 1, hors résultat de J1-S2)
+
+Branche `j1/awa-review`. J1-S2 (Seydou) se déroule en parallèle : je n'ai lu ni modifié `tests/` ni `TEST-REPORT.md` ; ses écarts seront traités à leur arrivée. **J1 n'est donc pas clos** : J1-S2 et J1-A2 restent « en cours ».
+
+**Fait.**
+
+- Relecture de chaque livrable du jalon 1 contre SPEC, les décisions, les conventions et le périmètre des dossiers (`git show --stat` de chaque commit : personne n'a écrit hors de ses dossiers, hormis `package-lock.json`, modifié mécaniquement). Verdicts ci-dessous.
+- Dix décisions techniques, D-044 à D-053, et un complément à D-040 (`DECISIONS.md`).
+- Contrats, dans mes deux dossiers de `packages/protocol` (commit séparé, tests compris) : `publicGameConfigSchema`, `PUBLIC_GAME_CONFIG_KEYS`, `toPublicGameConfig` (`src/shared/`) ; `PublicRoundSnapshot.publicConfig`, obligatoire dans les quatre variantes ; route `recentRounds` de l'API interne des mises, avec ses schémas et son exemple (`src/internal/`).
+- Documents : `ARCHITECTURE.md` (état, §3, §4, §5.6, nouveau §5.9 « Frontière avec le portefeuille », §8.1, §8.7, nouveau §8.8 « Des contrats internes aux messages client »), `GAME-RULES.md` (§2, §3, §4, §5, §6.1, §6.3), `CONVENTIONS.md` (§1, §3, §8), `PLAN.md` (état des tâches de J1, corrections J1-CY1, J1-CM1, J1-CK1, tâches nouvelles J2-K4 et J2-Y1, dix fiches de J2 et huit de J3 et J4 complétées, §10), `CHANGELOG.md` (version 0.1.0 préparée), `packages/protocol/README.md` (vue d'ensemble), index des questions en tête de ce journal.
+
+**Verdict par livrable.**
+
+| Livrable | Auteur | Verdict | Motif |
+| --- | --- | --- | --- |
+| `packages/protocol/src/client/`, `PROTOCOL.md` (J1-Y1) | Yao | **Accepté avec réserves** | Les douze messages de SPEC §5 et les huit ajouts sont conformes, stricts, testés ; schémas partagés réutilisés ; D-039 appliquée. Réserves : (1) aucun message ne porte le coefficient de la courbe ni les limites de mise (D-046 : protocole version 2) ; (2) §6.4 promet un « `state.sync` suivant » qui n'arrive qu'à une reconnexion : un joueur resté connecté n'apprend ni son solde après un crédit ou un remboursement, ni le statut de ses mises après une invalidation ; (3) mentions « à valider par Awa » à retirer ; (4) `test-helpers.ts` se retrouve dans `dist/` ; (5) les paramètres du tirage sont redéfinis à partir de `GAME_CONFIG_VALUE_SCHEMAS` au lieu de `roundDrawParametersSchema` |
+| `services/wallet-connector/src/contract/`, `WALLET-API.md` (J1-M1) | Mariam | **Accepté avec réserves** | Cinq appels, quatre issues bien distinctes (`UNKNOWN` n'est jamais un succès), `txId` dérivés et contrôlés à l'émission, signature en temps constant avec heure injectée, aucune clé dans le dépôt ; document autonome et honnête sur ce qu'il ne tranche pas. Réserves : (1) réponses strictes (D-049) ; (2) `rollback` ne nomme pas le joueur, donc `balance` est impossible à renseigner pour un débit inconnu (D-048) ; (3) rien n'empêche, dans le contrat, un débit d'être appliqué après son annulation (D-051) |
+| `packages/fairness/` (J1-K1, J1-K2, J1-K3) | Koffi | **Accepté** | Calcul relu ligne à ligne contre `FAIRNESS.md` §6 et SPEC §4 : entiers exacts, ordre plancher puis plafond, 52 bits lus poids fort en tête ; chaîne à points de reprise, champs privés, rien de sérialisable ; aucune entrée/sortie hors de l'enveloppe de l'outil ; identité avec l'oracle de Seydou prouvée par l'exécution. Une réserve, sur l'outil : « manche vérifiée » sans point d'arrêt comparé (D-052, J2-K4) |
+| `FAIRNESS.md` (J1-K2) | Koffi | **Accepté avec réserves** | Le §6, normatif, est exact et complet. Le reste du document est en retard sur D-039, D-020, D-022, D-040, D-041, D-043 (EC-19) : correction J1-CK1 |
+| `db/` (J1-M2) | Mariam | **Accepté avec une réserve** | Outil, surcouche, règle « une migration appliquée n'est jamais modifiée » vérifiée par la machine, chaîne de connexion jamais affichée, aucune table métier. Réserve : le critère de la fiche (image PostgreSQL 17 du dépôt) n'a jamais été exécuté ; il devient le premier test de J2-A1 |
+| `tests/`, `tools/simulation/` (J1-S1, J1-S3) | Seydou | Hors de ma relecture de code (indépendance du testeur) | Je constate seulement que ses tests passent chez moi et que `tests/` n'importe pas `tools/simulation` (D-042) |
+
+Rien n'est renvoyé : aucune réserve n'invalide un livrable, toutes ont une tâche et un propriétaire.
+
+**Réponses aux demandes.**
+
+À Yao :
+
+1. **Les huit messages hors SPEC §5 sont validés** tels qu'écrits (D-044).
+2. **Noms.** Ta proposition est acceptée : noms de SPEC §5, valeurs en centièmes entiers, aucune conversion (D-045). Tout champ que SPEC §5 ne nomme pas porte son unité. Le risque de lecture (`autoCashout: 250` = 2,50x) est traité par le schéma et par deux exigences côté client (J4-I2, J4-I4).
+3. **Paramètres que le client ne recevait pas.** Ils voyagent avec la manche, dans `publicConfig` : `growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet` (D-046). Le schéma partagé et l'instantané Redis sont faits ; à toi `round.betting` et `state.sync` (**J1-CY1**, protocole version 2).
+4. **Source de `history.rounds`** : route `recentRounds` du service de mises, contrat écrit (D-047). `PublicRoundSnapshot` porte bien la marge et le multiplicateur maximal depuis la session précédente.
+5. Nouveau, relevé à la relecture : qui construit quel message (D-053). `bet.accepted`, `bet.rejected`, `bet.cancelled`, `bet.cancel_rejected` sont construits par **la passerelle** à partir de la réponse HTTP du service de mises ; ils ne passent pas par la diffusion.
+
+À Mariam :
+
+1. **Précisions à SPEC §6 : validées** (refus métier en `200`, `balance` dans les réponses, `rollback` avec `txId` et `originalTxId`, codes propres au portefeuille, HMAC) : D-048. Une correction : **`rollback` porte aussi `playerId`**.
+2. **Réponses strictes : tranché.** Les réponses du portefeuille ignorent un champ inconnu ; les champs attendus restent obligatoires ; une réponse `200` illisible sur un appel d'argent reste une issue inconnue **et lève une alerte dès la première fois** (D-049). Les requêtes restent strictes.
+3. **Correspondance des refus** : table complète en D-050. `PLAYER_NOT_FOUND` sur un débit → `INTERNAL_ERROR` pour le joueur et alerte chez nous ; refus de `session/validate` → `UNAUTHENTICATED` (ou `PLAYER_BLOCKED`) ; aucun code nouveau côté joueur.
+4. **Portefeuille simulé, annulation d'un débit inconnu** : `OK` sans mouvement par défaut, et un débit qui arrive ensuite avec ce `txId` est refusé `DEBIT_ROLLED_BACK` ; deux réglages pour simuler un portefeuille moins protecteur (D-051).
+5. `CHANGELOG.md` : entrée du contrat `1.0.0-draft.1` faite. P-1 à P-12 sont rattachées à l'index par Q-15.
+
+À Seydou :
+
+- **EC-17.** D-040 enregistrait déjà que `FAIRNESS.md` §6 est normatif et listait les six choix. Je l'ai complétée : preuve par l'exécution constatée, portée du texte normatif, et demande au décideur d'un renvoi depuis SPEC §4 (Q-16), que nous ne pouvons pas écrire nous-mêmes.
+- **EC-18.** Fermé par D-040 : plus de fraction dans la configuration ; la valeur publiée est l'entier du calcul. Reste une phrase périmée dans `FAIRNESS.md` §6.1 (J1-CK1).
+- **EC-19.** Correction demandée à Koffi, point par point : J1-CK1.
+- **EC-20.** Reproduit (marge 500, sans `--crash-point` : « manche vérifiée », 24,01x, code 0). Statué : D-052. Tâche J2-K4. `valid` garde son sens pour ne pas rompre ta comparaison.
+- **EC-16.** Fermé depuis la session précédente (ordre de `workspaces`, graphe de `ARCHITECTURE.md` §5.8) ; ton tableau §4.3 le dit encore ouvert.
+- **Attention, pour J1-S2 :** `PublicRoundSnapshot` exige désormais `publicConfig`, et l'API interne a une quatrième route. Un instantané écrit à la main dans tes tests échouera à l'intégration ; `ROUND_SNAPSHOT_EXAMPLES` est à jour.
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- Avant mes changements : `npm run typecheck`, `npm test` (44 fichiers, 1 136 tests), `npm run lint`, `npm run build` : réussite.
+- Après : `npm run typecheck` réussite ; `npm test` réussite, **44 fichiers, 1 149 tests, 0 échec, 0 ignoré** (dont 732 dans `@shivala/protocol`) ; `npm run lint` réussite, aucune erreur ni avertissement ; `npm run build` réussite (code de sortie 0 pour les quatre).
+- EC-20 reproduit avec `npm run verify-round -w @shivala/fairness` (commande et sortie : D-052).
+- Périmètre des dossiers : `git show --stat` des commits de J1-Y1, J1-M1, J1-K1 à J1-K3, J1-M2, J1-S1, J1-S3.
+
+**Non vérifié.**
+
+- Je n'ai refait aucune mesure de Koffi (durée et mémoire de la chaîne, fréquences sur un million de tirages), de Mariam (migrations sur PostgreSQL 16.15) ni de Seydou (simulations) : je les cite.
+- Ma relecture du calcul est une lecture ; la preuve de son exactitude reste la comparaison de Seydou, que je n'ai fait qu'exécuter.
+- Les décisions D-049 à D-051 portent sur un portefeuille que personne n'a vu : elles valent pour le portefeuille simulé.
+- Le changement de `PublicRoundSnapshot` n'a été confronté à aucun consommateur : il n'en existe pas encore.
+- `README.md` de la racine décrit encore l'état du jalon 0 ; il n'était pas dans le périmètre de cette session.
+
+**En suspens.**
+
+- Clôture de J1 : écarts de J1-S2 ; réception de J1-CY1, J1-CM1, J1-CK1 ; publication de `0.1.0` (versions des paquets) ; mise à jour de `README.md` racine.
+- `TEST-REPORT.md` §4.3 et §4.4 à mettre à jour par Seydou (EC-16 à EC-20).
+
+**Demandes aux autres.**
+
+*À faire avant de démarrer J2* (fiches complètes dans `PLAN.md` §4) :
+
+- **Yao — J1-CY1.** `publicConfig` dans `round.betting` et dans les quatre formes de `round` de `state.sync`, protocole version 2 ; `PROTOCOL.md` aligné sur D-044 à D-047 et D-053 ; §6.4 corrigé ; `roundDrawParametersSchema.entries` ; `test-helpers.ts` hors de la compilation.
+- **Mariam — J1-CM1.** Contrat `1.0.0-draft.2` : réponses tolérantes aux champs inconnus ; `playerId` dans `rollback` ; `DEBIT_ROLLED_BACK` parmi les refus de `debit` ; `WALLET-API.md` §2.1, §3.5, §6.1, P-3, P-11, §11.
+- **Koffi — J1-CK1.** `FAIRNESS.md` : en-tête, §2, §5, §6.1, §8, §10 ; commentaire de `houseEdgeToBps`. Aucun changement de calcul ni de vecteur.
+
+*À faire pendant J2* :
+
+- **Koffi — J2-K4** (nouvelle) : verdict à trois valeurs, libellé et code de sortie de `verify-round` (D-052), avant J4-I5. **J2-K1, J2-K3** : publier `publicConfig` par `toPublicGameConfig` ; refuser au chargement un sel hors `publicSaltSchema`. **J2-K2** : prouver qu'aucun encaissement manuel n'obtient un multiplicateur supérieur au point d'arrêt.
+- **Mariam — J2-M2** : client et simulateur conformes à D-049 et D-051, mémoire des nonces. **J2-M3, J2-M4** : table D-050 en données, alerte immédiate sur crédit refusé ou illisible, aucune réponse à une mise publiée sur la diffusion (D-053). **J2-M1** : `rounds` sert `recentRounds` ; statuts de `wallet_tx`. **Avec J2-A1** : migrations rejouées sur l'image PostgreSQL 17.
+- **Yao — J2-Y1** (nouvelle) : proposition pour le solde et les statuts d'un joueur resté connecté, sans appel supplémentaire au portefeuille ; codes de fermeture WebSocket.
+- **Seydou** : `TEST-REPORT.md` (EC-16 à EC-20) ; J2-S1 complétée (portefeuille qui ajoute un champ, réponse illisible, débit tardif).
+- **Inès (J4)** : démarrer sur le protocole version 2 ; un seul module de conversion des centièmes ; cible affichée lue dans `bet.accepted` ; aucune valeur de `publicConfig` codée en dur.
+
+**Questions pour le décideur produit.** Deux numéros nouveaux : Q-15 (posée par Mariam) et Q-16. Toutes sont reprises, avec une recommandation, dans la note ci-dessous.
+
+### Note de jalon au décideur produit — jalon 1 (contrats et tirage)
+
+**Ce que le jalon a produit.**
+
+- Tous les contrats, écrits avant le code qui les utilisera : les messages entre l'écran du joueur et le serveur (vingt messages, `PROTOCOL.md`), les échanges entre nos services (`ARCHITECTURE.md` §8), et le contrat que nous proposons au portefeuille Bet360 (`WALLET-API.md`, transmissible dès que la correction J1-CM1 y est reportée).
+- La bibliothèque de tirage : calcul du point d'arrêt, chaîne de graines, vérification d'une manche, courbe du multiplicateur ; le document destiné aux joueurs (`FAIRNESS.md`) ; un outil de vérification en ligne de commande.
+- Une seconde implémentation du tirage, écrite par le testeur sans lire la première, et un simulateur de RTP.
+- L'outil de migration de la base. Vos décisions du 2026-11-28, inscrites et appliquées (D-013 à D-039).
+- **Aucun service ne tourne encore.** On ne peut pas jouer une manche : c'est l'objet du jalon 2.
+
+**Ce qui est prouvé** (par des tests exécutés, 1 149 au total, tous réussis).
+
+- Les deux implémentations du tirage donnent **exactement** le même résultat : aucun écart sur plus de 5,5 millions de comparaisons, y compris sur tous les cas limites où un calcul approché se trompe (`TEST-REPORT.md` §2.4).
+- Le taux de retour mesuré sur deux fois un million de manches est conforme à 97 %, et la part des manches à 1,00x à 3,96 % (`TEST-REPORT.md` §3).
+- Aucun message qui peut partir avant l'arrêt d'une manche n'a de champ capable de porter le point d'arrêt ou la graine, ni vers le joueur ni entre services.
+- Chaque demande d'argent porte un identifiant qui la rend rejouable ; chaque message a un schéma qui refuse un montant non entier, nul ou négatif.
+- Les exemples des deux documents de contrat sont valides contre le code.
+
+**Ce qui ne l'est pas.**
+
+- Tout ce qui demande un service en marche : le secret du point d'arrêt à l'exécution, l'absence de double mouvement d'argent, les pannes, la cible de 50 ms, la charge. Aucune de ces règles n'a encore de preuve (`TEST-REPORT.md` §1 : matrice presque vide, c'est normal à ce stade).
+- La simulation de 10 millions de manches exigée avant la mise en ligne (2 millions faits).
+- La vérification des contrats par le testeur (J1-S2), en cours : le jalon n'est pas clos tant qu'elle n'est pas rendue.
+- Le contrat du portefeuille n'a été confronté à rien de réel : ni au portefeuille Bet360, ni à une signature calculée par un tiers.
+- Rien n'a été exécuté dans un navigateur, ni sur l'image PostgreSQL 17 du projet.
+
+**Trois points que vous devez connaître.**
+
+1. **Un débit annulé puis reçu en retard.** Si le portefeuille tarde, le jeu refuse la mise et annule le débit. Si le portefeuille réel applique quand même ce débit plus tard, un joueur est prélevé pour une mise qui n'existe pas, et seul le rapprochement quotidien le révèle. Nous ne pouvons pas l'empêcher de notre côté : c'est une garantie à obtenir de l'équipe portefeuille (question P-3, D-051).
+2. **« Manche vérifiée ».** L'outil actuel affiche ce mot même quand il n'a contrôlé que le chaînage. La règle est fixée (D-052) et la correction planifiée avant que la page publique existe.
+3. **Solde affiché.** Dans le protocole actuel, un joueur resté connecté ne voit pas son solde bouger après un gain crédité ou un remboursement. Une proposition est demandée pendant le jalon 2 ; rien n'est perdu côté argent, c'est un défaut d'affichage.
+
+**Questions à trancher, avec notre recommandation.**
+
+*Avant de démarrer le jalon 2 :* aucune. Rien ne bloque.
+
+*Pendant le jalon 2, parce que le jalon 3 en dépend :*
+
+| Question | Recommandation |
+| --- | --- |
+| **Q-15 — Transmettre `WALLET-API.md`** à l'équipe du portefeuille Bet360 | **Dès que la correction J1-CM1 est intégrée** (version `1.0.0-draft.2` du contrat), sans attendre davantage, par vous ou par la personne que vous désignez, à leur responsable technique. C'est la seule action dont le délai ne dépend pas de nous. Demander en priorité les réponses à P-3 (débit tardif), P-4 (jeton), puis P-1 et P-2 (limites, bonus et freebets), et un interlocuteur nommé (Q-3) |
+| **Q-13 — Jeton de session** | Jeton opaque à courte durée de vie, vérifié une fois, à la connexion. Une connexion ouverte n'est pas coupée quand le jeton expire ; à chaque reconnexion, la page Bet360 qui héberge le jeu fournit un jeton neuf. À confirmer avec le portefeuille (P-4). Sans réponse, J3-Y1 démarre sur cette hypothèse |
+| **R-8 — Pseudo masqué** | Le pseudo vient de Bet360 (champ à ajouter à la réponse de `session/validate`) ; le jeu n'affiche que le premier et le dernier caractère, avec des étoiles entre les deux ; à défaut de pseudo, « Joueur » suivi de quatre chiffres. Jamais un identifiant de compte |
+
+*Avant la mise en ligne, sans effet sur le développement :*
+
+| Question | Recommandation |
+| --- | --- |
+| **Paramètres chiffrés** (mises, gain maximal, multiplicateur maximal, plafond par manche, D-038) | Fixer d'abord le multiplicateur maximal et le gain maximal par mise : ce sont eux qui bornent le risque. Le jalon 2 mesurera leur effet sur le RTP (J2-S2) : attendre ces chiffres pour décider |
+| **Q-14 (reste) — Préavis d'un changement de marge ou de multiplicateur maximal** | Oui : 24 heures au moins, imposées par la machine (une valeur ne peut pas entrer en vigueur plus tôt) et annoncées sur la page de vérification. Sans préavis, la vérification reste exacte mais l'opérateur garde un pouvoir que le joueur ne peut pas contrôler |
+| **R-10 — Sel public et preuve datée** | Empreinte d'un bloc Bitcoin futur, désigné à l'avance par sa hauteur, annoncé avec la première empreinte de la chaîne sur un support public daté que Bet360 ne peut pas modifier après coup. À décider avant de fabriquer la chaîne réelle |
+| **R-9 — Limites du joueur** | Qu'elles soient appliquées par le portefeuille, qui refuse le débit avec un code dédié : le jeu n'a pas à connaître les limites de chaque joueur. Dépend de P-1 |
+| **Q-6 (reste) — Seuils de détection** | Ne pas fixer de seuil a priori : observer la distribution pendant les essais de charge (jalon 5), puis proposer. Aucune action automatique ; un relevé périodique remis à la personne que Bet360 désigne |
+| **Q-5 — Relecture humaine, déploiement, test d'intrusion, coffre de secrets** | Désigner dès maintenant le développeur qui relira le code d'argent : relire au fil du jalon 2 coûte moins qu'une relecture en bloc à la fin. Le test d'intrusion et le coffre se planifient avant le jalon 5 |
+| **Q-7 — Nom du jeu, langue, animaux** | Nécessaire avant les libellés du client (J4-I3, J4-I4). Français seul pour cette version ; le nom reste à choisir par vous |
+| **Q-16 — Renvois dans `SPEC.md`** | Oui : trois phrases de renvoi (§4, §5, §6). Vous seul modifiez la spécification |
+
+**Corrections demandées aux développeurs.**
+
+| Quand | Qui | Quoi |
+| --- | --- | --- |
+| Avant de démarrer J2 | Yao | J1-CY1 : limites de mise et coefficient de la courbe dans les messages (protocole version 2) ; `PROTOCOL.md` aligné |
+| Avant de démarrer J2 | Mariam | J1-CM1 : contrat portefeuille `1.0.0-draft.2` (réponses tolérantes, `playerId` dans l'annulation, débit annulé refusé) |
+| Avant de démarrer J2 | Koffi | J1-CK1 : `FAIRNESS.md` aligné sur les décisions |
+| Pendant J2 | Koffi | J2-K4 : « manche vérifiée » réservé aux deux contrôles ; preuve qu'un encaissement ne dépasse jamais le point d'arrêt |
+| Pendant J2 | Mariam | Alerte immédiate sur un crédit refusé ou illisible ; correspondance des refus ; migrations rejouées sur PostgreSQL 17 |
+| Pendant J2 | Yao | J2-Y1 : solde et statuts d'un joueur resté connecté |
+| Pendant J2 | Seydou | Rapport mis à jour (EC-16 à EC-20) ; essais du portefeuille « moins protecteur » |
+
+Les trois corrections « avant J2 » sont courtes et indépendantes ; le jalon 2 peut démarrer dès qu'elles sont intégrées et que J1-S2 est rendue.

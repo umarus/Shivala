@@ -6,7 +6,7 @@ Auteur : Awa. S'appliquent à tout le dépôt. Une convention gênante se discut
 
 - **Code, identifiants, commentaires de code, messages de commit, messages de journalisation : anglais.**
 - **Documentation (`docs/`, `README.md`, `CHANGELOG.md`) : français.**
-- Les noms de la spécification sont repris tels quels en anglais : `roundId`, `seedHash`, `crashPoint`, `autoCashout`, `requestId`, `txId`, `BETTING`, `RUNNING`, `CRASHED`, `SETTLED`.
+- Les noms de la spécification sont repris tels quels en anglais : `roundId`, `seedHash`, `crashPoint`, `autoCashout`, `requestId`, `txId`, `BETTING`, `RUNNING`, `CRASHED`, `SETTLED`. Dans les messages client ↔ serveur, un champ nommé par SPEC §5 garde ce nom, même sans unité (D-045) ; partout ailleurs, la règle des unités du §3 s'applique.
 
 ## 2. Chacun dans ses dossiers
 
@@ -32,7 +32,8 @@ Auteur : Awa. S'appliquent à tout le dépôt. Une convention gênante se discut
 - Imports entre espaces de travail par le nom du paquet (`@shivala/protocol`), jamais par chemin relatif. Dépendances autorisées : `ARCHITECTURE.md` §5.8.
 - Exports nommés uniquement. L'API publique d'un espace de travail est ce qu'exporte `src/index.ts`.
 - Toute donnée qui entre dans un processus (message WebSocket, corps HTTP, événement Redis, ligne de base, variable d'environnement) est validée contre un schéma avant usage. Pas de `as` sur une donnée externe. Schémas écrits avec Valibot (D-018) ; le type est déduit du schéma (`v.InferOutput`), jamais écrit à côté ; la validation passe par `validate` de `@shivala/protocol`.
-- Contrats entre services : objets stricts (un champ inconnu est refusé) et pas de champ optionnel (une valeur absente vaut `null`).
+- Contrats entre nos services, messages client ↔ serveur, et tout ce que nous **émettons** vers l'extérieur : objets stricts (un champ inconnu est refusé) et pas de champ optionnel (une valeur absente vaut `null`).
+- **Réponses d'un système extérieur** (portefeuille Bet360) : les champs connus sont validés de la même façon, mais un champ inconnu est **ignoré**, son nom journalisé et compté ; il ne fait pas échouer la validation (D-049). Une réponse à laquelle il manque un champ attendu reste une issue inconnue, jamais un succès.
 - Unions discriminées pour les messages et les états ; `switch` exhaustif terminé par une vérification `never`.
 - Pas de `console.*` (règle ESLint) : passer par le journal du service.
 
@@ -47,7 +48,7 @@ Auteur : Awa. S'appliquent à tout le dépôt. Une convention gênante se discut
 | Types de messages | `domaine.action` | `round.started`, `bet.cashout` |
 | Tables et colonnes SQL | `snake_case` | `wallet_tx.tx_id` |
 | Champs JSON | `camelCase` | `autoCashout` |
-| Unités dans les noms | suffixe explicite | `closesAtMs`, `bettingDurationMs`, `amountXof` quand l'unité n'est pas évidente |
+| Unités dans les noms | suffixe explicite | `closesAtMs`, `bettingDurationMs`, `crashPointCents`, `houseEdgeBps`, `amountXof` quand l'unité n'est pas évidente. Exception : les champs nommés par SPEC §5 dans les messages client (D-045) |
 
 ## 4. Argent
 
@@ -88,7 +89,7 @@ Auteur : Awa. S'appliquent à tout le dépôt. Une convention gênante se discut
 - Tests déterministes : horloge simulée, aléa à graine fixe, aucun accès réseau dans les tests unitaires. Les tests qui demandent PostgreSQL ou Redis sont des tests d'intégration, marqués comme tels, et ne tournent jamais dans `npm test` : ils ont leur propre commande, `npm run test:integration`, fournie par la tâche J2-A1 (`PLAN.md` §1.5).
 - Tout chemin d'argent a un test de rejeu : la même demande deux fois, un seul mouvement.
 - Les vecteurs de test du tirage sont des fichiers JSON figés, partagés avec la seconde implémentation de Seydou.
-- Avant de rendre une tâche : `npm run typecheck && npm test && npm run lint` passent depuis la racine. On ne déclare « vérifié » que ce qu'on a exécuté.
+- Avant de rendre une tâche : `npm run typecheck && npm test && npm run lint && npm run build` passent depuis la racine. On ne déclare « vérifié » que ce qu'on a exécuté.
 
 ## 9. Git et commits
 

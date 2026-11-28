@@ -12,7 +12,7 @@ Le moment de la capture (le « point d'arrêt ») est tiré par le serveur avant
 
 | État | Ce qui se passe | Durée | Le joueur peut |
 | --- | --- | --- | --- |
-| `BETTING` | Empreinte de la graine, marge et multiplicateur maximal de la manche publiés (D-039), mises ouvertes | 6 s | Miser, annuler |
+| `BETTING` | Empreinte de la graine, marge et multiplicateur maximal de la manche publiés (D-039), ainsi que ses limites de mise et le coefficient de la courbe (D-046) ; mises ouvertes | 6 s | Miser, annuler |
 | `RUNNING` | Le multiplicateur monte depuis 1,00x | Jusqu'au point d'arrêt | Encaisser |
 | `CRASHED` | Point d'arrêt atteint, graine révélée | 3 s | Rien |
 | `SETTLED` | Gains crédités, manche archivée, suivante créée | Immédiat | Rien |
@@ -32,6 +32,7 @@ Multiplicateur, avec t en millisecondes depuis le début de la montée : `m(t) =
 - **Joueur déconnecté** : ses mises restent actives ; sans encaissement automatique, elles courent jusqu'à l'arrêt (SPEC §8).
 - **Gain** = mise × multiplicateur d'encaissement, en francs CFA entiers (SPEC §1), arrondi à l'inférieur au franc (R-3) et plafonné au gain maximal par mise : `min(floor(amount × multiplierCents / 100), maxPayoutPerBet)`.
 - **Demande rejouée** (même `requestId`) : même réponse, aucun second effet (SPEC §1, §5).
+- **Unités dans les messages.** `autoCashout`, `multiplier` et `crashPoint` sont des entiers de centièmes (2,50x s'écrit `250`) sous les noms de la spécification (D-045) ; le panneau de mise affiche la cible renvoyée par `bet.accepted`.
 
 Statuts d'une mise (SPEC §7) : `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `CANCELLED`, `REFUNDED`. La spécification ne définit pas les transitions ; elles sont figées par le contrat de J1-A1, sous forme de données (`BET_STATUS_TRANSITIONS` dans `@shivala/protocol`). Tout passage absent de ce tableau est interdit.
 
@@ -75,7 +76,8 @@ Ce bloc est la formule de SPEC §4, en nombres réels. **Le calcul exact, celui 
 
 - **La marge et le multiplicateur maximal d'une manche sont publiés dans `round.betting`, avant l'ouverture des mises (D-039).** Ce sont les valeurs utilisées pour le tirage de cette manche ; elles sont archivées avec elle. Un changement ne peut s'appliquer qu'à une manche pas encore ouverte.
 - Les graines forment une chaîne : chaque graine est le SHA-256 de la suivante. L'empreinte est publiée avant les mises, la graine après l'arrêt.
-- Le joueur vérifie que le SHA-256 de la graine révélée égale la graine de la manche précédente, et que le calcul, fait avec le sel public et les deux paramètres publiés de la manche, redonne le point d'arrêt affiché.
+- Le joueur vérifie que le SHA-256 de la graine révélée égale la graine de la manche précédente, et que le calcul, fait avec le sel public et les deux paramètres publiés de la manche, redonne le point d'arrêt affiché. **Une manche n'est dite « vérifiée » que si ces deux contrôles ont été faits et ont réussi** ; un contrôle du seul chaînage s'annonce comme tel (D-052).
+- Les cinquante dernières manches terminées, chacune avec ses propres paramètres, sa graine et son point d'arrêt, sont envoyées au joueur à la connexion (`history.rounds`, D-047). Une manche invalidée y figure avec la graine révélée et le point d'arrêt qu'elle aurait eu.
 - La probabilité que la course atteigne un multiplicateur x vaut (1 − marge) / x.
 - **3,96 % des manches s'arrêtent à 1,00x** (R-5) : 3 % ont un tirage brut inférieur à 1, et 0,96 % un tirage brut entre 1,00 et 1,01, ramené à 1,00 par l'arrondi. Dans ces manches, toutes les mises sont perdues (R-4). Le RTP reste de 97 % pour toute cible à partir de 1,01x.
 - Le client ne reçoit jamais le point d'arrêt avant l'arrêt (SPEC §9).
@@ -85,6 +87,8 @@ Le document destiné aux joueurs est `FAIRNESS.md` (Koffi). Domaine du calcul (D
 ## 5. Paramètres configurables
 
 Toutes les valeurs chiffrées de la spécification sont des propositions de départ, configurables (SPEC, préambule). Elles vivent dans la table `game_config` ; chaque changement crée une nouvelle ligne et ne s'applique qu'à une manche pas encore ouverte (D-015, D-039). Les clés et le schéma de chaque valeur sont typés dans `@shivala/protocol` (`GAME_CONFIG_VALUE_SCHEMAS`, `gameConfigSchema`) : seize clés, toutes obligatoires, aucune clé inconnue acceptée.
+
+**Ce que le joueur en voit.** Six valeurs sont publiées avec chaque manche, avant l'ouverture des mises : `houseEdgeBps` et `maxMultiplierCents` (paramètres du tirage, D-039) ; `growthRatePerMs`, `minBet`, `maxBet` et `maxPayoutPerBet` (configuration publique, D-046). Les dix autres clés ne sortent pas des services.
 
 ### 5.1 Paramètres dont la valeur par défaut est donnée par la spécification
 
@@ -141,6 +145,17 @@ Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. El
 | Reconnexion | État complet restauré par `state.sync` | §5, §9 |
 | Solde insuffisant ou joueur bloqué | Débit refusé, donc mise refusée | §6 |
 
+Précisions techniques prises à la clôture du jalon 1 (Awa ; elles n'ajoutent aucune règle de jeu) :
+
+| Cas | Règle | Décision |
+| --- | --- | --- |
+| Débit sans réponse, annulé, puis reçu en retard par le portefeuille | Il ne doit plus pouvoir être appliqué. Garanti par le portefeuille simulé ; **à obtenir du portefeuille réel** (question P-3) | D-051 |
+| Le portefeuille refuse un débit pour un motif que le joueur ne peut pas comprendre (joueur inconnu, requête rejetée) | Mise refusée avec `INTERNAL_ERROR` ; alerte interne. Aucun code du portefeuille n'est montré au joueur | D-050 |
+| Le portefeuille refuse un crédit | Le gain reste dû : alerte immédiate, la ligne reste à rapprocher. Le joueur a déjà reçu `bet.cashed` | D-050 |
+| Réponse du portefeuille avec un champ en plus | Le champ est ignoré, la réponse est lue | D-049 |
+| Réponse du portefeuille illisible sur un mouvement d'argent | Issue inconnue : rejeu du même `txId`, **et alerte dès la première fois** | D-049 |
+| Vérification d'une manche sans point d'arrêt à comparer | « Chaînage vérifié ; point d'arrêt recalculé, non comparé », jamais « manche vérifiée » | D-052 |
+
 ### 6.2 Tranchés par le décideur produit le 2026-11-28
 
 Ces points étaient ambigus ou absents de la spécification. Le décideur produit les a tranchés ; ce sont des règles, au même titre que celles du §6.1. Les numéros `R-x` et `Q-x` sont conservés pour la traçabilité (`PLAN.md`, `JOURNAL.md`).
@@ -178,4 +193,4 @@ Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranché
 | R-10 | Sel public : quel événement externe, annoncé par qui et quand ? La spécification cite l'empreinte d'un futur bloc Bitcoin « par exemple ». **Et quelle preuve datée** que la première empreinte de la chaîne a été publiée avant que le sel soit connu (EC-12) ? Sans cette preuve, rien n'exclut que l'opérateur ait essayé plusieurs chaînes. | Crédibilité de l'équité ; opération à faire une fois avant le lancement. | Mise en ligne |
 | Q-14 (reste) | Un changement de marge ou de multiplicateur maximal doit-il être annoncé à l'avance, et combien de temps ? D-039 les fait publier avant chaque manche, sans préavis. | L'opérateur connaît les graines à venir : sans préavis, il peut baisser le plafond ou changer la marge juste avant une manche choisie. Le joueur le voit, mais ne peut pas l'anticiper. | Mise en ligne |
 
-Les autres questions ouvertes (paramètres chiffrés du §5.2 ; Q-3, Q-5, Q-6 pour les seuils, Q-7, Q-13) sont suivies dans l'index de `JOURNAL.md`. Les messages absents de SPEC §5 sont proposés par Yao dans `PROTOCOL.md` (J1-Y1, D-029).
+Les autres questions ouvertes (paramètres chiffrés du §5.2 ; Q-3, Q-5, Q-6 pour les seuils, Q-7, Q-13, Q-15, Q-16) sont suivies dans l'index de `JOURNAL.md`, avec la recommandation de l'équipe pour chacune (note de jalon du 2026-11-28). Les questions posées à l'équipe du portefeuille Bet360 sont dans `WALLET-API.md` §10 (P-1 à P-12). Les messages absents de SPEC §5 proposés par Yao dans `PROTOCOL.md` §6 sont validés (D-044).

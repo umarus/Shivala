@@ -51,6 +51,16 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 | D-041 | 2026-11-28 | Domaine du tirage : bornes des paramètres, casse de la graine, forme du sel | Actée — technique |
 | D-042 | 2026-11-28 | `tools/simulation` dépend de `tests` (oracle) ; ordre de compilation | Actée — technique |
 | D-043 | 2026-11-28 | Longueur de la chaîne de graines : 10 000 000 | Actée — technique |
+| D-044 | 2026-11-28 | Messages hors SPEC §5 : les huit ajouts de `PROTOCOL.md` §6 sont validés | Actée — technique (par délégation, D-029) |
+| D-045 | 2026-11-28 | Messages client : noms de SPEC §5 conservés, multiplicateurs en centièmes entiers | Actée — technique |
+| D-046 | 2026-11-28 | Paramètres publics de la manche transmis au client (`publicConfig`) | Actée — technique |
+| D-047 | 2026-11-28 | Source de `history.rounds` : route `recentRounds` du service de mises | Actée — technique |
+| D-048 | 2026-11-28 | Contrat portefeuille : précisions apportées à SPEC §6 validées ; `playerId` dans `rollback` | Actée — technique (proposition au portefeuille Bet360) |
+| D-049 | 2026-11-28 | Réponses du portefeuille : champs inconnus ignorés ; réponse illisible = alerte immédiate | Actée — technique |
+| D-050 | 2026-11-28 | Correspondance des refus du portefeuille vers les codes côté joueur | Actée — technique |
+| D-051 | 2026-11-28 | Portefeuille simulé : annulation d'un débit inconnu | Actée — technique (en attendant P-3) |
+| D-052 | 2026-11-28 | « Manche vérifiée » exige la comparaison du point d'arrêt (EC-20) | Actée — technique |
+| D-053 | 2026-11-28 | Qui construit chaque message serveur → client, et par quel chemin il part | Actée — technique |
 
 ---
 
@@ -327,6 +337,12 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Raison.** Une seule arithmétique sans cas particulier : le calcul flottant naïf de la formule donne un centième faux sur quelques centaines de tirages (mesures concordantes de Koffi et de Seydou), que des graines aléatoires ne rencontrent jamais ; un seul écart rend une manche invérifiable.
 - **État de la preuve.** L'accord de principe des deux implémentations est établi par leurs descriptions (`FAIRNESS.md` §6, `TEST-REPORT.md` §2.1). **La comparaison exécutée des résultats n'est pas faite à cette date** : quatre tests de `tests/src/fairness/comparison.test.ts` échouent sur la branche d'intégration, parce que le raccord passe encore la marge en fraction (0,03) à une fonction qui attend des points de base. Seydou corrige ce raccord ; la preuve T-2 sera constatée à la clôture du jalon (J1-A2). Cette décision fixe la règle, elle ne certifie pas le code.
 
+- **Complément du 2026-11-28 — preuve constatée (clôture J1-A2, Awa ; répond à EC-17).**
+  - Le raccord de comparaison a été corrigé par Seydou. Sur la branche d'intégration, `npm test` passe en entier (exécuté par Awa le 2026-11-28 : 44 fichiers, 1 136 tests avant ses propres ajouts) ; `tests/src/fairness/comparison.test.ts` ne relève **aucun écart** entre l'oracle indépendant et `@shivala/fairness` sur plus de 5,5 millions de comparaisons, dont toutes les frontières de centième de 1,01x à 1 000,00x pour huit marges (`TEST-REPORT.md` §2.4). Le paragraphe « État de la preuve » ci-dessus est donc dépassé : T-2 est prouvé par l'exécution.
+  - **Où est le texte normatif (EC-17).** Cette décision est l'enregistrement demandé : pour tout ce que SPEC §4 laisse ouvert (encodage de la clé, du chaînage et du sel ; lecture des 52 bits ; arithmétique ; ordre plancher-plafond ; unités), **`FAIRNESS.md` §6 fait foi**, et D-041 en fixe le domaine. SPEC §4 reste la source de la formule et de la procédure ; il n'est pas contredit, il est précisé. Une implémentation tierce doit lire SPEC §4 **et** `FAIRNESS.md` §6 ; les vecteurs figés des deux implémentations (`packages/fairness/vectors/`, `tests/vectors/`) en sont le contrôle.
+  - Aucun agent ne modifie `SPEC.md`. Un renvoi d'une ligne depuis SPEC §4 vers `FAIRNESS.md` §6 fermerait la boucle pour un lecteur qui n'ouvrirait que la spécification : il est demandé au décideur produit (journal, Q-16).
+  - EC-18 est fermé par cette même décision : la configuration ne contient plus de fraction (`houseEdgeBps`), et la valeur publiée au joueur est l'entier utilisé par le calcul (vérifié dans `round.betting`, `state.sync`, `history.rounds` et `PublicRoundSnapshot`). `houseEdgeToBps` n'est appelée par aucun service.
+
 ## D-041 — Domaine du tirage : bornes des paramètres, casse de la graine, forme du sel
 
 - **Origine.** Technique (Awa), 2026-11-28. Ferme EC-04, EC-08, EC-09.
@@ -352,3 +368,137 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Choix.** `seedChainLength` = **10 000 000** de graines pour la chaîne de mise en service : environ 8 ans au rythme moyen calculé avec les durées par défaut, 2,85 ans dans le pire cas théorique. Ce n'est pas une clé de `game_config` : la longueur est fixée une fois, à la préparation de la chaîne (SPEC §4). Si les durées ou le coefficient de la courbe changent avant le lancement, elle est recalculée par la même méthode.
 - **Raison.** Satisfait « plusieurs années de manches » (SPEC §4) pour un coût mesuré par Koffi de quelques secondes au démarrage et d'environ 100 Ko de mémoire. Awa n'a pas refait ces mesures.
 
+## D-044 — Messages hors SPEC §5 : les huit ajouts sont validés
+
+- **Origine.** Technique (Awa), 2026-11-28, par la délégation de D-029. Répond à la demande de Yao (entrée J1-Y1 du journal).
+- **Choix.** Les huit messages serveur → client proposés par Yao dans `PROTOCOL.md` §6 sont **validés tels qu'écrits** et font partie du protocole : `bet.cancelled`, `bet.cancel_rejected`, `bet.cashout_rejected`, `round.voided`, `sync.heartbeat`, `error`, `session.replaced`, `history.rounds`, ainsi que le code de fermeture WebSocket 4001. Ils couvrent exactement la liste de Q-8. La mention `inSpec: false` du catalogue est conservée : elle dit d'où vient un message, pas qu'il est provisoire.
+- **Ce qui a été contrôlé.** Chacun répond à une demande qui, sans lui, resterait sans réponse (`bet.cancel`, `bet.cashout` refusé) ou porte une règle de SPEC §8 qui n'avait pas de message (manche invalidée, session évincée, battement). Aucun de ceux qui peuvent partir avant `round.crashed` n'a de champ capable de porter le point d'arrêt ou la graine (`secrecy.test.ts`, liste relue des champs). `round.voided` et `history.rounds` ne portent que des résultats déjà publics. Les codes de refus sont les sous-ensembles définis en J1-A1.
+- **Réserves** (corrections demandées à Yao, `PLAN.md` J1-CY1 et J2-Y1 ; elles ne remettent pas en cause les huit messages).
+  1. `PROTOCOL.md` §6.4 dit que le client « retrouve statuts et solde au `state.sync` suivant ». Or `state.sync` n'est envoyé qu'à la connexion : après une manche invalidée, un crédit ou un remboursement, un joueur resté connecté n'apprend ni son solde ni le statut `REFUNDED` de ses mises. À corriger par une proposition de Yao (J2-Y1), qui ne doit coûter aucun appel supplémentaire au portefeuille.
+  2. Un seul code de fermeture WebSocket existe (4001). Les autres fermetures décidées par la passerelle (jeton refusé, limite de débit, client lent) auront leur code en J3-Y1.
+  3. Les mentions « à valider par Awa » de `PROTOCOL.md` (§6, §8) et du README du paquet sont à retirer.
+- **SPEC §5 n'est pas amendée** (D-029). `PROTOCOL.md` est la référence des messages ; SPEC §5 reste la liste minimale.
+
+## D-045 — Messages client : noms de SPEC §5, multiplicateurs en centièmes entiers
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond à la demande de Yao (noms de SPEC, ou suffixe `Cents` partout).
+- **Choix.** Sur le fil client ↔ serveur, **les champs que SPEC §5 nomme gardent leur nom** : `autoCashout`, `multiplier`, `crashPoint`, `closesAt`, `startedAt`, `amount`, `payout`. Leur valeur est celle des contrats internes, sans conversion : multiplicateurs en **entiers de centièmes** (2,37x → 237), heures en millisecondes, montants en francs entiers. **Tout champ que SPEC §5 ne nomme pas porte son unité dans son nom** (`houseEdgeBps`, `maxMultiplierCents`, `growthRatePerMs`), comme le veut `CONVENTIONS.md` §3. La proposition de Yao est donc acceptée telle quelle.
+- **Raison.** La spécification fait foi et `CONVENTIONS.md` §1 reprend ses noms tels quels ; un renommage aurait écarté chaque message de SPEC §5 pour un gain de lisibilité seulement. Aucun nombre à virgule ne circule, et la passerelle ne convertit rien : le risque d'argent (arrondi) est écarté par le type, pas par le nom.
+- **Risque accepté, et garde-fous.** Un nom sans unité peut être lu de travers par le code du client : `autoCashout: 250` signifie 2,50x, pas 250x. Trois garde-fous, à la charge des tâches citées :
+  1. le schéma refuse tout multiplicateur non entier et toute cible inférieure à 101 : une cible « 2.5 » ou « 2 » envoyée par erreur est refusée, pas interprétée (déjà testé, J1-Y1) ;
+  2. le client convertit entre l'affichage et les centièmes en **un seul module**, testé dans les deux sens (saisie « 2,5 » → `250` ; `237` → « 2,37x ») : J4-I2 ;
+  3. le panneau de mise affiche la cible **renvoyée par `bet.accepted`**, pas la saisie locale : le joueur voit ce que le serveur a compris avant le départ de la course (J4-I4).
+- **Conséquence.** Les contrats internes gardent le suffixe (`crashPointCents`, `autoCashoutCents`, `closesAtMs`). La correspondance entre un nom interne et un nom client est un renommage sans calcul, fait là où le message client est construit ; `PROTOCOL.md` §2.2 la décrit.
+
+## D-046 — Paramètres publics de la manche transmis au client
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond à la demande de Yao : le client a besoin de `growthRatePerMs` (animation de la courbe, SPEC §3) et de `minBet`, `maxBet`, `maxPayoutPerBet` (bornes de la saisie, affichage du gain maximal), qui sont configurables (SPEC §8) et qu'aucun message ne portait.
+- **Choix.** Ces quatre valeurs forment la **partie publique de la configuration d'une manche**, `publicConfig` (`publicGameConfigSchema`, `PUBLIC_GAME_CONFIG_KEYS`, `toPublicGameConfig` dans `@shivala/protocol`, `src/shared/`). Elles voyagent **avec la manche**, au même endroit que les paramètres du tirage (D-039) :
+  - le moteur les extrait de la configuration de la manche (`engine.round_opened.config`) par `toPublicGameConfig`, les publie dans `round.betting` et les écrit dans l'état public de la manche (`PublicRoundSnapshot.publicConfig`, quatre variantes : fait dans `src/internal/`) ;
+  - la passerelle les recopie dans `round` de `state.sync`. Un joueur qui se connecte en pleine course a donc le coefficient de la manche en cours.
+- **Pourquoi par manche, et pas un message de configuration à part.** Une configuration est figée pour la durée d'une manche et peut changer à la suivante (D-015, D-030). Un message séparé poserait la question « à quelle manche s'applique-t-il ? » ; porté par la manche, le paramètre ne peut pas être en avance ou en retard sur elle. Coût : quelques dizaines d'octets par manche.
+- **Ce qui n'est pas publié.** `maxRoundExposure` (donnée de gestion du risque), les délais techniques, la limite de demandes. `slotsPerPlayer` non plus : le protocole fixe deux emplacements (SPEC §5).
+- **Portée.** Aide à l'affichage et à la saisie seulement. Le service de mises contrôle chaque mise contre la configuration complète de la manche, quoi qu'affiche le client ; le multiplicateur d'un gain reste celui du moteur. `growthRatePerMs` est le seul nombre à virgule du fil : c'est un coefficient d'animation, jamais un montant ni un multiplicateur.
+- **Mise en œuvre.** Contrats partagés et internes : faits (Awa, tests compris). Messages client `round.betting` et `state.sync` : Yao (J1-CY1), ce qui porte `PROTOCOL_VERSION` à 2. Publication : Koffi (J2-K1, J2-K3). Usage : Inès (J4-I3, J4-I4), qui ne code en dur aucune de ces valeurs.
+
+## D-047 — Source de `history.rounds`
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond aux demandes de Yao (à Awa et à Mariam).
+- **Choix.** L'historique vient de **la table `rounds`, par le service de mises** : route `recentRounds` de l'API interne (`POST /internal/v1/rounds/recent`, `recentRoundsRequestSchema`, `recentRoundsResponseSchema`, `RECENT_ROUNDS_MAX` = 50 ; contrat écrit dans `src/internal/bets-api.ts`). Chaque manche rendue porte `roundId`, `seedHash`, `houseEdgeBps`, `maxMultiplierCents`, `crashPointCents`, `seed`, `voided` : ses **propres** paramètres de tirage (D-039), pas ceux du jour.
+- **Règles.**
+  1. Seules les manches dont l'arrêt ou l'invalidation est **enregistré** en base sont rendues, la plus récente d'abord. Le service de mises ne connaît un point d'arrêt qu'après `engine.round_crashed` ou `engine.round_voided` : il n'a rien à révéler avant. C'est la seule route de l'API interne qui porte un point d'arrêt et une graine.
+  2. La passerelle appelle la route pour construire `history.rounds` (renommage `crashPointCents` → `crashPoint`, D-045) et peut garder la réponse en mémoire le temps d'une manche. Le client complète ensuite la liste lui-même à chaque `round.crashed` ou `round.voided`.
+  3. La liste n'est pas une preuve de l'ordre des manches à elle seule : le chaînage se vérifie graine par graine (`FAIRNESS.md` §5).
+- **Écarté.** Une liste tenue dans Redis par le moteur : elle ferait double emploi avec `rounds`, se perdrait avec Redis et ne porterait pas le marqueur d'invalidation enregistré par le service de mises.
+- **Mise en œuvre.** `rounds` archive les deux paramètres et le marqueur `voided` : Mariam (J2-M1). Route : Mariam (J3-M1). Appel et cache : Yao (J3-Y2).
+
+## D-048 — Contrat portefeuille : précisions apportées à SPEC §6
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond à la demande de relecture de Mariam (`WALLET-API.md` §11). Le contrat est une **proposition** faite au portefeuille Bet360 (D-011) : ces choix valent pour le jeu et le portefeuille simulé, et se rediscutent avec la documentation réelle (Q-3, Q-15).
+- **Validé.**
+  1. **Un refus métier est une réponse `200` avec `outcome: 'REFUSED'` et un code.** Même règle que l'API interne des mises (`ARCHITECTURE.md` §8.7) : un statut HTTP d'erreur signifie toujours « issue inconnue » ou « requête rejetée », jamais « refusé pour de bon ». Le connecteur n'a pas à deviner si un `4xx` est définitif.
+  2. **Champ `balance` dans les réponses de `debit`, `credit` et `rollback`.** SPEC §5 fait porter le solde par `bet.accepted` et `bet.cashed` ; sans ce champ, chaque mise coûterait un `GET /balance` de plus pendant les six secondes où le portefeuille est le plus sollicité. Affichage seulement (SPEC §6).
+  3. **`POST /rollback` porte son propre `txId` (`<betId>:rollback`) et `originalTxId` (`<betId>:debit`).** Conforme à D-034 et à SPEC §6 : le débit d'origine est bien désigné par son `txId`, et l'annulation a sa clé d'idempotence et sa ligne `wallet_tx`.
+  4. **Codes propres au portefeuille** (`PLAYER_NOT_FOUND`, `SESSION_INVALID`, `SESSION_EXPIRED`, `DEBIT_NOT_FOUND`, `DEBIT_ROLLED_BACK`, `DEBIT_ALREADY_CREDITED`) et **codes de requête rejetée** (`400`, `401`, `409`). Ils ne sortent pas du connecteur vers le joueur : correspondance en D-050.
+  5. **Signature HMAC-SHA256** (quatre en-têtes, texte signé de sept lignes, fenêtre de 30 s, nonce). SPEC §6 laisse le choix entre HMAC et TLS mutuel ; le TLS mutuel peut s'y ajouter (P-7).
+- **Réserve, correction demandée à Mariam (J1-CM1).** La requête `rollback` ne nomme pas le joueur. Pour un débit que le portefeuille n'a jamais vu (cas réel : `WALLET-API.md` §3.5), il ne peut alors ni renseigner `balance`, pourtant obligatoire dans la réponse `OK`, ni rattacher l'annulation à un compte. **La requête `rollback` porte aussi `playerId`**, comme `debit` et `credit`. C'est un ajout à SPEC §6, qui ne cite que le `txId` du débit d'origine ; il est signalé au portefeuille dans la question P-11.
+- **Non tranché ici.** P-1 (limites), P-2 (bonus et freebets), P-4 (jeton) restent des questions pour Bet360 ; P-3 a une réponse provisoire pour le portefeuille simulé (D-051).
+
+## D-049 — Réponses du portefeuille : champs inconnus ignorés, réponse illisible signalée tout de suite
+
+- **Origine.** Technique (Awa), 2026-11-28. Tranche le point d'attention de Mariam (entrée J1-M1 du journal).
+- **Contexte.** Le contrat valide les réponses du portefeuille en objets stricts (`CONVENTIONS.md` §3). Si le portefeuille réel ajoute un champ à une réponse, un `OK` devient une issue inconnue (`UNKNOWN`, `INVALID_RESPONSE`) : un débit réussi serait annulé à la fermeture des mises, et **un crédit serait rejoué sans fin** alors que le joueur a été payé, sans qu'aucun rejeu puisse réussir.
+- **Choix.**
+  1. **Les réponses du portefeuille tolèrent les champs inconnus.** Les schémas des réponses des cinq appels (succès, refus, requête rejetée) deviennent des objets non stricts : un champ inconnu est **ignoré et retiré** de la valeur typée ; les champs connus restent obligatoires et validés comme aujourd'hui (présence, type, entier, code de la liste). **Les requêtes émises par le jeu restent strictes.**
+  2. **Seul `outcome` porte l'issue.** Aucun champ que le jeu ne lit ne peut changer le sens d'une réponse : c'est écrit dans `WALLET-API.md` à l'attention du portefeuille. Le nom de chaque champ inconnu rencontré est journalisé (le nom, jamais la valeur) et compté dans une mesure, pour qu'une dérive du contrat se voie avant de compter.
+  3. **Le connecteur vérifie l'écho.** Une réponse `OK` dont `txId` (ou `originalTxId`) n'est pas celui de la requête est une réponse illisible.
+  4. **Une réponse illisible reste une issue inconnue**, jamais un succès ni un échec : champ obligatoire absent ou mal typé, `outcome` inconnu, code de refus inconnu, écho faux. On ne devine pas. Mais, à la différence d'un délai dépassé, le rejeu ne la guérira pas : sur un appel d'argent, `INVALID_RESPONSE` avec un statut `200` **lève une alerte dès la première occurrence**, sans attendre `creditAlertAfterMs`. Le crédit continue d'être rejoué, à intervalles croissants : un gain n'est jamais abandonné (SPEC §6).
+- **Raison.** L'objet strict protège contre nos propres erreurs entre nos propres services, déployés ensemble. Face à un système que nous ne contrôlons pas, il transforme un ajout anodin en panne d'argent silencieuse. Ignorer un champ inconnu ne peut pas déplacer d'argent à tort : tout ce sur quoi le jeu s'appuie reste validé.
+- **Limite.** Si le portefeuille changeait le **sens** d'une réponse par un nouveau champ (un `OK` « en attente », par exemple), le jeu ne le verrait pas. C'est pourquoi le point 2 est une exigence du contrat, et pourquoi le rapprochement quotidien reste obligatoire (SPEC §9).
+- **Portée.** `CONVENTIONS.md` §3 est précisé : objets stricts pour les contrats entre nos services et pour tout ce que nous émettons ; champs inconnus ignorés pour les réponses d'un système extérieur. Le protocole client ↔ serveur reste strict dans les deux sens (client et serveur sont déployés ensemble, `PROTOCOL.md` §3).
+- **Mise en œuvre.** Schémas, tests, `WALLET-API.md` §2.1 et P-11, version `1.0.0-draft.2` du contrat : Mariam (J1-CM1). Alerte, mesure, vérification de l'écho : Mariam (J2-M2, J2-M4).
+
+## D-050 — Correspondance des refus du portefeuille vers les codes côté joueur
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond à la demande de Mariam (à Awa et Yao). Règle générale : **un code propre au portefeuille ne sort jamais vers le joueur** ; le joueur reçoit un `ErrorCode` de `@shivala/protocol`, et aucun code nouveau n'est créé pour cela.
+
+| Appel | Réponse du portefeuille | Vu par le joueur | Côté jeu |
+| --- | --- | --- | --- |
+| `debit` | `REFUSED` / `INSUFFICIENT_FUNDS` | `bet.rejected`, `INSUFFICIENT_FUNDS` | Mise `CANCELLED`, aucun mouvement |
+| `debit` | `REFUSED` / `PLAYER_BLOCKED` | `bet.rejected`, `PLAYER_BLOCKED` | Idem |
+| `debit` | `REFUSED` / `PLAYER_NOT_FOUND` | `bet.rejected`, `INTERNAL_ERROR` | Anomalie (le joueur vient d'être authentifié par ce même portefeuille) : alerte |
+| `debit` | `REFUSED` / `DEBIT_ROLLED_BACK` (débit arrivé après son annulation, D-051) | Rien : la mise a déjà été refusée | Trace ; aucun mouvement |
+| `debit` | `ERROR` (`400`, `401`, `409`) | `bet.rejected`, `INTERNAL_ERROR` | Défaut d'intégration : alerte ; rien n'a été fait, pas d'annulation |
+| `debit` | `UNKNOWN` jusqu'à la fermeture des mises | `bet.rejected`, `WALLET_UNAVAILABLE` | Annulation rejouée jusqu'à réponse (SPEC §6) |
+| `credit` | `REFUSED` (`DEBIT_NOT_FOUND`, `DEBIT_ROLLED_BACK`), `ERROR` | Rien : `bet.cashed` est déjà parti, le gain est dû | Alerte immédiate ; la ligne `wallet_tx` reste non aboutie et apparaît au rapprochement ; la mise reste `CASHED` |
+| `rollback` | `REFUSED` / `DEBIT_ALREADY_CREDITED` | Rien | Défaut du jeu : alerte immédiate |
+| `rollback` | `REFUSED` / `DEBIT_NOT_FOUND` | Rien | Si le débit n'avait jamais eu d'issue `OK` : rien à annuler, issue enregistrée, mise marquée pour le rapprochement. Si le débit avait réussi : alerte |
+| `session/validate` | `REFUSED` / `SESSION_INVALID`, `SESSION_EXPIRED` | `error`, `UNAUTHENTICATED`, puis fermeture | Le motif exact reste dans le journal de la passerelle |
+| `session/validate` | `REFUSED` / `PLAYER_BLOCKED` | `error`, `PLAYER_BLOCKED`, puis fermeture | — |
+| `session/validate` | `ERROR`, `UNKNOWN` | `error`, `SERVICE_UNAVAILABLE`, puis fermeture | Le client réessaie avec une attente croissante |
+| `balance` | `REFUSED` / `PLAYER_NOT_FOUND`, `ERROR`, `UNKNOWN` | `balance: null` dans le message concerné | Aucun autre effet (affichage seulement) |
+
+- **Raison de `INTERNAL_ERROR` pour `PLAYER_NOT_FOUND`.** Dire à un joueur authentifié que son compte n'existe pas serait faux et inquiétant ; `PLAYER_BLOCKED` serait une information inexacte sur son compte. C'est une incohérence entre deux réponses du portefeuille : elle se traite chez nous.
+- **Mise en œuvre.** Table sous forme de données, avec un test par ligne : service de mises pour `debit`, `credit`, `rollback`, `balance` (Mariam, J2-M3 et J2-M4) ; passerelle pour `session/validate` (Yao, J3-Y1), avec les codes de fermeture WebSocket correspondants.
+
+## D-051 — Portefeuille simulé : annulation d'un débit inconnu
+
+- **Origine.** Technique (Awa), 2026-11-28. Répond à la demande de Mariam. **Provisoire** : la réponse du portefeuille réel est la question P-3 de `WALLET-API.md`, posée à Bet360 (Q-15).
+- **Contexte.** Le jeu envoie un débit, n'obtient pas de réponse avant la fermeture des mises, refuse la mise et annule (SPEC §6). Le portefeuille peut n'avoir jamais reçu ce débit, l'avoir refusé, ou le recevoir **après** l'annulation. Un débit appliqué après son annulation prélève un joueur pour une mise qui n'existe pas, sans que le jeu puisse l'empêcher seul.
+- **Choix : comportement par défaut du portefeuille simulé**, qui est aussi celui que le jeu demande au portefeuille réel.
+  1. `rollback` d'un `originalTxId` inconnu, ou connu et refusé : réponse **`OK`, sans mouvement**, avec le solde courant du joueur (`playerId` de la requête, D-048). L'annulation est mémorisée.
+  2. **Un débit annulé ne peut plus jamais être appliqué** : un `debit` qui arrive ensuite avec ce `txId` reçoit `REFUSED` / `DEBIT_ROLLED_BACK`, sans mouvement. Ce code est ajouté aux refus possibles de `debit`.
+  3. Idempotence inchangée : le même `rollback` rejoué reçoit la même réponse ; le même débit tardif rejoué reçoit le même refus.
+- **Configurable, pour les tests.** Le portefeuille réel peut répondre autrement. Le simulateur expose deux réglages, pilotés par les tests : la réponse à l'annulation d'un débit inconnu (`OK` sans effet, ou `REFUSED` / `DEBIT_NOT_FOUND`) et le sort d'un débit arrivé après son annulation (refusé, ou **appliqué**). Le service de mises doit rester juste dans le mode par défaut et dans le mode `DEBIT_NOT_FOUND` (D-050) ; dans le mode « débit tardif appliqué », il ne peut pas l'être : le test attendu est que **le rapprochement détecte et nomme l'écart** (J3-M2, J5-S3).
+- **Conséquence pour le produit.** Si le portefeuille réel ne peut pas garantir le point 2, un joueur peut être débité à tort lors d'une lenteur du portefeuille, et seul le rapprochement quotidien le révèle. C'est une exigence à obtenir de l'équipe portefeuille avant la mise en ligne (note de jalon, journal).
+- **Mise en œuvre.** Portefeuille simulé et ses réglages : Mariam (J2-M2). Code `DEBIT_ROLLED_BACK` dans les refus de `debit`, texte de P-3 : Mariam (J1-CM1).
+
+## D-052 — « Manche vérifiée » exige la comparaison du point d'arrêt
+
+- **Origine.** Technique (Awa), 2026-11-28. Statue sur l'écart EC-20 du testeur. Reproduit par Awa : avec les graines de l'exemple de `FAIRNESS.md` §5.1, une marge fausse (`--house-edge-bps 500`) et sans `--crash-point`, l'outil affiche « Résultat : manche vérifiée », un point d'arrêt de 24,01x au lieu de 24,51x, et sort avec le code 0.
+- **Règle.** Vérifier une manche, c'est faire **deux** contrôles (SPEC §4) : le chaînage, **et** l'égalité entre le point d'arrêt recalculé et le point d'arrêt publié. Le mot « vérifiée », et tout signal de réussite destiné à une personne ou à un programme, sont **réservés au cas où les deux contrôles ont été faits et ont réussi**. Quand aucun point d'arrêt n'est fourni, le résultat dit ce qui a été fait : « chaînage vérifié ; point d'arrêt recalculé, non comparé ».
+- **Mise en œuvre attendue** (Koffi, J2-K4 ; Inès, J4-I5).
+  1. `verifyRound` rend en plus un verdict à trois valeurs : `VERIFIED` (chaînage valide et point d'arrêt comparé, conforme), `CHAIN_ONLY` (chaînage valide, rien à comparer), `FAILED` (un contrôle a échoué). Le champ `valid` garde son sens actuel (« aucun contrôle effectué n'a échoué »), pour ne pas rompre la comparaison de Seydou ; sa documentation le dit, et plus aucun texte ne s'appuie sur lui.
+  2. Outil `verify-round` : sans `--crash-point`, il affiche le libellé ci-dessus et sort avec un **code propre (3)**, distinct de 0 (vérifiée), 1 (échec) et 2 (arguments invalides). Dans tous les cas il rappelle les paramètres utilisés (sel, marge, multiplicateur maximal) : un paramètre faux est la première cause d'un point d'arrêt différent.
+  3. Page publique (J4-I5) : elle compare toujours au point d'arrêt publié de la manche (`round.crashed` ou l'historique) et n'écrit « vérifiée » que sur le verdict `VERIFIED` ; les paramètres sont ceux de la manche (D-039), affichés.
+  4. `FAIRNESS.md` §5.1 est mis à jour avec ces libellés et ces codes.
+- **Raison.** Le comportement actuel est documenté et cohérent, mais le mot couvre moins que ce que le joueur croit, sur le seul sujet où le jeu demande sa confiance.
+
+## D-053 — Qui construit chaque message serveur → client
+
+- **Origine.** Technique (Awa), 2026-11-28. Relevé en relisant J1-Y1 contre les contrats internes : `ARCHITECTURE.md` faisait partir `bet.accepted` à la fois de la réponse HTTP du service de mises et de la diffusion Pub/Sub. Deux chemins pour une même réponse, dont un qui peut perdre.
+- **Choix.**
+
+| Message | Construit par | Chemin |
+| --- | --- | --- |
+| `bet.accepted`, `bet.rejected` | **Passerelle**, à partir de la réponse HTTP de `placeBet` et du `requestId` qu'elle a reçu | Sur la connexion qui a fait la demande |
+| `bet.cancelled`, `bet.cancel_rejected` | **Passerelle**, à partir de la réponse HTTP de `cancelBet` | Idem |
+| `state.sync`, `history.rounds`, `error`, `session.replaced` | **Passerelle** (`PublicRoundSnapshot`, `playerState`, `recentRounds`) | Sur la connexion concernée |
+| `bet.cashed` | **Service de mises**, une fois le gain enregistré | Diffusion, audience `PLAYER` |
+| `feed.bet`, `feed.cashout` | **Service de mises** | Diffusion, audience `ALL` |
+| `round.betting`, `round.started`, `round.crashed`, `round.voided`, `sync.heartbeat` | **Moteur** | Diffusion, audience `ALL` |
+| `bet.cashout_rejected` | **Moteur** | Diffusion, audience `PLAYER` |
+
+- **Règles.** La réponse à une demande qui a voyagé par HTTP revient par cette réponse HTTP : elle ne dépend pas d'un canal qui peut perdre, et elle n'est émise qu'une fois. Le service de mises **ne publie donc pas** `bet.accepted`, `bet.rejected`, `bet.cancelled` ni `bet.cancel_rejected`. Si la passerelle n'obtient pas de réponse exploitable, elle répond `error` / `SERVICE_UNAVAILABLE` et le client rejoue avec le même `requestId` (idempotence de l'API interne). Ce qui part par la diffusion peut se perdre : `state.sync` le rattrape à la reconnexion, et le chemin d'argent correspondant est durable (D-014).
+- **Les noms.** Qui construit un message client fait le renommage depuis les noms internes (`autoCashoutCents` → `autoCashout`, `crashPointCents` → `crashPoint`, `closesAtMs` → `closesAt` : D-045), sans calcul, et valide le message contre son schéma avant de l'émettre.
+- **Mise en œuvre.** Mariam (J2-M3, J2-M4, J3-M1), Koffi (J2-K3), Yao (J3-Y1, J3-Y2). `ARCHITECTURE.md` §3, §4 et §8.8 sont alignés.
