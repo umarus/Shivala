@@ -2,6 +2,8 @@
 export const VERSION = '0.0.0';
 
 // J1-A1 (Awa, D-016): cross-cutting types and internal contracts.
-// Client <-> server messages of SPEC §5 (J1-Y1, Yao) are exported from './client/index.js'.
 export * from './shared/index.js';
 export * from './internal/index.js';
+
+// J1-Y1 (Yao): client <-> server messages of SPEC §5, see docs/PROTOCOL.md.
+export * from './client/index.js';
