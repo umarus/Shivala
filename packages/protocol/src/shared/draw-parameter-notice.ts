@@ -114,3 +114,59 @@ export const noticeBoundLimitsSchema = v.strictObject({
   maxRoundExposure: amountXofSchema,
 });
 export type NoticeBoundLimits = v.InferOutput<typeof noticeBoundLimitsSchema>;
+
+// ---------------------------------------------------------------------------
+// D-071, D-072: what makes the notice checkable round by round
+// ---------------------------------------------------------------------------
+
+/**
+ * Most changes of ONE bound key that may be pending (announced, not yet in force) at the same
+ * time (D-071). Enforced by the database when a row is inserted, re-checked by the bets
+ * service. With it, one `drawParameterSchedule` answer always holds every pending change: the
+ * completeness of the published calendar no longer depends on a cursor (EC-46 a).
+ */
+export const NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY = 4;
+
+/** Most pending changes over the bound keys together: what one schedule answer must hold. */
+export const NOTICE_BOUND_PENDING_CHANGES_MAX = NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY * NOTICE_BOUND_GAME_CONFIG_KEYS.length;
+
+/**
+ * Longest time between the insertion of an announcement (`game_config.created_at`) and the
+ * commit that makes it readable (D-072). Beyond, the row is never applied: its `announcedAtMs`
+ * would promise a notice the players did not have. Same value as the deferred check of the
+ * database (J2-M1).
+ */
+export const NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS = 5_000;
+
+/** `true` when an announcement inserted at `createdAtMs` became readable soon enough (D-072). */
+export function isAnnouncementCommittedPromptly(createdAtMs: number, committedAtMs: number): boolean {
+  return committedAtMs - createdAtMs <= NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS;
+}
+
+/**
+ * Margin the bets service leaves after `effectiveAtMs` (database clock) before it hands a new
+ * value of a bound key to the engine (D-071). `openedAtMs` of a round is read on the engine's
+ * wall clock: the margin absorbs the difference between the two clocks, so that a round never
+ * carries a value whose `effectiveAtMs` is later than its own `openedAtMs`. The two clocks must
+ * therefore agree within this margin (operations: NTP, monitored).
+ */
+export const NOTICE_PUBLICATION_GUARD_MS = 5_000;
+
+/** Earliest instant of the DATABASE clock at which the new value may be published to the engine. */
+export function earliestPublicationToEngineAtMs(effectiveAtMs: number): number {
+  return effectiveAtMs + NOTICE_PUBLICATION_GUARD_MS;
+}
+
+/**
+ * The public rule of the notice for one round (D-071, EC-46 b): a round may carry the value of
+ * a change only if it was opened at or after the instant the change takes effect. `openedAtMs`
+ * is the one of `engine.round_opened`, archived as is. A round opened after `effectiveAtMs` that
+ * still carries the previous value is not a violation: the new one applies to the next round
+ * created after its publication.
+ */
+export function mayRoundUseNoticeBoundChange(
+  round: { readonly openedAtMs: number },
+  change: { readonly effectiveAtMs: number },
+): boolean {
+  return round.openedAtMs >= change.effectiveAtMs;
+}

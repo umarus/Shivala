@@ -261,7 +261,9 @@ const ACTIVE_BET_VIEW = {
 /** A finished round as returned by the `recentRounds` route. */
 export const ARCHIVED_ROUND_EXAMPLE = {
   roundId: ROUND_ID,
+  chainIndex: 42,
   seedHash: FAKE_SEED_HASH,
+  openedAtMs: T0,
   houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
   maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
   crashPointCents: 250,

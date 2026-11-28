@@ -21,8 +21,24 @@ Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement
 - ◆ **`publicGameConfigSchema` (EC-48)** : refuse `minBet > maxBet` et `maxBet > maxPayoutPerBet`, comme la configuration complète. Ce schéma est celui de `publicConfig` dans `round.betting` et `state.sync` : les mêmes messages, avec des valeurs incohérentes, ne valident plus.
 - Commentaires corrigés : `BET_NOT_ACTIVE` (une annulation réussie rejouée répond `ACCEPTED`, D-062) ; `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` (`seq` est global, EC-41 point 7).
 
+**Relecture de la vague 1 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, 2026-11-28, D-070 à D-076).** Le **protocole version 4** proposé par Yao (J2-Y1) est **validé** (D-071). Changements **incompatibles** signalés par ◆.
+
+- ◆ **`archivedRoundViewSchema`** (route `recentRounds`) : deux champs **obligatoires** de plus, `chainIndex` et `openedAtMs` (D-071, EC-46 b, EC-47, annoncé par D-069). `recentRoundsResponseSchema` refuse une manche en double et un ordre autre que `chainIndex` strictement décroissant.
+- ◆ **`drawParameterScheduleResponseSchema`** : mêmes champs ; quatre contrôles de plus (D-071, EC-46 a, c, d, e) — annonce au plus tard à `asOfMs`, un seul changement par clé et par instant d'effet, valeur en vigueur égale au dernier changement en vigueur listé, pas plus de changements en attente que la base n'en admet. Une réponse valide avant peut ne plus l'être. Pas de curseur.
+- **Préavis** (`shared/draw-parameter-notice.ts`), nouveaux : `NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY` (4), `NOTICE_BOUND_PENDING_CHANGES_MAX` (20), `NOTICE_PUBLICATION_GUARD_MS` (5 000), `earliestPublicationToEngineAtMs`, `mayRoundUseNoticeBoundChange` (D-071) ; `NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS` (5 000), `isAnnouncementCommittedPromptly` (D-072).
+- **Statuts d'un mouvement de portefeuille** (`shared/enums.ts`), nouveaux : `WALLET_TX_STATUSES`, `walletTxStatusSchema`, `FINAL_WALLET_TX_STATUSES`, `WALLET_TX_STATUSES_BY_TYPE` (D-070). Mêmes cinq valeurs que la base ; `REFUSED` y est défini comme la réponse `REFUSED` du portefeuille et elle seule.
+- **Définitions écrites dans les contrats, sans changement de forme :** `openedAtMs` (`engine.round_opened`, `PublicRoundSnapshot` : heure murale du moteur à l'entrée en `BETTING`, archivée telle quelle, D-071) ; état public d'une manche invalidée (variante `SETTLED` avec `voided: true` dès l'invalidation, D-074) ; `engine.cancel_refused` pour une autre manche : `BETTING_CLOSED` (D-074) ; `playerState` ne lit jamais le portefeuille (D-073).
+- Inchangés : `publicGameConfigSchema` (`maxRoundExposure` n'y entre pas, D-071), les événements `engine.*` et `bets.*`, les routes, les codes d'erreur et d'alerte, `drawParameterChangeSchema`, `NOTICE_BOUND_GAME_CONFIG_KEYS`.
+
+**Protocole client ↔ serveur version 4 (Yao, J2-Y1), validé par D-071.** Nouveaux : `balance.updated`, `state.request`, `parameters.announced`, `parameters.request`, `parameters.schedule`, `voided.request`, `voided.rounds`, codes de fermeture 4002 à 4005 et `WS_CLOSE_CATALOG`. ◆ Modifiés : `round.betting` et `round` de `state.sync` (champ obligatoire `openedAtMs`), `round.voided` (champ obligatoire `reason`), `state.sync` (états impossibles refusés). Corrections demandées avant J3 : `currentLimits` dans `parameters.schedule`, `chainIndex` et `openedAtMs` dans `history.rounds`.
+
+**Schéma de base (Mariam, J2-M1), accepté avec réserves par D-070.** Migrations `0002` à `0006` : `rounds`, `round_exposure`, `bets`, `bet_status_history`, `wallet_tx`, `wallet_tx_history`, `game_config`, `audit_log`, `engine_event_cursor`, `engine_events_applied`. Unicité de l'emplacement parmi les mises non annulées (D-054) ; plafond par manche tenu par déclencheur et contrainte (D-061) ; préavis de 24 heures imposé par déclencheur **pour deux clés sur cinq** ; curseur des événements du moteur avancé par la seule insertion de l'événement appliqué (D-058, D-065) ; identité et montants immuables, statuts limités aux transitions du protocole (D-027). À venir par migration : cinq clés et plafond des changements en attente, marque « soumise », rôles (D-075), état des gains à verser (D-066).
+
 ### Ajouté
 
+- **Machine à états de la manche (J2-K1, Koffi)**, `services/engine/` : cycle complet, tirage en une seule fonction, secret scellé jusqu'à l'arrêt, manche invalidée. **Sans arbitrage des encaissements (J2-K2) : à ne brancher sur rien.**
+- **Connecteur portefeuille et portefeuille simulé (J2-M2, Mariam)**, `services/wallet-connector/` : client HTTP signé, quatre issues par appel, simulateur avec ses pannes (réponse perdue, débit tardif, requête rejouée, réponses croisées).
+- `track_commit_timestamp = on` dans `docker-compose.yml` et `scripts/dev-infra-local.sh` (D-072).
 - **`npm run test:integration` (J2-A1, Awa).** Fichiers `*.integration.test.ts`, exclus de `npm test` ; configuration `vitest.integration.config.ts` ; préparation dans `scripts/integration/` (contrôle de PostgreSQL et de Redis avec message explicite, une base migrée et une base logique Redis par fichier de test). Dix tests de contrôle, dont le critère resté ouvert de J1-M2 (`applyMigrations` deux fois, deux lancements simultanés, fichier appliqué modifié).
 - **`npm run dev:infra:local` et `npm run dev:infra:local:down`** (`scripts/dev-infra-local.sh`) : PostgreSQL et Redis locaux jetables quand Docker est absent, mêmes identifiants que `docker-compose.yml`.
 - Dépendances de développement à la racine : `pg`, `@types/pg`, `ioredis` (versions déjà présentes dans le fichier de verrouillage, utilisées par `scripts/integration/`).
@@ -34,6 +50,11 @@ Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement
 
 ### Défauts connus et limites
 
+- **État de l'intégration de la vague 1 (2026-11-28) : le dépôt entier ne compile pas.** Le moteur n'émet pas encore `openedAtMs` ni `reason` (Koffi, en cours) ; un test de `parameters.schedule` attend `currentLimits` (Yao, en cours) ; des tests à listes figées de `tests/src/contracts/` échouent, dont **quatre de plus** depuis D-071 (liste : `docs/JOURNAL.md`, entrée « Awa — relecture de la vague 1 de J2 »).
+- **Le préavis n'est imposé par la base que pour deux clés sur cinq** tant que la migration suivante de Mariam n'est pas livrée (D-063, D-070).
+- **EC-50 (a) ouvert (D-076) :** un refus du portefeuille ne répète pas le `txId` ; un refus croisé serait lu comme le refus d'un débit appliqué. Condition de mise en ligne.
+- Le client du portefeuille n'a jamais tourné en HTTPS ; les réponses du portefeuille ne sont pas authentifiées (D-067).
+- Tous les essais contre PostgreSQL tournent avec un rôle super-utilisateur : les rôles restreints de D-075 n'existent pas encore.
 - **Six tests de `tests/src/contracts/` échouent** depuis ces changements : trois figent des listes que les décisions étendent (clés liées par le préavis, champs de `drawParameterSchedule`, codes d'alerte), trois sont des écarts attendus qui sont fermés (EC-45, EC-41 point 6, EC-48). Leur auteur les réexamine ; personne d'autre ne les modifie. Détail : `docs/JOURNAL.md`, entrée « Awa — J2-A1 ».
 - Les tests d'intégration ont été exécutés sur PostgreSQL 16.15 et Redis 7.0.15 locaux, **pas sur les images de `docker-compose.yml`** (PostgreSQL 17) : il n'y a pas de Docker dans l'environnement des agents.
 - La révision du contrat de `drawParameterSchedule` et de l'historique (curseur, instant d'ouverture, `chainIndex` : EC-46, EC-47) est reportée à la validation de la proposition J2-Y1 (D-069).
@@ -41,6 +62,7 @@ Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement
 ### Décisions
 
 - Décisions produit du 2026-11-28 au soir : **D-063** (préavis étendu à trois limites), **D-066** (gain dont le crédit est refusé : service client sous 24 heures), et la remise de `WALLET-API.md` `1.0.0-draft.2` au décideur pour transmission (**D-069**).
+- Relecture de la vague 1 (Awa) : **D-070** (verdicts ; choix de Mariam ; statuts de `wallet_tx`), **D-071** (protocole version 4 validé ; `openedAtMs` ; préavis vérifiable manche par manche ; `maxRoundExposure` hors de `publicConfig`), **D-072** (`track_commit_timestamp`), **D-073** (`playerState` sans appel au portefeuille), **D-074** (réponses au moteur), **D-075** (rôles PostgreSQL), **D-076** (EC-50 a).
 - Décisions techniques : **D-064** (ordre des deux écritures d'une soumission de mise), **D-065** (identité d'un événement à une position appliquée ; toutes les positions gardées), **D-067** (débit rejeté traité comme une issue inconnue), **D-068** (réponses aux trois ambiguïtés du protocole version 3), **D-069** (réponses aux écarts EC-46 à EC-51).
 
 ## 0.1.0 — 2026-11-28 — Contrats et tirage (jalon 1)

@@ -62,6 +62,14 @@ export const engineRoundOpenedSchema = v.strictObject({
   ...roundEventHeader,
   chainIndex: chainIndexSchema,
   seedHash: seedHashSchema,
+  /**
+   * D-071 — THE opening instant of the round: the engine's wall clock (Unix ms, integer) at the
+   * instant of its monotonic clock at which the round entered `BETTING`, the configuration of
+   * the round being frozen at that same instant. Computed once per round. The same number is
+   * written in `PublicRoundSnapshot.openedAtMs`, in `round.betting.openedAtMs`, and archived
+   * unchanged by the bets service (`rounds.opened_at`): never the database clock, never the
+   * time the event was read. It is the instant the notice of a bound key is checked against.
+   */
   openedAtMs: wallClockMsSchema,
   /** Indicative wall-clock end of betting. The engine's monotonic clock decides (D-035). */
   closesAtMs: wallClockMsSchema,
@@ -95,7 +103,17 @@ export const engineBetUnregisteredSchema = v.strictObject({
 });
 export type EngineBetUnregistered = v.InferOutput<typeof engineBetUnregisteredSchema>;
 
-/** Answer to `bets.cancel_requested`: the bet stays in the round. */
+/**
+ * Answer to `bets.cancel_requested`: the bet stays in the round.
+ *
+ * D-074: a request that names another round than the current one (a past round, or a round
+ * this engine never knew) is refused with `BETTING_CLOSED`: for that round the betting window
+ * is over, which is all the player can be told. `BET_NOT_FOUND` and `BET_NOT_ACTIVE` are about
+ * the registry of the CURRENT round only. There is no `ROUND_NOT_FOUND` here on purpose.
+ *
+ * A refusal about another round is not remembered by the engine: the same `eventId` may appear
+ * at several `seq` (S-5). The consumer orders by `seq`, never by `eventId` uniqueness.
+ */
 export const engineCancelRefusedSchema = v.strictObject({
   type: v.literal('engine.cancel_refused'),
   ...roundEventHeader,

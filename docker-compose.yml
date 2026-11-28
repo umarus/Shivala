@@ -5,6 +5,8 @@ name: shivala-dev
 services:
   postgres:
     image: postgres:17-alpine
+    # track_commit_timestamp: required by the re-check of the notice period (D-072), as in production.
+    command: ["postgres", "-c", "track_commit_timestamp=on"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shivala_dev}
       POSTGRES_USER: ${POSTGRES_USER:-shivala}
