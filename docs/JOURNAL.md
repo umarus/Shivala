@@ -963,3 +963,59 @@ Par ailleurs `event-order.test.ts` de Seydou modélise la règle que D-058 suppr
 - **À Inès** — `PROTOCOL.md` §5.3 (mise « à confirmer ») et §6.8 (contrôle de `openRoundId`).
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-28 — Yao — tâche J1-CY2 (`PROTOCOL.md` corrigé d'après D-054 à D-062, protocole version 3)
+
+**Contradiction résolue.** En J1-CY1 j'avais ajouté `requestId` à `bet.cancel`, `bet.cancelled` et `bet.cancel_rejected` (EC-28). D-062, prise en parallèle, décide l'inverse : `bet.cancel` sans `requestId` est une exception voulue à SPEC §1. L'architecte a tranché : D-062 s'applique. **Le champ est retiré des trois messages.** Pour les réponses, j'ai suivi `ARCHITECTURE.md` §8.8 à la lettre : `bet.cancelled` et `bet.cancel_rejected` se construisent à partir de la « réponse HTTP de `cancelBet` », sans la mention « et `requestId` de la demande » que porte la ligne de `bet.accepted` ; `cancelBetRequestSchema` et `cancelBetResponseSchema` n'ont pas ce champ. Ma demande 5 de J1-CY1 (porter le `requestId` dans §8.8) est sans objet.
+
+**Fait.**
+
+- **Protocole version 3** (`PROTOCOL_VERSION = 3`). C'est la seule exception à « aucun champ ajouté ni retiré » de la fiche : elle rétablit l'état décidé.
+  - `bet.cancel` : `{ type, betId }`. `bet.cancelled` : `{ type, betId, roundId, balance }`. `bet.cancel_rejected` : `{ type, betId, code }`.
+  - `state.sync` : mêmes champs. `bets` et `previousRoundBets` portent les deux contrôles de leur source `playerStateResponseSchema` : aucune mise `CANCELLED` (`holdsSlot`), une mise au plus par manche et par emplacement (D-054, D-062).
+- **`PROTOCOL.md`**, les cinq points de la fiche : §2.3 réécrit (`REQUEST_ID_CONFLICT` pour `bet.place` seulement ; `requestId` unique pour tout le jeu, tiré d'un générateur cryptographique ; `bet.cancel` sans `requestId` et les trois règles de réponse à un rejeu) ; §2.4 (règle de `history.rounds` dans les termes de EC-25) ; §5.10 (plus de « rien ne reste débité » : mise refusée, tout prélèvement annulé ; paragraphe `WALLET_UNAVAILABLE`, W-3) ; §5.11 (`balance` : dernier solde rendu par le portefeuille, jamais augmenté du gain ; l'exemple à 24 000 était déjà corrigé en J1-CY1) ; §2.6 (`SLOT_TAKEN`, nouveau `requestId`, instant de libération, `INSUFFICIENT_FUNDS` possible : D-054).
+- **Ce que le joueur voit de D-055 et D-056** : §5.1 (préavis de 24 heures sur `houseEdgeBps` et `maxMultiplierCents`) et §6.4 (journal public des manches invalidées, deux motifs). Leurs messages et `reason` dans `round.voided` sont annoncés « à venir (J2-Y1) » ; **aucun message n'est créé**.
+- §3.2 (changements de la version 3), §5.7, §5.12, §6.1, §6.2, §6.6, §7.1, §8 mis en accord. Commentaires de `src/client/` alignés (D-054, D-057, D-062).
+
+**Réponses d'Awa à mes demandes de J1-CY1, telles que je les lis.** Son entrée J1-A3 a été écrite en parallèle de la mienne : elle ne répond pas à mes demandes une à une, mais ses décisions les couvrent.
+
+| Demande | Réponse lue | Ce que j'ai fait |
+| --- | --- | --- |
+| 1. Source de `previousRoundBets` | **Acceptée, avec une modification** : `playerState` rend les mises de la manche en cours et de la dernière manche terminée (D-062, EC-27), mais jamais une mise `CANCELLED` et une au plus par manche et par emplacement (D-054) | Champ gardé ; description « quel que soit leur statut » supprimée ; mêmes contrôles dans le schéma client |
+| 2. Rejeu de `bet.cancel` | **Décidée** (D-062) : `ACCEPTED` à chaque rejeu d'une annulation réussie ; refus non mémorisé ; `BET_NOT_ACTIVE` pour une mise `CANCELLED` autrement | Écrit en §2.3, §6.1, §6.2 |
+| 3. EC-29 | **Décidée** (D-062) : portée globale ; pas de `REQUEST_ID_CONFLICT` pour `bet.cashout` | Écrit en §2.3 |
+| 4. Relecture de la version 2, `CHANGELOG.md`, README du paquet | **Pas de réponse** | Rien ; voir « En suspens » |
+
+**Objection et ambiguïtés (rien n'a été contourné).**
+
+- **Pas de risque pour l'argent du joueur** à retirer `requestId` de `bet.cancel` : la mise est la clé, le `txId` de l'annulation en dérive, un rejeu tardif vise l'ancien `betId` et ne peut pas toucher la mise neuve placée sur l'emplacement libéré (nouveau `betId`, D-054). Je n'ai donc pas d'objection de fond.
+- **Un coût d'affichage, à connaître** : un `error` (`SERVICE_UNAVAILABLE`, `RATE_LIMITED`) qui répond à un `bet.cancel` ne peut plus nommer la demande (`requestId` `null`, et `error` n'a pas de `betId`). Avec deux annulations en attente, le client ne sait pas laquelle a échoué. Règle écrite (§2.3, §6.6) : il rejoue l'annulation de chaque mise en attente de réponse, ce qui est sans effet sur l'argent. Si Awa préfère un `betId` nullable dans `error`, c'est un changement de message, à décider avec J2-Y1.
+- **Ambigu 1 — forme des réponses.** D-062 ne parle que de la demande. J'ai déduit le retrait sur `bet.cancelled` et `bet.cancel_rejected` de §8.8 et du contrat interne. À confirmer par Awa.
+- **Ambigu 2 — `previousRoundBets` quand `round` est `CRASHED` ou `SETTLED`.** « La dernière manche terminée » de `playerState` est alors `round` lui-même : ses mises vont dans `bets`, et `previousRoundBets` est vide (la manche d'avant n'est pas rendue). Je l'ai écrit ainsi (§5.12). Si « terminée » veut dire `SETTLED` seulement, le découpage change : à préciser par Awa ou Mariam (J2-M3) avant J2-Y1.
+- **Ambigu 3 — contrôles ajoutés à `state.sync`.** La fiche disait « commentaires et exemples seulement ». Les deux contrôles ne changent aucun champ mais refusent désormais une liste avec une mise `CANCELLED` ou deux mises sur un emplacement : je les ai jugés nécessaires pour que le message ne promette pas plus que sa source. À retirer si Awa préfère attendre la refonte de J2-Y1.
+- **Mise refusée absente de `state.sync`.** Conséquence de D-054 : un joueur dont le `bet.rejected` s'est perdu et qui se reconnecte ne voit plus trace de cette mise ; il voit son emplacement libre et son solde. C'est cohérent, mais le panneau (J4-I4) doit traiter « mise envoyée, absente de `state.sync` » comme refusée ou jamais reçue, et rejouer le même `requestId` pour connaître la réponse.
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28, après `npm ci`).
+
+- `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : 16 fichiers, 861 tests, tous réussis. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` (tout le dépôt) : 56 fichiers, 1 518 tests : **33 en échec, tous dans `tests/src/contracts/`** (35 avant mes changements) ; aucun échec ailleurs.
+- `npm run typecheck` (tout le dépôt) : échec dans le seul `tests/src/contracts/secrecy-monitor.test.ts` (12 erreurs, déjà là avant moi).
+
+**Pour Seydou (J1-CS1).** Je n'ai pas touché `tests/`.
+
+- `idempotency.test.ts` : « bet.cancel has no requestId; its only key is the mandatory betId » **repasse** ; l'`it.fails` EC-28 **repasse aussi**, parce que `bet.cancel` n'a de nouveau pas de `requestId`. La fiche annonçait qu'il deviendrait rouge : ce n'est pas le cas. EC-28 est clos **par décision** (D-062, exception voulue), pas par un champ : ce test est à réécrire, pas à attendre.
+- L'`it.fails` EC-29 teste un refus pour `bet.cashout` que D-062 écarte : même remarque. L'`it.fails` EC-25 est rouge depuis J1-CY1.
+- `secrecy.test.ts` : la liste des champs revus perd `requestId` pour `bet.cancelled` et `bet.cancel_rejected` ; les comptages de champs plantés changent encore.
+- `state.sync` refuse maintenant une mise `CANCELLED` et deux mises sur le même emplacement d'une manche.
+
+**Non vérifié.** Rien n'a circulé sur un vrai WebSocket. La règle de rejeu de `bet.cancel` est décrite ; son code est celui de J2-M3. La répartition de `playerState` entre `bets` et `previousRoundBets` n'a été exécutée que dans un test du paquet, sur des données écrites à la main.
+
+**En suspens.** `CHANGELOG.md` (versions 2 et 3 du protocole) et `packages/protocol/README.md` : hors de mon périmètre. Le commentaire de `BET_NOT_ACTIVE` dans `src/shared/error-codes.ts` dit encore « already cashed, cancelled… » sans distinguer l'annulation réussie du joueur, qui répond `ACCEPTED` (D-062) : à Awa.
+
+**Demandes aux autres.**
+
+- **À Awa** — confirmer les ambiguïtés 1 à 3 ; `CHANGELOG.md` et README du paquet (version 3) ; commentaire de `BET_NOT_ACTIVE`.
+- **À Mariam (J2-M3)** — `playerState` : dire quelle est « la dernière manche terminée » quand la manche en cours est `CRASHED` (ambiguïté 2).
+- **À Inès (J4-I2, J4-I4)** — `bet.cancel` n'a pas de `requestId` : la demande en attente se suit par `betId` ; après un `error` sans `requestId`, rejouer les annulations en attente ; texte du refus `WALLET_UNAVAILABLE` : « mise refusée, tout prélèvement est annulé », jamais « rien n'a été débité ».
+
+**Questions pour le décideur produit.** Aucune nouvelle.

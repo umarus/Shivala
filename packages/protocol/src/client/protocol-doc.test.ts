@@ -154,10 +154,79 @@ describe('docs/PROTOCOL.md', () => {
     expect(slots).toContain('SLOT_TAKEN');
   });
 
-  it('gives bet.cancel a requestId and says which key makes the cancellation idempotent (EC-28)', () => {
+  it('says that bet.cancel has no requestId on purpose, and how a replay is answered (D-062, EC-28)', () => {
     const idempotency = DOCUMENT.slice(DOCUMENT.indexOf('### 2.3 '), DOCUMENT.indexOf('### 2.4 '));
-    expect(idempotency).toContain('La clé d\'idempotence de l\'annulation reste la mise');
-    expect(idempotency).not.toMatch(/`bet\.cancel` n'a pas de `requestId`/);
+    expect(idempotency).toContain('exception voulue');
+    expect(idempotency).toContain('D-062');
+    expect(idempotency).toContain('La mise est la clé d\'idempotence');
+    expect(idempotency).toMatch(/tout rejeu .* reçoit de nouveau `bet\.cancelled`/);
+    expect(idempotency).toMatch(/refus n'est pas mémorisé/);
+    expect(idempotency).toContain('`BET_NOT_ACTIVE`');
+    for (const section of ['### 5.7 ', '### 6.1 ', '### 6.2 ']) {
+      const start = DOCUMENT.indexOf(section);
+      const text = DOCUMENT.slice(start, DOCUMENT.indexOf('\n### ', start + 1));
+      expect(text, section).not.toMatch(/^\| `requestId` \|/m);
+    }
+  });
+
+  it('limits REQUEST_ID_CONFLICT to bet.place and gives the scope of a requestId (D-062, EC-29)', () => {
+    const idempotency = DOCUMENT.slice(DOCUMENT.indexOf('### 2.3 '), DOCUMENT.indexOf('### 2.4 '));
+    expect(idempotency).toContain('`REQUEST_ID_CONFLICT` ne concerne que `bet.place`');
+    expect(idempotency).toContain('unique pour tout le jeu');
+    expect(idempotency).toContain('générateur cryptographique');
+    expect(idempotency).not.toMatch(/n'est pas fixée/);
+  });
+
+  it('§2.4 gives the rule of history.rounds: recorded outcomes only, never the round in progress (EC-25)', () => {
+    const secrecy = DOCUMENT.slice(DOCUMENT.indexOf('### 2.4 '), DOCUMENT.indexOf('### 2.5 '));
+    expect(secrecy).toContain('uniquement des manches dont l\'arrêt ou l\'invalidation est enregistré');
+    expect(secrecy).toContain('jamais l\'identifiant de la manche en cours');
+  });
+
+  it('§5.10 no longer promises that nothing stays debited (D-057, W-3, EC-21)', () => {
+    const rejected = DOCUMENT.slice(DOCUMENT.indexOf('### 5.10 '), DOCUMENT.indexOf('### 5.11 '));
+    expect(rejected).not.toContain('rien ne reste débité');
+    expect(rejected).toContain('tout prélèvement est annulé');
+    expect(rejected).toContain('D-057');
+    expect(rejected).toContain('`WALLET_UNAVAILABLE`');
+  });
+
+  it('§5.11 says that balance is the last balance returned by the wallet, never one increased by the payout (D-062, EC-42)', () => {
+    const cashed = DOCUMENT.slice(DOCUMENT.indexOf('### 5.11 '), DOCUMENT.indexOf('### 5.12 '));
+    expect(cashed).toContain('Dernier solde rendu par le portefeuille');
+    expect(cashed).toContain('jamais un solde augmenté du gain');
+    const example = SERVER_MESSAGE_EXAMPLES['bet.cashed'];
+    // The example does not add the payout to the balance read after the debit of the stake.
+    expect(example.balance).toBe(SERVER_MESSAGE_EXAMPLES['bet.accepted'].balance);
+  });
+
+  it('explains SLOT_TAKEN and the new requestId of a bet placed on a freed slot (D-054)', () => {
+    const slots = DOCUMENT.slice(DOCUMENT.indexOf('### 2.6 '), DOCUMENT.indexOf('## 3. '));
+    expect(slots).toContain('D-054');
+    expect(slots).toContain('nouveau `requestId`');
+    expect(slots).toMatch(/`CANCELLED` .* n'est jamais listée/);
+  });
+
+  it('describes what the player sees of D-055 and D-056, and announces their messages for J2-Y1 without defining them', () => {
+    const betting = DOCUMENT.slice(DOCUMENT.indexOf('### 5.1 '), DOCUMENT.indexOf('### 5.2 '));
+    expect(betting).toContain('D-055');
+    expect(betting).toContain('24 heures');
+    expect(betting).toContain('À venir (J2-Y1)');
+    const voided = DOCUMENT.slice(DOCUMENT.indexOf('### 6.4 '), DOCUMENT.indexOf('### 6.5 '));
+    expect(voided).toContain('D-056');
+    expect(voided).toContain('`ENGINE_FAILOVER`');
+    expect(voided).toContain('`ENGINE_ABORT`');
+    expect(voided).toContain('À venir (J2-Y1)');
+    // Nothing new is defined yet: the catalogue still has the same seventeen server messages.
+    expect(SERVER_MESSAGE_TYPES).toHaveLength(17);
+    expect(Object.keys(SERVER_MESSAGE_EXAMPLES['round.voided'])).not.toContain('reason');
+  });
+
+  it('lists the changes of version 3', () => {
+    const version = DOCUMENT.slice(DOCUMENT.indexOf('### 3.2 '), DOCUMENT.indexOf('## 4. '));
+    expect(version).toContain('Retrait de `requestId`');
+    expect(version).toContain('`previousRoundBets`');
+    expect(version).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
   });
 
   it('states the constants of the code', () => {

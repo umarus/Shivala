@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { BET_REJECTION_CODES, CANCEL_REJECTION_CODES, CASHOUT_REJECTION_CODES, ERROR_CODES } from '../shared/error-codes.js';
 import { BET_STATUSES, CASHOUT_KINDS } from '../shared/enums.js';
 import { PUBLIC_GAME_CONFIG_KEYS, TEST_GAME_CONFIG, toPublicGameConfig } from '../shared/game-config.js';
-import { RECENT_ROUNDS_MAX } from '../internal/bets-api.js';
+import { playerStateResponseSchema, RECENT_ROUNDS_MAX } from '../internal/bets-api.js';
+import { holdsSlot, SLOT_HOLDING_BET_STATUSES } from '../shared/transitions.js';
 import { validate } from '../shared/validation.js';
 import { CLIENT_MESSAGE_CATALOG, CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_CATALOG, SERVER_MESSAGE_TYPES } from './catalog.js';
 import { clientMessageSchema } from './client-messages.js';
 import { PROTOCOL_VERSION } from './common.js';
 import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
+import { parseClientMessage } from './parse.js';
 import { HISTORY_MAX_ROUNDS, serverMessageSchema, WS_CLOSE_CODES } from './server-messages.js';
 
 /** Returns a copy of `value` without the key `key`. */
@@ -169,8 +171,8 @@ describe('money requests carry their idempotency key (SPEC §1, §5)', () => {
     ]);
   });
 
-  it.each(CLIENT_MESSAGE_CATALOG.filter((descriptor) => descriptor.movesMoney))(
-    '$type is refused without a well-formed requestId (EC-28: bet.cancel included)',
+  it.each(CLIENT_MESSAGE_CATALOG.filter((descriptor) => descriptor.movesMoney && descriptor.type !== 'bet.cancel'))(
+    '$type is refused without a well-formed requestId',
     ({ type, schema }) => {
       const example = exampleOf(CLIENT_EXAMPLES, type);
       expect(example['requestId']).toBeDefined();
@@ -181,22 +183,37 @@ describe('money requests carry their idempotency key (SPEC §1, §5)', () => {
     },
   );
 
-  it('bet.cancel still names the bet: the bet is the idempotency key of the cancellation', () => {
+  it('bet.cancel is exactly { type, betId }: the bet is the idempotency key, there is no requestId (D-062, EC-28)', () => {
     const cancel = CLIENT_MESSAGE_EXAMPLES['bet.cancel'];
+    expect(Object.keys(cancel).sort()).toEqual(['betId', 'type']);
+    expect(validate(clientMessageSchema, cancel).ok).toBe(true);
     expect(validate(clientMessageSchema, omitKey(cancel, 'betId')).ok).toBe(false);
     expect(validate(clientMessageSchema, { ...cancel, betId: null }).ok).toBe(false);
+    expect(validate(clientMessageSchema, { ...cancel, requestId: CLIENT_MESSAGE_EXAMPLES['bet.place'].requestId }).ok).toBe(false);
+    expect(validate(clientMessageSchema, { ...cancel, requestId: null }).ok).toBe(false);
   });
 
-  it.each(['bet.cancelled', 'bet.cancel_rejected'] as const)('%s echoes the requestId of the bet.cancel it answers', (type) => {
+  it('an invalid bet.cancel is reported without a requestId: an `error` cannot name that request', () => {
+    const parsed = parseClientMessage({ type: 'bet.cancel' });
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error).toMatchObject({ reason: 'INVALID_FIELDS', type: 'bet.cancel', requestId: null });
+  });
+
+  it.each([
+    ['bet.cancelled', ['balance', 'betId', 'roundId', 'type']],
+    ['bet.cancel_rejected', ['betId', 'code', 'type']],
+  ] as const)('%s names the bet of the bet.cancel it answers and carries no requestId (D-062)', (type, keys) => {
     const answer = SERVER_MESSAGE_EXAMPLES[type];
-    expect(answer.requestId).toBe(CLIENT_MESSAGE_EXAMPLES['bet.cancel'].requestId);
+    expect(Object.keys(answer).sort()).toEqual(keys);
     expect(answer.betId).toBe(CLIENT_MESSAGE_EXAMPLES['bet.cancel'].betId);
-    expect(validate(serverMessageSchema, omitKey(answer, 'requestId')).ok).toBe(false);
+    expect(validate(serverMessageSchema, answer).ok).toBe(true);
+    expect(validate(serverMessageSchema, omitKey(answer, 'betId')).ok).toBe(false);
+    expect(validate(serverMessageSchema, { ...answer, requestId: CLIENT_MESSAGE_EXAMPLES['bet.place'].requestId }).ok).toBe(false);
     expect(validate(serverMessageSchema, { ...answer, requestId: null }).ok).toBe(false);
   });
 
-  it('the three requests of the examples use three different requestIds', () => {
-    const ids = Object.values(CLIENT_MESSAGE_EXAMPLES).map((example) => example.requestId);
+  it('the two requests that carry a requestId use two different ones in the examples', () => {
+    const ids = [CLIENT_MESSAGE_EXAMPLES['bet.place'].requestId, CLIENT_MESSAGE_EXAMPLES['bet.cashout'].requestId];
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
@@ -206,8 +223,8 @@ describe('publicConfig travels with the round (D-046, protocol version 2)', () =
   const accepts = (message: unknown): boolean => validate(serverMessageSchema, message).ok;
   const LIVE_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
 
-  it('the protocol is at version 2', () => {
-    expect(PROTOCOL_VERSION).toBe(2);
+  it('the protocol is at version 3', () => {
+    expect(PROTOCOL_VERSION).toBe(3);
   });
 
   it('round.betting carries exactly the public keys of the configuration, built by toPublicGameConfig', () => {
@@ -384,11 +401,11 @@ describe('state.sync restores the complete state (SPEC §5, §9)', () => {
     expect(accepts({ ...running, bets: [omitKey(running.bets[0], field)] })).toBe(false);
   });
 
-  it('refuses a bet with an unknown field; accepts every bet status', () => {
+  it('refuses a bet with an unknown field; accepts every bet status that holds a slot', () => {
     expect(accepts({ ...running, bets: [{ ...running.bets[0], playerId: 'player-1001' }] })).toBe(false);
     for (const status of BET_STATUSES) {
       const outcome = status === 'CASHED' ? { multiplier: 137, payout: 1_370 } : {};
-      expect(accepts({ ...running, bets: [{ ...running.bets[0], status, ...outcome }] }), status).toBe(true);
+      expect(accepts({ ...running, bets: [{ ...running.bets[0], status, ...outcome }] }), status).toBe(holdsSlot(status));
     }
     expect(accepts({ ...running, bets: [{ ...running.bets[0], status: 'WON' }] })).toBe(false);
   });
@@ -401,7 +418,7 @@ describe('state.sync restores the complete state (SPEC §5, §9)', () => {
     expect(accepts(withBet({ ...cashed, multiplier: null }))).toBe(false);
     expect(accepts(withBet({ ...cashed, multiplier: null, payout: null }))).toBe(false);
     for (const status of BET_STATUSES.filter((candidate) => candidate !== 'CASHED')) {
-      expect(accepts(withBet({ ...active, status })), status).toBe(true);
+      expect(accepts(withBet({ ...active, status })), status).toBe(holdsSlot(status));
       expect(accepts(withBet({ ...active, status, multiplier: 137, payout: 1_370 })), status).toBe(false);
       expect(accepts(withBet({ ...active, status, payout: 1_370 })), status).toBe(false);
     }
@@ -428,10 +445,52 @@ describe('state.sync restores the complete state (SPEC §5, §9)', () => {
     expect(bet?.roundId).not.toBe(after.round.roundId);
   });
 
-  it('a cancelled bet frees its slot: two bets of the same round may share a slot', () => {
+  it.each(['bets', 'previousRoundBets'] as const)(
+    '%s lists only bets that hold a slot: a CANCELLED bet is refused, like in playerState (D-054, D-062)',
+    (list) => {
+      const [active] = running.bets;
+      const others = running.bets.slice(1);
+      for (const status of SLOT_HOLDING_BET_STATUSES.filter((candidate) => candidate !== 'CASHED')) {
+        expect(accepts({ ...running, [list]: [{ ...active, status }, ...others] }), status).toBe(true);
+      }
+      expect(accepts({ ...running, [list]: [{ ...active, status: 'CANCELLED' }, ...others] })).toBe(false);
+      expect(accepts({ ...running, [list]: [{ ...active, betId: 'b-cancelled', status: 'CANCELLED' }, active] })).toBe(false);
+    },
+  );
+
+  it.each(['bets', 'previousRoundBets'] as const)('%s holds at most one bet per round and slot (D-054)', (list) => {
     const [active] = running.bets;
-    const cancelled = { ...active, betId: 'b-cancelled', status: 'CANCELLED' };
-    expect(accepts({ ...running, bets: [cancelled, active] })).toBe(true);
+    const sameSlot = { ...active, betId: 'b-second' };
+    expect(accepts({ ...running, [list]: [active, sameSlot] })).toBe(false);
+    expect(accepts({ ...running, [list]: [active, { ...sameSlot, slot: 2 }] })).toBe(true);
+    expect(accepts({ ...running, [list]: [active, { ...sameSlot, roundId: 'r-other' }] })).toBe(true);
+  });
+
+  it('accepts every bet list that playerStateResponseSchema accepts, renamed field by field (source of the lists)', () => {
+    const internalBets = [
+      { betId: 'b-1', roundId: 'r-000042', slot: 1, amount: 1_000, autoCashoutCents: 250, status: 'ACTIVE', cashoutMultiplierCents: null, payout: null },
+      { betId: 'b-2', roundId: 'r-000041', slot: 1, amount: 500, autoCashoutCents: null, status: 'CASHED', cashoutMultiplierCents: 137, payout: 685 },
+      { betId: 'b-3', roundId: 'r-000041', slot: 2, amount: 500, autoCashoutCents: null, status: 'LOST', cashoutMultiplierCents: null, payout: null },
+    ] as const;
+    expect(validate(playerStateResponseSchema, { playerId: 'player-1001', bets: internalBets, balance: 24_000 }).ok).toBe(true);
+    const toClient = (bet: (typeof internalBets)[number]) => ({
+      betId: bet.betId,
+      roundId: bet.roundId,
+      slot: bet.slot,
+      amount: bet.amount,
+      autoCashout: bet.autoCashoutCents,
+      status: bet.status,
+      multiplier: bet.cashoutMultiplierCents,
+      payout: bet.payout,
+    });
+    const current = internalBets.filter((bet) => bet.roundId === running.round.roundId).map(toClient);
+    const previous = internalBets.filter((bet) => bet.roundId !== running.round.roundId).map(toClient);
+    expect(current).toHaveLength(1);
+    expect(accepts({ ...running, bets: current, previousRoundBets: previous })).toBe(true);
+    // A CANCELLED bet is refused by the source as by the client message.
+    const cancelled = { ...internalBets[0], status: 'CANCELLED' };
+    expect(validate(playerStateResponseSchema, { playerId: 'player-1001', bets: [cancelled], balance: null }).ok).toBe(false);
+    expect(accepts({ ...running, bets: [{ ...toClient(internalBets[0]), status: 'CANCELLED' }] })).toBe(false);
   });
 
   it('a settled round voided during BETTING has no start time', () => {

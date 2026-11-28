@@ -1,10 +1,10 @@
 # Protocole temps réel client ↔ serveur
 
-Auteur : Yao (tâches J1-Y1, J1-CY1). Référence : [`SPEC.md`](SPEC.md) §5 (fait foi), §3, §8, §10 ; [`DECISIONS.md`](DECISIONS.md) ; [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
+Auteur : Yao (tâches J1-Y1, J1-CY1, J1-CY2). Référence : [`SPEC.md`](SPEC.md) §5 (fait foi), §3, §8, §10 ; [`DECISIONS.md`](DECISIONS.md) ; [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
 
 Ce document décrit chaque message échangé entre le client de jeu et la passerelle : sens, moment d'envoi, champs, exemple. **Le code fait foi pour les champs** : `packages/protocol/src/client/`, exporté par `@shivala/protocol`. Un test valide tous les exemples JSON de ce document contre les schémas ; un exemple faux fait échouer `npm test`.
 
-Version du protocole : **2** (`PROTOCOL_VERSION`). Ce que la version 2 change : §3.1.
+Version du protocole : **3** (`PROTOCOL_VERSION`). Ce que chaque version change : §3.1 (version 2), §3.2 (version 3).
 
 ## 1. Transport
 
@@ -42,13 +42,18 @@ Risque connu de ces noms sans unité : `autoCashout: 250` signifie 2,50x, pas 25
 
 ### 2.3 Idempotence
 
-Les trois demandes du client (`bet.place`, `bet.cancel`, `bet.cashout`) portent un `requestId` généré par le client, et la réponse le reprend. Sans réponse (coupure, `error` / `SERVICE_UNAVAILABLE`), le client **rejoue avec le même `requestId`** ; il n'en génère jamais un nouveau pour la même intention.
+Deux des trois demandes du client portent un `requestId` généré par le client, que la réponse reprend : `bet.place` et `bet.cashout`. **`bet.cancel` n'en porte pas : c'est une exception voulue** à SPEC §1 (D-062, EC-28), expliquée ci-dessous. Sans réponse (coupure, `error` / `SERVICE_UNAVAILABLE`), le client **rejoue la même demande** : avec le même `requestId` pour `bet.place` et `bet.cashout`, avec le même `betId` pour `bet.cancel`. Il ne génère jamais un nouveau `requestId` pour la même intention.
 
-- **`bet.place`.** Le `requestId` est la clé d'idempotence : rejouer la même demande (même `requestId`, même contenu) donne la même réponse, sans second effet. Le même `requestId` avec un contenu différent est refusé (`REQUEST_ID_CONFLICT`).
-- **`bet.cashout`.** Une mise ne s'encaisse qu'une fois : rejouer la demande ne donne jamais un second gain. `REQUEST_ID_CONFLICT` ne fait pas partie des refus d'un encaissement (`CashoutRejectionCode`) : la réponse à un `requestId` réutilisé pour une autre mise n'est pas fixée (EC-29, §8).
-- **`bet.cancel`.** SPEC §5 ne lui donne pas de `requestId` ; la version 2 l'ajoute (EC-28), pour que toute demande d'argent en porte un (SPEC §1), que la réponse désigne la demande et qu'un `error` puisse la nommer. **La clé d'idempotence de l'annulation reste la mise** : une mise ne s'annule qu'une fois, et le `txId` du remboursement dérive de la mise, pas du `requestId`. Rejouer `bet.cancel` pour une mise déjà annulée, avec le même `requestId` ou un autre, donne de nouveau `bet.cancelled` (première réponse, règle de l'API interne des mises) et aucun second mouvement d'argent. La passerelle ne transmet pas ce `requestId` au service de mises : elle le recopie dans la réponse.
+- **`bet.place`.** Le `requestId` est la clé d'idempotence : rejouer la même demande (même `requestId`, même contenu) donne la même réponse, sans second effet. `REQUEST_ID_CONFLICT` refuse un `requestId` déjà utilisé pour une autre demande : par le même joueur avec un contenu différent, ou par un autre joueur. Dans ce second cas, la réponse ne donne aucune information sur l'autre demande. **`REQUEST_ID_CONFLICT` ne concerne que `bet.place`** (D-062, EC-29).
+- **`bet.cashout`.** La clé d'un encaissement est **la mise** : une décision par mise (D-036), jamais un second gain. Son `requestId` sert à relier la réponse à la demande (`bet.cashed` de nature `MANUAL`, `bet.cashout_rejected`) et il est tracé dans la décision ; il n'est pas soumis à l'unicité. Un `requestId` réutilisé pour un encaissement n'est donc jamais refusé pour ce motif : `REQUEST_ID_CONFLICT` ne fait pas partie de `CashoutRejectionCode`.
+- **`bet.cancel`.** Pas de `requestId`, comme dans SPEC §5. **La mise est la clé d'idempotence** : une mise ne s'annule qu'une fois, et le `txId` de l'annulation du débit dérive de la mise. Réponse à un rejeu (D-062) :
+  - une fois l'annulation du joueur **réussie**, tout rejeu de `bet.cancel` pour cette mise reçoit de nouveau `bet.cancelled`, avec la même mise, et aucune seconde annulation n'est émise ;
+  - un **refus n'est pas mémorisé** : `bet.cancel_rejected` reflète l'état de la mise à chaque appel. Une annulation refusée une fois peut donc réussir au rejeu si l'état de la mise le permet, et inversement le code peut changer d'un appel à l'autre ;
+  - une mise `CANCELLED` **pour une autre raison** que l'annulation du joueur (mise refusée) reçoit `bet.cancel_rejected` / `BET_NOT_ACTIVE`.
 
-La portée d'un `requestId` (unique par joueur, ou pour tout le jeu) n'est pas fixée (EC-29, §8). Un UUID tiré au hasard par le client convient dans les deux cas.
+  Les réponses `bet.cancelled` et `bet.cancel_rejected` désignent la demande par leur `betId`. Un `error` qui répond à un `bet.cancel` a un `requestId` `null` (§6.6) : le client qui le reçoit rejoue l'annulation de chaque mise dont il attend encore la réponse, ce qui est sans risque puisque la mise est la clé.
+
+**Portée d'un `requestId` (D-062, EC-29).** Un `requestId` de `bet.place` est **unique pour tout le jeu**, pas seulement pour un joueur (SPEC §7). Le client le tire d'un **générateur cryptographique** (UUID version 4) : deviner ou bloquer l'identifiant d'un autre joueur est alors impraticable. Un compteur, une heure ou tout identifiant prévisible sont exclus.
 
 ### 2.4 Secret du point d'arrêt
 
@@ -56,7 +61,7 @@ La portée d'un `requestId` (unique par joueur, ou pour tout le jeu) n'est pas f
 
 - **Messages sans résultat.** `round.betting`, `round.started`, `feed.*`, `bet.*`, `sync.heartbeat`, `error`, `session.replaced` sont des objets stricts **sans aucun champ capable de porter un point d'arrêt ou une graine**. `state.sync` non plus, pour une manche en `BETTING` ou `RUNNING`, ni dans ses listes de mises.
 - **Messages qui portent un résultat.** Quatre messages ont les champs `crashPoint` et `seed` : `round.crashed` et `round.voided` (émis par le moteur à la fin de la manche, jamais avant), `state.sync` dans ses seules formes `CRASHED` et `SETTLED`, et `history.rounds`.
-- **`history.rounds` part alors qu'une manche peut être en cours** (il suit `state.sync` à chaque connexion). Il ne liste que des manches **terminées** : celles dont l'arrêt ou l'invalidation est enregistré en base (D-047). Le schéma l'impose : le message nomme la manche dont le résultat est encore secret (`openRoundId`), et **une liste qui contient cette manche, ou deux fois la même manche, n'est pas un message valide** (§6.8). Qui construit le message le valide avant de l'émettre (D-053) ; le client le valide à la réception et vérifie que `openRoundId` désigne bien la manche du `state.sync` qu'il vient de recevoir.
+- **`history.rounds` part alors qu'une manche peut être en cours** (il suit `state.sync` à chaque connexion). Règle (EC-25, `ARCHITECTURE.md` §8.7) : il porte **uniquement des manches dont l'arrêt ou l'invalidation est enregistré** en base (D-047), **jamais l'identifiant de la manche en cours**. La même règle vaudra pour le journal public des manches invalidées (D-056, message à venir : §6.4). Le schéma l'impose : le message nomme la manche dont le résultat est encore secret (`openRoundId`), et **une liste qui contient cette manche, ou deux fois la même manche, n'est pas un message valide** (§6.8). Qui construit le message le valide avant de l'émettre (D-053) ; le client le valide à la réception et vérifie que `openRoundId` désigne bien la manche du `state.sync` qu'il vient de recevoir.
 
 Un test parcourt les schémas pour le prouver (`packages/protocol/src/client/secrecy.test.ts`). Ce qu'un schéma ne peut pas voir — un serveur qui mentirait à la fois sur `openRoundId` et sur l'état de la manche, ou qui placerait une graine dans un champ d'une autre forme — relève de l'observation d'un serveur réel (`secrecy-monitor.ts` de `@shivala/tests`, J2-S1 et J3-S2).
 
@@ -66,7 +71,14 @@ Un refus porte un **code stable en anglais** (`ErrorCode` de `@shivala/protocol`
 
 ### 2.6 Emplacements
 
-Un joueur a deux emplacements de mise par manche (`slot` : `1` ou `2`). **Seule une mise en attente ou active occupe son emplacement.** Une mise refusée (`bet.rejected`) ou annulée (`bet.cancelled`) le libère : le joueur peut remiser aussitôt sur le même emplacement, dans la même manche, avec un nouveau `requestId` (décision produit du 2026-11-28, réponse à Q-17 et à EC-24). `SLOT_TAKEN` ne refuse donc qu'une mise sur un emplacement où une autre mise du joueur est en attente ou joue. Conséquence : dans `state.sync`, plusieurs mises d'une même manche peuvent porter le même `slot`, dont une au plus est en attente, active, encaissée, perdue ou remboursée.
+Un joueur a deux emplacements de mise par manche (`slot` : `1` ou `2`). **Seule une mise en attente ou active occupe son emplacement** pendant les mises. Une mise refusée (`bet.rejected`) ou annulée (`bet.cancelled`) le libère : le joueur peut remiser aussitôt sur le même emplacement, dans la même manche, tant que les mises sont ouvertes (décision produit D-054 ; Q-17, EC-24).
+
+- **Une nouvelle mise est une mise neuve** : le client génère un **nouveau `requestId`** et reçoit un nouveau `betId`. Rejouer l'ancien `requestId` redonne l'ancienne réponse (le refus) et ne crée rien.
+- **`SLOT_TAKEN`** signifie : une mise en attente ou en jeu du joueur occupe cet emplacement. Il ne refuse jamais une mise au motif qu'une mise précédente du même emplacement a été refusée ou annulée.
+- **Instant de libération.** L'emplacement est libre quand le joueur a reçu `bet.rejected` ou `bet.cancelled`, pas avant. Tant qu'une annulation attend la confirmation du moteur, la mise occupe encore l'emplacement : une nouvelle mise envoyée avant `bet.cancelled` reçoit `SLOT_TAKEN`.
+- **Solde.** Le service n'attend pas que le portefeuille ait rendu la première mise pour accepter la suivante. Si ce remboursement n'est pas encore revenu, la nouvelle mise peut être refusée `INSUFFICIENT_FUNDS` : c'est une réponse normale, le joueur réessaie (avec un nouveau `requestId`).
+- **Dans `state.sync`**, une mise `CANCELLED` (refusée ou annulée) n'est jamais listée : `bets` et `previousRoundBets` ne portent que les mises qui occupent un emplacement, une au plus par manche et par emplacement (§5.12).
+- La règle « deux mises au plus par manche et par joueur » (SPEC §5) reste vraie à tout instant.
 
 ## 3. Version et compatibilité
 
@@ -81,11 +93,21 @@ Un joueur a deux emplacements de mise par manche (`slot` : `1` ou `2`). **Seule 
 | --- | --- |
 | `round.betting` | Ajout de `publicConfig` (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet`) : D-046 |
 | `state.sync` | Ajout de `publicConfig` dans les quatre formes de `round` (D-046) ; ajout de `previousRoundBets` (EC-27) ; dans une mise, `multiplier` et `payout` sont renseignés si et seulement si `status` vaut `CASHED` |
-| `bet.cancel` | Ajout de `requestId` (EC-28) |
-| `bet.cancelled`, `bet.cancel_rejected` | Ajout de `requestId` |
+| `bet.cancel` | Ajout de `requestId` (EC-28). **Retiré par la version 3** (§3.2) |
+| `bet.cancelled`, `bet.cancel_rejected` | Ajout de `requestId`. **Retiré par la version 3** (§3.2) |
 | `history.rounds` | Ajout de `openRoundId` ; liste refusée si elle contient cette manche ou deux fois la même (EC-25) |
 
-Aucun champ n'est retiré ni renommé. `protocolVersion` vaut `2`.
+Aucun champ n'est retiré ni renommé par la version 2.
+
+### 3.2 Version 3 (J1-CY2)
+
+| Message | Changement par rapport à la version 2 |
+| --- | --- |
+| `bet.cancel` | **Retrait de `requestId`** : la mise est la clé, exception voulue à SPEC §1 (D-062, EC-28). Le message retrouve la forme de SPEC §5 |
+| `bet.cancelled`, `bet.cancel_rejected` | **Retrait de `requestId`** : la réponse désigne la demande par `betId` (`ARCHITECTURE.md` §8.8) |
+| `state.sync` | Mêmes champs. `bets` et `previousRoundBets` ne listent que les mises qui occupent un emplacement : jamais une mise `CANCELLED`, une mise au plus par manche et par emplacement, comme leur source `playerState` (D-054, D-062) |
+
+Aucun champ n'est ajouté. `protocolVersion` vaut `3`. Le reste de J1-CY2 ne change que des textes et des commentaires.
 
 ## 4. Vue d'ensemble
 
@@ -97,7 +119,7 @@ Aucun champ n'est retiré ni renommé. `protocolVersion` vaut `2`.
 | Serveur → client | `feed.bet` | SPEC §5 | Tous | Une mise est acceptée |
 | Serveur → client | `feed.cashout` | SPEC §5 | Tous | Un encaissement est confirmé |
 | Client → serveur | `bet.place` | SPEC §5 | — | Pendant `BETTING` |
-| Client → serveur | `bet.cancel` | SPEC §5 + `requestId` | — | Pendant `BETTING` |
+| Client → serveur | `bet.cancel` | SPEC §5 | — | Pendant `BETTING` |
 | Client → serveur | `bet.cashout` | SPEC §5 | — | Pendant `RUNNING` |
 | Serveur → client | `bet.accepted` | SPEC §5 | Le joueur | Réponse à `bet.place` |
 | Serveur → client | `bet.rejected` | SPEC §5 | Le joueur | Réponse à `bet.place` |
@@ -143,6 +165,8 @@ Ouverture des mises d'une nouvelle manche.
 > **Ajout à SPEC §5, décidé par le produit (D-039, 2026-11-28).** SPEC §5 ne donne à `round.betting` que `roundId`, `seedHash` et `closesAt`. `houseEdgeBps` et `maxMultiplierCents` y sont ajoutés par décision du décideur produit, à la suite de l'écart EC-11 de `TEST-REPORT.md` : la marge et le multiplicateur maximal applicables à une manche sont **publiés avant l'ouverture des mises**, pour que le joueur puisse les inclure dans sa vérification. Avec la graine révélée et le sel public, ce sont les paramètres de `computeCrashPoint` de `@shivala/fairness`, dans ses unités.
 
 > **Ajout à SPEC §5, décision technique (D-046, 2026-11-28 ; écart EC-35).** `publicConfig` porte les quatre paramètres configurables dont le client a besoin pour animer la courbe et borner la saisie. Ils voyagent **avec la manche** : une configuration est figée pour la durée d'une manche et peut changer à la suivante. Le client ne code en dur aucune de ces valeurs et prend celles de la manche à laquelle il mise. C'est une aide à l'affichage et à la saisie : le service de mises contrôle chaque mise contre la configuration complète de la manche, quoi qu'affiche le client. Ne sont pas publiés : le plafond d'exposition par manche, les délais techniques, la limite de demandes.
+
+> **Préavis de 24 heures (décision produit D-055).** `houseEdgeBps` et `maxMultiplierCents` ne changent jamais sans annonce : tout changement de l'un des deux est publié, et ne s'applique **au plus tôt que 24 heures après son annonce**. Le préavis est imposé par la machine ; personne ne peut le raccourcir. Les valeurs portées par `round.betting` sont donc soit celles de la veille, soit des valeurs annoncées depuis au moins 24 heures. Les autres paramètres (`publicConfig`) ne sont pas soumis au préavis : ils peuvent changer d'une manche à la suivante. **À venir (J2-Y1)** : le message par lequel le joueur consulte les valeurs en vigueur, les changements annoncés avec leurs deux instants (annonce, entrée en vigueur) et les changements passés ; il n'existe pas dans cette version.
 
 ```json
 {
@@ -278,15 +302,13 @@ Annuler une mise, pendant `BETTING`. Réponse : `bet.cancelled` ou `bet.cancel_r
 | Champ | Type | Sens |
 | --- | --- | --- |
 | `betId` | identifiant | Mise à annuler, reçue dans `bet.accepted`. C'est elle la clé d'idempotence de l'annulation (§2.3) |
-| `requestId` | identifiant | Identifiant de la demande, généré par le client et repris dans la réponse |
 
-> **Ajout à SPEC §5 (version 2, écart EC-28).** SPEC §5 ne donne à `bet.cancel` que `betId`. `requestId` est ajouté pour que les trois demandes d'argent aient la même forme (SPEC §1). Il ne change pas la règle d'idempotence : voir §2.3.
+> **Pas de `requestId` : exception voulue à SPEC §1 (D-062, EC-28).** SPEC §1 demande que toute opération d'argent porte une clé d'idempotence ; pour l'annulation, cette clé est la mise elle-même. Rejouer la demande, c'est renvoyer le même message. La règle de réponse à un rejeu est au §2.3.
 
 ```json
 {
   "type": "bet.cancel",
-  "betId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11",
-  "requestId": "7e2f9a10-4c3b-4d8e-9f21-0b6c5d4e3f2a"
+  "betId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11"
 }
 ```
 
@@ -333,7 +355,9 @@ La mise est débitée **et** prise en compte par le moteur : elle joue (D-035).
 
 ### 5.10 `bet.rejected` — serveur → joueur
 
-La mise est refusée ; rien ne reste débité. **L'emplacement n'est pas occupé par la mise refusée** : le joueur peut remiser aussitôt sur le même emplacement, dans la même manche, avec un nouveau `requestId` (§2.6).
+La mise est refusée et **tout prélèvement fait pour elle est annulé**. **L'emplacement n'est pas occupé par la mise refusée** : le joueur peut remiser aussitôt sur le même emplacement, dans la même manche, avec un nouveau `requestId` (§2.6, D-054).
+
+**`WALLET_UNAVAILABLE` (D-057, règle W-3 ; EC-21).** Ce refus part dès la fermeture des mises quand le portefeuille n'a pas répondu, **sans attendre la fin de l'annulation du débit**. Le message ne promet donc pas « rien n'est débité » : au moment où le joueur le lit, un prélèvement peut encore figurer sur son compte, et son annulation est en cours ; elle est rejouée jusqu'à une réponse définitive du portefeuille. Le texte affiché par le client dit exactement cela : **la mise est refusée, tout prélèvement est annulé**. Il n'écrit ni « aucun débit », ni « rien n'a été prélevé ». `balance` est le dernier solde connu (ou `null`) : il peut ne pas encore tenir compte de l'annulation.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -341,7 +365,9 @@ La mise est refusée ; rien ne reste débité. **L'emplacement n'est pas occupé
 | `roundId`, `slot` | — | Repris de la demande |
 | `code` | `BetRejectionCode` | Motif : `BETTING_CLOSED`, `ROUND_NOT_FOUND`, `SLOT_TAKEN`, `AMOUNT_BELOW_MIN`, `AMOUNT_ABOVE_MAX`, `AUTO_CASHOUT_OUT_OF_RANGE`, `ROUND_EXPOSURE_EXCEEDED`, `INSUFFICIENT_FUNDS`, `PLAYER_BLOCKED`, `WALLET_UNAVAILABLE`, `REQUEST_ID_CONFLICT`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR` |
 | `betId` | identifiant ou `null` | Mise refusée, si elle a été enregistrée |
-| `balance` | solde ou `null` | Solde connu |
+| `balance` | solde ou `null` | Dernier solde connu |
+
+`SLOT_TAKEN` : une mise en attente ou en jeu du joueur occupe l'emplacement ; une mise refusée ou annulée ne l'occupe pas (§2.6). `REQUEST_ID_CONFLICT` : §2.3.
 
 ```json
 {
@@ -366,9 +392,9 @@ Encaissement confirmé, qu'il soit demandé par le joueur, automatique ou d'offi
 | `kind` | `MANUAL`, `AUTO`, `MAX_PAYOUT`, `MAX_MULTIPLIER` | Demande du joueur ; cible automatique atteinte ; gain maximal par mise atteint ; multiplicateur maximal atteint (R-1) |
 | `multiplier` | centièmes, ≥ 100 | Multiplicateur de l'encaissement |
 | `payout` | montant | Gain, en francs entiers |
-| `balance` | solde ou `null` | Dernier solde **lu au portefeuille** et connu à la décision ; il n'attend pas le crédit du gain (R-11) et peut donc ne pas l'inclure |
+| `balance` | solde ou `null` | **Dernier solde rendu par le portefeuille** que le service de mises connaît pour ce joueur, ou `null` (D-062, EC-42). Il n'attend pas le crédit du gain (R-11) et peut donc ne pas l'inclure |
 
-Le jeu ne détient aucun solde (SPEC §6) : `balance` n'est jamais une somme calculée par le jeu, et **le client n'y ajoute pas `payout` lui-même**. Dans l'exemple, le solde est celui lu après le débit de la mise (24 000) ; le gain de 1 370 y apparaîtra quand le portefeuille l'aura crédité. Comment le joueur resté connecté voit son solde après le crédit : J2-Y1 (écart EC-42).
+Le jeu ne tient et ne calcule aucun solde (SPEC §6) : `balance` n'est **jamais un solde augmenté du gain** par le jeu, et **le client n'y ajoute pas `payout` lui-même**. Dans l'exemple, le solde est celui lu après le débit de la mise (24 000) ; le gain de 1 370 y apparaîtra quand le portefeuille l'aura crédité. Le solde après crédit arrivera par un message que J2-Y1 doit proposer (D-062) ; il n'existe pas dans cette version.
 
 ```json
 {
@@ -392,13 +418,15 @@ Le jeu ne détient aucun solde (SPEC §6) : `balance` n'est jamais une somme cal
 | `protocolVersion` | entier ≥ 1 | Version du protocole parlée par le serveur (§3) |
 | `serverTime` | heure | Heure du serveur à la construction du message |
 | `round` | objet ou `null` | Manche en cours (ci-dessous) ; `null` s'il n'y en a pas (démarrage ou bascule du moteur) |
-| `bets` | liste | Mises du joueur dans cette manche, **quel que soit leur statut** (une mise déjà encaissée, annulée ou refusée y figure). Vide s'il n'y en a pas |
-| `previousRoundBets` | liste | Mises du joueur dans la manche **terminée juste avant** `round` (la dernière manche arrêtée ou invalidée qui n'est pas `round`), quel que soit leur statut. Vide s'il n'y en a pas |
+| `bets` | liste | Mises du joueur **qui occupent un emplacement** dans cette manche : une au plus par emplacement, jamais une mise `CANCELLED` (une mise déjà encaissée, perdue ou remboursée y figure ; une mise refusée ou annulée, non). Vide s'il n'y en a pas |
+| `previousRoundBets` | liste | Mises du joueur qui occupent un emplacement dans la **dernière manche terminée**, quand cette manche n'est pas `round` elle-même. Même règle que `bets`. Vide s'il n'y en a pas |
 | `balance` | solde ou `null` | Dernier solde lu au portefeuille |
 
 **Sources (D-053).** `round` est l'état public de la manche tenu par le moteur (`PublicRoundSnapshot`) : la passerelle le recopie en renommant les champs (§7.1), sans les heures internes ni `configVersion`. `bets`, `previousRoundBets` et `balance` viennent de la route `playerState` du service de mises.
 
-**`previousRoundBets` (version 2, écart EC-27).** Un joueur qui se reconnecte après la fin d'une manche y trouve le sort de ses mises : un encaissement confirmé y est `CASHED`, avec son multiplicateur et son gain, même si `bet.cashed` s'est perdu. Sans ce champ, `state.sync` ne portait que les mises de la manche en cours et rien ne disait au joueur si son encaissement avait réussi. La liste ne couvre qu'**une** manche : le sort d'une mise plus ancienne n'est pas dans le protocole (historique des mises du joueur : hors de cette version). Le contrat interne `playerState` ne rend aujourd'hui que les mises de la manche non close : la demande d'extension est faite à Awa (§8).
+**`previousRoundBets` (écart EC-27 ; source décidée par D-062).** Un joueur qui se reconnecte après la fin d'une manche y trouve le sort de ses mises : un encaissement confirmé y est `CASHED`, avec son multiplicateur et son gain, même si `bet.cashed` s'est perdu. La source existe : `playerState` rend les mises du joueur **dans la manche en cours et dans la dernière manche terminée** (D-062), sans les mises `CANCELLED` (D-054), une au plus par manche et par emplacement. La passerelle les répartit par `roundId` : celles de la manche de `round` vont dans `bets`, les autres dans `previousRoundBets`. Le schéma du message porte les deux mêmes contrôles que celui de `playerState` : une liste qui contient une mise `CANCELLED`, ou deux mises de la même manche sur le même emplacement, n'est pas un message valide.
+
+Deux limites. La liste ne couvre qu'**une** manche : le sort d'une mise plus ancienne n'est pas dans le protocole (historique des mises du joueur : hors de cette version). Et quand `round` est lui-même en `CRASHED` ou `SETTLED`, il **est** la dernière manche terminée : ses mises sont dans `bets`, et `previousRoundBets` est vide. La refonte de `state.sync` « sur deux manches et sans état impossible » (D-062, EC-27, EC-38) est l'objet de J2-Y1.
 
 `round` a une forme par état. Les formes `BETTING` et `RUNNING` n'ont aucun champ pour le point d'arrêt ou la graine.
 
@@ -417,7 +445,7 @@ Chaque élément de `bets` et de `previousRoundBets` :
 | --- | --- | --- |
 | `betId`, `roundId`, `slot`, `amount` | — | Mise |
 | `autoCashout` | centièmes ≥ 101, ou `null` | Cible automatique |
-| `status` | `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `CANCELLED`, `REFUNDED` | Statut (SPEC §7) |
+| `status` | `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `REFUNDED` | Statut (SPEC §7). `CANCELLED` existe (mise refusée ou annulée) mais n'apparaît jamais dans ces listes (D-054) |
 | `multiplier` | centièmes ou `null` | Multiplicateur d'encaissement si `CASHED`, sinon `null` |
 | `payout` | montant ou `null` | Gain si `CASHED`, sinon `null` |
 
@@ -428,7 +456,7 @@ Pendant `RUNNING`, le client reprend l'animation à `exp(growthRatePerMs × (heu
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "serverTime": 1795000009500,
   "round": {
     "state": "RUNNING",
@@ -476,7 +504,7 @@ Pendant `BETTING`, sans mise :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "serverTime": 1795000000000,
   "bets": [],
   "previousRoundBets": [],
@@ -503,7 +531,7 @@ Après l'arrêt :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "serverTime": 1795000022000,
   "bets": [],
   "previousRoundBets": [],
@@ -532,7 +560,7 @@ Reconnexion pendant la manche suivante, après un encaissement confirmé dans la
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "serverTime": 1795000026000,
   "bets": [],
   "previousRoundBets": [
@@ -571,18 +599,16 @@ Reconnexion pendant la manche suivante, après un encaissement confirmé dans la
 
 ### 6.1 `bet.cancelled` — serveur → joueur
 
-Réponse à `bet.cancel` : la mise est annulée et son débit annulé, après confirmation du moteur (D-035). **Son emplacement est libre** : le joueur peut remiser aussitôt dessus, dans la même manche (§2.6). Rejouer `bet.cancel` pour cette mise redonne ce message (§2.3).
+Réponse à `bet.cancel` : la mise est annulée et son débit annulé, après confirmation du moteur (D-035). **Son emplacement est libre** : le joueur peut remiser aussitôt dessus, dans la même manche (§2.6). Rejouer `bet.cancel` pour cette mise redonne ce message, avec la même mise, sans seconde annulation (§2.3, D-062). Pas de `requestId` : `betId` désigne la demande.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
-| `requestId` | identifiant | Celui du `bet.cancel` auquel ce message répond |
 | `betId`, `roundId` | identifiants | Mise annulée et sa manche |
 | `balance` | solde ou `null` | Dernier solde lu au portefeuille |
 
 ```json
 {
   "type": "bet.cancelled",
-  "requestId": "7e2f9a10-4c3b-4d8e-9f21-0b6c5d4e3f2a",
   "betId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11",
   "roundId": "r-000042",
   "balance": 25000
@@ -591,18 +617,16 @@ Réponse à `bet.cancel` : la mise est annulée et son débit annulé, après co
 
 ### 6.2 `bet.cancel_rejected` — serveur → joueur
 
-Réponse à `bet.cancel` : annulation refusée, la mise est inchangée.
+Réponse à `bet.cancel` : annulation refusée, la mise est inchangée. **Un refus n'est pas mémorisé** : il reflète l'état de la mise à chaque appel (§2.3, D-062). `BET_NOT_ACTIVE` est aussi la réponse pour une mise `CANCELLED` autrement que par l'annulation du joueur (mise refusée). Pas de `requestId` : `betId` désigne la demande.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
-| `requestId` | identifiant | Celui du `bet.cancel` auquel ce message répond |
 | `betId` | identifiant | Mise visée |
 | `code` | `CancelRejectionCode` | `BETTING_CLOSED`, `BET_NOT_FOUND`, `BET_NOT_ACTIVE`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR` |
 
 ```json
 {
   "type": "bet.cancel_rejected",
-  "requestId": "7e2f9a10-4c3b-4d8e-9f21-0b6c5d4e3f2a",
   "betId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11",
   "code": "BETTING_CLOSED"
 }
@@ -632,6 +656,8 @@ Réponse à `bet.cashout` : encaissement refusé par le moteur (D-036). `CASHOUT
 Manche invalidée (SPEC §8, « Pannes » ; D-037) : les encaissements déjà confirmés restent acquis, les mises en attente ou actives sont remboursées. La graine est révélée quand même. Il n'y a pas de `round.crashed` pour cette manche, ni de message par mise remboursée : le client déduit que ses mises encore en attente ou actives sont remboursées.
 
 **Limite connue (réserve 1 de D-044).** `state.sync` n'est envoyé qu'à la connexion : un joueur **resté connecté** ne reçoit, dans cette version, ni le statut `REFUNDED` de ses mises ni son solde après remboursement. Il ne les obtient qu'en se reconnectant (`bets` ou `previousRoundBets` de `state.sync`). L'argent est juste ; c'est l'affichage qui manque. La correction, sans appel supplémentaire au portefeuille, est l'objet de J2-Y1.
+
+**Journal public des manches invalidées (décision produit D-056).** Chaque manche invalidée est inscrite dans un journal **public, complet et permanent**, consultable par les joueurs : la manche, son **motif** (`ENGINE_FAILOVER` : bascule ou arrêt du moteur ; `ENGINE_ABORT` : le moteur renonce), l'état dans lequel elle a été invalidée, sa **graine révélée** et le point d'arrêt qu'elle aurait eu, avec le nombre total de manches enregistrées et de manches invalidées. Une manche n'y entre qu'une fois son invalidation enregistrée, jamais avant. Aucune commande ne permet d'invalider une manche : seul le moteur le fait, pour l'un de ces deux motifs. **À venir (J2-Y1)** : le message qui porte ce journal vers le client, et le motif (`reason`) dans `round.voided` ; ils n'existent pas dans cette version, où `round.voided` ne dit pas pourquoi la manche est invalidée.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -676,9 +702,9 @@ Erreur générique : la demande n'a pas pu être traitée et aucune réponse pro
 | Champ | Type | Sens |
 | --- | --- | --- |
 | `code` | `ErrorCode` | En pratique : `INVALID_MESSAGE`, `UNAUTHENTICATED`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR` |
-| `requestId` | identifiant ou `null` | Celui de la demande en cause, s'il a pu être lu |
+| `requestId` | identifiant ou `null` | Celui de la demande en cause, s'il a pu être lu. Toujours `null` quand la demande est un `bet.cancel`, qui n'en porte pas (§2.3) |
 
-Après `SERVICE_UNAVAILABLE`, l'issue de la demande est **inconnue** : le client la rejoue avec le même `requestId`.
+Après `SERVICE_UNAVAILABLE`, l'issue de la demande est **inconnue** : le client la rejoue, avec le même `requestId` (`bet.place`, `bet.cashout`) ou le même `betId` (`bet.cancel`).
 
 ```json
 {
@@ -774,8 +800,8 @@ Référence : D-053 et [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.8. Qui construit
 | Message | Construit par | À partir de | Chemin |
 | --- | --- | --- | --- |
 | `bet.accepted`, `bet.rejected` | Passerelle | Réponse HTTP de `placeBet` et `requestId` reçu | Connexion qui a fait la demande |
-| `bet.cancelled`, `bet.cancel_rejected` | Passerelle | Réponse HTTP de `cancelBet` et `requestId` reçu | Idem |
-| `state.sync` | Passerelle | `round` : état public de la manche (`PublicRoundSnapshot`, lu dans Redis ; `publicConfig` recopié tel quel). `bets`, `previousRoundBets`, `balance` : route `playerState` du service de mises | Connexion concernée |
+| `bet.cancelled`, `bet.cancel_rejected` | Passerelle | Réponse HTTP de `cancelBet` (ni la demande ni la réponse n'ont de `requestId` : la mise est la clé, D-062) | Idem |
+| `state.sync` | Passerelle | `round` : état public de la manche (`PublicRoundSnapshot`, lu dans Redis ; `publicConfig` recopié tel quel). `bets`, `previousRoundBets`, `balance` : route `playerState` du service de mises, dont les mises sont réparties par `roundId` (§5.12) | Connexion concernée |
 | `history.rounds` | Passerelle | Route `recentRounds` du service de mises (D-047) ; `openRoundId` : la manche du `state.sync` qu'elle vient d'envoyer | Connexion concernée |
 | `error`, `session.replaced` | Passerelle | — | Connexion concernée |
 | `bet.cashed` | Service de mises, une fois le gain enregistré | Décision du moteur | Diffusion, au joueur |
@@ -785,12 +811,12 @@ Référence : D-053 et [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.8. Qui construit
 
 Deux conséquences pour le client :
 
-- La réponse à `bet.place` et à `bet.cancel` revient par le chemin de la demande : elle n'est émise qu'une fois et ne dépend pas d'un canal qui peut perdre. Si la passerelle n'obtient pas de réponse exploitable du service de mises, elle répond `error` / `SERVICE_UNAVAILABLE` et le client rejoue avec le même `requestId`.
+- La réponse à `bet.place` et à `bet.cancel` revient par le chemin de la demande : elle n'est émise qu'une fois et ne dépend pas d'un canal qui peut perdre. Si la passerelle n'obtient pas de réponse exploitable du service de mises, elle répond `error` / `SERVICE_UNAVAILABLE` et le client rejoue : avec le même `requestId` pour `bet.place`, avec le même `betId` pour `bet.cancel`.
 - **Ce qui part par la diffusion peut se perdre** (`round.*`, `feed.*`, `bet.cashed`, `bet.cashout_rejected`, `sync.heartbeat`). L'argent n'en dépend pas (le chemin d'argent est durable, D-014) ; l'affichage se rattrape par `state.sync` à la reconnexion. Les règles que le client applique pour ne pas afficher un résultat faux sont au §5.3.
 
 ## 8. Points ouverts
 
-Les huit ajouts du §6 sont validés (D-044) ; les noms et unités (D-045), `publicConfig` (D-046), la source de `history.rounds` (D-047) et l'auteur de chaque message (D-053) sont décidés. Reste ouvert :
+Les huit ajouts du §6 sont validés (D-044) ; les noms et unités (D-045), `publicConfig` (D-046), la source de `history.rounds` (D-047), l'auteur de chaque message (D-053), l'emplacement libéré (D-054), `bet.cancel` sans `requestId`, la portée d'un `requestId` et le sens de `balance` (D-062) sont décidés. Reste ouvert :
 
 | Sujet | État |
 | --- | --- |
@@ -798,9 +824,9 @@ Les huit ajouts du §6 sont validés (D-044) ; les noms et unités (D-045), `pub
 | Format et source du pseudo masqué (`player`) | Question produit R-8, ouverte |
 | Sel public du tirage | Question produit R-10, ouverte. Il n'est dans aucun message : fixé une fois, publié hors protocole (`FAIRNESS.md`) |
 | Solde et statuts d'un joueur **resté connecté** (après un crédit, un remboursement, une manche invalidée, une mise perdue) | Non couvert dans cette version (§5.3, §5.11, §6.4 ; réserve 1 de D-044 ; EC-27 pour sa partie « sans reconnexion », EC-42). Proposition attendue en J2-Y1, sans appel supplémentaire au portefeuille |
-| Source de `previousRoundBets` | Le contrat interne `playerState` ne rend que les mises de la manche non close. **Demande à Awa** : qu'il rende aussi les mises du joueur dans la dernière manche terminée (journal, entrée J1-CY1) |
-| Réponse à un `bet.cancel` rejoué | Écrite ici (§2.3 : `bet.cancelled` de nouveau). **À confirmer par Awa** dans le contrat interne : le commentaire de `BET_NOT_ACTIVE` cite encore « déjà annulée » (EC-28) |
-| `requestId` réutilisé pour un autre encaissement ; portée d'un `requestId` (par joueur ou globale) | Non fixé (EC-29). **Demande à Awa** : `REQUEST_ID_CONFLICT` n'est pas dans `CashoutRejectionCode` |
+| Messages du préavis de 24 heures (D-055) et du journal des manches invalidées (D-056) ; `reason` dans `round.voided` | **À venir : J2-Y1.** Les règles vues du joueur sont écrites (§5.1, §6.4) ; les sources internes existent (`drawParameterSchedule`, `voidedRounds`) ; aucun message client ne les porte dans cette version |
+| `state.sync` « sur deux manches et sans état impossible » | `previousRoundBets` a sa source (D-062) et ses contrôles (§5.12). La refonte complète est l'objet de J2-Y1 (EC-27, EC-38) |
+| `error` en réponse à un `bet.cancel` | Il ne peut pas nommer la demande (`requestId` `null`, pas de `betId` dans `error`). Règle client : rejouer l'annulation de chaque mise en attente de réponse (§2.3). Sans effet sur l'argent ; signalé à Awa (journal, entrée J1-CY2) |
 | Cohérence entre le statut d'une mise et l'état de `round` dans `state.sync` | Non vérifiée par le schéma (EC-38, sauf la règle `CASHED` ⇔ gain) : les deux lectures ne sont pas simultanées. À traiter avec la construction de `state.sync` (J3-Y1) |
 | Codes de fermeture WebSocket autres que 4001 (jeton refusé, limite de débit, client lent) | Réserve 2 de D-044 : J2-Y1 et J3-Y1 |
 | « Un compte, une session » entre plusieurs passerelles | Aucun contrat interne ne le porte (EC-36) : J3-Y1 |
