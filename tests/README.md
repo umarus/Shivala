@@ -25,6 +25,25 @@ Vérifier le résultat intégré, sans avoir suivi son écriture : tests d'inté
 | `src/fairness/vectors.ts` | Lecture stricte des vecteurs des deux côtés ; un fichier ou un cas incompris est une erreur, jamais un cas sauté |
 | `src/fairness/comparison.test.ts` | Comparaison avec `@shivala/fairness` : vecteurs des deux côtés, 1 000 000 de graines, paramètres variés, toutes les frontières de centième et les pièges à flottants par `crashPointFromDraw`, chaînage et `verifyRound`. Aucun test ignoré ; environ 15 s |
 
+## Ce qui existe (J1-S2) : vérification des contrats
+
+Dans `src/contracts/`. Les paquets sont importés par leur nom public (`@shivala/protocol`, `@shivala/wallet-connector`), comme le ferait un utilisateur.
+
+| Fichier | Rôle |
+| --- | --- |
+| `schema-walk.ts` | Parcourt un schéma Valibot de l'extérieur : tous les champs à toute profondeur, objets lâches, valeurs opaques ; échoue sur un type inconnu. Exporté |
+| `spec.ts` | Lit les tableaux de `docs/SPEC.md` (§5, §6) et les blocs de code des documents |
+| `spec-coverage.test.ts` | Chaque message de SPEC §5, chaque appel de SPEC §6, chaque règle de SPEC §8 a ses éléments de contrat |
+| `secrecy.test.ts` | Aucun message antérieur à la fin d'une manche ne peut porter le point d'arrêt ni la graine : liste relue des champs, noms, champs plantés à toute profondeur ; clients et internes |
+| `secrecy-monitor.ts` | **Oracle d'exécution** : audite ce qu'un client a reçu (graine vue trop tôt, manche en cours dans l'historique, encaissement annoncé en avance…). Exporté, à brancher sur les tests d'intégration de J2, J3 et J4 |
+| `idempotency.test.ts` | Clé d'idempotence obligatoire de chaque demande d'argent ; `txId` lié à sa mise ; usurpation |
+| `draw-parameters.test.ts` | D-039 : marge et multiplicateur maximal publiés en entiers ; détection après coup d'un tirage fait avec d'autres paramètres |
+| `wallet-contract.test.ts` | Signature recalculée indépendamment ; réponses ; cas d'argent sans chemin |
+| `event-order.test.ts` | Modèle de la règle de tolérance au désordre d'`ARCHITECTURE.md` §8.2 |
+| `documents.test.ts` | `PROTOCOL.md`, `WALLET-API.md`, `FAIRNESS.md` contre le code et les décisions |
+
+**Écarts attendus.** Un défaut constaté d'un contrat ou d'un document est un test `it.fails` dont le nom commence par le numéro de l'écart (`EC-xx`, `docs/TEST-REPORT.md` §4.6). La suite reste verte ; le test devient rouge quand le défaut est corrigé : il faut alors le transformer en test ordinaire et clore l'écart. Ne jamais supprimer un tel test pour « faire passer » la suite.
+
 Les choix d'encodage et d'arithmétique de l'oracle, et les écarts trouvés, sont dans `docs/TEST-REPORT.md` §2 et §4.
 
 Seydou signale les écarts, il ne corrige pas le code des autres. Tâches : `docs/PLAN.md` (J*-S*). Commandes : `npm test -w @shivala/tests`.

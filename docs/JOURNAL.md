@@ -491,3 +491,52 @@ Rappel : les paramètres chiffrés (D-038), R-8, R-9, Q-3, Q-5, Q-6 (seuils), Q-
 - À Seydou (J1-S2) — `SERVER_MESSAGE_CATALOG` donne pour chaque message `inSpec` et `mayCarryOutcome` ; `CLIENT_MESSAGE_CATALOG` donne `movesMoney`.
 
 **Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) reste ouverte : `feed.bet` / `feed.cashout` ne bornent que la longueur du champ `player`. Q-13 (jeton de session) reste ouverte.
+
+---
+
+## 2026-11-28 — Seydou — tâche J1-S2 (vérification des contrats)
+
+**Fait.**
+
+- `tests/src/contracts/` : 8 fichiers de tests (178 tests) et 3 modules d'appui, écrits de l'extérieur — les paquets sont importés par leur nom public, les tableaux de SPEC §5 et §6 sont lus dans `docs/SPEC.md` même.
+  - `spec-coverage.test.ts` : les 12 messages de SPEC §5 et les 5 appels de SPEC §6 ont un schéma exporté, avec les champs que la spécification nomme ; les catalogues couvrent exactement ce que les unions acceptent ; chaque règle de SPEC §8 a ses éléments de contrat.
+  - `secrecy.test.ts` : secret du point d'arrêt sur les schémas, côté client et côté interne (liste relue de 86 champs, noms surveillés, champs plantés à toute profondeur, `state.sync` en cours de manche, instantané lu par la passerelle).
+  - `secrecy-monitor.ts` (+ test) : oracle d'exécution pour ce qu'un schéma ne peut pas prouver ; exporté par `@shivala/tests` pour J2-S1, J3-S2, J4-S1.
+  - `idempotency.test.ts`, `draw-parameters.test.ts` (D-039), `wallet-contract.test.ts` (signature recalculée à partir du seul texte de `WALLET-API.md`), `event-order.test.ts`, `documents.test.ts`.
+- `docs/TEST-REPORT.md` : matrice complétée (nouveau statut « contrat »), §4.5 (état de EC-11 à EC-20), §4.6 (**22 nouveaux écarts, EC-21 à EC-42**, avec référence, gravité, destinataire), §5 (ce qui est prouvé), §6 (relecture critique : contradictions, cas d'argent, surfaces d'abus), §7 (non vérifié).
+- `tests/README.md` mis à jour ; `tests/package.json` déclare `@shivala/protocol`, `@shivala/wallet-connector`, `valibot` ; `tests/src/index.ts` exporte l'oracle et le parcours de schémas.
+- Convention posée pour les défauts constatés : un test `it.fails` dont le nom commence par le numéro d'écart. La suite reste verte ; le test devient rouge quand le défaut est corrigé (il faut alors en faire un test ordinaire et clore l'écart).
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite, aucune erreur ni avertissement. `npm run build` : réussite.
+- `npm test` : 52 fichiers, 1 314 tests : **1 292 réussis, 0 en échec, 17 écarts attendus (`it.fails`), 5 `it.todo`**, aucun ignoré. `npm test -w @shivala/tests` : 13 fichiers, 296 tests (274 réussis, 17 écarts attendus, 5 à faire).
+- Les 17 `it.fails` ont été exécutés une fois comme tests ordinaires : chacun échoue sur l'assertion voulue.
+- `npm ci` réussit avec le `package-lock.json` inchangé.
+- EC-20 re-vérifié à la main : `verify-round` sans `--crash-point` et avec une marge fausse affiche « manche vérifiée », code 0.
+
+**Non vérifié.**
+
+- Aucun service n'existe : rien de SPEC §8 n'est prouvé en exécution. L'oracle de secret n'a observé aucun serveur réel. La signature n'a rencontré que mon recalcul et le connecteur. `event-order.test.ts` exécute une règle écrite dans `ARCHITECTURE.md`, pas du code.
+
+**En suspens.**
+
+- 5 `it.todo` (J2-S1, J3-S1, J5-S3). `package-lock.json` à rafraîchir par un `npm install` (je ne peux pas y toucher).
+- J'avais lu le début du test de secret de Yao avant d'écrire le mien (dit dans le rapport).
+
+**Demandes aux autres** (détail et références : `TEST-REPORT.md` §4.6).
+
+- **Bloquants pour le jalon 2.**
+  - À Mariam et Awa — **EC-21** : un débit arrivé au portefeuille après son annulation n'a ni comportement défini (P-3) ni code de refus (`DEBIT_REFUSAL_CODES` sans `DEBIT_ROLLED_BACK`) : débit sans mise. À fixer avant J2-M2 (le portefeuille simulé doit choisir).
+  - À Awa et Mariam — **EC-22** : la règle de tolérance au désordre d'`ARCHITECTURE.md` §8.2 perd un gain (arrêt consommé avant la décision d'encaissement) et rembourse une mise que le moteur fait jouer. Trancher avant J2-M4 ; proposition : lecture ordonnée par manche.
+  - À Awa et Mariam — **EC-24** : une mise refusée ou annulée occupe-t-elle son emplacement (`SLOT_TAKEN`) ? La contrainte d'unicité de J2-M1 en dépend.
+- **Avant mise en ligne.** À Yao : EC-25 (`history.rounds` en cours de manche ; `PROTOCOL.md` §2.4 se contredit), EC-27 (encaissement confirmé jamais vu par le client). À Awa : EC-30 (décision d'encaissement non bornée, flux et API interne sans authentification), EC-32 (pas d'époque du moteur dans ses événements : à décider avant J2-K3), EC-35, EC-39. À Mariam : EC-31 (comparer le `txId` de la réponse à celui de la requête, dès J2-M2), EC-40 (plafond par manche entre répliques). À Koffi : EC-34 (preuve que le tirage utilise la configuration publiée), EC-26 (`roundId` ne dérive jamais de la graine), EC-20, EC-19.
+- **Mineurs.** EC-23, EC-28, EC-29, EC-36, EC-37, EC-38, EC-41, EC-42.
+- À Awa — D-040, « État de la preuve », est périmé : la comparaison est faite, 0 écart (EC-41).
+- À Koffi et Mariam (J2) — brancher vos tests d'intégration sur `auditServerMessages` de `@shivala/tests` dès qu'un flux de messages existe ; je le ferai en J2-S1.
+
+**Questions pour le décideur produit.**
+
+- **Q-15 (rappel, devenue bloquante pour J2-M2)** — P-3 doit partir à l'équipe portefeuille : que devient un débit qui arrive après son annulation ? En attendant, le portefeuille simulé a besoin d'une règle : *proposition : l'annulation d'un débit inconnu réussit sans mouvement et rend ce débit définitivement refusable.*
+- **Q-16 — Manches invalidées (EC-33).** L'opérateur connaît les graines et peut invalider une manche une fois les mises connues ; la manche reste « vérifiable ». *Proposition : motif publié dans `round.voided`, nombre d'invalidations publié et surveillé, toute invalidation tracée dans `audit_log` avec alerte.* S'ajoute au reste de Q-14 (préavis d'un changement de paramètre), toujours ouvert.
+- **Q-17 — Remiser après un refus ou une annulation (EC-24).** Un joueur dont la mise a été refusée, ou qui l'a annulée, peut-il remiser sur le même emplacement dans la même manche ? *Proposition : oui ; seule une mise en attente ou active occupe l'emplacement.* (Awa peut trancher si elle juge la question technique.)
