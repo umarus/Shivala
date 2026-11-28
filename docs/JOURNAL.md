@@ -1019,3 +1019,71 @@ Par ailleurs `event-order.test.ts` de Seydou modélise la règle que D-058 suppr
 - **À Inès (J4-I2, J4-I4)** — `bet.cancel` n'a pas de `requestId` : la demande en attente se suit par `betId` ; après un `error` sans `requestId`, rejouer les annulations en attente ; texte du refus `WALLET_UNAVAILABLE` : « mise refusée, tout prélèvement est annulé », jamais « rien n'a été débité ».
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-28 — Seydou — tâche J1-CS1 (réexamen des tests de contrat après la clôture, avis sur le jalon 1)
+
+Branche `j1/seydou-cs1`, où sont intégrés J1-A3, J1-CY1, J1-CY2, J1-CM1 et J1-CK1. Je n'ai modifié que `tests/`, `docs/TEST-REPORT.md` et cette entrée. Je n'ai repris aucun verdict d'un développeur sans le contrôler.
+
+**Fait.**
+
+- **Examen de chaque ajout avant de toucher une liste figée** (`TEST-REPORT.md` §5.6) : `publicConfig`, `previousRoundBets`, `openRoundId`, `engineEpoch`, `seq`, le curseur des événements, les deux clés Redis, les routes `recentRounds`, `voidedRounds` et `drawParameterSchedule`, les réponses non strictes du portefeuille, `playerId` dans `rollback`. Aucun ne peut porter le point d'arrêt ou la graine d'une manche non terminée d'après son schéma. Deux routes portent des graines **par conception** ; que la manche en cours n'y figure pas est une condition d'exécution, qu'aucun schéma interne ne montre.
+- **`event-order.test.ts` réécrit** : contrôle indépendant de D-058 et D-059 (classement sur 1 575 cas contre ma lecture du document, table des effets relue case par case, modèle d'un moteur et d'un service de mises, **40 320 ordres d'arrivée** essayés sur une manche et 2 400 livraisons de 400 histoires générées). Aucun ordre d'arrivée ne perd un gain ni ne rembourse une mise jouée. EC-22 est clos pour la règle.
+- **`closing-decisions.test.ts` (nouveau)** : D-054, D-055, D-056 vus de l'extérieur.
+- **`secrecy-monitor.ts`** : deux règles de plus (`OPEN_ROUND_MISSTATED`, `ROUND_PARAMETERS_CHANGED`) et un cas ajouté à `OUTCOME_BEFORE_END` (mise `LOST` ou `REFUNDED` d'une manche encore ouverte).
+- Les sept autres fichiers remis en état ; 13 `it.fails` devenus des tests ordinaires après contrôle de la correction.
+- **`TEST-REPORT.md`** : matrice (§1, nouveau §1.4 pour D-054 à D-062), état de EC-19 et EC-20 (§4.5), **état de EC-21 à EC-42 (§4.7)**, **neuf écarts nouveaux EC-43 à EC-51 (§4.8)**, §5.6, §5.7, §6, §7, et **§8 : avis sur la clôture du jalon 1**.
+
+**État des écarts** (détail et preuve : `TEST-REPORT.md` §4.5, §4.7).
+
+- **Clos** : EC-19, EC-20 (bibliothèque et outil), EC-22 (règle), EC-23 (décision), EC-24, EC-25 (schéma et document), EC-28, EC-29, EC-35, EC-37, EC-42.
+- **Partiels** : EC-21, EC-27, EC-31, EC-33, EC-39, EC-41.
+- **Tranchés, à prouver sur des services** : EC-26, EC-30, EC-32, EC-40.
+- **Ouverts** : EC-12, EC-34, EC-36, EC-38.
+- **Réponses contestées par Awa** (EC-29 ; EC-41 point 2) : je les accepte toutes les deux. Je n'en conteste aucune.
+
+**Écarts nouveaux** (`TEST-REPORT.md` §4.8).
+
+| N° | En une ligne | Avant | Pour |
+| --- | --- | --- | --- |
+| EC-44 | Soumettre une mise, c'est deux écritures (base, flux) ; un arrêt entre les deux fait rembourser une mise que le moteur joue, ou bloque la manche. Rien ne fixe l'ordre ni la reprise | J2-M3, J2-M4 | Awa, Mariam |
+| EC-43 | `classifyEngineEvent` répond « doublon » pour un événement étranger à une position déjà appliquée ; la parade n'est que dans un commentaire | J2-M4 | Awa, Mariam |
+| EC-50 | Portefeuille : refus, requêtes rejetées et réponse de session ne nomment rien ; D-050 dit « rien n'a été fait » d'un `REPLAYED_REQUEST`, qui dit le contraire | J2-M3 pour ce dernier point | Awa, Mariam |
+| EC-45 | Le préavis de 24 heures se contourne par `maxPayoutPerBet`, `maxRoundExposure`, `maxBet`, qu'il ne lie pas | mise en ligne | Décideur produit, Awa |
+| EC-46 | Le préavis n'est pas vérifiable de l'extérieur : calendrier plafonné à 50 sans curseur, manche archivée sans instant d'ouverture, annonce déclarée par l'émetteur | mise en ligne | Awa, Mariam, Yao |
+| EC-47 | Journal des manches invalidées : pas de `chainIndex` dans l'historique, doublons et totaux incohérents acceptés | mineur | Awa, Yao |
+| EC-48 | `publicConfig` accepte `minBet` > `maxBet` | mineur | Awa, Yao |
+| EC-49 | La forme d'un `requestId`, unique pour tout le jeu, n'est pas imposée | mineur | Awa, Yao, Inès |
+| EC-51 | `verify-round` sort avec le code 0 sans rien vérifier si un argument vaut `-h` | mineur | Koffi |
+
+**Avis sur la clôture du jalon 1 : oui, sous réserves** (`TEST-REPORT.md` §8). La fusion dans `main` n'est bloquée par rien. Trois réserves sont à lever avant J2-M3 et J2-M4 : EC-44, EC-43, EC-50 (point b).
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- Avant mon travail : `npm test` : 33 tests en échec, tous dans `tests/src/contracts/` ; `npm run typecheck` : échec dans `secrecy-monitor.test.ts`.
+- Après : `npm run typecheck` : réussite. `npm run lint` : réussite, aucune erreur ni avertissement. `npm run build` : réussite. `npm test` : **57 fichiers, 1 625 tests : 1 585 réussis, 0 en échec, 12 écarts attendus, 28 à faire.** Dans `tests/src/contracts/` : 245 réussis, 12 écarts attendus, 28 à faire.
+- Les 12 `it.fails` exécutés une fois comme des tests ordinaires : chacun échoue sur l'assertion voulue.
+- `comparison.test.ts` (oracle contre `@shivala/fairness`) : 21 tests, 0 écart, inchangé.
+- Outil `verify-round` compilé, huit commandes à la main sur les graines de `FAIRNESS.md` §5.1 : « manche vérifiée » code 0 ; sans `--crash-point` et marge fausse : « non comparé » code 3 ; marge fausse avec `--crash-point` : échec code 1 ; chaînage faux : code 1 ; `--crash-point` mal formé ou vide : code 2 ; **`--salt -h` avec marge et point d'arrêt faux : code 0** (EC-51).
+
+**Non vérifié.**
+
+- Aucun service n'existe : D-058 est vérifiée sur **mon modèle**, pas sur le code de J2-M4. L'écriture conditionnelle du moteur (D-059), le verrou commun aux répliques, le déclencheur du préavis, l'index partiel et le compteur d'exposition ne sont pas écrits ; rien n'a tourné sur Redis ni sur PostgreSQL.
+- D-060 et D-061 ne changent aucun contrat : je n'ai rien pu en contrôler.
+- `readWalletResponse` n'a lu que des réponses que j'ai fabriquées ; rien ne l'appelle encore. Le portefeuille réel n'a été confronté à rien. Je ne sais pas quelle version de `WALLET-API.md` l'équipe portefeuille a reçue.
+- Les essais de l'outil `verify-round` sont manuels : sa fonction d'entrée n'est pas exportée, ils ne sont pas dans `npm test`.
+- Les trois ambiguïtés que Yao adresse à Awa ne sont pas tranchées : mes tests fixent l'état actuel du code.
+
+**En suspens.** 28 `it.todo`, chacun avec sa tâche (J2-S1 pour la plupart). Simulation de 10 millions de manches : J5-S1.
+
+**Demandes aux autres.**
+
+- **À Awa** — avant J2-M3 et J2-M4, une réponse écrite à EC-44, EC-43 et EC-50 (b). Avant la publication de `0.1.0` : `CHANGELOG.md` et le README de `@shivala/protocol`, qui décrivent encore le protocole version 1 et le contrat `draft.1` (EC-41, point 6 ; test `it.fails`). Reporter à l'index des questions Q-21 ci-dessous. Commentaires de `alerts.ts` : `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` parlent de « la manche », `seq` est global.
+- **À Mariam** — J2-M2 : que le portefeuille simulé sache aussi **croiser deux réponses** et **rejouer une requête déjà reçue** (EC-50). J2-M4 : garder l'`eventId` de chaque position appliquée (EC-43). J2-M5 : le calendrier doit pouvoir montrer **tous** les changements en attente (EC-46).
+- **À Koffi** — EC-51 ; J2-K3 : l'écriture conditionnelle est la seule protection réelle contre deux moteurs actifs (démonstration : `event-order.test.ts`, « second rampart »).
+- **À Yao** — J2-Y1 : `chainIndex` dans l'historique, instant d'ouverture d'une manche archivée (EC-46, EC-47) ; reprendre la garde `openRoundId` dans le message du journal des manches invalidées ; EC-38 étendu à `previousRoundBets`.
+- **À tous** — une tâche de J2 qui ferme un `it.todo` de `tests/src/contracts/` le dit dans son entrée de journal.
+
+**Questions pour le décideur produit.**
+
+- **Q-21** — Le préavis de 24 heures doit-il couvrir aussi le gain maximal par mise (`maxPayoutPerBet`), le plafond par manche (`maxRoundExposure`) et la mise maximale (`maxBet`) ? Aujourd'hui ces trois valeurs changent d'une manche à l'autre sans préavis, et les baisser pour une manche choisie produit l'effet d'une baisse du multiplicateur maximal, que le préavis interdit (EC-45). Le plafond par manche n'est publié nulle part. *Recommandation : oui pour les trois ; à défaut, publier le plafond par manche avec chaque manche et tracer publiquement chaque changement.*
+- **Rappel, déjà posé** — la version de `WALLET-API.md` que l'équipe portefeuille a en main (Q-15), et la réponse à P-3 : c'est le seul point qui bloque la mise en ligne sans dépendre de nous.

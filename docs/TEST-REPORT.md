@@ -4,7 +4,7 @@ Auteur : Seydou (tests et sécurité, indépendant des développeurs). Référen
 
 Règle de ce document : une ligne n'est marquée « prouvé » que si le test cité a été **exécuté** et a réussi sur le code intégré. Une case vide veut dire « aucune preuve à ce jour ».
 
-Dernière mise à jour : 2026-11-28 (J1-S2 : vérification des contrats — §1, §4.5, §4.6, §5, §6 ; J1-S1 et J1-S3 : §2, §3).
+Dernière mise à jour : 2026-11-28 (**J1-CS1** : réexamen après les décisions de clôture D-054 à D-062, le protocole version 3 et le contrat portefeuille `1.0.0-draft.2` — §1, §4.5, **§4.7, §4.8**, §5 dont **§5.6 et §5.7**, §6, §7, **§8 : avis sur la clôture du jalon 1** ; J1-S2 : §4.6, §5.1 à §5.5 ; J1-S1 et J1-S3 : §2, §3).
 
 ## 1. Matrice « règle critique → test qui la prouve »
 
@@ -20,13 +20,13 @@ Les tests de contrat cités sont dans `tests/src/contracts/` et s'exécutent par
 | E-2 | Une demande d'encaissement reçue après l'instant d'arrêt est refusée | « E-2 » : code `CASHOUT_TOO_LATE`, message `bet.cashout_rejected` | **contrat** | J2-S1, J3-S1 |
 | E-3 | L'encaissement automatique est exécuté par le serveur au multiplicateur exact demandé | « E-3 » : la cible va du client au moteur (`autoCashout` → `autoCashoutCents` → `bets.bet_placed`), nature `AUTO` ; cible < 1,01x refusée | **contrat** | J2-S1, J2-S2 |
 | E-4 | Un joueur déconnecté garde ses mises actives | « E-4 » : aucun contrat de mise ne porte de session ni de connexion | **contrat** | J3-S1 |
-| P-1 | Moteur en panne pendant `RUNNING` : manche invalidée, encaissements confirmés acquis, mises actives remboursées | « P-1, P-2 » : `engine.round_voided`, transitions `ACTIVE → REFUNDED` avec annulation, `CASHED` définitif. Réserves : EC-22, EC-32 | **contrat** | J5-S2 |
+| P-1 | Moteur en panne pendant `RUNNING` : manche invalidée, encaissements confirmés acquis, mises actives remboursées | « P-1, P-2 » : `engine.round_voided`, transitions `ACTIVE → REFUNDED` avec annulation, `CASHED` définitif. J1-CS1 : la règle d'ordre qui protège ces encaissements (D-058) est vérifiée sur modèle, l'époque du moteur est dans ses dix événements (D-059). Réserves : EC-44 ; garantie principale de D-059 non écrite (EC-32) | **contrat** | J5-S2 |
 | P-2 | Moteur en panne pendant `BETTING` : toutes les mises remboursées | idem : `PENDING → REFUNDED` et `ACTIVE → REFUNDED` | **contrat** | J5-S2 |
 | P-3 | La graine d'une manche invalidée est révélée quand même | « P-3 » : `seed` dans `engine.round_voided` et `round.voided` | **contrat** | J5-S2 |
-| L-1 | Mise minimale et maximale par mise | « L-1 » : clés `minBet`, `maxBet`, codes de refus. Le client ne reçoit pas ces bornes (EC-35) | **contrat** | J2-S1 |
+| L-1 | Mise minimale et maximale par mise | « L-1 » : clés `minBet`, `maxBet`, codes de refus. J1-CS1 : le client les reçoit avec chaque manche (`publicConfig`, D-046 ; EC-35 clos). Réserves : EC-45, EC-48 | **contrat** | J2-S1 |
 | L-2 | Gain maximal par mise : encaissement d'office quand `amount × multiplicateur` atteint le plafond | « L-2 » : `maxPayoutPerBet`, `forcedCashoutCents`, nature `MAX_PAYOUT` | **contrat** | J2-S1 |
 | L-3 | Multiplicateur maximal : la manche s'arrête d'office | « L-3 » : `maxMultiplierCents` (publié, D-039), nature `MAX_MULTIPLIER` | **contrat** | J2-S1, J2-S2 |
-| L-4 | Plafond par manche : au-delà, nouvelles mises refusées | « L-4 » : `maxRoundExposure`, `ROUND_EXPOSURE_EXCEEDED`. Réserve : EC-40 (aucun arbitre unique du plafond) | **contrat** | J2-S1 |
+| L-4 | Plafond par manche : au-delà, nouvelles mises refusées | « L-4 » : `maxRoundExposure`, `ROUND_EXPOSURE_EXCEEDED`. Arbitre décidé : la base (D-061), à prouver en J2-S1 (EC-40). Le plafond n'est ni publié ni soumis au préavis (EC-45) | **contrat** | J2-S1 |
 | A-1 | Un compte, une session active | « A-1 » : `session.replaced`, `SESSION_REPLACED`, fermeture 4001. **Rien entre instances de passerelle : EC-36** | **contrat**, partiel | J3-S2 |
 | A-2 | Limite de demandes par seconde | « A-2 » : `requestsPerSecondLimit`, `RATE_LIMITED` | **contrat** | J3-S2 |
 | A-3 | Détection des encaissements systématiques juste avant l'arrêt | « A-3 » : les deux instants nécessaires existent (`elapsedMs` de la décision et de l'arrêt) | **contrat** | J5-S5 |
@@ -37,9 +37,9 @@ Les tests de contrat cités sont dans `tests/src/contracts/` et s'exécutent par
 | --- | --- | --- | --- | --- |
 | T-1 | Simulation de 10 millions de manches : RTP mesuré conforme à la marge | `npm run simulate -w @shivala/simulation -- --source fairness --cross-check` (§3 : 2 × 1 million de manches sur `@shivala/fairness`, conformes ; les 10 millions restent à faire) | **en cours** | J5-S1 |
 | T-2 | Seconde implémentation indépendante du tirage, résultats identiques | `tests/src/fairness/comparison.test.ts` (21 tests, exécutés par `npm test` ; §2.4 : 0 écart) ; `tools/simulation` avec `--cross-check` (§3 : 0 écart sur 2 000 000 de manches) | **prouvé** | J1-S1 |
-| T-3 | Rejeu en double de chaque demande d'argent : aucun double mouvement | `idempotency.test.ts` : chaque demande d'argent porte une clé obligatoire aux trois niveaux (client, interne, portefeuille), sauf `bet.cancel` (EC-28) ; un `txId` est lié à sa mise ; aucun chemin de la table des transitions ne donne deux mouvements après le débit. **Aucun rejeu réel** | **contrat** | J2-S1 |
+| T-3 | Rejeu en double de chaque demande d'argent : aucun double mouvement | `idempotency.test.ts` : chaque demande d'argent porte une clé obligatoire aux trois niveaux (client, interne, portefeuille), sauf `bet.cancel`, exception voulue et consignée avec sa règle de rejeu (D-062 ; EC-28 clos) ; un `txId` est lié à sa mise ; aucun chemin de la table des transitions ne donne deux mouvements après le débit. **Aucun rejeu réel** | **contrat** | J2-S1 |
 | T-4 | Coupure du moteur à chaque état : remboursements conformes | | | J5-S2 |
-| T-5 | Portefeuille indisponible ou lent : aucune mise sans débit, aucun gain perdu | `wallet-contract.test.ts` : issue inconnue distincte du succès et de l'échec ; réponse non conforme jamais prise pour un succès. Trois défauts de contrat sur ce point : EC-21, EC-31, EC-39 | **contrat**, avec écarts | J5-S3 |
+| T-5 | Portefeuille indisponible ou lent : aucune mise sans débit, aucun gain perdu | `wallet-contract.test.ts` : issue inconnue distincte du succès et de l'échec ; réponse illisible ou qui ne reprend pas le `txId` de la requête jamais prise pour un succès (`readWalletResponse`, 22 réponses forgées) ; un débit arrivé après son annulation a un code de refus. Restent : la réponse du portefeuille à P-3 (EC-21), les refus et erreurs sans écho (EC-50), la procédure pour un crédit refusé (EC-39) | **contrat**, avec écarts | J5-S3 |
 | T-6 | Charge à trois fois le pic, réseau mobile dégradé | | | J5-S4 |
 | T-7 | Rapprochement quotidien `wallet_tx` / portefeuille | Aucun : le moyen d'obtenir les mouvements du portefeuille n'est pas défini (`WALLET-API.md` §9, question P-9) | | J5-S3 |
 
@@ -47,9 +47,25 @@ Les tests de contrat cités sont dans `tests/src/contracts/` et s'exécutent par
 
 | N° | Exigence | Test qui la prouve | Statut | Tâche prévue |
 | --- | --- | --- | --- | --- |
-| S-1 | Le client ne reçoit jamais le point d'arrêt avant l'arrêt | `secrecy.test.ts` (30 tests) : prouvé **sur les schémas** (§5.2). Ce qu'un schéma ne peut pas prouver (EC-25, EC-26) est couvert par l'oracle d'exécution `secrecy-monitor.ts`, essayé sur des séquences écrites à la main (12 tests) ; **aucun serveur réel observé** | **en cours** | J2-S1, J3-S2, J4-S1 |
-| S-2 | Chaque manche se revérifie : SHA-256 de la graine révélée = graine précédente, et le calcul redonne le point d'arrêt | Bibliothèque : `comparison.test.ts` (§2.4). Contrat : `draw-parameters.test.ts` — la marge et le multiplicateur maximal de la manche sont publiés en entiers (D-039), et un point d'arrêt tiré avec d'autres paramètres que ceux publiés est détecté par `verifyRound`. **Pas de bout en bout** : aucune manche réelle ; EC-20 et EC-34 ouverts | **en cours** | J2-S1, J4-S1 |
+| S-1 | Le client ne reçoit jamais le point d'arrêt avant l'arrêt | `secrecy.test.ts` (38 tests, 2 écarts attendus) : prouvé **sur les schémas** (§5.2), ajouts de la clôture compris après examen un par un (§5.6). Ce qu'un schéma ne peut pas prouver (EC-25, EC-26, EC-34, EC-38) est couvert par l'oracle d'exécution `secrecy-monitor.ts`, sept règles, essayé sur des séquences écrites à la main (18 tests) ; **aucun serveur réel observé** | **en cours** | J2-S1, J3-S2, J4-S1 |
+| S-2 | Chaque manche se revérifie : SHA-256 de la graine révélée = graine précédente, et le calcul redonne le point d'arrêt | Bibliothèque : `comparison.test.ts` (§2.4). Contrat : `draw-parameters.test.ts` — la marge et le multiplicateur maximal de la manche sont publiés en entiers (D-039), et un point d'arrêt tiré avec d'autres paramètres que ceux publiés est détecté par `verifyRound`. Verdict à trois valeurs : « vérifiée » exige les deux contrôles faits et réussis (EC-20 clos pour la bibliothèque et l'outil, §4.5). **Pas de bout en bout** : aucune manche réelle ; EC-34 ouvert | **en cours** | J2-S1, J4-S1 |
 | S-3 | Séparation des droits entre configuration et chaîne de graines | | | J5-S5 |
+
+### 1.4 Décisions de clôture du jalon 1 (D-054 à D-062)
+
+Même échelle. **règle vérifiée** = la règle écrite a été exécutée par un modèle indépendant de son auteur ; ce n'est pas une preuve du code, qui n'existe pas.
+
+| Décision | Ce qui est contrôlé à ce jour (J1-CS1) | Statut | Reste à prouver |
+| --- | --- | --- | --- |
+| D-054 — une mise refusée ou annulée libère son emplacement | `closing-decisions.test.ts` : `CANCELLED` seul libère ; les quatre causes de refus ou d'annulation y mènent ; `playerState` et `state.sync` refusent une mise `CANCELLED` et deux mises sur un emplacement d'une manche ; modèle de l'index partiel | **contrat** | J2-S1 (index de J2-M1, deux mises simultanées sur un emplacement libéré) |
+| D-055 — préavis de 24 heures | Constante du code (86 400 000 ms), deux clés liées ; un changement à moins de 24 h de son annonce (jusqu'à 1 ms près) n'est pas valide, ni seul ni dans le calendrier publié. **Contournable : EC-45, EC-46** | **contrat**, avec écarts | J2-S1 (déclencheur de la base, recontrôle du service) |
+| D-056 — journal public des manches invalidées | Une entrée exige ses dix champs, dont graine, motif (deux valeurs), état et instant d'invalidation ; aucune commande n'invalide une manche ; une entrée construite sur une vraie graine rend le verdict `VERIFIED`. Réserves : EC-47 | **contrat** | J3-S2 (jamais la manche en cours), J4-S1 |
+| D-057 — débit sans issue à la fermeture (W-1 à W-6) | Code `DEBIT_ROLLED_BACK` ; règles écrites ; `PROTOCOL.md` §5.10 ne promet plus « rien n'est débité » | **contrat** ; P-3 sans réponse | J2-S1, J5-S3 ; réponse de l'équipe portefeuille |
+| D-058 — événements du moteur appliqués dans l'ordre de `seq` | `event-order.test.ts` : classement comparé à ma lecture du document sur 1 575 cas ; table des effets relue case par case (56) ; **les 40 320 ordres d'arrivée** d'une manche à quatre sortes de mises et 2 400 livraisons de 400 histoires générées donnent le résultat du moteur, sans gain perdu ni mise jouée remboursée | **règle vérifiée** | J2-S1 sur le service réel ; EC-43, EC-44 |
+| D-059 — époque du moteur | `engineEpoch` et `seq` obligatoires dans les dix événements ; classement `STALE` et `CONFLICT`. Le contrôle à la lecture dépend de l'ordre d'arrivée si deux moteurs écrivent la même position (démontré) : tout repose sur l'écriture conditionnelle E-3, non écrite | **contrat** | J2-S1, J3-S2 (Redis réel) |
+| D-060 — recoupement d'une décision d'encaissement, cloisonnement | Rien : aucune donnée de contrat ne porte ces cinq contrôles | | J2-S1, J3-S2 |
+| D-061 — plafond par manche arbitré par la base | Rien de plus que L-4 | | J2-S1 (concurrence) |
+| D-062 — sept précisions | `bet.cancel` sans `requestId` et sa règle de rejeu, portée du `requestId`, `balance` de `bet.cashed` : contrats et documents concordent (`idempotency.test.ts`, `documents.test.ts`). Réserve : EC-49 | **contrat** | J2-S1 |
 
 ## 2. Seconde implémentation indépendante du tirage (J1-S1)
 
@@ -249,10 +265,10 @@ Aucun ne porte sur un résultat de calcul : le code de Koffi et son §6 concorde
 | EC-16 (ordre de compilation) | **clos** | D-042 : `tests` précède `tools/simulation` dans `workspaces` ; graphe d'`ARCHITECTURE.md` §5.8 à jour ; `npm run build` exécuté : réussite. Le contournement dans le script `build` de `tools/simulation` est devenu inutile, laissé en place | — | — |
 | EC-17 (où est le texte normatif) | **clos** | D-040 : `FAIRNESS.md` §6 fait foi. L'en-tête de `FAIRNESS.md` dit encore que SPEC §4 « fait foi » : reporté dans EC-19 | — | — |
 | EC-18 (marge en fraction dans la configuration) | **clos** | D-040 : clé `houseEdgeBps` (entier) dans `game_config` ; `gameConfigSchema` refuse 0,03 ; la valeur publiée est l'entier (`draw-parameters.test.ts`). Une phrase de `FAIRNESS.md` §6.1 décrit encore l'ancienne clé : EC-19 | — | — |
-| EC-19 (`FAIRNESS.md` en retard sur les décisions) | **ouvert, étendu** | Quatre points, chacun fixé par un test `it.fails` de `documents.test.ts` : §2 ne dit pas que la marge et le multiplicateur maximal **de la manche** sont dans `round.betting` (D-039) ; §2 ne cite que `round.crashed` comme lieu de révélation (une manche invalidée révèle sa graine dans `round.voided`) ; §6.1 décrit une configuration `houseEdge` = 0,03 que D-040 a supprimée ; §10 présente R-2 et R-4 comme à venir (D-020, D-022). En plus : en-tête « SPEC §4, qui fait foi » contre D-040 | mineur | Koffi |
-| EC-20 (« manche vérifiée » sans point d'arrêt comparé) | **ouvert** | Re-vérifié aujourd'hui : `verify-round` sans `--crash-point`, avec `--house-edge-bps 500` au lieu de 300, affiche « Résultat : manche vérifiée » et sort avec le code 0. Fixé par un test (`draw-parameters.test.ts`, « EC-20 ») | avant mise en ligne (outil et page J4-I5) | Koffi, Inès |
+| EC-19 (`FAIRNESS.md` en retard sur les décisions) | **clos par J1-CK1 (constaté en J1-CS1)** : les cinq points sont corrigés, relus, et fixés par six tests ordinaires de `documents.test.ts`. État d'origine : ouvert, étendu | Quatre points, chacun fixé par un test `it.fails` de `documents.test.ts` : §2 ne dit pas que la marge et le multiplicateur maximal **de la manche** sont dans `round.betting` (D-039) ; §2 ne cite que `round.crashed` comme lieu de révélation (une manche invalidée révèle sa graine dans `round.voided`) ; §6.1 décrit une configuration `houseEdge` = 0,03 que D-040 a supprimée ; §10 présente R-2 et R-4 comme à venir (D-020, D-022). En plus : en-tête « SPEC §4, qui fait foi » contre D-040 | mineur | Koffi |
+| EC-20 (« manche vérifiée » sans point d'arrêt comparé) | **clos pour la bibliothèque et l'outil (J1-CS1)** : `verifyRound` rend `verdict` (`VERIFIED`, `CHAIN_ONLY`, `FAILED`) ; contrôlé sur les sept combinaisons chaînage × point d'arrêt et sur 2 000 manches contre l'oracle ; outil essayé à la main (codes 0, 1, 3 conformes). Restent la page J4-I5 et EC-51. État d'origine : ouvert | Re-vérifié aujourd'hui : `verify-round` sans `--crash-point`, avec `--house-edge-bps 500` au lieu de 300, affiche « Résultat : manche vérifiée » et sort avec le code 0. Fixé par un test (`draw-parameters.test.ts`, « EC-20 ») | avant mise en ligne (outil et page J4-I5) | Koffi, Inès |
 
-Bilan EC-01 à EC-20 : **16 clos** ; **ouverts : EC-12, EC-19, EC-20** ; EC-04 clos pour le calcul et pour la forme (D-041), son reste (quel événement fixe le sel) est EC-12.
+Bilan EC-01 à EC-20 après J1-CS1 : **18 clos** ; **ouvert : EC-12** (décision R-10) ; EC-04 clos pour le calcul et pour la forme (D-041), son reste (quel événement fixe le sel) est EC-12.
 
 ### 4.6 Écarts ouverts par la vérification des contrats (J1-S2, 2026-11-28)
 
@@ -295,40 +311,106 @@ Chaque écart marqué ◆ est fixé par un test `it.fails` portant son numéro :
 | EC-41 ◆ | Documents désaccordés | (1) `PROTOCOL.md` §6 : ajouts encore « à valider par Awa », alors que PLAN J1-Y1 les veut « validés » (J1-A2). (2) D-040, « État de la preuve », dit que la comparaison n'est pas faite et que quatre tests échouent : elle est faite, 0 écart (§2.4). (3) SPEC §3 : le point d'arrêt « n'est transmis à aucun autre service avant `CRASHED` » ; une décision `MAX_MULTIPLIER` (D-019), émise avant l'événement d'arrêt, apprend au service de mises que la manche s'arrête au maximum — quelques millisecondes avant, sans usage possible : à écrire comme exception. (4) `bets-api.ts` : « `playerId` jamais dans l'URL » ; `GET /balance?playerId=` l'y met (imposé par SPEC §6 ; question P-5). (5) SPEC §7 : la table `rounds` n'a ni les deux paramètres du tirage ni le marqueur d'invalidation (D-039, D-037 : J2-M1) | cités | Awa (J1-A2) |
 | EC-42 | Sens de `balance` dans `bet.cashed` | « Solde connu à la décision ; il n'attend pas le crédit ». L'exemple du document (24 000 après la mise, puis 25 370 après un gain de 1 370) montre un solde qui **inclut** un gain pas encore crédité : c'est un solde calculé par le jeu, qui « ne détient aucun solde » (SPEC §6). Dernier solde lu au portefeuille, ou estimation ? | `PROTOCOL.md` §5.11 | Yao, Mariam |
 
-## 5. Vérification des contrats (J1-S2)
+### 4.7 État de EC-21 à EC-42 après J1-CS1 (2026-11-28)
+
+Le §4.6 garde le texte d'origine. Chaque état ci-dessous est le résultat de **mon propre contrôle** du contrat ou du document corrigé, pas la reprise de la réponse du développeur. Vocabulaire : **clos** = corrigé, contrôlé, fixé par un test ordinaire ; **tranché, à prouver** = une décision répond à l'écart, mais sa preuve demande un service qui n'existe pas (un `it.todo` porte le numéro) ; **partiel** = une part corrigée, une part ouverte ; **ouvert** = inchangé (un `it.fails` porte le numéro).
+
+| N° | État | Ce que j'ai contrôlé | Ce qui reste | Gravité du reste | Destinataire |
+| --- | --- | --- | --- | --- | --- |
+| EC-21 (débit après annulation) | **partiel** | `DEBIT_ROLLED_BACK` est un refus possible de `debit`, lu comme tel et jamais montré au joueur ; `PROTOCOL.md` §5.10 dit « tout prélèvement est annulé », plus « rien ne reste débité » ; W-1 à W-6 sont écrites ; P-3 est la question prioritaire du document | Le comportement est **demandé** au portefeuille, pas obtenu : sans réponse à P-3, un joueur peut être débité sans mise. W-1 et W-2 n'ont pas de code. À confirmer : que c'est bien la draft.2 qui a été retransmise | **bloquant mise en ligne** (plus bloquant J2) | Décideur produit, Mariam |
+| EC-22 (ordre des événements) | **clos pour la règle** | Contrôle indépendant de D-058 (§5.7) : aucun ordre d'arrivée ne perd un gain ni ne rembourse une mise jouée ; les deux scénarios de l'écart donnent `CASHED` | Le code de J2-M4. Deux défauts trouvés à côté de la règle : EC-43, EC-44 | à prouver en J2-S1 | Mariam, Seydou |
+| EC-23 (refus du portefeuille sans code joueur) | **clos pour la décision** | La table de D-050 a une ligne pour chacun des 12 refus des cinq appels, et tout code qu'elle montre au joueur est un code du protocole ; `PLAYER_NOT_FOUND` n'est jamais montré | La table n'existe qu'en texte | à prouver en J2-S1, J3-S2 | Mariam, Yao |
+| EC-24 (emplacement après refus ou annulation) | **clos** | D-054, `holdsSlot`, contrôles de `playerState` et de `state.sync`, `PROTOCOL.md` §2.6 | L'index partiel de la base | à prouver en J2-S1 | Mariam |
+| EC-25 (`history.rounds` en cours de manche) | **clos pour le schéma et le document** | `openRoundId` obligatoire ; une liste qui contient la manche nommée, ou deux fois la même manche, est refusée, y compris dans l'enveloppe de diffusion ; §2.4 cite les quatre messages porteurs et la règle | Un émetteur qui déclare une autre manche ouverte passe le schéma : règle d'exécution `OPEN_ROUND_MISSTATED`. Les réponses internes `recentRounds` et `voidedRounds` ne nomment pas la manche en cours | à observer en J3-S2 | Mariam, Seydou |
+| EC-26 (graine sous un autre nom) | **tranché, à prouver** | D-062 fixe une règle de fabrication des identifiants. Les schémas sont inchangés : tout identifiant d'un message antérieur à l'arrêt accepte encore 64 caractères hexadécimaux (constaté) | Contrôle sur un moteur réel | à observer en J2-S1 | Koffi, Seydou |
+| EC-27 (encaissement confirmé jamais vu) | **partiel** | `previousRoundBets` existe, strict, mêmes huit champs qu'une mise de `bets` ; une mise `CASHED` porte toujours son gain ; `playerState` annonce les deux manches | Le joueur resté connecté n'a toujours aucun message ; « dernière manche terminée » reste ambigu quand la manche courante est `CRASHED` (signalé par Yao) | avant J4-I4 | Yao (J2-Y1), Awa, Mariam |
+| EC-28 (`bet.cancel` sans `requestId`) | **clos** | Exception consignée (D-062, `PROTOCOL.md` §2.3) avec la règle de rejeu ; la clé est la mise aux trois niveaux ; un rejeu tardif ne peut pas viser une autre mise | Comportement du service | à prouver en J2-S1 | Mariam |
+| EC-29 (`REQUEST_ID_CONFLICT`, portée) | **clos** | La contestation d'Awa est fondée : c'était le document qui était faux, il est corrigé ; portée globale écrite | La forme d'un `requestId` n'est pas imposée : EC-49 | — | — |
+| EC-30 (décision du moteur non recoupée, pas d'authentification interne) | **tranché, à prouver** | Rien n'est contrôlable : D-060 ne change aucun contrat (`multiplierCents` reste sans borne dans le schéma, par choix) | Les cinq contrôles (J2-M4) ; comptes Redis et API interne authentifiée (J3) | avant mise en ligne | Mariam, Yao, Awa |
+| EC-31 (réponse prise pour un succès) | **partiel** | `readWalletResponse`, essayé de l'extérieur : 9 réponses `OK` croisées ou forgées et 13 autres réponses anormales sont toutes `UNKNOWN`, les croisées avec alerte immédiate | Rien n'appelle encore cette fonction (client HTTP : J2-M2). Refus, requêtes rejetées et réponse de session ne nomment rien : **EC-50**. Réponses non signées (P-13) | avant mise en ligne | Mariam |
+| EC-32 (époque du moteur) | **tranché, à prouver** | `engineEpoch` et `seq` obligatoires, entiers ≥ 1, dans les dix événements du moteur et dans eux seuls | La garantie principale (écriture conditionnelle E-3) n'est pas écrite. Démontré : si deux moteurs écrivent la même position, c'est le premier arrivé qui est appliqué | avant J3-K1 ; à prouver en J2-S1, J3-S2 | Koffi, Mariam |
+| EC-33 (invalidation choisie, paramètres choisis) | **partiel** | Préavis (D-055) et journal (D-056) : contrats contrôlés (§1.4) | Le préavis se contourne par d'autres clés (EC-45) et ne se vérifie pas de l'extérieur (EC-46) ; le journal a des trous de cohérence (EC-47) ; Q-19 | avant mise en ligne | Décideur produit, Awa |
+| EC-34 (valeur publiée = valeur du tirage) | **ouvert**, accepté | Règle d'exécution ajoutée à l'oracle (`ROUND_PARAMETERS_CHANGED`) : les paramètres d'une manche ne varient pas d'un message à l'autre | Preuve sur le moteur | à prouver en J2-S1 | Koffi, Seydou |
+| EC-35 (paramètres dont le client a besoin) | **clos** | `publicConfig` obligatoire dans `round.betting`, `state.sync` (quatre formes) et `PublicRoundSnapshot` ; quatre clés, toute autre clé de configuration refusée | EC-48 | — | — |
+| EC-36 (une session entre plusieurs passerelles) | **ouvert**, accepté | Inchangé (`it.fails`) | Contrat interne | avant J3-S2 | Yao (J3-Y1), Awa |
+| EC-37 (mémoire des nonces) | **clos** | `WALLET_NONCE_RETENTION_MS` = 90 s, trois fenêtres ; §7.3 corrigé | — | — | — |
+| EC-38 (`state.sync` accepte des états impossibles) | **ouvert, étendu** | Fermé : `CASHED` ⇔ gain renseigné ; aucune mise `CANCELLED`. Toujours accepté : mise `LOST` dans une manche `RUNNING`, mise d'une autre manche dans `bets`, mise de la manche en cours dans `previousRoundBets`, même mise dans les deux listes | Refonte de `state.sync` ; règle d'exécution ajoutée à l'oracle en attendant | mineur | Yao (J2-Y1) |
+| EC-39 (crédit qui ne peut pas aboutir) | **partiel** | (1) clos : un champ inconnu dans une réponse est ignoré et seul son nom est rapporté. (2) décidé : un crédit refusé n'est plus rejoué | La procédure de versement n'existe pas (Q-20, P-14, `RUNBOOK.md`) | avant mise en ligne | Décideur produit, Mariam |
+| EC-40 (plafond par manche sans arbitre) | **tranché, à prouver** | Aucun contrat ne change | Test de concurrence | à prouver en J2-S1 | Mariam, Seydou |
+| EC-41 (documents désaccordés) | **partiel** | (1) clos. (2) clos : la contestation d'Awa est fondée, le complément à D-040 existait hors de ma branche. (3) clos : exception écrite (D-062, `ARCHITECTURE.md` §8.4). (4) clos : commentaire corrigé | (5) SPEC §7 inchangé (Q-18). **(6) nouveau** : `CHANGELOG.md` et le README de `@shivala/protocol` décrivent encore le protocole version 1 et le contrat `draft.1`, avec des « changements annoncés, pas encore faits » qui sont faits. (7) `alerts.ts` décrit `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` « dans la manche », alors que `seq` est global | mineur ; (6) avant publication de `0.1.0` | Awa ; décideur produit pour (5) |
+| EC-42 (`balance` de `bet.cashed`) | **clos** | §5.11 : dernier solde rendu par le portefeuille, jamais augmenté du gain ; l'exemple vaut le solde de `bet.accepted` | Message de solde après crédit (J2-Y1) | — | Yao |
+
+Bilan EC-21 à EC-42 : **9 clos** (EC-22 pour la règle, EC-23, EC-24, EC-25, EC-28, EC-29, EC-35, EC-37, EC-42) ; **6 partiels** (EC-21, EC-27, EC-31, EC-33, EC-39, EC-41) ; **4 tranchés, à prouver sur des services** (EC-26, EC-30, EC-32, EC-40) ; **3 ouverts** (EC-34, EC-36, EC-38). Les deux réponses contestées par Awa (EC-29, EC-41 point 2) sont acceptées ; je n'en conteste aucune.
+
+### 4.8 Écarts ouverts par J1-CS1 (2026-11-28)
+
+Trouvés en réexaminant les ajouts et en cherchant à contourner les décisions de clôture. ◆ : fixé par un `it.fails` à son numéro. ○ : `it.todo` (rien dans un contrat ne permet de l'exprimer par un test aujourd'hui).
+
+**À trancher avant la tâche citée du jalon 2**
+
+| N° | Sujet | Constat | Référence | Avant | Destinataire |
+| --- | --- | --- | --- | --- | --- |
+| EC-44 ○ | Soumettre une mise, c'est deux écritures (base, flux) : un arrêt entre les deux n'est pas couvert par D-058 | O-7 dit que soumettre une mise et appliquer le départ se font sous le même verrou. Rien ne dit dans quel ordre s'écrivent « soumise » en base et `bets.bet_placed` dans Redis, ni ce que fait un service qui redémarre avec une mise prise entre les deux. Exécuté sur la table : **flux d'abord, arrêt avant la marque** → le moteur inscrit et fait jouer la mise, la table la rembourse au départ (`PENDING` non soumise) et classe son encaissement « gain en litige » ; si elle perd, le joueur est remboursé d'une mise perdue. **Marque d'abord, arrêt avant le flux** → aucun mouvement faux, mais la mise reste `PENDING` et la manche ne peut pas se clore tant que l'événement n'est pas réécrit. Demandé : écrire la marque avant le flux, réémettre au redémarrage tout `bets.bet_placed` d'une mise « soumise » sans réponse, et décider de l'effet de `engine.bet_registered` sur une mise non soumise (aujourd'hui « anomalie », la mise n'est pas touchée) | D-058 (O-6, O-7), `ARCHITECTURE.md` §8.3, §8.9 ; `event-order.test.ts` | **J2-M3, J2-M4** | Awa, Mariam |
+| EC-43 ◆ | La fonction de référence répond « doublon » pour un événement qu'elle ne peut pas identifier | `classifyEngineEvent` ne reçoit que l'époque et `seq`. À une position déjà appliquée, elle répond `DUPLICATE` (« acquitter, sans effet ») aussi bien pour une relivraison que pour **un autre événement** de même époque ou d'époque inférieure (Redis restauré à un état antérieur, compteurs revenus en arrière). La distinction — comparer l'`eventId` gardé pour cette position — n'existe que dans un commentaire, alors que la consigne à J2-M4 est d'« appliquer par `classifyEngineEvent` ». Un service qui suit la fonction seule écarte ces événements en silence : des décisions d'encaissement peuvent y être. Demandé : que la fonction prenne l'`eventId` appliqué à la position, ou rende une disposition « à confirmer » ; et dire combien de positions le service garde en mémoire | `event-order.ts` ; D-058 (O-4), D-059 (E-5) | **J2-M4** | Awa, Mariam |
+| EC-50 ◆ | Portefeuille : un refus, une requête rejetée et une réponse de session ne nomment rien | L'écho du `txId` ne couvre que les réponses `OK`. (a) Un refus croisé (`REFUSED` destiné à un autre débit) est lu comme le refus de celui-ci : si le débit a en réalité été appliqué, la mise est refusée, aucune annulation ne part, le joueur reste débité jusqu'au rapprochement. (b) D-050 dit d'un `ERROR` sur un débit « rien n'a été fait, pas d'annulation » ; c'est faux pour `REPLAYED_REQUEST`, qui signifie que **cette requête a déjà été reçue une fois** (réémission par une couche réseau), et douteux pour `TX_ID_CONFLICT`. (c) Le code d'un `ERROR` n'est pas recoupé avec son statut HTTP. (d) Une réponse `OK` de `session/validate` pour un autre joueur est un succès : rien ne la lie au jeton envoyé. Demandé : traiter `ERROR` sur un débit comme une issue inconnue pour l'annulation (une annulation de trop est sans effet, D-051) ; demander l'écho du `txId` dans les refus (P-13) ; signature ou TLS mutuel des réponses avant la mise en ligne | `response.ts`, D-050, `WALLET-API.md` §2.4, §7.7 ; `wallet-contract.test.ts` | **J2-M3** pour (b) ; mise en ligne pour le reste | Awa, Mariam |
+
+**À corriger avant mise en ligne**
+
+| N° | Sujet | Constat | Référence | Destinataire |
+| --- | --- | --- | --- | --- |
+| EC-45 ◆ | Le préavis de 24 heures se contourne par les clés qu'il ne lie pas | D-055 lie `houseEdgeBps` et `maxMultiplierCents`, « et eux seuls ». L'opérateur connaît les graines à venir. Baisser `maxPayoutPerBet` pour une manche force l'encaissement d'office de toute mise importante à un petit multiplicateur ; baisser `maxRoundExposure` (publié nulle part) ou `maxBet` écarte les joueurs de cette manche. C'est l'effet d'une baisse du multiplicateur maximal, applicable « à la prochaine manche », sans préavis (D-015). Trois de ces clés sont publiées avec la manche, six secondes avant ; le plafond d'exposition ne l'est pas du tout | D-055 règle 2, D-015, D-031, D-032 ; `closing-decisions.test.ts` | Décideur produit (étendre le préavis à ces clés, ou assumer et publier), Awa |
+| EC-46 ◆ | Le préavis est imposé, mais personne ne peut le vérifier de l'extérieur | (a) `drawParameterSchedule` rend au plus 50 changements et sa requête n'a pas de curseur : un 51e changement **en attente** n'est montré à personne et entre en vigueur quand même. (b) Une manche archivée ne porte pas son instant d'ouverture : nul ne peut contrôler qu'elle a été tirée avec la marge alors en vigueur. (c) L'instant d'annonce est déclaré par l'émetteur : un changement antidaté, ou « annoncé » dans le futur de la réponse qui le publie, passe le schéma ; seule la base fait foi, et rien n'est signé ni chaîné. (d) `current` n'est lié à aucun changement. (e) Deux changements de la même clé au même instant passent le schéma (règle 6 de D-055). (f) L'instantané de configuration que lit le moteur ne porte aucun instant : le moteur applique ce qu'on lui publie | `bets-api.ts`, `draw-parameter-notice.ts`, `game-config.ts` | Awa, Mariam (J2-M5, J3-M1), Yao (J2-Y1) |
+
+**Mineurs**
+
+| N° | Sujet | Constat | Référence | Destinataire |
+| --- | --- | --- | --- | --- |
+| EC-47 ◆ | Journal des manches invalidées : « aucune manche ne manque » n'est pas contrôlable | La règle 4 de D-056 publie `chainIndex` pour que les indices de l'historique et du journal se suivent sans trou ; une manche de l'historique (`recentRounds`, `history.rounds`) n'a pas de `chainIndex`. Une page du journal accepte deux fois la même manche, un ordre quelconque, et plus d'entrées que le total publié de manches invalidées | `bets-api.ts` ; D-056 | Awa, Yao (J2-Y1) |
+| EC-48 ◆ | La configuration publique d'une manche peut se contredire | `gameConfigSchema` refuse `minBet` > `maxBet` et `maxBet` > `maxPayoutPerBet` ; l'extrait publié (`publicConfig`) a perdu les deux contrôles. `growthRatePerMs` est le seul nombre à virgule qu'un client reçoit, borné seulement par « positif et fini » | `game-config.ts`, `server-messages.ts` | Awa, Yao |
+| EC-49 ◆ | Un `requestId` est unique pour tout le jeu et pour toujours, mais sa forme n'est pas imposée | D-062 s'appuie sur des UUID version 4 tirés par le client. Le schéma accepte « 1 » : le premier joueur qui l'emploie le bloque pour tous les autres, à jamais. Sans gravité avec notre client ; à fermer par le format si un autre client existe un jour | `primitives.ts` ; D-062 | Awa, Yao, Inès |
+| EC-51 ○ | L'outil `verify-round` sort avec le code 0 sans rien vérifier si un argument vaut `-h` ou `--help` | Le code 0 est réservé à « manche vérifiée ». Essai : `--salt -h` avec une marge fausse et un point d'arrêt faux → aide affichée, code 0. Une valeur n'est pas une option ; un script qui se fie au code de sortie conclut à tort | `cli/verify-round.ts` | Koffi |
+
+Constats sans numéro (pas de changement demandé) : une réponse `OK` du portefeuille qui porte aussi un code de refus est lue comme un succès — c'est la règle « seul `outcome` porte l'issue » de D-049, écrite à l'attention du portefeuille, et le rapprochement en est le seul filet ; les exemples exportés d'une manche archivée et d'une manche invalidée ont une graine et une empreinte factices qui ne se vérifient pas entre elles.
+
+## 5. Vérification des contrats (J1-S2, réexaminée en J1-CS1)
 
 Faite le 2026-11-28 sur la branche où tout le jalon 1 est intégré. Les tests sont dans `tests/src/contracts/` ; ils importent `@shivala/protocol`, `@shivala/wallet-connector` et `@shivala/fairness` par leur nom public, comme le ferait n'importe quel autre espace de travail, et lisent les tableaux de `docs/SPEC.md` eux-mêmes (un message ajouté à SPEC §5 y apparaît sans retouche du test). Je n'ai repris aucun test des auteurs. J'avais lu le début du test de secret de Yao avant d'écrire le mien : la liste des champs relus, les mots surveillés, les noms et valeurs plantés et le classement des messages sont les miens.
 
+État après J1-CS1 (exécuté le 2026-11-28 sur la branche `j1/seydou-cs1`, où sont intégrés J1-A3, J1-CY1, J1-CY2, J1-CM1 et J1-CK1) :
+
 | Fichier | Objet | Tests réussis | Écarts attendus (`it.fails`) | À faire (`it.todo`) |
 | --- | --- | --- | --- | --- |
-| `spec-coverage.test.ts` | SPEC §5, §6, §3, §7, §8 contre les contrats exportés | 55 | 1 | — |
-| `secrecy.test.ts` | Secret du point d'arrêt sur les schémas, clients et internes | 27 | 3 | — |
-| `secrecy-monitor.test.ts` | Oracle d'exécution `secrecy-monitor.ts` sur des séquences écrites à la main | 12 | — | — |
-| `idempotency.test.ts` | Clés d'idempotence, usurpation, lien `txId` ↔ mise | 20 | 2 | — |
-| `draw-parameters.test.ts` | D-039 | 18 | — | 1 |
-| `wallet-contract.test.ts` | Signature recalculée indépendamment, réponses, cas d'argent | 13 | 4 | 4 |
-| `event-order.test.ts` | Modèle de la règle de tolérance au désordre (EC-22) | 5 | 1 | — |
-| `documents.test.ts` | `PROTOCOL.md`, `WALLET-API.md`, `FAIRNESS.md` contre le code et les décisions | 6 | 6 | — |
-| **Total** | | **156** | **17** | **5** |
+| `spec-coverage.test.ts` | SPEC §5, §6, §3, §7, §8 contre les contrats exportés ; routes, alertes | 56 | 1 (EC-36) | 7 |
+| `secrecy.test.ts` | Secret du point d'arrêt sur les schémas, clients et internes ; routes et clés Redis ajoutées | 38 | 2 (EC-38, EC-48) | 3 |
+| `secrecy-monitor.test.ts` | Oracle d'exécution `secrecy-monitor.ts` (sept règles) sur des séquences écrites à la main | 18 | — | — |
+| `idempotency.test.ts` | Clés d'idempotence, usurpation, lien `txId` ↔ mise, époque et position des événements | 24 | 1 (EC-49) | 1 |
+| `draw-parameters.test.ts` | D-039 ; verdict de vérification (D-052) | 20 | — | 3 |
+| `wallet-contract.test.ts` | Signature recalculée, réponses (D-049), écho du `txId`, cas d'argent | 23 | 1 (EC-50) | 8 |
+| `event-order.test.ts` | **Réécrit** : contrôle indépendant de D-058 et D-059 (§5.7) | 26 | 1 (EC-43) | 2 |
+| `closing-decisions.test.ts` | **Nouveau** : D-054, D-055, D-056 vus de l'extérieur | 19 | 5 (EC-45, EC-46 ×2, EC-47 ×2) | 4 |
+| `documents.test.ts` | `PROTOCOL.md`, `WALLET-API.md`, `FAIRNESS.md` contre le code et les décisions | 21 | 1 (EC-41) | — |
+| **Total** | | **245** | **12** | **28** |
 
-Contrôle des écarts attendus : j'ai exécuté une fois les 17 tests `it.fails` comme des tests ordinaires ; chacun échoue sur l'assertion voulue, pour la raison décrite au §4.6 (aucun n'échoue par une erreur du test).
+Contrôle des écarts attendus : j'ai exécuté une fois les 12 tests `it.fails` comme des tests ordinaires ; chacun échoue sur l'assertion voulue, pour la raison décrite aux §4.7 et §4.8 (aucun n'échoue par une erreur du test). Les 17 `it.fails` de J1-S2 se répartissent ainsi : 13 sont devenus des tests ordinaires après contrôle de la correction (EC-19 ×4, EC-21, EC-22, EC-25 ×2, EC-28, EC-29, EC-31, EC-37, EC-41) ; 2 restent (EC-36, EC-38) ; 2 décrivaient un défaut auquel une décision répond sans changer le contrat (EC-23, EC-26) et sont remplacés par un test du fait et un `it.todo`. Aucun test n'a été adapté pour passer : les listes figées n'ont été étendues qu'après l'examen du §5.6.
+
+Les §5.1 à §5.5 sont ceux de J1-S2, corrigés là où un nombre ou un constat a changé.
 
 ### 5.1 Chaque message de SPEC §5 et chaque appel de SPEC §6 a un schéma exporté — prouvé
 
 - Les **12 messages** du tableau de SPEC §5 sont dans le catalogue de leur sens (`CLIENT_MESSAGE_CATALOG`, `SERVER_MESSAGE_CATALOG`), marqués `inSpec`, avec chacun des champs que SPEC §5 nomme ; aucun message ne se dit « de la spécification » sans y être. Le battement « heure serveur » de SPEC §5 a son message (`sync.heartbeat`).
-- Les catalogues listent **exactement** les messages que les unions `clientMessageSchema` et `serverMessageSchema` acceptent (3 et 17), et le catalogue interne exactement les 15 messages durables : aucun message n'existe hors catalogue, donc hors des contrôles ci-dessous.
+- Les catalogues listent **exactement** les messages que les unions `clientMessageSchema` et `serverMessageSchema` acceptent (3 et 17, inchangé en version 3), et le catalogue interne exactement les 15 messages durables : aucun message n'existe hors catalogue, donc hors des contrôles ci-dessous.
 - Les **5 appels** de SPEC §6 ont méthode, chemin, schéma de requête, schéma de réponse, délai et exemples ; le contrat n'en définit aucun autre ; `WalletClient` a une méthode par appel (contrôle à la compilation).
-- Pour chaque règle de SPEC §8, les éléments de contrat nécessaires existent (matrice §1.1). Deux réserves : EC-36 (A-1 entre passerelles), EC-40 (L-4 sans arbitre).
+- Pour chaque règle de SPEC §8, les éléments de contrat nécessaires existent (matrice §1.1). Deux réserves : EC-36 (A-1 entre passerelles), EC-40 (L-4 : arbitre décidé par D-061, non prouvé).
 
 ### 5.2 Secret du point d'arrêt
 
 **Prouvé sur les schémas** (trois angles indépendants, `secrecy.test.ts`) :
 
-1. *Structure.* Les 13 messages serveur → client qui peuvent partir pendant `BETTING` ou `RUNNING`, plus `state.sync` dans ses formes « pas de manche », `BETTING` et `RUNNING`, portent exactement **86 champs**, à toute profondeur, que j'ai relus un par un (liste figée dans le test : un champ ajouté fait échouer le test tant qu'il n'a pas été relu). Aucun objet lâche, aucun champ facultatif, aucune valeur opaque.
+1. *Structure.* Les 13 messages serveur → client qui peuvent partir pendant `BETTING` ou `RUNNING`, plus `state.sync` dans ses formes « pas de manche », `BETTING` et `RUNNING`, portent exactement **106 champs** (86 en J1-S2 ; les 20 ajoutés sont `publicConfig` et `previousRoundBets`, examinés au §5.6), à toute profondeur, que j'ai relus un par un (liste figée dans le test : un champ ajouté fait échouer le test tant qu'il n'a pas été relu). Aucun objet lâche, aucun champ facultatif, aucune valeur opaque.
 2. *Noms.* Aucun nom de champ ne désigne l'issue ou ce dont on la déduirait (29 mots surveillés : arrêt, graine, tirage, durée, fin, reste, suivant, indice…) ; seul `seedHash`, public, ressort. Le filtre est lui-même testé sur des déguisements (`bustAt`, `nextSeedHash`, `endsAt`, `durationMs`…).
-3. *Boîte noire.* Un champ interdit planté sous **29 noms** et **5 formes de valeur**, dans **chaque objet à chaque profondeur** de chaque exemple valide, est refusé : 1 885 messages forgés pour les 13 messages, 1 015 pour `state.sync` en cours de manche (racine, `round`, chaque élément de `bets`), et davantage encore à travers l'enveloppe de diffusion (l'enveloppe et l'audience sont visées aussi) ; 0 accepté. Une manche `BETTING` ou `RUNNING` ne peut pas emprunter les champs des formes `CRASHED` et `SETTLED`.
+3. *Boîte noire.* Un champ interdit planté sous **29 noms** et **5 formes de valeur**, dans **chaque objet à chaque profondeur** de chaque exemple valide, est refusé : 2 030 messages forgés pour les 13 messages, 1 885 pour `state.sync` en cours de manche (racine, `round`, `publicConfig`, chaque élément de `bets` et de `previousRoundBets`), et davantage encore à travers l'enveloppe de diffusion (l'enveloppe et l'audience sont visées aussi) ; 0 accepté. Une manche `BETTING` ou `RUNNING` ne peut pas emprunter les champs des formes `CRASHED` et `SETTLED`.
 
-Même contrôle **à l'intérieur** : les 13 événements et commandes qui précèdent la fin d'une manche, les formes `BETTING` et `RUNNING` de `PublicRoundSnapshot` (ce que lit la passerelle), le curseur de chaîne, l'instantané de configuration et les six requêtes et réponses de l'API interne. 0 champ pour l'issue, 0 forgé accepté.
+Même contrôle **à l'intérieur** : les 13 événements et commandes qui précèdent la fin d'une manche, les formes `BETTING` et `RUNNING` de `PublicRoundSnapshot` (ce que lit la passerelle), le curseur de chaîne, le curseur des événements, l'instantané de configuration et les requêtes et réponses de l'API interne qui ne doivent rien porter de l'issue. 0 champ pour l'issue, 0 forgé accepté. Deux routes portent des graines et des points d'arrêt **par conception** (`recentRounds`, `voidedRounds`) : §5.6.
 
 **Recherche d'une fuite indirecte** — champ par champ :
 
@@ -346,12 +428,12 @@ Même contrôle **à l'intérieur** : les 13 événements et commandes qui préc
 | **Empreinte de la manche suivante** | **Oui** : l'empreinte de la manche N+1 est la graine de la manche N. Aucun contrat n'annonce la manche suivante avant la fin de la courante ; le moteur ne doit ni la créer ni l'écrire avant (règle `SEED_SEEN_BEFORE_REVEAL`) |
 | `roundId`, `betId`, `requestId`, `eventId` ; `player` | Les identifiants peuvent physiquement contenir 64 hexadécimaux ; `player` est le seul texte libre (32 caractères, R-8 ouverte) : EC-26 |
 
-**Ce qu'un schéma ne peut pas prouver** (EC-25, EC-26) : que le serveur ne met jamais la graine courante dans un champ qui a la bonne forme, ne liste jamais la manche en cours dans l'historique, n'envoie jamais un `state.sync` de forme `CRASHED` pour une manche qui court. Pour cela j'ai écrit un oracle d'exécution, `tests/src/contracts/secrecy-monitor.ts` (exporté par `@shivala/tests`) : il prend les messages reçus par un client, avec leur heure, et rend les violations. Essayé sur 4 séquences honnêtes (aucune alerte, y compris un joueur qui arrive en cours de manche et un croisement légitime de quelques millisecondes) et 8 séquences fautives, **toutes valides pour les schémas**, toutes détectées. Il n'a observé aucun serveur réel.
+**Ce qu'un schéma ne peut pas prouver** (EC-25, EC-26) : que le serveur ne met jamais la graine courante dans un champ qui a la bonne forme, ne liste jamais la manche en cours dans l'historique, n'envoie jamais un `state.sync` de forme `CRASHED` pour une manche qui court. Pour cela j'ai écrit un oracle d'exécution, `tests/src/contracts/secrecy-monitor.ts` (exporté par `@shivala/tests`) : il prend les messages reçus par un client, avec leur heure, et rend les violations. Essayé sur 5 séquences honnêtes (aucune alerte, y compris un joueur qui arrive en cours de manche, un croisement légitime de quelques millisecondes et une reconnexion après la fin d'une manche) et 14 séquences fautives, **toutes valides pour les schémas**, toutes détectées. J1-CS1 lui ajoute deux règles : `OPEN_ROUND_MISSTATED` (l'historique nomme une autre manche ouverte que le `state.sync` qui le précède) et `ROUND_PARAMETERS_CHANGED` (empreinte, paramètres du tirage ou configuration publique d'une manche qui varient d'un message à l'autre) ; et un cas à `OUTCOME_BEFORE_END` (mise `LOST` ou `REFUNDED` d'une manche encore ouverte). Il n'a observé aucun serveur réel.
 
 ### 5.3 Identifiant d'idempotence obligatoire — prouvé, une exception
 
-- `bet.place` et `bet.cashout` : `requestId` obligatoire (omis, `null`, vide, mal formé, trop long : refusé). **`bet.cancel` n'en a pas** : sa seule clé est `betId`, obligatoire (EC-28).
-- Interne : `requestId` et `playerId` obligatoires pour placer ; `betId` et `playerId` pour annuler ; `requestId`, `betId`, `playerId` dans la commande d'encaissement ; `eventId` obligatoire dans les 13 événements liés à une manche (l'événement de configuration est idempotent par `configVersion`).
+- `bet.place` et `bet.cashout` : `requestId` obligatoire (omis, `null`, vide, mal formé, trop long : refusé). **`bet.cancel` n'en a pas** : sa seule clé est `betId`, obligatoire. C'est une exception voulue, consignée avec sa règle de rejeu (D-062 ; EC-28 clos).
+- Interne : `requestId` et `playerId` obligatoires pour placer ; `betId` et `playerId` pour annuler ; `requestId`, `betId`, `playerId` dans la commande d'encaissement ; `eventId` obligatoire dans les 13 événements liés à une manche (l'événement de configuration est idempotent par `configVersion`) ; `engineEpoch` et `seq` obligatoires, entiers à partir de 1, dans les dix événements du moteur et dans eux seuls (D-058, D-059).
 - Portefeuille : `txId` obligatoire pour `debit`, `credit`, `rollback` ; un `txId` qui n'est pas celui dérivé de la mise est refusé **avant envoi** ; un `rollback` ne peut désigner que le débit de la même mise. Dérivation déterministe, injective, relisible.
 - Table des transitions : après le débit, aucun chemin ne produit plus d'un mouvement (crédit **ou** annulation), et un crédit ne naît que d'une mise `ACTIVE`.
 - Usurpation : aucun message client ne peut nommer un joueur, ni porter un multiplicateur, un gain ou une heure.
@@ -360,13 +442,57 @@ Même contrôle **à l'intérieur** : les 13 événements et commandes qui préc
 
 - `round.betting`, `state.sync` (4 formes), `history.rounds`, `PublicRoundSnapshot` (4 formes), `engine.round_opened.config` : les deux champs sont **obligatoires et entiers** (0 à 9 999 points de base ; au moins 101 centièmes). Refusés : 0,03 ; 300,5 ; texte ; `null` ; omission ; 10 000 ; anciens noms (`houseEdge`, `maxMultiplier`).
 - Mêmes noms et mêmes unités que `@shivala/fairness` : les valeurs de l'exemple passent telles quelles à `computeCrashPoint` et donnent le résultat de l'oracle.
-- **Le contrat ne garantit pas que la valeur publiée est celle utilisée pour le tirage** : c'est une intention (D-039, `ARCHITECTURE.md` §5.6), invérifiable tant que le moteur n'existe pas, et qu'un contrat de messages ne peut de toute façon pas garantir. Démontré : une manche publiée à 3 % et tirée à 9 % passe tous les schémas. Ce que le contrat **rend possible** : tout joueur détecte cet écart après la révélation, en recalculant avec les valeurs publiées (démontré avec `verifyRound`). Suivi : EC-34 (preuve à l'exécution, J2-S1), EC-20 (l'outil doit comparer), EC-33 (préavis).
+- **Le contrat ne garantit pas que la valeur publiée est celle utilisée pour le tirage** : c'est une intention (D-039, `ARCHITECTURE.md` §5.6), invérifiable tant que le moteur n'existe pas, et qu'un contrat de messages ne peut de toute façon pas garantir. Démontré : une manche publiée à 3 % et tirée à 9 % passe tous les schémas. Ce que le contrat **rend possible** : tout joueur détecte cet écart après la révélation, en recalculant avec les valeurs publiées (démontré avec `verifyRound`). Suivi : EC-34 (preuve à l'exécution, J2-S1), EC-33 (préavis : décidé, contournable, EC-45 et EC-46). EC-20 est clos : sans point d'arrêt comparé le verdict est `CHAIN_ONLY`, jamais `VERIFIED`.
 
 ### 5.5 Contrat portefeuille
 
 - Signature : recalculée ici à partir du seul texte de `WALLET-API.md` §7.2 (sept lignes, HMAC-SHA256), sans code du connecteur : identique à celle du connecteur pour un `POST` avec corps et un `GET` avec paramètre encodé. Une signature faite de mon côté est acceptée par `verifyWalletSignature` ; 12 altérations (montant, ordre des champs du JSON, chemin `/debit` → `/credit`, méthode, nonce, horodatage, clé…) sont refusées ; fenêtre de ± 30 s exacte à la milliseconde. L'exemple du §7.5 est juste (159 octets, empreinte recalculée). Clé de test tirée au hasard à chaque exécution.
-- Réponses : strictes ; un champ inconnu, un champ manquant, un `outcome` approchant (`ok`, `SUCCESS`, `true`) ou un code de refus d'un autre appel ne sont jamais lus comme un succès. `UNKNOWN` n'est ni un succès ni un échec.
-- Écarts : EC-21, EC-31, EC-37, EC-39, EC-23.
+- Réponses (draft.2, D-049) : les requêtes restent strictes ; les réponses **ignorent** un champ inconnu, qui est retiré de la valeur lue et dont seul le nom est rapporté (16 noms de 64 caractères au plus, jamais une valeur). Un champ manquant, un `outcome` approchant (`ok`, `SUCCESS`, `true`) ou un code de refus d'un autre appel ne sont jamais lus comme un succès. `UNKNOWN` n'est ni un succès ni un échec.
+- Écho (EC-31) : `readWalletResponse` rend `UNKNOWN` avec alerte immédiate pour une réponse `OK` dont le `txId` ou l'`originalTxId` n'est pas celui de la requête ; rien d'autre ne devient un succès (statut `409` ou `500` avec un corps `OK`, corps `ERROR` sous un `200`, solde démesuré, prototype glissé dans le JSON).
+- Écarts : EC-21 (partiel), EC-31 (partiel), EC-39 (partiel), EC-50 (nouveau). Clos : EC-23, EC-37.
+
+### 5.6 Réexamen des ajouts de la clôture (J1-CS1)
+
+Question posée à chaque ajout : **peut-il porter, ou laisser déduire, le point d'arrêt ou la graine d'une manche non terminée ?** Un ajout n'est entré dans une liste figée qu'après cette réponse.
+
+| Ajout | Où | Examen | Verdict |
+| --- | --- | --- | --- |
+| `publicConfig` (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet`) | `round.betting`, `state.sync` (4 formes), `PublicRoundSnapshot` (4 formes) | Quatre valeurs de configuration, figées avant le tirage, aucune calculée depuis la graine. Objet strict : toute autre clé de configuration (`maxRoundExposure`, délais, limite de débit) est refusée, une clé manquante aussi. `growthRatePerMs` donne le multiplicateur à tout instant de la course, pas l'instant où elle s'arrête. C'est le seul nombre à virgule envoyé à un client : une valeur qui varierait d'un message à l'autre porterait 52 bits de n'importe quoi, ce qu'aucun schéma n'exclut | **Accepté**, avec une règle d'exécution (`ROUND_PARAMETERS_CHANGED`). Deux écarts qui ne touchent pas au secret : EC-45, EC-48 |
+| `previousRoundBets` | `state.sync` | Mêmes huit champs qu'une mise de `bets`, aucun champ pour une graine ou un point d'arrêt (4 noms plantés refusés). `LOST` et `REFUNDED` disent que **leur** manche est finie : c'est l'objet. Le schéma ne lie pas une mise à une manche : une mise `LOST` de la manche en cours peut y être écrite. Ce n'est pas une avance sur l'arrêt (le service de mises n'apprend une perte que par l'arrêt) | **Accepté** ; EC-38 étendu ; cas ajouté à `OUTCOME_BEFORE_END` |
+| `openRoundId` | `history.rounds` | Identifiant de la manche en cours, déjà public. Ne porte rien ; sert de garde | **Accepté** ; ferme EC-25 pour le schéma |
+| `engineEpoch`, `seq` | Les dix événements `engine.*` | Deux compteurs entiers, fixés à l'écriture de l'événement, jamais avant. `seq` compte ce qui est déjà écrit ; aucun des deux ne dépend de la graine. Internes : aucun message client ne les porte (vérifié : ni nom ni champ) | **Accepté** |
+| `EngineEventCursor`, clés Redis `engineEpoch` et `engineEventCursor` | Redis | Deux compteurs. Les cinq clés, trois flux et le canal de diffusion du contrat sont relus : seule `roundSnapshot` a des champs pour une graine et un point d'arrêt, dans ses formes `CRASHED` et `SETTLED` | **Accepté** sur le contrat. **Non vérifié** : ce qu'un moteur réel écrit dans Redis hors contrat (`it.todo`, J2-S1, J3-S2) |
+| Route `recentRounds` (J1-A2) | API interne | Porte graine et point d'arrêt de manches terminées. Sept champs, stricts. La réponse **ne nomme pas** la manche en cours : qu'elle n'y figure jamais tient à ce que le service de mises ne connaît aucun point d'arrêt avant `engine.round_crashed` ou `engine.round_voided` | **Accepté sous condition d'exécution** (J3-S2) |
+| Route `voidedRounds` | API interne | **Porte graine et point d'arrêt** de manches invalidées. (1) *Manche en cours* : une entrée exige l'instant, l'état (`BETTING` ou `RUNNING`) et le motif de l'invalidation, non nuls ; une manche n'y entre qu'à l'application de `engine.round_voided`, donc terminée chez le moteur. Même condition d'exécution que `recentRounds`, même absence de garde dans le schéma. (2) *Manche à venir* : aucun champ pour une autre manche (7 noms plantés refusés). La graine révélée d'une manche donne, par SHA-256, les graines des manches **précédentes**, déjà publiques ; l'empreinte annoncée pour la manche suivante **est** cette graine : rien de neuf ; la graine suivante reste une préimage (contrôlé sur une chaîne jetable). (3) `chainIndex` : un rang | **Accepté sous condition d'exécution** (J3-S2). Cohérence du journal : EC-47 |
+| Route `drawParameterSchedule` | API interne | Valeurs et instants ; aucun champ pour une graine | **Accepté** pour le secret. EC-46 pour ce qu'il ne permet pas de vérifier |
+| Réponses du portefeuille non strictes (D-049) | `@shivala/wallet-connector` | Un champ inconnu est retiré de la valeur typée et rien ne le lit ; seul son nom est rapporté, borné. Tout champ lu reste validé | **Accepté** ; limite assumée par D-049 (un `OK` dont le sens changerait par un champ nouveau) |
+| `playerId` dans `rollback` (D-048) | `@shivala/wallet-connector` | Ajout à SPEC §6. Fixé par le service de mises, jamais par un client | **Accepté** |
+| `bet.cancel` sans `requestId` (version 3) | Protocole | Retour à l'état de J1-S2, cette fois décidé et documenté | **Accepté** (EC-28 clos) |
+
+Listes figées mises à jour après cet examen : champs antérieurs à l'arrêt (106), champs numériques des messages client (15) et des événements du moteur (12), formes `BETTING` et `RUNNING` de l'instantané (25 champs), routes de l'API interne (6, dont 2 marquées « portent une issue »), clés Redis (5), champs de `rollback` (3).
+
+### 5.7 Contrôle indépendant de la règle d'ordre D-058 (remplace le modèle de EC-22)
+
+`event-order.test.ts` est réécrit. Pris au contrat : `classifyEngineEvent`, `ENGINE_EVENT_BET_EFFECTS`, la table des transitions. Écrits de mon côté : ma lecture du tableau de classement d'`ARCHITECTURE.md` §8.9, ma table des effets, un modèle de moteur qui écrit une histoire, un modèle de service de mises qui la reçoit dans un ordre quelconque, et la vérité de chaque mise (ce que le moteur a décidé).
+
+| Contrôle | Résultat |
+| --- | --- |
+| Classement : la fonction contre ma lecture du document, sur une grille de 35 curseurs × 45 événements | 1 575 cas, 0 différence |
+| Table des effets : 56 cases contre ma table écrite avant comparaison | 56 identiques ; aucune case ne sort une mise d'un statut définitif ; une décision d'encaissement n'est jamais « sans effet » ; le départ ne touche qu'une mise jamais soumise |
+| Les deux scénarios de EC-22 (arrêt avant la décision d'encaissement ; départ avant l'inscription) | Mise `CASHED`, un crédit, dans les deux cas |
+| **Recherche exhaustive** : une manche à quatre sortes de mises (gagnante, perdante, lue trop tard et refusée après l'arrêt, jamais soumise), 8 événements | **40 320 ordres d'arrivée**, tous donnent le résultat du moteur, 0 anomalie |
+| Relivraisons : chaque événement livré trois fois, 200 ordres | Chaque événement appliqué exactement une fois |
+| Événement manquant | Rien n'est appliqué au-delà : l'arrêt ne passe aucune mise à `LOST` |
+| Histoires générées : 400 histoires de 2 à 4 manches (inscriptions, annulations confirmées et refusées, refus tardifs, encaissements, arrêts, invalidations en `BETTING` et en `RUNNING`, changements d'époque), chacune livrée dans l'ordre et dans 5 ordres brouillés avec doublons | 2 400 livraisons : même résultat que l'ordre du moteur ; chaque mise finit dans le statut et avec le mouvement que le moteur a décidés ; **aucun gain perdu, aucune mise jouée remboursée, jamais deux mouvements** ; 0 anomalie |
+
+**Conclusion.** Je n'ai trouvé aucun ordre d'arrivée, avec ou sans doublons, qui perde un gain ou rembourse une mise que le moteur fait jouer. La règle tient parce qu'elle ne regarde plus le statut des mises pour décider de l'ordre.
+
+**Ce que la règle ne couvre pas, et que le modèle montre** :
+
+1. *L'époque à la lecture est un second rempart seulement.* Un événement d'un moteur destitué à une position **ultérieure** est écarté quel que soit l'ordre. Mais si deux moteurs écrivent la **même** position, c'est le premier arrivé qui est appliqué : la décision d'encaissement du moteur destitué est créditée si elle arrive avant l'invalidation. Le lecteur ne peut pas faire mieux ; tout repose sur l'écriture conditionnelle du moteur (D-059, E-3), qui n'est pas écrite (EC-32).
+2. *EC-43* : relivraison et événement étranger à une position appliquée reçoivent la même réponse de la fonction de référence.
+3. *EC-44* : l'arrêt du service entre les deux écritures d'une soumission.
+4. Le modèle place les actions propres du service de mises (enregistrer, soumettre) là où O-7 les autorise ; il ne prouve pas que le code les y placera.
 
 ## 6. Relecture critique des documents
 
@@ -383,7 +509,9 @@ Même contrôle **à l'intérieur** : les 13 événements et commandes qui préc
 | `FAIRNESS.md` et D-039, D-040, D-020, D-022 | Quatre passages en retard | EC-19 |
 | D-040 et ce rapport §2.4 ; PLAN J1-Y1 et `PROTOCOL.md` §6 ; SPEC §3 et D-019 ; `bets-api.ts` et `WALLET-API.md` §3.2 ; SPEC §7 et D-037, D-039 | Cinq désaccords de rédaction | EC-41 |
 
-Aucune contradiction trouvée entre `WALLET-API.md` et SPEC §6 au-delà des précisions que Mariam a elle-même listées (refus en `200`, `balance` dans les réponses, `rollback` avec son propre `txId`, codes propres) : elles complètent la spécification, elles ne la contredisent pas. Aucune entre `PROTOCOL.md` et les schémas : les 22 exemples JSON, le tableau d'ensemble et les trois listes de codes sont conformes au code (`documents.test.ts`).
+**État après J1-CS1.** Les sept premières lignes du tableau sont résolues dans les documents (contrôlé : §4.7 ; `documents.test.ts`, `idempotency.test.ts`), sauf la part de EC-21 qui dépend du portefeuille. De la dernière ligne restent SPEC §7 (Q-18) et un désaccord nouveau : `CHANGELOG.md` et le README de `@shivala/protocol` décrivent encore le protocole version 1 et le contrat `draft.1` (EC-41, point 6). Nouvelle contradiction relevée : D-050 (« `ERROR` sur un débit : rien n'a été fait, pas d'annulation ») contre le sens de `REPLAYED_REQUEST` dans `WALLET-API.md` §6.2 (EC-50).
+
+Aucune contradiction trouvée entre `WALLET-API.md` et SPEC §6 au-delà des précisions que Mariam a elle-même listées (refus en `200`, `balance` dans les réponses, `rollback` avec son propre `txId`, codes propres) : elles complètent la spécification, elles ne la contredisent pas. Aucune entre `PROTOCOL.md` et les schémas : les exemples JSON, le tableau d'ensemble, les trois listes de codes et le numéro de version sont conformes au code (`documents.test.ts`).
 
 ### 6.2 Règles de SPEC §8 qu'aucun contrat ne permet d'appliquer
 
@@ -394,19 +522,21 @@ Toutes les règles sont **exprimables** (§1.1). Deux ne sont applicables qu'en 
 | Cas | Chemin | Verdict |
 | --- | --- | --- |
 | Portefeuille muet pendant un débit, mises encore ouvertes | Rejeu du même `txId` (`WALLET-API.md` §8.2) | Défini |
-| Débit sans issue à la fermeture des mises | Mise refusée, `rollback` rejoué (D-035, transition `DEBIT_UNRESOLVED_AT_CLOSE`) | Défini côté jeu ; **non défini côté portefeuille : EC-21** |
+| Débit sans issue à la fermeture des mises | Mise refusée, `rollback` rejoué (D-035, transition `DEBIT_UNRESOLVED_AT_CLOSE`) | Défini côté jeu (W-1 à W-6) ; **demandé au portefeuille, sans réponse : EC-21** |
 | Portefeuille muet pendant un crédit | Manche `SETTLED` dès l'enregistrement (D-025), crédit rejoué jusqu'au succès, alerte | Défini ; sans issue si le crédit est refusé ou sa réponse illisible : EC-39 |
 | Portefeuille muet pendant une annulation | Rejeu jusqu'à réponse | Défini ; refus `DEBIT_NOT_FOUND` : P-3 (EC-21) |
 | Double clic sur miser, même `requestId` | Même réponse, un seul débit | Défini |
-| Double clic sur miser, deux `requestId`, même emplacement | `SLOT_TAKEN` (unicité en base) | Défini ; après un refus ou une annulation : **EC-24** |
+| Double clic sur miser, deux `requestId`, même emplacement | `SLOT_TAKEN` (unicité en base) | Défini, y compris après un refus ou une annulation : l'emplacement est libre (D-054) |
 | Double clic sur encaisser | Même `requestId` : même décision (D-036). Autre `requestId` : `BET_NOT_ACTIVE`, la première décision reste | Défini |
-| Double clic sur annuler | Pas de `requestId` | Réponse au rejeu non définie : EC-28 |
+| Double clic sur annuler | Pas de `requestId` | Défini (D-062) : `bet.cancelled` de nouveau après une annulation réussie ; un refus n'est pas mémorisé |
 | Reconnexion pendant un encaissement, demande déjà dans le flux | La commande est traitée même si le joueur est parti (E-4) ; `bet.cashed` va à la session courante ; `state.sync` montre la mise `CASHED` tant que la manche n'est pas close | Défini pendant la manche ; **après la fin de la manche, ou si `bet.cashed` est perdu : EC-27** |
 | Reconnexion pendant un encaissement, demande non partie | Le client rejoue avec le même `requestId` | Défini |
-| Annulation en toute fin de fenêtre | Le moteur confirme ou refuse ; le débit n'est annulé qu'après confirmation (D-035 point 3) : jamais « annulée et jouée » | Défini, sous réserve de EC-22 |
+| Annulation en toute fin de fenêtre | Le moteur confirme ou refuse ; le débit n'est annulé qu'après confirmation (D-035 point 3) : jamais « annulée et jouée » | Défini (ordre garanti par D-058) |
 | Annulation demandée, moteur tombé | Manche invalidée : `ACTIVE → REFUNDED` | Défini |
-| Encaissement décidé, moteur tombé avant l'arrêt | La décision est dans le flux durable avant l'invalidation : acquise | Défini, sous réserve de EC-22 et EC-32 |
-| Joueur bloqué entre débit et crédit | Crédit toujours accepté (`WALLET-API.md` §3.4) | Défini ; à confirmer par le portefeuille (P-10) |
+| Encaissement décidé, moteur tombé avant l'arrêt | La décision est dans le flux durable avant l'invalidation : acquise | Défini (D-058) ; sous réserve de l'écriture conditionnelle du moteur (EC-32) |
+| Joueur bloqué entre débit et crédit | Crédit toujours accepté (`WALLET-API.md` §3.4) | Défini ; à confirmer par le portefeuille (P-10, P-14) |
+| **Service de mises arrêté entre « mise soumise » en base et `bets.bet_placed` dans le flux** (J1-CS1) | Non écrit | **Non défini : EC-44** |
+| **Débit rejeté `REPLAYED_REQUEST` alors qu'une première copie est arrivée** (J1-CS1) | D-050 : « rien n'a été fait, pas d'annulation » | **Faux pour ce code : EC-50** |
 
 ### 6.4 Surfaces d'abus
 
@@ -425,10 +555,64 @@ Toutes les règles sont **exprimables** (§1.1). Deux ne sont applicables qu'en 
 
 ## 7. Non fait, non vérifié
 
-- **Aucun service n'existe** : tout ce chapitre porte sur des schémas, des tables et des documents. Aucune règle de SPEC §8 n'est prouvée en exécution ; « contrat » dans la matrice ne veut pas dire « appliqué ».
+- **Aucun service n'existe** : tout ce qui précède porte sur des schémas, des tables, des fonctions pures, des modèles et des documents. Aucune règle de SPEC §8 ni aucune décision D-054 à D-062 n'est prouvée en exécution ; « contrat » et « règle vérifiée » ne veulent pas dire « appliqué ».
+- D-058 est vérifiée **sur mon modèle**, qui suppose un moteur et un service de mises respectant leurs contrats (une réponse par mise, soumission avant le départ, `seq` contigu). Ni l'écriture atomique du moteur (D-059, E-3), ni le verrou commun aux répliques (O-2, O-7), ni le déclencheur du préavis (D-055), ni l'index partiel (D-054), ni le compteur d'exposition (D-061) ne sont écrits : rien n'a tourné sur Redis ni sur PostgreSQL.
+- D-060 (recoupement d'une décision d'encaissement) et D-061 n'ont aucun élément de contrat : je n'ai rien pu en contrôler.
+- `readWalletResponse` n'a lu que des réponses fabriquées par moi ; le client HTTP qui doit l'appeler n'existe pas. Le contrat n'a été confronté ni au portefeuille Bet360 ni à une signature calculée par eux. **Je ne sais pas quelle version de `WALLET-API.md` l'équipe portefeuille a en main.**
 - L'oracle `secrecy-monitor.ts` n'a jamais observé un serveur réel. Les journaux, les clés Redis hors contrat, les mesures et le client ne sont pas contrôlés (J2-S1, J3-S2, J4-S1).
-- Le modèle de `event-order.test.ts` exécute une règle **écrite**, pas du code : il montre que la règle est dangereuse, pas ce que fera J2-M4.
-- La signature n'a été confrontée qu'à mon recalcul et au connecteur, jamais au portefeuille Bet360 ; aucun échange HTTP n'a eu lieu.
-- Cinq tests sont posés en `it.todo` : tirage avec la configuration publiée (J2-S1) ; délai dépassé au débit à la fermeture (J2-S1, J5-S3) ; double clic (J2-S1) ; reconnexion pendant un encaissement (J3-S1) ; annulation en fin de fenêtre (J2-S1).
-- `tests/package.json` déclare maintenant `@shivala/protocol`, `@shivala/wallet-connector` et `valibot` ; je n'ai pas le droit de toucher `package-lock.json`. `npm ci` réussit sans changement (vérifié) ; un `npm install` par Awa le mettra à jour mécaniquement.
+- L'outil `verify-round` a été essayé **à la main** (huit commandes, 2026-11-28 : codes 0, 1, 2 et 3 conformes à `FAIRNESS.md` §5.1 ; défaut EC-51). Sa fonction d'entrée n'est pas exportée : aucun de ces essais n'est dans `npm test`. Le programme de `FAIRNESS.md` §5.2 n'a pas été réexécuté dans cette session.
+- Les messages client du calendrier des paramètres et du journal des manches invalidées n'existent pas (J2-Y1) : seules leurs sources internes ont été examinées.
+- Les trois ambiguïtés que Yao signale à Awa (forme des réponses de `bet.cancel`, sens de « dernière manche terminée », contrôles ajoutés à `state.sync`) ne sont pas tranchées ; mes tests fixent l'état actuel du code, pas un arbitrage.
+- 28 tests sont posés en `it.todo`, chacun avec la tâche qui doit le fermer (J2-S1 pour la plupart).
 - Reste de J1-S1 / J1-S3, inchangé : simulation de **10 millions** de manches non lancée (2 × 1 000 000 faits) ; le programme de `FAIRNESS.md` §5.2 n'a tourné que sous Node, pas dans un navigateur ; les chiffres de `FAIRNESS.md` §4, §7 et §8 n'ont pas été remesurés ; `nodeHashProvider` n'a pas été comparé à l'oracle ; marges qui ne sont pas un nombre entier de points de base : non comparables.
+
+## 8. Avis du testeur sur la clôture du jalon 1
+
+Question posée : **peut-on fusionner le jalon 1 dans `main` et démarrer le jalon 2 ?**
+
+**Réponse : oui, sous réserves.** Aucune réserve n'empêche la fusion ; trois doivent être levées avant le démarrage des tâches de J2 qu'elles nomment.
+
+### 8.1 Ce qui est prouvé (exécuté le 2026-11-28 sur `j1/seydou-cs1`)
+
+- **Le tirage.** Deux implémentations indépendantes donnent le même point d'arrêt sur plus de 5,5 millions de comparaisons, dont toutes les frontières de centième (§2.4) ; aucun vecteur n'a changé pendant la clôture (`comparison.test.ts` : 21 tests, 0 écart). Le verdict de vérification ne dit « vérifiée » que si le chaînage **et** le point d'arrêt comparé sont bons.
+- **Les contrats sont complets** pour SPEC §5 et §6, et cohérents avec leurs documents : `PROTOCOL.md` (version 3), `WALLET-API.md` (`draft.2`) et `FAIRNESS.md` disent ce que le code exporte.
+- **Le secret du point d'arrêt, sur les schémas** : aucun message, événement, instantané, route ou clé qui peut exister avant la fin d'une manche n'a de champ pour sa graine ou son point d'arrêt, ajouts de la clôture compris (§5.6) ; 2 030 + 1 885 messages forgés, 0 accepté.
+- **La règle d'ordre des événements du moteur** (D-058), qui remplace celle qui perdait un gain : aucun ordre d'arrivée ne perd un gain ni ne rembourse une mise jouée (§5.7).
+- **Les deux écarts qui bloquaient J2 sont levés** : EC-22 (règle vérifiée) et EC-24 (décidé, dans les contrats). EC-21 ne bloque plus J2 : le comportement de notre côté et celui du portefeuille simulé sont fixés.
+- **La suite est verte** : 1 585 tests réussis, 12 écarts attendus, 28 à faire ; vérification de types, lint et compilation réussis.
+
+### 8.2 Ce qui ne l'est pas
+
+- Rien de ce qui précède n'a tourné dans un service. Le jalon 1 livre des contrats et une bibliothèque ; toute règle d'argent reste à prouver en J2-S1 (§7).
+- La garantie contre deux moteurs actifs repose sur une écriture conditionnelle qui n'est pas écrite (EC-32).
+- Le portefeuille réel n'a répondu à rien. Tant que P-3 est sans réponse, un joueur peut être débité sans mise lors d'une lenteur du portefeuille (EC-21).
+- Le préavis de 24 heures existe dans les contrats, mais il se contourne par d'autres clés et ne se vérifie pas de l'extérieur (EC-45, EC-46).
+
+### 8.3 Réserves
+
+**À lever avant la tâche citée (ne bloquent pas la fusion)**
+
+| N° | Réserve | Avant | Qui |
+| --- | --- | --- | --- |
+| 1 | **EC-44** : fixer l'ordre des deux écritures d'une soumission de mise et la reprise après un arrêt ; sinon une mise jouée peut être remboursée | J2-M3, J2-M4 | Awa, Mariam |
+| 2 | **EC-43** : `classifyEngineEvent` doit distinguer une relivraison d'un événement étranger, ou le service doit le faire avec l'`eventId` gardé ; dire combien de positions il garde | J2-M4 | Awa, Mariam |
+| 3 | **EC-50 (b)** : un débit rejeté (`ERROR`, notamment `REPLAYED_REQUEST`) se traite comme une issue inconnue pour l'annulation ; corriger la ligne de D-050 | J2-M3 | Awa, Mariam |
+| 4 | **EC-41 (6)** : `CHANGELOG.md` et le README de `@shivala/protocol` à mettre à jour (version 3, `draft.2`) | Publication de `0.1.0` (fin de J1-A2) | Awa |
+| 5 | Les trois ambiguïtés signalées par Yao (réponses de `bet.cancel`, « dernière manche terminée », contrôles de `state.sync`) | J2-Y1, J2-M3 | Awa |
+
+**Bloquants pour la mise en ligne, pas pour J2**
+
+| N° | Point | Qui |
+| --- | --- | --- |
+| 6 | **EC-21** : réponse écrite de l'équipe portefeuille à P-3 ; confirmer que la `draft.2` leur a été transmise | Décideur produit |
+| 7 | **EC-45, EC-46** : préavis contournable et invérifiable ; Q-19 | Décideur produit, Awa |
+| 8 | **EC-30, EC-32, EC-31 / EC-50** : recoupement des décisions du moteur, écriture conditionnelle, authentification interne, réponses du portefeuille non signées | Mariam, Koffi, Yao, Awa |
+| 9 | **EC-12** (sel public, R-10), **EC-39** (qui verse un crédit refusé, Q-20), **EC-27** (joueur resté connecté) | Décideur produit, Yao |
+
+Mineurs, sans échéance imposée : EC-36, EC-38, EC-47, EC-48, EC-49, EC-51, EC-41 (5) et (7).
+
+### 8.4 Ce que je demande pour J2
+
+- Que J2-M3 et J2-M4 ne démarrent pas avant une réponse écrite aux réserves 1 à 3.
+- Que chaque tâche de J2 qui ferme un `it.todo` de `tests/src/contracts/` le dise dans son entrée de journal, pour que je le remplace par un test du service.
+- Que le portefeuille simulé (J2-M2) sache, en plus de retenir un débit, **croiser deux réponses** et **rejouer une requête déjà reçue** : ce sont les deux cas de EC-50 que je ne peux pas essayer sans lui.

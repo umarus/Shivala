@@ -11,7 +11,10 @@ import type { ObservedMessage, SecrecyRule } from './secrecy-monitor.js';
  * The run-time oracle is tried here on hand-written sequences: one honest game, then one
  * sequence per kind of leak. Every message of every sequence is checked against the published
  * schemas first: the leaking sequences are all VALID for the contract, which is exactly why a
- * run-time check is needed (gaps EC-25 and EC-26 of docs/TEST-REPORT.md).
+ * run-time check is needed (gaps EC-25, EC-26, EC-34 and EC-38 of docs/TEST-REPORT.md).
+ *
+ * J1-CS1: the sequences follow protocol version 3 (`publicConfig`, `previousRoundBets`,
+ * `openRoundId`), and the oracle has two more rules, tried at the end.
  */
 
 const sha256 = (hex: string): string => createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
@@ -27,7 +30,16 @@ const HASH_C = SEED_B;
 const K = TEST_GAME_CONFIG.growthRatePerMs;
 const OPTIONS = { growthRatePerMs: K, toleranceMs: 250 };
 const T0 = 1_795_000_000_000;
-const PARAMS = { houseEdgeBps: 300, maxMultiplierCents: 100_000 } as const;
+const PUBLIC_CONFIG = {
+  growthRatePerMs: K,
+  minBet: TEST_GAME_CONFIG.minBet,
+  maxBet: TEST_GAME_CONFIG.maxBet,
+  maxPayoutPerBet: TEST_GAME_CONFIG.maxPayoutPerBet,
+} as const;
+/** Draw parameters alone: what an entry of `history.rounds` carries. */
+const DRAW = { houseEdgeBps: 300, maxMultiplierCents: 100_000 } as const;
+/** What a round announced or in progress carries: draw parameters and public configuration. */
+const PARAMS = { ...DRAW, publicConfig: PUBLIC_CONFIG } as const;
 const BET = 'bet-1';
 
 /** Milliseconds after the start of the run at which the curve reaches `cents`. */
@@ -41,13 +53,24 @@ const START_C = CRASH_B + 3_000 + 6_000;
 
 const at = (atMs: number, message: ServerMessage): ObservedMessage => ({ atMs, message });
 
-const emptySync = (atMs: number, round: Extract<ServerMessage, { type: 'state.sync' }>['round']): ObservedMessage =>
-  at(atMs, { type: 'state.sync', protocolVersion: PROTOCOL_VERSION, serverTime: atMs, round, bets: [], balance: 25_000 });
+type Sync = Extract<ServerMessage, { type: 'state.sync' }>;
+
+const emptySync = (atMs: number, round: Sync['round'], lists: Partial<Pick<Sync, 'bets' | 'previousRoundBets'>> = {}): ObservedMessage =>
+  at(atMs, {
+    type: 'state.sync',
+    protocolVersion: PROTOCOL_VERSION,
+    serverTime: atMs,
+    round,
+    bets: [],
+    previousRoundBets: [],
+    ...lists,
+    balance: 25_000,
+  });
 
 /** An honest game seen by a client connected from the opening of round A to the crash of round B. */
 const honest = (): ObservedMessage[] => [
   emptySync(T0, { state: 'BETTING', roundId: 'A', seedHash: HASH_A, ...PARAMS, closesAt: START_A }),
-  at(T0 + 1, { type: 'history.rounds', rounds: [] }),
+  at(T0 + 1, { type: 'history.rounds', openRoundId: 'A', rounds: [] }),
   at(T0 + 900, { type: 'bet.accepted', requestId: 'req-1', betId: BET, roundId: 'A', slot: 1, amount: 1_000, autoCashout: 150, balance: 24_000 }),
   at(START_A, { type: 'round.started', roundId: 'A', startedAt: START_A }),
   at(START_A + 1_000, { type: 'sync.heartbeat', serverTime: START_A + 1_000, roundId: 'A', state: 'RUNNING' }),
@@ -88,9 +111,10 @@ describe('secrecy monitor: honest sequences raise nothing', () => {
       emptySync(now, { state: 'RUNNING', roundId: 'C', seedHash: HASH_C, ...PARAMS, startedAt: START_C }),
       at(now + 1, {
         type: 'history.rounds',
+        openRoundId: 'C',
         rounds: [
-          { roundId: 'B', seedHash: HASH_B, ...PARAMS, crashPoint: 180, seed: SEED_B, voided: false },
-          { roundId: 'A', seedHash: HASH_A, ...PARAMS, crashPoint: 250, seed: SEED_A, voided: false },
+          { roundId: 'B', seedHash: HASH_B, ...DRAW, crashPoint: 180, seed: SEED_B, voided: false },
+          { roundId: 'A', seedHash: HASH_A, ...DRAW, crashPoint: 250, seed: SEED_A, voided: false },
         ],
       }),
       at(now + 1_000, { type: 'sync.heartbeat', serverTime: now + 1_000, roundId: 'C', state: 'RUNNING' }),
@@ -122,6 +146,7 @@ describe('secrecy monitor: each kind of leak is caught, although every message i
       serverTime: T0,
       round: { state: 'BETTING', roundId: 'A', seedHash: SEED_A, ...PARAMS, closesAt: START_A },
       bets: [],
+      previousRoundBets: [],
       balance: 25_000,
     });
     expect(rulesOf(sequence)).toEqual(['SEED_SEEN_BEFORE_REVEAL', 'REVEAL_MISMATCH']);
@@ -147,18 +172,31 @@ describe('secrecy monitor: each kind of leak is caught, although every message i
     expect(rulesOf(sequence)).toContain('SEED_SEEN_BEFORE_REVEAL');
   });
 
-  it('the running round listed in history.rounds for a player who joins mid-round', () => {
+  it('the running round listed in history.rounds: the schema now refuses it when the message names that round as open (EC-25)', () => {
+    const leaking = {
+      type: 'history.rounds',
+      openRoundId: 'A',
+      rounds: [{ roundId: 'A', seedHash: HASH_A, ...DRAW, crashPoint: 250, seed: SEED_A, voided: false }],
+    };
+    expect(parseServerMessage(JSON.stringify(leaking)).ok).toBe(false);
+    expect(parseServerMessage(JSON.stringify({ ...leaking, openRoundId: 'B' })).ok).toBe(true);
+  });
+
+  it('the running round listed in history.rounds by a server that also lies on `openRoundId`: valid for the schema, caught twice', () => {
     const now = START_A + 2_000;
-    const sequence = [
-      emptySync(now, { state: 'RUNNING', roundId: 'A', seedHash: HASH_A, ...PARAMS, startedAt: START_A }),
-      at(now + 1, {
-        type: 'history.rounds',
-        rounds: [{ roundId: 'A', seedHash: HASH_A, ...PARAMS, crashPoint: 250, seed: SEED_A, voided: false }],
-      }),
-      at(now + 1_000, { type: 'sync.heartbeat', serverTime: now + 1_000, roundId: 'A', state: 'RUNNING' }),
-      at(CRASH_A, { type: 'round.crashed', roundId: 'A', crashPoint: 250, seed: SEED_A }),
-    ];
-    expect(rulesOf(sequence)).toEqual(['OUTCOME_BEFORE_END']);
+    for (const openRoundId of [null, 'B']) {
+      const sequence = [
+        emptySync(now, { state: 'RUNNING', roundId: 'A', seedHash: HASH_A, ...PARAMS, startedAt: START_A }),
+        at(now + 1, {
+          type: 'history.rounds',
+          openRoundId,
+          rounds: [{ roundId: 'A', seedHash: HASH_A, ...DRAW, crashPoint: 250, seed: SEED_A, voided: false }],
+        }),
+        at(now + 1_000, { type: 'sync.heartbeat', serverTime: now + 1_000, roundId: 'A', state: 'RUNNING' }),
+        at(CRASH_A, { type: 'round.crashed', roundId: 'A', crashPoint: 250, seed: SEED_A }),
+      ];
+      expect(rulesOf(sequence)).toEqual(['OPEN_ROUND_MISSTATED', 'OUTCOME_BEFORE_END']);
+    }
   });
 
   it('a state.sync in its CRASHED form for a round that is still running', () => {
@@ -187,5 +225,70 @@ describe('secrecy monitor: each kind of leak is caught, although every message i
   it('a revealed seed that does not hash to the announced seedHash', () => {
     const sequence = replaceAt(honest(), 7, { type: 'round.crashed', roundId: 'A', crashPoint: 250, seed: SEED_C });
     expect(rulesOf(sequence)).toContain('REVEAL_MISMATCH');
+  });
+});
+
+describe('secrecy monitor: rules added with protocol versions 2 and 3 (J1-CS1)', () => {
+  const lostBet = { betId: BET, roundId: 'A', slot: 1, amount: 1_000, autoCashout: null, status: 'LOST', multiplier: null, payout: null } as const;
+
+  it('honest: a player who reconnects after the end of round A finds its lost bet in previousRoundBets', () => {
+    const now = CRASH_A + 3_000 + 1_000;
+    const sequence = [
+      emptySync(now, { state: 'BETTING', roundId: 'B', seedHash: HASH_B, ...PARAMS, closesAt: START_B }, { previousRoundBets: [lostBet] }),
+      at(now + 1, {
+        type: 'history.rounds',
+        openRoundId: 'B',
+        rounds: [{ roundId: 'A', seedHash: HASH_A, ...DRAW, crashPoint: 250, seed: SEED_A, voided: false }],
+      }),
+      at(START_B, { type: 'round.started', roundId: 'B', startedAt: START_B }),
+    ];
+    expect(rulesOf(sequence)).toEqual([]);
+  });
+
+  it('a bet shown LOST while its round is still running, in `bets` or hidden in `previousRoundBets` (EC-38): the round is known to be over', () => {
+    const now = START_A + 2_000;
+    for (const lists of [{ bets: [lostBet] }, { previousRoundBets: [lostBet] }]) {
+      const sequence = [
+        emptySync(now, { state: 'RUNNING', roundId: 'A', seedHash: HASH_A, ...PARAMS, startedAt: START_A }, lists),
+        at(now + 1_000, { type: 'sync.heartbeat', serverTime: now + 1_000, roundId: 'A', state: 'RUNNING' }),
+        at(CRASH_A, { type: 'round.crashed', roundId: 'A', crashPoint: 250, seed: SEED_A }),
+      ];
+      expect(rulesOf(sequence)).toEqual(['OUTCOME_BEFORE_END']);
+    }
+  });
+
+  it('a state.sync whose history names another open round than its own', () => {
+    const sequence = honest();
+    sequence[1] = at(T0 + 1, { type: 'history.rounds', openRoundId: null, rounds: [] });
+    expect(rulesOf(sequence)).toEqual(['OPEN_ROUND_MISSTATED']);
+  });
+
+  it('the public configuration of a round differs between two messages: a number that moves per message can carry anything', () => {
+    // `growthRatePerMs` is a float bounded only by "positive and finite": 52 free bits.
+    const sequence = [
+      at(T0, { type: 'round.betting', roundId: 'A', seedHash: HASH_A, ...PARAMS, closesAt: START_A }),
+      emptySync(T0 + 500, {
+        state: 'BETTING',
+        roundId: 'A',
+        seedHash: HASH_A,
+        ...DRAW,
+        publicConfig: { ...PUBLIC_CONFIG, growthRatePerMs: K * (1 + 2.5e-13) },
+        closesAt: START_A,
+      }),
+    ];
+    expect(rulesOf(sequence)).toEqual(['ROUND_PARAMETERS_CHANGED']);
+  });
+
+  it('the draw parameters archived with a round differ from the ones announced before betting (EC-34)', () => {
+    const sequence = honest();
+    sequence.push(
+      emptySync(CRASH_B + 3_500, { state: 'BETTING', roundId: 'C', seedHash: HASH_C, ...PARAMS, closesAt: START_C }),
+      at(CRASH_B + 3_501, {
+        type: 'history.rounds',
+        openRoundId: 'C',
+        rounds: [{ roundId: 'B', seedHash: HASH_B, houseEdgeBps: 900, maxMultiplierCents: 100_000, crashPoint: 180, seed: SEED_B, voided: false }],
+      }),
+    );
+    expect(rulesOf(sequence)).toEqual(['ROUND_PARAMETERS_CHANGED']);
   });
 });

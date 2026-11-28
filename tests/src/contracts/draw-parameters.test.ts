@@ -17,7 +17,10 @@ import {
 } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
+import { ROUND_VERDICTS } from '@shivala/fairness';
+
 import { basisPointsToHouseEdge, fairness } from '../fairness/fairness-adapter.js';
+import { createTestPrng } from '../fairness/prng.js';
 import { referenceCrashPointCents } from '../fairness/reference.js';
 import { walkSchema } from './schema-walk.js';
 
@@ -75,10 +78,13 @@ describe('D-039: the draw parameters of a round are published as integers', () =
   it('history.rounds, every entry', () => {
     const [entry] = SERVER_MESSAGE_EXAMPLES['history.rounds'].rounds;
     expectIntegerParameters('history entry', (candidate) => validate(historyRoundSchema, candidate).ok, entry);
+    // Protocol version 2: the message names the open round and refuses a round listed twice;
+    // the second entry is therefore another round, with the parameters under test.
+    const second = { ...entry, roundId: 'r-000001' };
     expectIntegerParameters(
       'history.rounds',
-      (candidate) => parseServerMessage({ type: 'history.rounds', rounds: [entry, candidate] }).ok,
-      entry,
+      (candidate) => parseServerMessage({ type: 'history.rounds', openRoundId: null, rounds: [entry, candidate] }).ok,
+      second,
     );
   });
 
@@ -151,10 +157,13 @@ describe('D-039, consequence 2: "the published value is the one used for the dra
   });
 
   it('NOT guaranteed by the contract: a round published with one edge and drawn with another passes every schema', () => {
+    const publicConfig = SERVER_MESSAGE_EXAMPLES['round.betting'].publicConfig;
     const messages = [
-      { type: 'round.betting', roundId: 'r-1', seedHash: SEED_HASH, ...published, closesAt: 1_795_000_006_000 },
+      { type: 'round.betting', roundId: 'r-1', seedHash: SEED_HASH, ...published, publicConfig, closesAt: 1_795_000_006_000 },
       { type: 'round.started', roundId: 'r-1', startedAt: 1_795_000_006_000 },
       { type: 'round.crashed', roundId: 'r-1', crashPoint: otherCrash, seed: SEED },
+      // The archive repeats the published parameters and the crash point drawn with others.
+      { type: 'history.rounds', openRoundId: null, rounds: [{ roundId: 'r-1', seedHash: SEED_HASH, ...published, crashPoint: otherCrash, seed: SEED, voided: false }] },
     ];
     for (const message of messages) {
       expect(parseServerMessage(message).ok).toBe(true);
@@ -169,16 +178,81 @@ describe('D-039, consequence 2: "the published value is the one used for the dra
     expect(cheated.chainValid).toBe(true);
     expect(cheated.crashPointMatches).toBe(false);
     expect(cheated.valid).toBe(false);
+    expect(cheated.verdict).toBe('FAILED');
     const honest = fairness.verifyRound({ ...base, claimedCrashPointCents: honestCrash });
     expect(honest.valid).toBe(true);
+    expect(honest.verdict).toBe('VERIFIED');
   });
 
-  it('EC-20 (still open): without a claimed crash point the same check answers "valid" whatever the parameters', () => {
+  it('EC-20 — without a claimed crash point the verdict is CHAIN_ONLY, never VERIFIED, whatever the parameters (D-052)', () => {
     const blind = fairness.verifyRound({ seed: SEED, previousSeed: SEED_HASH, publicSalt: SALT, ...used });
-    expect(blind.valid).toBe(true);
     expect(blind.crashPointMatches).toBeNull();
     expect(blind.crashPointCents).toBe(otherCrash);
+    expect(blind.verdict).toBe('CHAIN_ONLY');
+    // The old field still answers "valid": it means "no check that was made failed". Kept for
+    // compatibility, documented as not meaning "verified"; a caller must read `verdict`.
+    expect(blind.valid).toBe(true);
   });
 
-  it.todo('J2-S1 — the engine draws with `engine.round_opened.config` and publishes the same two integers in round.betting, the snapshot and the archive (run-time test, engine not written yet)');
+  it('EC-20 — the three verdicts, on every combination of chain and crash point: VERIFIED needs both checks made and passed', () => {
+    expect([...ROUND_VERDICTS].sort()).toEqual(['CHAIN_ONLY', 'FAILED', 'VERIFIED']);
+    const brokenChain = SEED; // the seed is not its own hash
+    const cases: readonly (readonly [string, number | undefined, string])[] = [
+      [SEED_HASH, honestCrash, 'VERIFIED'],
+      [SEED_HASH, undefined, 'CHAIN_ONLY'],
+      [SEED_HASH, otherCrash, 'FAILED'],
+      [SEED_HASH, honestCrash + 1, 'FAILED'],
+      [brokenChain, honestCrash, 'FAILED'],
+      [brokenChain, undefined, 'FAILED'],
+      [brokenChain, otherCrash, 'FAILED'],
+    ];
+    for (const [previousSeed, claimed, expected] of cases) {
+      const input = { seed: SEED, previousSeed, publicSalt: SALT, ...published };
+      const result = fairness.verifyRound(claimed === undefined ? input : { ...input, claimedCrashPointCents: claimed });
+      expect(result.verdict, `${previousSeed === SEED_HASH ? 'chain ok' : 'chain broken'}, claimed ${String(claimed)}`).toBe(expected);
+      // The verdict never says more than the two elementary checks.
+      expect(result.verdict === 'VERIFIED').toBe(result.chainValid && result.crashPointMatches === true);
+      expect(result.verdict === 'FAILED').toBe(!result.chainValid || result.crashPointMatches === false);
+    }
+  });
+
+  it('EC-20 — VERIFIED on 2 000 generated rounds only when the oracle recomputes the same crash point from the same inputs', () => {
+    const prng = createTestPrng(52);
+    let verified = 0;
+    let failed = 0;
+    let chainOnly = 0;
+    for (let round = 0; round < 2_000; round += 1) {
+      const seed = prng.nextSeedHex();
+      const previousSeed = createHash('sha256').update(Buffer.from(seed, 'hex')).digest('hex');
+      const houseEdgeBps = [0, 100, 300, 500][prng.nextUint32() % 4] ?? 300;
+      const maxMultiplierCents = [101, 5_000, 100_000][prng.nextUint32() % 3] ?? 100_000;
+      const truth = referenceCrashPointCents(seed, SALT, basisPointsToHouseEdge(houseEdgeBps), maxMultiplierCents);
+      const kind = prng.nextUint32() % 4;
+      const input = { seed, previousSeed, publicSalt: SALT, houseEdgeBps, maxMultiplierCents };
+      if (kind === 0) {
+        expect(fairness.verifyRound(input).verdict).toBe('CHAIN_ONLY');
+        chainOnly += 1;
+      } else if (kind === 1) {
+        // A wrong published crash point, or the right one checked with a wrong edge.
+        const wrongEdge = houseEdgeBps === 300 ? 500 : 300;
+        const withWrongEdge = fairness.verifyRound({ ...input, houseEdgeBps: wrongEdge, claimedCrashPointCents: truth });
+        const recomputed = referenceCrashPointCents(seed, SALT, basisPointsToHouseEdge(wrongEdge), maxMultiplierCents);
+        expect(withWrongEdge.verdict).toBe(recomputed === truth ? 'VERIFIED' : 'FAILED');
+        expect(fairness.verifyRound({ ...input, claimedCrashPointCents: truth + 1 }).verdict).toBe('FAILED');
+        failed += 1;
+      } else {
+        expect(fairness.verifyRound({ ...input, claimedCrashPointCents: truth }).verdict).toBe('VERIFIED');
+        verified += 1;
+      }
+    }
+    expect(verified).toBeGreaterThan(800);
+    expect(failed).toBeGreaterThan(300);
+    expect(chainOnly).toBeGreaterThan(300);
+  });
+
+  it.todo('EC-51 — the verify-round tool exits with code 0 ("round verified") without verifying anything as soon as one argument is -h or --help, a value included (tried by hand: --salt -h, wrong edge, wrong crash point: code 0); the CLI is not exported, so this is not automated here');
+
+  it.todo('EC-20 — J4-S1: the public verification page writes "vérifiée" on the verdict VERIFIED only, and always compares with the published crash point');
+
+  it.todo('EC-34 — J2-S1: the engine draws with `engine.round_opened.config` and publishes the same two integers in round.betting, the snapshot and the archive (run-time test, engine not written yet)');
 });

@@ -8,6 +8,7 @@ import {
   ERROR_CODES,
   GAME_CONFIG_KEYS,
   INTERNAL_MESSAGE_CATALOG,
+  OPERATIONAL_ALERT_CODES,
   REDIS_PUBSUB_CHANNELS,
   ROUND_STATES,
   SERVER_MESSAGE_CATALOG,
@@ -189,8 +190,16 @@ describe('SPEC §6: every wallet call has an exported schema', () => {
     const movement = ['amount', 'betId', 'playerId', 'roundId', 'txId'];
     expect(fields('debit', 'requestSchema')).toEqual(movement);
     expect(fields('credit', 'requestSchema')).toEqual(movement);
-    // "txId du débit d'origine": the contract names it `originalTxId` and adds the rollback's own `txId`.
-    expect(fields('rollback', 'requestSchema')).toEqual(['originalTxId', 'txId']);
+    // "txId du débit d'origine": the contract names it `originalTxId` and adds the rollback's own
+    // `txId`. J1-CS1 — draft.2 adds `playerId` (D-048): the wallet may never have seen the debit
+    // and still has to attach the cancellation to an account. It is an ADDITION to SPEC §6,
+    // which names the debit's txId only; reviewed: the player is the owner of the bet the
+    // rollback names, set by the bets service, never by a client (no client message has it).
+    expect(fields('rollback', 'requestSchema')).toEqual(['originalTxId', 'playerId', 'txId']);
+    const rollback = WALLET_API_EXAMPLES.rollback.request;
+    const { playerId: _removed, ...withoutPlayer } = rollback;
+    expect(v.safeParse(WALLET_CALLS.rollback.requestSchema, withoutPlayer).success).toBe(false);
+    expect(v.safeParse(WALLET_CALLS.rollback.requestSchema, { ...rollback, playerId: '' }).success).toBe(false);
   });
 
   it('each call has an accepted request example and accepted answers', () => {
@@ -337,7 +346,51 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
     expect(internal('engine.round_crashed')).toContain('elapsedMs');
   });
 
-  it('the internal API has the three routes the gateway needs (place, cancel, state)', () => {
-    expect(Object.keys(BETS_INTERNAL_API).sort()).toEqual(['cancelBet', 'placeBet', 'playerState']);
+  it('the internal API has a route for each thing the gateway must ask: place, cancel, state of a player, history, voided rounds, announced changes', () => {
+    // J1-CS1: three routes were added (D-047, D-056, D-055). What each answer may carry is
+    // reviewed in secrecy.test.ts; here, only that each need has its route and nothing more.
+    expect(Object.keys(BETS_INTERNAL_API).sort()).toEqual(
+      ['cancelBet', 'drawParameterSchedule', 'placeBet', 'playerState', 'recentRounds', 'voidedRounds'].sort(),
+    );
+    // No route for a cashout (it goes to the engine, D-036), none that changes the configuration
+    // or voids a round.
+    expect(Object.keys(BETS_INTERNAL_API).filter((name) => /cashout|config(?!.*Schedule)|setConfig|void(?!edRounds)/i.test(name))).toEqual([]);
   });
+
+  it('D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code', () => {
+    expect([...OPERATIONAL_ALERT_CODES].sort()).toEqual(
+      [
+        'CREDIT_PENDING_TOO_LONG',
+        'DEBIT_CANCELLED_UNRESOLVED',
+        'DRAW_PARAMETER_NOTICE_VIOLATED',
+        'ENGINE_DECISION_REJECTED',
+        'ENGINE_EVENT_ANOMALY',
+        'ENGINE_EVENT_GAP',
+        'ENGINE_SEQUENCE_CONFLICT',
+        'LATE_DEBIT_REPORTED',
+        'REGISTERED_BET_COUNT_MISMATCH',
+        'ROUND_VOIDED',
+        'STALE_ENGINE_EPOCH',
+        'WALLET_MOVEMENT_REFUSED',
+      ].sort(),
+    );
+    // An alert code is never shown to a player: none of them is an error code of the protocol.
+    const shown: readonly string[] = ERROR_CODES;
+    expect(OPERATIONAL_ALERT_CODES.filter((code) => shown.includes(code))).toEqual([]);
+  });
+});
+
+/**
+ * J1-CS1 — gaps of docs/TEST-REPORT.md that were answered by a decision in J1-A3 and that no
+ * schema can prove. They stay listed here, by number, until a test of a running service
+ * closes them.
+ */
+describe('gaps decided on paper, to be proven on running services', () => {
+  it.todo('EC-12 — still open: no decision R-10 on the event that fixes the public salt, nor on the dated proof that the first fingerprint was published before it');
+  it.todo('EC-22 — J2-S1: the bets service of J2-M4 applies the engine events by `seq` (O-1 to O-9), replicas included; the model of event-order.test.ts is replayed on the real service');
+  it.todo('EC-27 — J2-Y1 then J3-S1: a player who stayed connected and missed bet.cashed learns the result of its bet without reconnecting; after a reconnection, previousRoundBets is fed by playerState');
+  it.todo('EC-30 — J2-S1: a cashout decision that fails one of the five cross-checks of D-060 moves no money and raises ENGINE_DECISION_REJECTED; J3-S2: a foreign write in a stream and an unauthenticated call to the internal API are refused');
+  it.todo('EC-39 — J2-S1: a credit refused for good is not replayed, its wallet_tx row says so, WALLET_MOVEMENT_REFUSED is raised; who pays the player is question Q-20');
+  it.todo('EC-40 — J2-S1: N simultaneous bets at the edge of maxRoundExposure, on several replicas: the total never exceeds the cap (D-061)');
+  it.todo('EC-41 (5) — SPEC §7 still describes a `rounds` table without the draw parameters, the voiding marker, the reason and the chain index (J2-M1 for the table; the reference in SPEC is question Q-18)');
 });

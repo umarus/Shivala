@@ -1,15 +1,19 @@
 import {
+  BET_REJECTION_CODES,
   BET_STATUS_TRANSITIONS,
   BETS_API_EXAMPLES,
   BETS_EVENT_EXAMPLES,
+  CANCEL_REJECTION_CODES,
   CASHOUT_REJECTION_CODES,
   CLIENT_MESSAGE_CATALOG,
   CLIENT_MESSAGE_EXAMPLES,
   ENGINE_COMMAND_EXAMPLES,
   ENGINE_EVENT_EXAMPLES,
   INTERNAL_MESSAGE_CATALOG,
+  SERVER_MESSAGE_CATALOG,
   WALLET_TX_TYPES,
   cancelBetRequestSchema,
+  cancelBetResponseSchema,
   deriveEventId,
   deriveTxId,
   parseClientMessage,
@@ -22,6 +26,7 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
 import { walkSchema } from './schema-walk.js';
+import { readDoc } from './spec.js';
 
 /**
  * J1-S2, third point (SPEC §1: "toute opération d'argent porte un identifiant unique"): every
@@ -68,12 +73,46 @@ describe('client -> server: money requests', () => {
     requiresKey((candidate) => parseClientMessage(candidate).ok, CLIENT_MESSAGE_EXAMPLES['bet.cancel'], 'betId');
   });
 
-  it.fails('EC-28 — every client message that moves money should carry a requestId (SPEC §1); bet.cancel does not (SPEC §5)', () => {
+  it('EC-28 — bet.cancel is the ONE money request without a requestId, and the exception is written down with its replay rule (D-062)', () => {
     const missing = CLIENT_MESSAGE_CATALOG.filter(
       (descriptor) => descriptor.movesMoney && !walkSchema(descriptor.schema, descriptor.type).fieldNames.includes('requestId'),
     );
-    expect(missing.map((descriptor) => descriptor.type)).toEqual([]);
+    expect(missing.map((descriptor) => descriptor.type)).toEqual(['bet.cancel']);
+    // Same choice inside: the bet is the key of the internal route, and its two answers.
+    expect(walkSchema(cancelBetRequestSchema, 'cancel').fieldNames).toEqual(['betId', 'playerId']);
+    expect(walkSchema(cancelBetResponseSchema, 'answer').fieldNames).not.toContain('requestId');
+    for (const type of ['bet.cancelled', 'bet.cancel_rejected'] as const) {
+      const descriptor = SERVER_MESSAGE_CATALOG.find((candidate) => candidate.type === type);
+      const names = walkSchema(descriptor?.schema, type).fieldNames;
+      expect(names).toContain('betId');
+      expect(names).not.toContain('requestId');
+    }
+    // The decision and the player-facing document both say "deliberate exception" and give the
+    // answer to a replay: ACCEPTED again once the cancellation succeeded, a refusal is not kept.
+    const decision = readDoc('DECISIONS.md');
+    const d062 = decision.slice(decision.indexOf('## D-062'));
+    expect(d062).toMatch(/`bet\.cancel` sans `requestId` \(EC-28\)\.\*\* Exception \*\*voulue\*\* à SPEC §1/);
+    expect(d062).toMatch(/tout rejeu répond `ACCEPTED` avec la même mise/);
+    const protocol = readDoc('PROTOCOL.md');
+    const idempotence = protocol.slice(protocol.indexOf('### 2.3'), protocol.indexOf('### 2.4'));
+    expect(idempotence).toMatch(/`bet\.cancel` n'en porte pas : c'est une exception voulue/);
+    expect(idempotence).toMatch(/un \*\*refus n'est pas mémorisé\*\*/);
   });
+
+  it('EC-28 — a replayed cancellation cannot touch another bet: the key names one bet, and a bet placed again on the freed slot is another bet', () => {
+    // D-054 frees the slot of a cancelled bet. A late replay of `bet.cancel` still names the
+    // old `betId`; the rollback it could trigger has the `txId` of the old bet only.
+    const oldBet = 'bet-old';
+    const newBet = 'bet-new';
+    expect(deriveTxId(oldBet, 'ROLLBACK')).not.toBe(deriveTxId(newBet, 'ROLLBACK'));
+    expect(parseTxId(deriveTxId(oldBet, 'ROLLBACK'))).toEqual({ betId: oldBet, type: 'ROLLBACK' });
+    // And the request cannot name a slot or a round instead of a bet.
+    for (const field of ['slot', 'roundId', 'requestId']) {
+      expect(parseClientMessage({ ...CLIENT_MESSAGE_EXAMPLES['bet.cancel'], [field]: 1 }).ok, field).toBe(false);
+    }
+  });
+
+  it.todo('EC-28 — J2-S1: bet.cancel replayed after success answers ACCEPTED with the same bet and sends no second rollback; replayed after a refusal, it reflects the state of the bet');
 
   it('a client message can never name a player: the identity comes from the session only', () => {
     for (const descriptor of CLIENT_MESSAGE_CATALOG) {
@@ -151,6 +190,33 @@ describe('internal contracts: the idempotency key travels all the way', () => {
     expect(withoutEventId).toEqual(['bets.config_published']);
   });
 
+  it('D-058, D-059 — each of the ten engine events carries a mandatory epoch and position, integers from 1; no other durable message has them', () => {
+    const engineTypes: string[] = [];
+    for (const descriptor of INTERNAL_MESSAGE_CATALOG) {
+      const names = walkSchema(descriptor.schema, descriptor.type).fieldNames;
+      if (descriptor.from !== 'engine') {
+        expect(names.filter((name) => name === 'seq' || name === 'engineEpoch'), descriptor.type).toEqual([]);
+        continue;
+      }
+      engineTypes.push(descriptor.type);
+      const example: Json = ENGINE_EVENT_EXAMPLES[descriptor.type as keyof typeof ENGINE_EVENT_EXAMPLES];
+      expect(validate(descriptor.schema, example).ok, descriptor.type).toBe(true);
+      for (const field of ['seq', 'engineEpoch']) {
+        expect(validate(descriptor.schema, without(example, field)).ok, `${descriptor.type} without ${field}`).toBe(false);
+        for (const bad of [0, -1, 1.5, '7', null, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
+          expect(validate(descriptor.schema, { ...example, [field]: bad }).ok, `${descriptor.type} ${field}=${String(bad)}`).toBe(false);
+        }
+        expect(validate(descriptor.schema, { ...example, [field]: 1 }).ok).toBe(true);
+      }
+    }
+    expect(engineTypes).toHaveLength(10);
+    // Internal counters: no message to or from a client has a field of either name.
+    for (const descriptor of [...CLIENT_MESSAGE_CATALOG, ...SERVER_MESSAGE_CATALOG]) {
+      const names = walkSchema(descriptor.schema, descriptor.type).fieldNames;
+      expect(names.filter((name) => /^(seq|engineEpoch|lastSeq)$/.test(name)), descriptor.type).toEqual([]);
+    }
+  });
+
   it('an event identifier depends on the fact only: same fact, same identifier; another bet, another identifier', () => {
     expect(deriveEventId('engine.cashout_decided', 'r-1', 'b-1')).toBe(deriveEventId('engine.cashout_decided', 'r-1', 'b-1'));
     const ids = new Set([
@@ -163,8 +229,29 @@ describe('internal contracts: the idempotency key travels all the way', () => {
     expect(ids.size).toBe(5);
   });
 
-  it.fails('EC-29 — a requestId reused with another content must be refusable for a cashout too (PROTOCOL.md §2.3)', () => {
-    expect(CASHOUT_REJECTION_CODES).toContain('REQUEST_ID_CONFLICT');
+  it('EC-29 — REQUEST_ID_CONFLICT belongs to bet.place only; the code and the document now say the same thing (D-062)', () => {
+    // My gap was a contradiction: PROTOCOL.md §2.3 announced the refusal for bet.cashout, the
+    // code had no such code. Awa kept the code and had the document corrected: the key of a
+    // cashout is the bet (one decision per bet, D-036). I accept that answer.
+    expect(BET_REJECTION_CODES).toContain('REQUEST_ID_CONFLICT');
+    expect(CASHOUT_REJECTION_CODES).not.toContain('REQUEST_ID_CONFLICT');
+    expect(CANCEL_REJECTION_CODES).not.toContain('REQUEST_ID_CONFLICT');
+    const protocol = readDoc('PROTOCOL.md');
+    const idempotence = protocol.slice(protocol.indexOf('### 2.3'), protocol.indexOf('### 2.4'));
+    expect(idempotence).toMatch(/`REQUEST_ID_CONFLICT` ne concerne que `bet\.place`/);
+    expect(idempotence).toMatch(/unique pour tout le jeu/);
+    expect(idempotence).toMatch(/générateur cryptographique/);
+    // A cashout is still tied to its bet at every level, whatever its requestId.
+    const command = INTERNAL_MESSAGE_CATALOG.find((candidate) => candidate.type === 'gateway.cashout_requested');
+    expect(walkSchema(command?.schema, 'command').fieldNames).toEqual(expect.arrayContaining(['betId', 'playerId', 'requestId']));
+  });
+
+  it.fails('EC-49 — a requestId is unique for the whole game and for ever: its schema should demand an unguessable form, not any 1 to 64 characters', () => {
+    // D-062 relies on the client drawing UUIDs version 4. The contract does not ask for it:
+    // "1" is a valid requestId, and the first player who uses it blocks it for everyone else.
+    for (const guessable of ['1', 'a', '2026-11-28', 'bet']) {
+      expect(parseClientMessage({ ...CLIENT_MESSAGE_EXAMPLES['bet.place'], requestId: guessable }).ok, guessable).toBe(false);
+    }
   });
 });
 

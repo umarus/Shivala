@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
-import { BET_REJECTION_CODES, ERROR_CODES, TEST_GAME_CONFIG } from '@shivala/protocol';
+import { ERROR_CODES, TEST_GAME_CONFIG } from '@shivala/protocol';
 import {
   CREDIT_REFUSAL_CODES,
   DEBIT_REFUSAL_CODES,
@@ -9,6 +9,9 @@ import {
   WALLET_API_EXAMPLES,
   WALLET_CALLS,
   WALLET_CALL_TIMEOUTS_MS,
+  WALLET_ECHOED_FIELDS,
+  WALLET_INVALID_RESPONSE_CAUSES,
+  WALLET_NONCE_RETENTION_MS,
   WALLET_PROTOCOL_ERROR_CODES,
   WALLET_PROTOCOL_ERROR_HTTP_STATUS,
   WALLET_SIGNATURE_EXAMPLE_PARTS,
@@ -17,6 +20,8 @@ import {
   WALLET_UNKNOWN_REASONS,
   buildBalancePath,
   isKnownOutcome,
+  listIgnoredResponseFields,
+  readWalletResponse,
   signWalletRequest,
   verifyWalletSignature,
   walletProtocolErrorSchema,
@@ -25,7 +30,7 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
 import { walkSchema } from './schema-walk.js';
-import { codeBlocks, readDoc } from './spec.js';
+import { codeBlocks, readDoc, tableRows } from './spec.js';
 
 /**
  * Wallet contract (SPEC §6, docs/WALLET-API.md), checked from the outside:
@@ -33,6 +38,11 @@ import { codeBlocks, readDoc } from './spec.js';
  *   connector is used to build the expected value);
  * - what an answer may contain, and what the connector could mistake for a success;
  * - the money cases SPEC §6 leaves without a defined path (`it.fails`, with the gap number).
+ *
+ * J1-CS1 — contract `1.0.0-draft.2`: answers ignore unknown fields (D-049), `readWalletResponse`
+ * compares the echoed `txId` (EC-31), a debit can be refused `DEBIT_ROLLED_BACK` (EC-21),
+ * nonces are kept 90 s (EC-37). Each change was tried here before its `it.fails` was turned
+ * into an ordinary test; what remains open is at the end.
  */
 
 const sha256Hex = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
@@ -166,32 +176,52 @@ describe('WALLET-API.md §7: signature, against an independent computation', () 
     expect(message).not.toContain(short.toString('base64'));
   });
 
-  it.fails('EC-37 — the nonce memory (60 s after acceptance) should outlast the validity of the request it protects', () => {
-    // WALLET-API.md §7.3: a request stamped T is acceptable while the wallet clock is in
-    // [T - 30 s ; T + 30 s], and a nonce is remembered "during the last 60 seconds". A request
-    // first accepted at T - 30 s is still inside its window at T + 30 s, exactly when its nonce
-    // may be forgotten: the two bounds touch instead of overlapping.
+  it('EC-37 — the nonce memory (90 s) outlasts the validity of the request it protects (60 s at most)', () => {
+    // A request stamped T is acceptable while the wallet clock is in [T - 30 s ; T + 30 s]. First
+    // accepted at T - 30 s, it is still acceptable at T + 30 s: its nonce must be remembered
+    // strictly longer than those 60 seconds.
     const acceptedAtMs = parts.timestampMs - WALLET_SIGNATURE_MAX_SKEW_MS;
-    const nonceForgottenAtMs = acceptedAtMs + 2 * WALLET_SIGNATURE_MAX_SKEW_MS;
     const stillValidUntilMs = parts.timestampMs + WALLET_SIGNATURE_MAX_SKEW_MS;
-    expect(nonceForgottenAtMs).toBeGreaterThan(stillValidUntilMs);
+    expect(WALLET_NONCE_RETENTION_MS).toBe(90_000);
+    expect(acceptedAtMs + WALLET_NONCE_RETENTION_MS).toBeGreaterThan(stillValidUntilMs);
+    // The margin is a whole window, not a millisecond: the retention follows the window.
+    expect(WALLET_NONCE_RETENTION_MS).toBe(3 * WALLET_SIGNATURE_MAX_SKEW_MS);
   });
 });
 
 describe('answers of the wallet', () => {
   const calls = Object.keys(WALLET_CALLS) as (keyof typeof WALLET_CALLS)[];
 
-  it('every answer is a strict object; the only opaque value is `limits` (content undefined, P-1)', () => {
+  it('requests are strict objects; answers ignore unknown fields (D-049); the only opaque value is `limits` (content undefined, P-1)', () => {
+    for (const name of calls) {
+      expect(walkSchema(WALLET_CALLS[name].requestSchema, name).findings, `${name} request`).toEqual([]);
+      const request: Readonly<Record<string, unknown>> = WALLET_API_EXAMPLES[name].request;
+      expect(v.safeParse(WALLET_CALLS[name].requestSchema, { ...request, extra: 1 }).success, `${name} request with an unknown field`).toBe(false);
+    }
     const findings = calls.flatMap((name) => walkSchema(WALLET_CALLS[name].responseSchema, name).findings);
-    expect(findings).toEqual([{ path: 'sessionValidate<OK>/limits', kind: 'OPAQUE', detail: 'custom' }]);
+    // Reviewed: each of the ten answer variants (OK and REFUSED of five calls) is a non-strict
+    // object, by decision; nothing is optional; nothing else is opaque.
+    expect(findings.filter((finding) => finding.kind === 'OPAQUE')).toEqual([
+      { path: 'sessionValidate<OK>/limits', kind: 'OPAQUE', detail: 'custom' },
+    ]);
+    expect(findings.filter((finding) => finding.kind === 'OPTIONAL')).toEqual([]);
+    expect(findings.filter((finding) => finding.kind === 'LOOSE_OBJECT').map((finding) => finding.path).sort()).toEqual(
+      calls.flatMap((name) => [`${name}<OK>`, `${name}<REFUSED>`]).sort(),
+    );
   });
 
-  it('an answer with an unknown field, a missing field or a wrong type is not a success', () => {
+  it('an answer with a missing field or a wrong type is not a success; an unknown field is dropped, and only its NAME is reported', () => {
     for (const name of calls) {
       const schema: v.GenericSchema = WALLET_CALLS[name].responseSchema;
       const ok: Readonly<Record<string, unknown>> = WALLET_API_EXAMPLES[name].ok;
       expect(v.safeParse(schema, ok).success).toBe(true);
-      expect(v.safeParse(schema, { ...ok, extra: 1 }).success, `${name}: unknown field`).toBe(false);
+      // D-049: a field the contract does not know is ignored and removed from the typed value.
+      const withExtra = v.safeParse(schema, { ...ok, extra: 'a-value-that-must-not-travel', traceId: 7 });
+      expect(withExtra.success, `${name}: unknown field`).toBe(true);
+      expect(withExtra.output, `${name}: unknown field dropped`).toEqual(ok);
+      const ignored = listIgnoredResponseFields({ ...ok, extra: 'a-value-that-must-not-travel', traceId: 7 }, ok);
+      expect(ignored).toEqual(['extra', 'traceId']);
+      expect(JSON.stringify(ignored)).not.toContain('a-value-that-must-not-travel');
       for (const field of Object.keys(ok)) {
         const { [field]: _removed, ...rest } = ok;
         expect(v.safeParse(schema, rest).success, `${name}: ${field} omitted`).toBe(false);
@@ -204,6 +234,24 @@ describe('answers of the wallet', () => {
       expect(v.safeParse(WALLET_CALLS.debit.responseSchema, { ...WALLET_API_EXAMPLES.debit.ok, balance }).success).toBe(false);
     }
     expect(v.safeParse(WALLET_CALLS.sessionValidate.responseSchema, { ...WALLET_API_EXAMPLES.sessionValidate.ok, currency: 'EUR' }).success).toBe(false);
+  });
+
+  it('what is reported about a foreign answer is bounded: 16 names of 64 characters at most, top level only', () => {
+    const flood = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`${'x'.repeat(300)}${String(index)}`, index]));
+    const reported = listIgnoredResponseFields(flood, {});
+    expect(reported).toHaveLength(16);
+    expect(reported.every((name) => name.length <= 64)).toBe(true);
+    expect(listIgnoredResponseFields([1, 2], {})).toEqual([]);
+    expect(listIgnoredResponseFields(null, {})).toEqual([]);
+  });
+
+  it('FACT — only `outcome` carries the issue: an OK answer that also holds a refusal code is read as a success, the code is merely named', () => {
+    // Stated to the wallet team in WALLET-API.md §2.1. A wallet that meant "refused" by adding
+    // `code` to an `OK` would be misread: the daily reconciliation is the only net (D-049, limit).
+    const request = WALLET_API_EXAMPLES.debit.request;
+    const reading = readWalletResponse('debit', request, 200, JSON.stringify({ ...WALLET_API_EXAMPLES.debit.ok, code: 'INSUFFICIENT_FUNDS' }));
+    expect(reading.result).toEqual(WALLET_API_EXAMPLES.debit.ok);
+    expect(reading.ignoredFields).toEqual(['code']);
   });
 
   it('a refusal code of another call is not accepted (a debit cannot be "refused" as SESSION_EXPIRED)', () => {
@@ -252,38 +300,171 @@ describe('answers of the wallet', () => {
   });
 });
 
-describe('money cases the contract leaves without a safe, defined path', () => {
-  it.fails('EC-21 — a debit that reaches the wallet AFTER its rollback must be refusable; no debit refusal code says so (P-3)', () => {
-    // WALLET-API.md §3.5 and §8.2: the game rolls back a debit whose outcome is unknown; the
-    // debit request may still be in flight and land later. If the wallet then applies it, the
-    // player is debited for a bet that does not exist. The only safe answer is a refusal of
-    // that late debit, and the contract has no code for it: DEBIT_REFUSAL_CODES lacks it.
-    expect(DEBIT_REFUSAL_CODES).toContain('DEBIT_ROLLED_BACK');
+describe('EC-31 — reading an answer: an OK that does not echo the request is never a success', () => {
+  const read = (name: 'debit' | 'credit' | 'rollback', body: unknown, status = 200) =>
+    readWalletResponse(name, WALLET_API_EXAMPLES[name].request, status, typeof body === 'string' ? body : JSON.stringify(body));
+  const unknown = { outcome: 'UNKNOWN', reason: 'INVALID_RESPONSE' };
+
+  it('the honest answers of the three money calls are read as they are', () => {
+    for (const name of ['debit', 'credit', 'rollback'] as const) {
+      const reading = read(name, WALLET_API_EXAMPLES[name].ok);
+      expect(reading.result).toEqual(WALLET_API_EXAMPLES[name].ok);
+      expect(reading.invalidResponseCause).toBeNull();
+      expect(reading.immediateAlert).toBe(false);
+      expect(read(name, WALLET_API_EXAMPLES[name].refused).result).toEqual(WALLET_API_EXAMPLES[name].refused);
+    }
   });
 
-  it('EC-21, the facts: rollback of an unknown debit is "reserved, not decided", and the credit side does have the code', () => {
+  it('a crossed or forged OK — another txId, another originalTxId, the txId of another movement of the same bet — is UNKNOWN, with an immediate alert', () => {
+    expect(WALLET_ECHOED_FIELDS).toEqual(['txId', 'originalTxId']);
+    expect(WALLET_INVALID_RESPONSE_CAUSES).toContain('ECHO_MISMATCH');
+    const debit = WALLET_API_EXAMPLES.debit;
+    const credit = WALLET_API_EXAMPLES.credit;
+    const rollback = WALLET_API_EXAMPLES.rollback;
+    const crossed: readonly (readonly ['debit' | 'credit' | 'rollback', unknown])[] = [
+      ['debit', { ...debit.ok, txId: 'some-other-bet:debit' }],
+      ['debit', { ...debit.ok, txId: credit.request.txId }],
+      ['debit', { ...debit.ok, txId: debit.request.txId.toUpperCase() }],
+      ['debit', { ...debit.ok, txId: `${debit.request.txId} ` }],
+      ['credit', { ...credit.ok, txId: debit.request.txId }],
+      ['credit', { ...credit.ok, txId: 'some-other-bet:credit' }],
+      ['rollback', { ...rollback.ok, txId: 'some-other-bet:rollback' }],
+      ['rollback', { ...rollback.ok, originalTxId: 'some-other-bet:debit' }],
+      ['rollback', { ...rollback.ok, txId: rollback.request.originalTxId, originalTxId: rollback.request.txId }],
+    ];
+    const causes: (string | null)[] = [];
+    for (const [name, body] of crossed) {
+      const reading = read(name, body);
+      expect(reading.result, JSON.stringify(body)).toEqual(unknown);
+      expect(reading.immediateAlert).toBe(true);
+      causes.push(reading.invalidResponseCause);
+    }
+    // A well-formed identifier that is not the request's: echo mismatch. An identifier that is
+    // not even well formed (upper-case movement, trailing space) is refused earlier, by the schema.
+    expect(causes.filter((cause) => cause === 'ECHO_MISMATCH')).toHaveLength(7);
+    expect(causes.filter((cause) => cause === 'SCHEMA_MISMATCH')).toHaveLength(2);
+  });
+
+  it('nothing else turns into a success: no txId, a body that is not an object, an OK under an error status, an ERROR under a 200, a huge balance', () => {
+    const { txId: _removed, ...withoutTxId } = WALLET_API_EXAMPLES.debit.ok;
+    const txId = WALLET_API_EXAMPLES.debit.request.txId;
+    const bodies: readonly (readonly [unknown, number])[] = [
+      [withoutTxId, 200],
+      [[WALLET_API_EXAMPLES.debit.ok], 200],
+      ['not json', 200],
+      ['', 200],
+      ['null', 200],
+      [{ outcome: 'ERROR', code: 'INVALID_REQUEST' }, 200],
+      [`{"outcome":"OK","txId":"${txId}","balance":1e400}`, 200],
+      [`{"outcome":"OK","txId":"${txId}","balance":12000.5}`, 200],
+      [WALLET_API_EXAMPLES.debit.ok, 409],
+      [WALLET_API_EXAMPLES.debit.ok, 401],
+      [WALLET_API_EXAMPLES.debit.ok, 500],
+      [WALLET_API_EXAMPLES.debit.ok, 201],
+      [WALLET_API_EXAMPLES.debit.ok, 302],
+    ];
+    for (const [body, status] of bodies) {
+      const reading = read('debit', body, status);
+      expect(reading.result.outcome, `${JSON.stringify(body)} (${String(status)})`).toBe('UNKNOWN');
+      expect(isKnownOutcome(reading.result)).toBe(false);
+    }
+    // A prototype smuggled in the JSON does not change what is compared.
+    const smuggled = read('debit', `{"outcome":"OK","txId":"other:debit","balance":1,"__proto__":{"txId":"${txId}"}}`);
+    expect(smuggled.result).toEqual(unknown);
+  });
+
+  it('the schema alone still accepts the crossed answer: the comparison lives in readWalletResponse, and the client contract says every answer goes through it', () => {
+    const crossed = { outcome: 'OK', txId: 'some-other-bet:debit', balance: 12_000 };
+    expect(v.safeParse(WALLET_CALLS.debit.responseSchema, crossed).success).toBe(true);
+    expect(readWalletResponse('debit', WALLET_API_EXAMPLES.debit.request, 200, JSON.stringify(crossed)).result.outcome).toBe('UNKNOWN');
+  });
+
+  it.todo('EC-31 — J2-S1: the signed HTTP client of J2-M2 (not written yet) reads every answer through readWalletResponse; a simulated wallet that crosses two answers never produces a bet without a debit');
+
+  it('FACTS (EC-50) — what the echo does not cover: a refusal, a rejected request and a session answer name nothing', () => {
+    const request = WALLET_API_EXAMPLES.debit.request;
+    // A refusal meant for another debit, read as the refusal of this one: if this debit was in
+    // fact applied, the bet is refused, no rollback is sent (a refused debit has nothing to
+    // cancel), and the player stays debited until the reconciliation.
+    const refusal = readWalletResponse('debit', request, 200, JSON.stringify({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' }));
+    expect(refusal.result).toEqual({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' });
+    // A rejected request is "nothing was done, no rollback" (D-050). REPLAYED_REQUEST says the
+    // opposite: this very request was already received once.
+    const replayed = readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' }));
+    expect(replayed.result).toEqual({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' });
+    expect(isKnownOutcome(replayed.result)).toBe(true);
+    // The code of a rejected request is not checked against its HTTP status.
+    expect(readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('ERROR');
+    // A session answer for another player is a success: nothing ties it to the token sent.
+    const session = WALLET_API_EXAMPLES.sessionValidate;
+    const other = readWalletResponse('sessionValidate', session.request, 200, JSON.stringify({ ...session.ok, playerId: 'someone-else' }));
+    expect(other.result).toMatchObject({ outcome: 'OK', playerId: 'someone-else' });
+  });
+
+  it.fails('EC-50 — a refusal of a money call should name the movement it refuses, like a success does', () => {
+    for (const name of ['debit', 'credit', 'rollback'] as const) {
+      const refused = walkSchema(WALLET_CALLS[name].responseSchema, name).leaves.filter((leaf) => leaf.path.includes('<REFUSED>'));
+      expect(refused.map((leaf) => leaf.name), name).toContain('txId');
+    }
+  });
+
+  it.todo('EC-50 — J2-S1: a debit answered 401 REPLAYED_REQUEST or 409 TX_ID_CONFLICT after a first copy reached the wallet is rolled back like an unknown outcome, not left as "nothing was done"');
+});
+
+describe('money cases the contract leaves without a safe, defined path', () => {
+  it('EC-21 — a debit that reaches the wallet AFTER its rollback now has a refusal code: DEBIT_ROLLED_BACK (draft.2, D-051)', () => {
+    expect(DEBIT_REFUSAL_CODES).toContain('DEBIT_ROLLED_BACK');
+    const late = { outcome: 'REFUSED', code: 'DEBIT_ROLLED_BACK' };
+    expect(v.safeParse(WALLET_CALLS.debit.responseSchema, late).success).toBe(true);
+    expect(readWalletResponse('debit', WALLET_API_EXAMPLES.debit.request, 200, JSON.stringify(late)).result).toEqual(late);
+    // The code is a wallet code: it never reaches a player (D-050).
+    expect(ERROR_CODES).not.toContain('DEBIT_ROLLED_BACK');
+  });
+
+  it('EC-21, the facts: the behaviour is REQUESTED from the wallet, not obtained — the document still says so, in a section of its own', () => {
     expect(ROLLBACK_REFUSAL_CODES).toContain('DEBIT_NOT_FOUND');
     expect(CREDIT_REFUSAL_CODES).toContain('DEBIT_ROLLED_BACK');
-    expect(readDoc('WALLET-API.md')).toMatch(/Point ouvert — annulation d'un débit que le portefeuille ne connaît pas/);
+    const doc = readDoc('WALLET-API.md');
+    expect(doc).toMatch(/Point ouvert — annulation d'un débit que le portefeuille ne connaît pas/);
+    expect(doc).toMatch(/### 10\.1 Question prioritaire — P-3/);
+    // D-057: what the game does on its side while waiting, rule by rule.
+    const decision = readDoc('DECISIONS.md');
+    const d057 = decision.slice(decision.indexOf('## D-057'), decision.indexOf('## D-058'));
+    for (const rule of ['W-1', 'W-2', 'W-3', 'W-4', 'W-5', 'W-6']) {
+      expect(d057, rule).toContain(`**${rule} `);
+    }
+    expect(d057).toMatch(/reste bloquant pour la mise en ligne/);
   });
 
-  it.fails('EC-31 — an OK answer that names another txId than the request should not be acceptable as a success', () => {
-    // A crossed or forged answer: the request was `<betId>:debit`, the answer confirms another
-    // movement. The schema cannot see the request; nothing in the contract (WalletClient,
-    // WALLET-API.md §3.3) tells the connector to compare the two, and answers are not signed
-    // (WALLET-API.md §7.6). Taken as a success, it is a bet without a debit.
-    const request = WALLET_API_EXAMPLES.debit.request;
-    const crossed = { outcome: 'OK', txId: 'some-other-bet:debit', balance: 12_000 };
-    expect(crossed.txId).not.toBe(request.txId);
-    expect(v.safeParse(WALLET_CALLS.debit.responseSchema, crossed).success).toBe(false);
+  it.todo('EC-21 — OPEN until the wallet team answers P-3 in writing. J2-S1: the simulated wallet holds a debit and delivers it after the rollback — refused in the default mode, no debit started after the close (W-1), rollback sent only after the local end of the debit (W-2); in the "late debit applied" mode the reconciliation names the gap (J5-S3)');
+
+  it('EC-23 — every refusal of every wallet call has a row in the mapping table of D-050, and what the player sees is a code of the protocol', () => {
+    const decision = readDoc('DECISIONS.md');
+    const d050 = decision.slice(decision.indexOf('## D-050'), decision.indexOf('## D-051'));
+    const rows = tableRows(d050);
+    const rowsOf = (call: string): string => rows.filter(([name = '']) => name === `\`${call}\``).map((cells) => cells[1] ?? '').join(' ');
+    const documented: Readonly<Record<keyof typeof WALLET_CALLS, string>> = {
+      sessionValidate: rowsOf('session/validate'),
+      balance: rowsOf('balance'),
+      debit: rowsOf('debit'),
+      credit: rowsOf('credit'),
+      rollback: rowsOf('rollback'),
+    };
+    for (const name of Object.keys(WALLET_CALLS) as (keyof typeof WALLET_CALLS)[]) {
+      for (const code of WALLET_CALLS[name].refusalCodes) {
+        expect(documented[name], `${name} ${code}`).toContain(`\`${code}\``);
+      }
+    }
+    // Third column: what the player sees. Every upper-case code written there is a protocol code.
+    const shown = rows.flatMap((cells) => [...(cells[2] ?? '').matchAll(/`([A-Z_]{4,})`/g)].map((match) => match[1] ?? ''));
+    expect(shown.length).toBeGreaterThan(5);
+    const known: readonly string[] = ERROR_CODES;
+    expect(shown.filter((code) => !known.includes(code))).toEqual([]);
+    // PLAYER_NOT_FOUND, the code my gap was about, is mapped and never shown as such.
+    expect(shown).not.toContain('PLAYER_NOT_FOUND');
   });
 
-  it.fails('EC-23 — the wallet refusals of a debit should all have a player-facing code', () => {
-    // PLAYER_NOT_FOUND refuses a debit but is not a code the player protocol knows; the mapping
-    // (PLAYER_BLOCKED? INTERNAL_ERROR?) is left to J2-M3 (journal, Mariam).
-    const playerFacing: readonly string[] = [...BET_REJECTION_CODES, ...ERROR_CODES];
-    expect(DEBIT_REFUSAL_CODES.filter((code) => !playerFacing.includes(code))).toEqual([]);
-  });
+  it.todo('EC-23 — J2-S1 / J3-S2: the mapping of D-050 exists as data in the bets service and the gateway, one test per row; no wallet code ever appears in a message to a player');
 
   it.todo('J2-S1 / J5-S3 — debit timeout at betting close: bet refused, rollback replayed until answered, no debit left standing (needs the simulated wallet)');
   it.todo('J2-S1 — double click: the same bet.place replayed, and two different requestId on one slot, give one debit');
