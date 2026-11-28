@@ -1,0 +1,277 @@
+{
+  "description": "Frozen vectors: 52-bit draw n -> crash point in integer hundredths (docs/FAIRNESS.md section 6, steps 4 to 6). These cover the limits that no seed can be found for (U = 0, U maximal, exact hundredth boundaries). q = floor(((10000 - houseEdgeBps) * 2^52) / (100 * (2^52 - n))); crashPointCents = min(max(q, 100), maxMultiplierCents).",
+  "cases": [
+    {
+      "name": "U = 0 (draw 0): raw = 0.97 < 1.00, floored to 1.00x",
+      "drawHex": "0000000000000",
+      "draw": 0,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "draw 1",
+      "drawHex": "0000000000001",
+      "draw": 1,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "largest draw with raw < 1.00",
+      "drawHex": "07ae147ae147a",
+      "draw": 135107988821114,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "smallest draw with raw >= 1.00",
+      "drawHex": "07ae147ae147b",
+      "draw": 135107988821115,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "largest draw with raw in [1.00, 1.01): still 1.00x",
+      "drawHex": "0a237c32b16cf",
+      "draw": 178360381281999,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "smallest draw with raw >= 1.01: first 1.01x",
+      "drawHex": "0a237c32b16d0",
+      "draw": 178360381282000,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 101
+    },
+    {
+      "name": "largest draw giving 1.99x",
+      "drawHex": "83d70a3d70a3d",
+      "draw": 2319353808095805,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 199
+    },
+    {
+      "name": "smallest draw giving 2.00x",
+      "drawHex": "83d70a3d70a3e",
+      "draw": 2319353808095806,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 200
+    },
+    {
+      "name": "U = 0.5 exactly (draw 2^51): raw = 1.94",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 194
+    },
+    {
+      "name": "largest draw giving 9.99x",
+      "drawHex": "e72b020c49ba5",
+      "draw": 4066750463515557,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 999
+    },
+    {
+      "name": "smallest draw giving 10.00x",
+      "drawHex": "e72b020c49ba6",
+      "draw": 4066750463515558,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 1000
+    },
+    {
+      "name": "largest draw below the cap: 999.99x",
+      "drawHex": "ffc06e19b90ea",
+      "draw": 4499231135731946,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 99999
+    },
+    {
+      "name": "smallest draw reaching the cap 1000.00x",
+      "drawHex": "ffc06e19b90eb",
+      "draw": 4499231135731947,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100000
+    },
+    {
+      "name": "draw far above the cap threshold: capped",
+      "drawHex": "ffffffffffc18",
+      "draw": 4503599627369496,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100000
+    },
+    {
+      "name": "U maximal (draw 2^52 - 1): capped at 1000.00x",
+      "drawHex": "fffffffffffff",
+      "draw": 4503599627370495,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100000
+    },
+    {
+      "name": "U maximal with the largest allowed cap: capped at 2^53 - 1",
+      "drawHex": "fffffffffffff",
+      "draw": 4503599627370495,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 9007199254740991,
+      "crashPointCents": 9007199254740991
+    },
+    {
+      "name": "U maximal minus 4, largest allowed cap: uncapped value 97 * 2^52 / 5",
+      "drawHex": "ffffffffffffb",
+      "draw": 4503599627370491,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 9007199254740991,
+      "crashPointCents": 9007199254740991
+    },
+    {
+      "name": "cap = 1.00x: every round is 1.00x",
+      "drawHex": "fffffffffffff",
+      "draw": 4503599627370495,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100,
+      "crashPointCents": 100
+    },
+    {
+      "name": "cap = 1.50x reached",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 150,
+      "crashPointCents": 150
+    },
+    {
+      "name": "edge 0 bp, draw 0: exactly 1.00x",
+      "drawHex": "0000000000000",
+      "draw": 0,
+      "houseEdgeBps": 0,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "edge 0 bp, U = 0.5: exactly 2.00x",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 0,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 200
+    },
+    {
+      "name": "edge 0 bp, draw just under U = 0.5: 1.99x",
+      "drawHex": "7ffffffffffff",
+      "draw": 2251799813685247,
+      "houseEdgeBps": 0,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 199
+    },
+    {
+      "name": "edge 100 bp, smallest draw giving 2.00x",
+      "drawHex": "8147ae147ae15",
+      "draw": 2274317811822101,
+      "houseEdgeBps": 100,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 200
+    },
+    {
+      "name": "edge 100 bp, largest draw giving 1.99x",
+      "drawHex": "8147ae147ae14",
+      "draw": 2274317811822100,
+      "houseEdgeBps": 100,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 199
+    },
+    {
+      "name": "edge 500 bp, U = 0.5: raw = 1.90",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 500,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 190
+    },
+    {
+      "name": "edge 1 bp, U = 0.5: raw = 1.9998",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 1,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 199
+    },
+    {
+      "name": "edge 9999 bp, U maximal, largest cap",
+      "drawHex": "fffffffffffff",
+      "draw": 4503599627370495,
+      "houseEdgeBps": 9999,
+      "maxMultiplierCents": 9007199254740991,
+      "crashPointCents": 45035996273704
+    },
+    {
+      "name": "edge 9999 bp, U = 0.5: 1.00x",
+      "drawHex": "8000000000000",
+      "draw": 2251799813685248,
+      "houseEdgeBps": 9999,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 100
+    },
+    {
+      "name": "floating-point trap: exact result 102, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 103",
+      "drawHex": "0ee9a18dab7ec",
+      "draw": 262345609361388,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 102
+    },
+    {
+      "name": "floating-point trap: exact result 314, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 315",
+      "drawHex": "b12b12b12b12b",
+      "draw": 3116776884973867,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 314
+    },
+    {
+      "name": "floating-point trap: exact result 964, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 965",
+      "drawHex": "e644718abe798",
+      "draw": 4050906193323928,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 964
+    },
+    {
+      "name": "floating-point trap: exact result 2989, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 2990",
+      "drawHex": "f7b1ea6c90864",
+      "draw": 4357496228087908,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 2989
+    },
+    {
+      "name": "floating-point trap: exact result 9123, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 9124",
+      "drawHex": "fd4744595614e",
+      "draw": 4455720499372366,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 9123
+    },
+    {
+      "name": "floating-point trap: exact result 27598, a naive double computation floor((1 - 0.03) / (1 - n / 2^52) * 100) gives 27599",
+      "drawHex": "ff19aa75a2688",
+      "draw": 4487771185620616,
+      "houseEdgeBps": 300,
+      "maxMultiplierCents": 100000,
+      "crashPointCents": 27598
+    }
+  ]
+}
