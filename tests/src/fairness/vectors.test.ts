@@ -1,39 +1,47 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadFairnessVectors, parseForeignVectorFile } from './vectors.js';
+import {
+  KNOWN_FAIRNESS_VECTOR_FILES,
+  listFairnessVectorFiles,
+  loadFairnessChainVector,
+  loadFairnessDrawVectors,
+  loadFairnessSeedVectors,
+  loadReferenceVectors,
+  parseFairnessChainVector,
+  parseFairnessDrawVectors,
+  parseFairnessSeedVectors,
+} from './vectors.js';
 
 const SEED = 'ab'.repeat(32);
 
-describe('frozen vector files of another implementation', () => {
-  it('accepts an array of vectors in integer cents', () => {
-    expect(
-      parseForeignVectorFile(
-        [{ seed: SEED, publicSalt: 's', houseEdge: 0.03, maxMultiplierCents: 100_000, crashPointCents: 237 }],
-        'a.json',
-      ),
-    ).toEqual([
-      { origin: 'a.json#0', seed: SEED, publicSalt: 's', houseEdge: 0.03, maxMultiplierCents: 100_000, crashPointCents: 237 },
-    ]);
+describe('frozen vector files', () => {
+  it('loads the 62 reference vectors of the oracle', () => {
+    const vectors = loadReferenceVectors();
+    expect(vectors.seedVectors).toHaveLength(32);
+    expect(vectors.drawVectors).toHaveLength(26);
+    expect(vectors.chainVectors).toHaveLength(4);
   });
 
-  it('accepts { defaults, vectors } and multipliers written as decimals', () => {
-    const [vector] = parseForeignVectorFile(
-      { defaults: { salt: 's', houseEdge: '0.03', maxMultiplier: 1000 }, vectors: [{ seedHex: SEED.toUpperCase(), crashPoint: 2.37 }] },
-      'b.json',
-    );
-    expect(vector).toMatchObject({ seed: SEED, publicSalt: 's', houseEdge: '0.03', maxMultiplierCents: 100_000, crashPointCents: 237 });
+  it('knows every vector file frozen by @shivala/fairness: none is left unread', () => {
+    expect(listFairnessVectorFiles()).toEqual([...KNOWN_FAIRNESS_VECTOR_FILES].sort());
   });
 
-  it('refuses a vector it cannot interpret instead of skipping it', () => {
-    expect(() => parseForeignVectorFile([], 'c.json')).toThrow(TypeError);
-    expect(() => parseForeignVectorFile({ vectors: 'x' }, 'c.json')).toThrow(TypeError);
-    expect(() => parseForeignVectorFile([{ seed: SEED }], 'c.json')).toThrow(/publicSalt/);
-    expect(() => parseForeignVectorFile([{ seed: SEED, publicSalt: 's', houseEdge: 0.03, maxMultiplierCents: 1 }], 'c.json')).toThrow(
-      /crashPointCents/,
-    );
+  it('loads the three files of @shivala/fairness with the documented number of cases', () => {
+    expect(loadFairnessSeedVectors()).toHaveLength(42);
+    expect(loadFairnessDrawVectors()).toHaveLength(34);
+    const chain = loadFairnessChainVector();
+    expect(chain.length).toBe(12);
+    expect(chain.rounds).toHaveLength(12);
   });
 
-  it('returns undefined when the vector directory does not exist', () => {
-    expect(loadFairnessVectors('/nonexistent-shivala-vectors-directory')).toBeUndefined();
+  it('refuses a file it cannot interpret instead of skipping cases', () => {
+    expect(() => parseFairnessSeedVectors({}, 'a.json')).toThrow(/cases/);
+    expect(() => parseFairnessSeedVectors({ cases: [] }, 'a.json')).toThrow(/must not be empty/);
+    expect(() => parseFairnessSeedVectors({ cases: [{ name: 'x', seed: SEED }] }, 'a.json')).toThrow(/publicSalt/);
+    expect(() =>
+      parseFairnessDrawVectors({ cases: [{ name: 'x', drawHex: '0'.repeat(13), draw: 0.5, houseEdgeBps: 300 }] }, 'b.json'),
+    ).toThrow(/"draw" must be a safe integer/);
+    expect(() => parseFairnessDrawVectors({ cases: 'x' }, 'b.json')).toThrow(TypeError);
+    expect(() => parseFairnessChainVector({ originSeed: SEED, length: 1 }, 'c.json')).toThrow(/commitment/);
   });
 });

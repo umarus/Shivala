@@ -365,3 +365,40 @@ Session intermédiaire, avant la clôture J1-A2. Branche `j1/awa-closing`. Je n'
 
 Rappel : les paramètres chiffrés (D-038), R-8, R-9, Q-3, Q-5, Q-6 (seuils), Q-7 et Q-13 restent ouverts, inchangés.
 
+
+---
+
+## 2026-11-28 — Seydou — tâche J1-S1 (comparaison exécutée) et J1-S3 (simulation avec les deux sources)
+
+**Fait.**
+
+- Raccord `tests/src/fairness/fairness-adapter.ts` réécrit pour l'API réelle de `@shivala/fairness` (marge en points de base, `crashPointFromDraw`, `verifyChainLink`, `verifyRound`, `buildSeedChain`) ; import statique, plus aucun test ignoré. Lecture des trois fichiers de vecteurs de Koffi dans `tests/src/fairness/vectors.ts`.
+- `tests/src/fairness/comparison.test.ts` : 21 tests. **L'oracle (`reference.ts`) et mes 62 vecteurs n'ont pas été modifiés ; aucun fichier de `packages/fairness/` n'a été modifié.**
+- Simulateur : source `fairness` branchée ; option `--cross-check` (chaque manche calculée par les deux sources, désaccords affichés avec la graine, code de sortie 1).
+- `docs/TEST-REPORT.md` : résultats (§2.4, §3), état des 16 écarts (§4.3), 4 nouveaux écarts (§4.4), matrice (T-2 prouvé).
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28, Node 22).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite, aucune erreur ni avertissement. `npm run build` : réussite.
+- `npm test` : 35 fichiers, **528 tests réussis, 0 échoué, 0 ignoré**.
+- Comparaison : **0 écart**. 62 vecteurs de l'oracle contre le code de Koffi ; 88 vecteurs figés de Koffi recalculés par l'oracle ; 1 000 000 de graines ; 120 000 cas à paramètres variés ; 2 397 600 tirages autour des 799 200 frontières de centième (8 marges) ; 435 pièges à flottants ; 140 000 tirages extrêmes sur toutes les marges ; 360 000 plus grands et plus petits tirages ; 1 240 000 tirages aléatoires ; chaînage 10 000 graines ; `verifyRound` 30 000 manches ; `buildSeedChain` 5 000 graines.
+- Le chiffre de `FAIRNESS.md` §6.3 (310 erreurs du calcul flottant sur 199 800 tirages de frontière) est reproduit à l'unité.
+- Sensibilité (essai non committé) : avec un calcul en flottants à la place de celui de Koffi, les tests sur entrées aléatoires réussissent et les cinq tests de tirages limites échouent. Les tirages limites sont donc bien ce qui rend T-2 probant.
+- Simulation, 1 000 000 de manches, chaîne `j1-s3-report` : sources `reference` et `fairness` identiques champ pour champ, et **0 désaccord manche pour manche** (`--cross-check`). RTP 97,007 % à 1,01x ; 96,913 % à 2x ; 96,962 % à 10x ; 96,290 % à 100x ; 3,953 % de manches à 1,00x. Seconde chaîne (`j1-s1-comparison-2`) : 0 désaccord, les quatre intervalles contiennent 97 %.
+- Hors `npm test` : `python3 tests/vectors/cross_check.py` 62/62 ; programme de `FAIRNESS.md` §5.2 exécuté sous Node sur 74 cas, 0 écart ; `verify-round` conforme à `FAIRNESS.md` §5.1 (codes 0, 1, 2).
+
+**Non vérifié.**
+
+- J1-S2 : non commencée (hors de cette session). La mise en œuvre de D-039 (EC-11) n'est donc pas vérifiée.
+- Simulation de 10 millions de manches (J5-S1). Programme de `FAIRNESS.md` §5.2 dans un navigateur réel. `nodeHashProvider`. Courbe du multiplicateur (J1-K3) et chaîne de 10 millions de graines : non comparées.
+
+**En suspens.**
+
+- Écarts ouverts : EC-04 (forme exacte du sel publié, avec R-10), EC-11 (tranché par le décideur produit le 2026-11-28, décision D-039 en cours d'inscription : marge et multiplicateur maximal publiés dans `round.betting` ; à vérifier en J1-S2), EC-12 (ordre de publication du sel, R-10), EC-16 (ordre de compilation). Clos : EC-01 à EC-03, EC-05 à EC-10, EC-13 à EC-15. Détail : `TEST-REPORT.md` §4.3.
+
+**Demandes aux autres.**
+
+- À Awa : EC-17 — SPEC §4 n'a pas changé et `DECISIONS.md` n'enregistre pas les choix d'encodage et d'arithmétique ; enregistrer que `FAIRNESS.md` §6 est l'arithmétique de référence, ou y renvoyer depuis SPEC §4. EC-18 — publier dans `round.betting` les **entiers** utilisés par le calcul (`houseEdgeBps`, `maxMultiplierCents`), pas la fraction `houseEdge` de la configuration. EC-16 toujours ouvert.
+- À Koffi : EC-19 — `FAIRNESS.md` §2 et §5 à aligner sur D-039, §10 sur D-020 et D-022. EC-20 — `verifyRound` sans point d'arrêt annoncé et `verify-round` sans `--crash-point` concluent « manche vérifiée » sur le seul chaînage ; proposer un libellé distinct. Aucun défaut de calcul trouvé.
+
+**Questions pour le décideur produit.** Aucune nouvelle.

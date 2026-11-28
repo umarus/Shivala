@@ -2,7 +2,7 @@
  * Injectable crash point sources. The simulator never computes a crash point itself: it asks a
  * source, so the same statistics can be run on the reference oracle and on @shivala/fairness.
  */
-import { loadFairnessApi, referenceCrashPointCents, toHouseEdge } from '@shivala/tests';
+import { fairness, houseEdgeToBasisPoints, referenceCrashPointCents, toHouseEdge } from '@shivala/tests';
 
 export interface DrawParameters {
   /** House edge as an exact decimal string, e.g. "0.03". */
@@ -29,27 +29,67 @@ export function createReferenceSource(parameters: DrawParameters): CrashPointSou
   };
 }
 
-/** Source backed by @shivala/fairness `computeCrashPoint`; fails clearly while it is not exported. */
-export async function createFairnessSource(parameters: DrawParameters): Promise<CrashPointSource> {
-  const { computeCrashPoint } = await loadFairnessApi();
-  if (computeCrashPoint === undefined) {
-    throw new Error(
-      '@shivala/fairness does not export computeCrashPoint(seed, publicSalt, houseEdge, maxMultiplierCents) yet; use --source reference',
-    );
-  }
-  const houseEdge = Number(parameters.houseEdge);
+/**
+ * Source backed by `computeCrashPoint` of @shivala/fairness. The house edge is converted once, exactly,
+ * to integer basis points; an edge that is not a whole number of basis points is refused.
+ */
+export function createFairnessSource(parameters: DrawParameters): CrashPointSource {
+  const houseEdgeBps = houseEdgeToBasisPoints(parameters.houseEdge);
   return {
     name: 'fairness',
-    crashPointCents: (seed) => {
-      const result = computeCrashPoint(seed, parameters.publicSalt, houseEdge, parameters.maxMultiplierCents);
-      if (typeof result !== 'number' || !Number.isSafeInteger(result)) {
-        throw new TypeError(`@shivala/fairness computeCrashPoint returned a non-integer value: ${String(result)}`);
-      }
-      return result;
-    },
+    crashPointCents: (seed) => fairness.computeCrashPoint(seed, parameters.publicSalt, houseEdgeBps, parameters.maxMultiplierCents),
   };
 }
 
-export async function createSource(name: SourceName, parameters: DrawParameters): Promise<CrashPointSource> {
+export function createSource(name: SourceName, parameters: DrawParameters): CrashPointSource {
   return name === 'reference' ? createReferenceSource(parameters) : createFairnessSource(parameters);
+}
+
+/** One round on which two sources disagree. */
+export interface CrossCheckMismatch {
+  readonly roundIndex: number;
+  /** Seed of the round. Simulation seeds are throwaway values, never real ones. */
+  readonly seed: string;
+  readonly primaryCents: number;
+  readonly otherCents: number;
+}
+
+export interface CrossCheckSummary {
+  readonly primary: string;
+  readonly other: string;
+  readonly rounds: number;
+  readonly mismatches: number;
+  readonly firstMismatches: readonly CrossCheckMismatch[];
+}
+
+export interface CrossCheckedSource extends CrashPointSource {
+  summary(): CrossCheckSummary;
+}
+
+const MAX_REPORTED_MISMATCHES = 20;
+
+/**
+ * Wraps a source so that every round is also computed by another source. The statistics use the
+ * primary source; every disagreement is counted and the first ones are kept with their exact seed.
+ */
+export function createCrossCheckedSource(primary: CrashPointSource, other: CrashPointSource): CrossCheckedSource {
+  let rounds = 0;
+  let mismatches = 0;
+  const firstMismatches: CrossCheckMismatch[] = [];
+  return {
+    name: primary.name,
+    crashPointCents: (seed) => {
+      const primaryCents = primary.crashPointCents(seed);
+      const otherCents = other.crashPointCents(seed);
+      if (primaryCents !== otherCents) {
+        mismatches += 1;
+        if (firstMismatches.length < MAX_REPORTED_MISMATCHES) {
+          firstMismatches.push({ roundIndex: rounds, seed, primaryCents, otherCents });
+        }
+      }
+      rounds += 1;
+      return primaryCents;
+    },
+    summary: () => ({ primary: primary.name, other: other.name, rounds, mismatches, firstMismatches: [...firstMismatches] }),
+  };
 }
