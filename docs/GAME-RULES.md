@@ -1,6 +1,6 @@
 # Règles du jeu, paramètres et cas limites
 
-Auteur : Awa. Tiré de [`SPEC.md`](SPEC.md), qui fait foi : ce document reformule et rassemble, il n'ajoute aucune règle. Ce que la spécification laisse ouvert est marqué **« À DÉCIDER PAR LE PRODUIT »** et n'est pas implémenté tant que le décideur n'a pas tranché.
+Auteur : Awa. Tiré de [`SPEC.md`](SPEC.md), qui fait foi : ce document reformule et rassemble, il n'ajoute aucune règle. Ce que la spécification laissait ouvert a été soumis au décideur produit : ses réponses du 2026-11-28 sont des règles (§6.2), consignées dans [`DECISIONS.md`](DECISIONS.md). Ce qui reste ouvert est marqué **« À DÉCIDER PAR LE PRODUIT »** (§5.2, §6.3) et n'est pas implémenté tant que le décideur n'a pas tranché.
 
 ## 1. Le jeu en bref
 
@@ -26,22 +26,39 @@ Multiplicateur, avec t en millisecondes depuis le début de la montée : `m(t) =
 - **Deux mises au plus par manche et par joueur** : emplacements (`slot`) 1 et 2 (SPEC §5, §7).
 - **Mise acceptée seulement après débit réussi** du portefeuille. Sans réponse du portefeuille à la fermeture des mises : mise refusée, débit annulé (SPEC §6).
 - **Annulation** possible pendant `BETTING` uniquement ; le débit est annulé (SPEC §5, §6).
-- **Encaissement manuel** : le multiplicateur retenu est celui calculé à l'heure de réception par le serveur. Une demande reçue après l'instant d'arrêt est refusée (SPEC §8).
-- **Encaissement automatique** : fixé au moment de la mise (`autoCashout`), exécuté par le serveur au multiplicateur exact demandé, même si le joueur est déconnecté (SPEC §8).
+- **Encaissement manuel** : le multiplicateur retenu est celui calculé à l'heure de réception par le serveur — précisément par le moteur, sur son horloge (D-013) —, arrondi à l'inférieur à deux décimales (R-3). Une demande reçue après l'instant d'arrêt est refusée (SPEC §8).
+- **Encaissement automatique** : fixé au moment de la mise (`autoCashout`), exécuté par le serveur au multiplicateur exact demandé, même si le joueur est déconnecté (SPEC §8). Cible minimale : 1,01x (R-4). Gagné si le point d'arrêt est supérieur ou égal à la cible (R-2).
+- **Encaissement d'office** : quand `amount × multiplicateur` atteint le gain maximal par mise, le joueur reçoit exactement ce plafond (SPEC §8, Q-11) ; quand la course atteint le multiplicateur maximal, toute mise encore active est encaissée à ce multiplicateur (R-1).
 - **Joueur déconnecté** : ses mises restent actives ; sans encaissement automatique, elles courent jusqu'à l'arrêt (SPEC §8).
-- **Gain** = mise × multiplicateur d'encaissement, en francs CFA entiers (SPEC §1). Règle d'arrondi : voir §6, question R-3.
+- **Gain** = mise × multiplicateur d'encaissement, en francs CFA entiers (SPEC §1), arrondi à l'inférieur au franc (R-3) et plafonné au gain maximal par mise : `min(floor(amount × multiplierCents / 100), maxPayoutPerBet)`.
 - **Demande rejouée** (même `requestId`) : même réponse, aucun second effet (SPEC §1, §5).
 
-Statuts d'une mise (SPEC §7) : `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `CANCELLED`, `REFUNDED`. La spécification ne définit pas les transitions ; lecture proposée, à figer dans le contrat (J1-A1) :
+Statuts d'une mise (SPEC §7) : `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `CANCELLED`, `REFUNDED`. La spécification ne définit pas les transitions ; elles sont figées par le contrat de J1-A1, sous forme de données (`BET_STATUS_TRANSITIONS` dans `@shivala/protocol`). Tout passage absent de ce tableau est interdit.
 
-| Statut | Lecture proposée |
+| Statut | Sens |
 | --- | --- |
-| `PENDING` | Demande reçue, débit en cours |
-| `ACTIVE` | Débitée et prise en compte pour la manche |
-| `CASHED` | Encaissée (manuel, automatique ou d'office) |
+| `PENDING` | Demande reçue, débit en cours ou en attente de la prise en compte par le moteur |
+| `ACTIVE` | Débitée et prise en compte par le moteur avant le début de la course |
+| `CASHED` | Encaissée (manuel, automatique ou d'office) ; gain dû |
 | `LOST` | Encore active à l'arrêt |
-| `CANCELLED` | Annulée par le joueur pendant `BETTING`, ou refusée après débit ; débit annulé |
+| `CANCELLED` | N'a pas joué : annulée par le joueur pendant `BETTING`, débit refusé, ou arrivée trop tard ; tout débit est annulé |
 | `REFUNDED` | Remboursée parce que la manche a été invalidée |
+
+| De | Vers | Déclencheur | Mouvement portefeuille |
+| --- | --- | --- | --- |
+| `PENDING` | `ACTIVE` | Débit réussi **et** mise prise en compte par le moteur | — (le débit a eu lieu en `PENDING`) |
+| `PENDING` | `CANCELLED` | Débit refusé par le portefeuille (solde insuffisant, joueur bloqué) | Aucun |
+| `PENDING` | `CANCELLED` | Portefeuille sans réponse exploitable à la fermeture des mises | Annulation |
+| `PENDING` | `CANCELLED` | Mise reçue par le moteur après la fermeture | Annulation |
+| `PENDING` | `REFUNDED` | Manche invalidée | Annulation |
+| `ACTIVE` | `CANCELLED` | Annulation par le joueur pendant `BETTING`, confirmée par le moteur | Annulation |
+| `ACTIVE` | `CASHED` | Décision d'encaissement du moteur | Crédit du gain |
+| `ACTIVE` | `LOST` | Arrêt de la manche | Aucun |
+| `ACTIVE` | `REFUNDED` | Manche invalidée | Annulation |
+
+`CASHED`, `LOST`, `CANCELLED` et `REFUNDED` sont définitifs.
+
+**Fermeture des mises.** Le moteur a le dernier mot (D-035) : une mise ne joue que s'il l'a prise en compte avant le début de la course sur sa propre horloge. Une mise arrivée trop tard est refusée et son débit annulé ; le joueur ne reçoit `bet.accepted` que pour une mise qui joue.
 
 ## 4. Tirage et équité vérifiable (SPEC §4)
 
@@ -57,17 +74,18 @@ point_arret = min(point_arret ; multiplicateur_max)
 - Les graines forment une chaîne : chaque graine est le SHA-256 de la suivante. L'empreinte est publiée avant les mises, la graine après l'arrêt.
 - Le joueur vérifie que le SHA-256 de la graine révélée égale la graine de la manche précédente, et que le calcul redonne le point d'arrêt affiché.
 - La probabilité que la course atteigne un multiplicateur x vaut (1 − marge) / x.
+- **3,96 % des manches s'arrêtent à 1,00x** (R-5) : 3 % ont un tirage brut inférieur à 1, et 0,96 % un tirage brut entre 1,00 et 1,01, ramené à 1,00 par l'arrondi. Dans ces manches, toutes les mises sont perdues (R-4). Le RTP reste de 97 % pour toute cible à partir de 1,01x.
 - Le client ne reçoit jamais le point d'arrêt avant l'arrêt (SPEC §9).
 
 Le document destiné aux joueurs est `FAIRNESS.md` (Koffi, jalon 1).
 
 ## 5. Paramètres configurables
 
-Toutes les valeurs chiffrées de la spécification sont des propositions de départ, configurables (SPEC, préambule). Elles vivent dans la table `game_config` ; chaque changement crée une nouvelle ligne et ne s'applique qu'à la manche suivante.
+Toutes les valeurs chiffrées de la spécification sont des propositions de départ, configurables (SPEC, préambule). Elles vivent dans la table `game_config` ; chaque changement crée une nouvelle ligne et ne s'applique qu'à la manche suivante. Les clés et le schéma de chaque valeur sont typés dans `@shivala/protocol` (`GAME_CONFIG_VALUE_SCHEMAS`, `gameConfigSchema`) : seize clés, toutes obligatoires, aucune clé inconnue acceptée.
 
 ### 5.1 Paramètres dont la valeur par défaut est donnée par la spécification
 
-| Clé proposée | Rôle | Valeur par défaut | Source |
+| Clé | Rôle | Valeur par défaut | Source |
 | --- | --- | --- | --- |
 | `bettingDurationMs` | Durée de `BETTING` | 6 000 ms | SPEC §3 |
 | `crashedDurationMs` | Durée de `CRASHED` | 3 000 ms | SPEC §3 |
@@ -76,23 +94,25 @@ Toutes les valeurs chiffrées de la spécification sont des propositions de dép
 | `slotsPerPlayer` | Mises par joueur et par manche | 2 | SPEC §5 |
 | `syncIntervalMs` | Battement de synchronisation | 1 000 ms | SPEC §5 |
 | `currency` | Devise | XOF, sans décimales | SPEC §1 |
-| `seedChainLength` | Longueur N de la chaîne de graines | « plusieurs années de manches » : valeur à fixer par Koffi (J1-K2) | SPEC §4 |
-| `creditAlertAfterMs` | Alerte sur un crédit non abouti | « quelques minutes » : valeur à fixer (J2-M4) | SPEC §6 |
 | `engineFailoverMaxMs` | Délai de bascule du moteur | < 10 000 ms | SPEC §9 |
+| `creditAlertAfterMs` | Alerte sur un crédit non abouti | « quelques minutes » : valeur à fixer par Mariam (J2-M4) ; valeur de test 180 000 ms | SPEC §6 |
+| `betIntakeGuardMs` | Fin de `BETTING` pendant laquelle le service de mises n'engage plus de nouveau débit (D-035) | 200 ms, valeur technique de départ, à mesurer en J2 | Choix technique |
+
+Hors `game_config` : la longueur N de la chaîne de graines (« plusieurs années de manches », à proposer par Koffi en J1-K2) et le sel public sont fixés une fois, à la préparation de la chaîne (SPEC §4), pas à chaque manche.
 
 ### 5.2 Paramètres sans valeur dans la spécification — À DÉCIDER PAR LE PRODUIT
 
-Le code les lit dans `game_config` et **refuse de démarrer hors développement si l'un d'eux manque**. Pour le développement et les tests, des valeurs fictives sont utilisées ; elles sont nommées « valeurs de test » et n'engagent pas le produit.
+**Toujours non décidés au 2026-11-28 (D-038).** L'équipe continue avec les valeurs de test ; ces paramètres bloquent la mise en ligne, pas le développement. Le code les lit dans `game_config` et **refuse de démarrer hors développement si l'un d'eux manque**. Pour le développement et les tests, des valeurs fictives sont utilisées ; elles sont nommées « valeurs de test » (`TEST_GAME_CONFIG`) et n'engagent pas le produit.
 
-| Clé proposée | Rôle (SPEC §8, §9) | Valeur | Valeur de test (fictive) |
+| Clé | Rôle (SPEC §8, §9) | Valeur | Valeur de test (fictive) |
 | --- | --- | --- | --- |
 | `minBet` | Mise minimale par mise | **À DÉCIDER PAR LE PRODUIT** | 100 XOF |
 | `maxBet` | Mise maximale par mise | **À DÉCIDER PAR LE PRODUIT** | 100 000 XOF |
 | `maxPayoutPerBet` | Gain maximal par mise ; encaissement d'office quand `amount × multiplicateur` l'atteint | **À DÉCIDER PAR LE PRODUIT** | 5 000 000 XOF |
-| `maxMultiplier` | Multiplicateur maximal ; la manche s'arrête d'office | **À DÉCIDER PAR LE PRODUIT** | 1 000,00x |
-| `maxRoundExposure` | Plafond par manche : somme des gains maximaux possibles des mises acceptées ; au-delà, nouvelles mises refusées | **À DÉCIDER PAR LE PRODUIT** | 50 000 000 XOF |
-| `expectedPeakPlayers` | Pic de joueurs simultanés ; la charge est testée à trois fois ce pic | **À DÉCIDER PAR LE PRODUIT** | 1 000 (test local) |
+| `maxMultiplierCents` | Multiplicateur maximal, en centièmes ; la manche s'arrête d'office et les mises encore actives sont encaissées (R-1) | **À DÉCIDER PAR LE PRODUIT** | 100 000 (1 000,00x) |
+| `maxRoundExposure` | Plafond par manche : somme des gains maximaux possibles des mises acceptées (calcul : Q-10, §6.2) ; au-delà, nouvelles mises refusées | **À DÉCIDER PAR LE PRODUIT** | 50 000 000 XOF |
 | `requestsPerSecondLimit` | Limite de demandes par seconde et par joueur | **À DÉCIDER PAR LE PRODUIT** (proposition technique à venir, J3-Y3) | 10 |
+| Pic de joueurs simultanés (`expectedPeakPlayers`) | La charge est testée à trois fois ce pic. Paramètre de la campagne de charge (J5-S4), pas une clé de `game_config` | **À DÉCIDER PAR LE PRODUIT** | 1 000 (test local) |
 | Bonus et freebets | Mises financées par un bonus ou un freebet, traitement du gain | **À DÉCIDER PAR LE PRODUIT** (SPEC §6) | Non géré |
 
 Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. Elles ne sont ni une recommandation ni une estimation du marché.
@@ -111,29 +131,45 @@ Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. El
 | Moteur en panne pendant `BETTING` | Toutes les mises remboursées | §8 |
 | Moteur en panne pendant `RUNNING` | Manche invalidée ; encaissements confirmés acquis ; mises actives remboursées | §8 |
 | Manche invalidée | La graine est révélée quand même | §8 |
-| `amount × multiplicateur` atteint le gain maximal | Encaissement d'office | §8 |
-| Multiplicateur maximal atteint | La manche s'arrête d'office | §8 |
+| `amount × multiplicateur` atteint le gain maximal | Encaissement d'office, au plafond exactement (Q-11) | §8 |
+| Multiplicateur maximal atteint | La manche s'arrête d'office ; les mises encore actives sont encaissées (R-1) | §8 |
 | Plafond d'exposition de la manche atteint | Nouvelles mises refusées | §8 |
-| Seconde connexion du même compte | Un compte, une session active | §8 |
+| Seconde connexion du même compte | Un compte, une session active ; la nouvelle remplace l'ancienne (R-6) | §8 |
 | Reconnexion | État complet restauré par `state.sync` | §5, §9 |
 | Solde insuffisant ou joueur bloqué | Débit refusé, donc mise refusée | §6 |
 
-### 6.2 Ambigus ou absents de la spécification — non tranchés
+### 6.2 Tranchés par le décideur produit le 2026-11-28
 
-Chaque point porte une proposition technique. **Aucune n'est appliquée sans décision** ; les tâches concernées sont bloquées sur la réponse (voir `PLAN.md`).
+Ces points étaient ambigus ou absents de la spécification. Le décideur produit les a tranchés ; ce sont des règles, au même titre que celles du §6.1. Les numéros `R-x` et `Q-x` sont conservés pour la traçabilité (`PLAN.md`, `JOURNAL.md`).
 
-| N° | Question | Pourquoi elle compte | Proposition |
+| N° | Règle | Décision |
+| --- | --- | --- |
+| R-1 | **Multiplicateur maximal.** Quand la course atteint le multiplicateur maximal, la manche s'arrête d'office et toute mise encore active est **encaissée à ce multiplicateur** : le joueur gagne. Aucune mise n'est perdue dans une manche qui atteint le maximum. | D-019 |
+| R-2 | **Cible égale au point d'arrêt.** Un encaissement automatique demandé à x est gagné si le point d'arrêt est **supérieur ou égal** à x. | D-020 |
+| R-3 | **Arrondis.** Le multiplicateur d'un encaissement manuel est arrondi **à l'inférieur à deux décimales**. Le gain est arrondi **à l'inférieur au franc** : `floor(amount × multiplierCents / 100)`. | D-021 |
+| R-4 | **Manche à 1,00x.** Toutes les mises sont perdues. La cible automatique minimale est **1,01x** ; une cible inférieure est refusée à la mise. | D-022 |
+| R-5 | **Part des manches à 1,00x.** La formule de SPEC §4 est conservée. Le chiffre exact, annoncé aux joueurs et contrôlé par la simulation, est **3,96 %**. | D-023 |
+| R-6 | **Seconde connexion.** Quand le même compte ouvre une seconde connexion, la nouvelle **remplace** l'ancienne, qui est évincée. Les mises du joueur ne sont pas touchées. | D-024 |
+| R-7 | **`SETTLED`.** La manche passe à `SETTLED` dès que tous ses gains sont **enregistrés** dans `wallet_tx` ; l'envoi au portefeuille et ses relances continuent en fond. | D-025 |
+| R-11 | **Cible de 50 ms.** Elle se mesure jusqu'à la **décision du moteur**. `bet.cashed` porte le solde connu à ce moment-là. | D-026 |
+| Q-1 | **Heure d'un encaissement.** C'est le **moteur** qui horodate, à la réception, sur son horloge monotone. Le délai de transit interne joue contre le joueur, jamais pour lui. | D-013 |
+| Q-10 | **Exposition d'une mise.** Son « gain maximal possible » est le plus petit de : `maxPayoutPerBet` ; `amount × multiplicateur maximal` ; `amount × cible automatique` si une cible est fixée. | D-031 |
+| Q-11 | **Encaissement d'office au gain maximal.** Le joueur reçoit **exactement** `maxPayoutPerBet`. | D-032 |
+
+Conséquences à connaître, qui découlent de ces règles sans en ajouter :
+
+- **Encaissement manuel à 1,00x.** Une demande reçue pendant les 166 premières millisecondes de la course (avant que le multiplicateur atteigne 1,01x) est décidée à 1,00x (SPEC §8 et R-3) : le joueur récupère sa mise, sans gain. Signalé au décideur pour information.
+- **Manche à 1,00x et encaissement manuel.** L'instant d'arrêt d'une manche à 1,00x est l'instant de départ : aucune demande ne peut le précéder, donc toutes sont refusées (cohérent avec R-4).
+- **Cible automatique et gain maximal.** Si le gain maximal est atteint avant la cible, l'encaissement d'office au plafond l'emporte.
+
+### 6.3 Encore ouverts — À DÉCIDER PAR LE PRODUIT
+
+Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranchés et ne sont pas implémentés.
+
+| N° | Question | Pourquoi elle compte | Bloque |
 | --- | --- | --- | --- |
-| R-1 | Au multiplicateur maximal, les mises encore actives sont-elles **encaissées** à ce multiplicateur ou **perdues** ? La spécification dit seulement que « la manche s'arrête d'office ». | Si elles sont perdues, un joueur qui vise le maximum a un RTP nul sur cette cible. | Encaissées d'office au multiplicateur maximal. **À DÉCIDER PAR LE PRODUIT** |
-| R-2 | Encaissement automatique demandé à x et point d'arrêt **exactement égal** à x : gagné ou perdu ? | La formule « probabilité d'atteindre x = (1 − marge) / x » ne tient que si l'égalité est gagnante. | Gagné si point d'arrêt ≥ cible. **À DÉCIDER PAR LE PRODUIT** |
-| R-3 | Arrondi du gain (`amount × multiplicateur` n'est pas toujours entier) et du multiplicateur d'un encaissement manuel. | Chaque franc d'écart se retrouve au rapprochement. | Multiplicateur arrondi à l'inférieur à 2 décimales ; gain arrondi à l'inférieur au franc. **À DÉCIDER PAR LE PRODUIT** |
-| R-4 | Manche dont le point d'arrêt vaut 1,00x : toutes les mises sont-elles perdues, y compris avec une cible automatique de 1,00x ? Quelle est la cible automatique minimale ? | Cas le plus fréquent de litige. | Toutes perdues ; cible automatique minimale 1,01x. **À DÉCIDER PAR LE PRODUIT** |
-| R-5 | La spécification annonce « environ 3 % des manches s'arrêtent à 1,00x ». Avec l'arrondi inférieur à 2 décimales de la formule, le calcul donne **3,96 %** (3 % ont un tirage brut inférieur à 1, et 0,96 % un tirage brut entre 1,00 et 1,01). Le RTP reste de 97 % pour toute cible ≥ 1,01x. | Le chiffre sera affiché aux joueurs et contrôlé par la simulation. | Garder la formule telle quelle et corriger le chiffre annoncé. À confirmer. |
-| R-6 | Seconde connexion du même compte : la nouvelle chasse-t-elle l'ancienne, ou est-elle refusée ? | Expérience du joueur qui change de réseau ou d'appareil. | La nouvelle remplace l'ancienne. **À DÉCIDER PAR LE PRODUIT** |
-| R-7 | `SETTLED` dit « gains crédités », mais un crédit peut être en cours de relance. La manche suivante attend-elle ? | Un portefeuille lent ne doit pas arrêter le jeu. | La manche passe à `SETTLED` dès que tous les crédits sont **enregistrés** dans `wallet_tx` ; la relance continue en fond. À confirmer. |
-| R-8 | Format du « pseudo masqué » du flux public et source du pseudo (non fourni par `session/validate`). | Vie privée des joueurs. | **À DÉCIDER PAR LE PRODUIT** |
-| R-9 | Contenu des « limites » renvoyées par `session/validate` (limites de mise propres au joueur ? jeu responsable ?). | Conformité. | À préciser avec la documentation du portefeuille. **À DÉCIDER PAR LE PRODUIT** |
-| R-10 | Sel public : quel événement externe, annoncé par qui et quand ? La spécification cite l'empreinte d'un futur bloc Bitcoin « par exemple ». | Crédibilité de l'équité ; opération à faire une fois avant le lancement. | **À DÉCIDER PAR LE PRODUIT** |
-| R-11 | Sens de la cible « encaissement traité en moins de 50 ms » : jusqu'à la décision du moteur, ou jusqu'à l'envoi de `bet.cashed` (qui contient le solde, donc après l'appel au portefeuille) ? | Définit ce que mesure le test de charge. | Mesurer jusqu'à la décision du moteur ; `bet.cashed` porte le solde connu à ce moment. À confirmer. |
+| R-8 | Format du « pseudo masqué » du flux public et source du pseudo (non fourni par `session/validate`). | Vie privée des joueurs. | J3-M1 (flux public) |
+| R-9 | Contenu des « limites » renvoyées par `session/validate` (limites de mise propres au joueur ? jeu responsable ?). À préciser avec la documentation du portefeuille. | Conformité. | Mise en ligne |
+| R-10 | Sel public : quel événement externe, annoncé par qui et quand ? La spécification cite l'empreinte d'un futur bloc Bitcoin « par exemple ». | Crédibilité de l'équité ; opération à faire une fois avant le lancement. | Mise en ligne |
 
-Les lacunes purement techniques du protocole (messages manquants) sont dans `JOURNAL.md` et seront comblées dans `PROTOCOL.md` (J1-Y1).
+Les autres questions ouvertes (paramètres chiffrés du §5.2 ; Q-3, Q-5, Q-6 pour les seuils, Q-7, Q-13) sont suivies dans l'index de `JOURNAL.md`. Les messages absents de SPEC §5 sont proposés par Yao dans `PROTOCOL.md` (J1-Y1, D-029).

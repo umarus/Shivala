@@ -18,13 +18,42 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28 : **toutes ouvertes**.
+Tenu par Awa. État au 2026-11-28, après les réponses du décideur produit (entrée « J1-A1 » en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans l'entrée du jalon 0 ci-dessous, inchangé.
+
+**Closes.**
+
+| N° | Réponse du décideur produit (2026-11-28) | Décision |
+| --- | --- | --- |
+| R-1 | Au multiplicateur maximal, les mises encore actives sont encaissées d'office | D-019 |
+| R-2 | Cible automatique gagnée si le point d'arrêt est supérieur ou égal à la cible | D-020 |
+| R-3 | Multiplicateur arrondi à l'inférieur à deux décimales ; gain arrondi à l'inférieur au franc | D-021 |
+| R-4 | Manche à 1,00x : toutes les mises perdues ; cible automatique minimale 1,01x | D-022 |
+| R-5 | Formule conservée ; 3,96 % de manches à 1,00x | D-023 |
+| R-6 | Une seconde connexion remplace la première, qui est évincée | D-024 |
+| R-7 | `SETTLED` dès que les crédits sont enregistrés dans `wallet_tx` | D-025 |
+| R-11 | La cible de 50 ms se mesure jusqu'à la décision du moteur | D-026 |
+| Q-1 | Le moteur horodate un encaissement | D-013 |
+| Q-2 | Awa écrit `packages/protocol/src/shared/` et `src/internal/` | D-016 |
+| Q-4 | Identité et montants immuables ; statut et essais évoluent, tracés | D-027 |
+| Q-8 | Messages hors SPEC §5 proposés par Yao dans `PROTOCOL.md`, validés par Awa | D-029 |
+| Q-9 | Configuration transmise par le service de mises ; position tenue dans Redis et recoupée avec `rounds` | D-030 |
+| Q-10 | Exposition d'une mise : le plus petit de trois montants | D-031 |
+| Q-11 | Encaissement d'office au gain maximal : exactement le plafond | D-032 |
+| Q-12 | Back-office hors périmètre ; configuration par insertion contrôlée | D-033 |
+
+**Ouvertes.**
 
 | N° | Sujet | Bloque | Détail |
 | --- | --- | --- | --- |
-| R-1 à R-11 | Règles de jeu non tranchées par la spécification | J1 à J5 selon la règle | `GAME-RULES.md` §6.2 |
-| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplier`, `maxRoundExposure`, `expectedPeakPlayers`, `requestsPerSecondLimit`, bonus et freebets | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
-| Q-1 à Q-13 | Lacunes et ambiguïtés de la spécification | Voir `PLAN.md` §10 | Entrée du 2026-11-28 ci-dessous |
+| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
+| R-8 | Pseudo masqué du flux public : format et source | J3-M1 | `GAME-RULES.md` §6.3 |
+| R-9 | Contenu des « limites » de `session/validate` | Mise en ligne | `GAME-RULES.md` §6.3 |
+| R-10 | Sel public : quel événement, annoncé par qui et quand | Mise en ligne | `GAME-RULES.md` §6.3 |
+| Q-3 | Documentation du portefeuille réel et interlocuteur technique | Mise en ligne | Entrée du jalon 0 |
+| Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand | J5-A1 | Entrée du jalon 0 |
+| Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
+| Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
+| Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement | J3-Y1 | Entrée du jalon 0 |
 
 ---
 
@@ -80,3 +109,62 @@ Les règles de jeu R-1 à R-11 et les paramètres chiffrés sont dans `GAME-RULE
 - **Q-13 — Jeton de session « court » délivré par Bet360 (SPEC §5).** Format, durée de vie, et que devient une connexion ouverte quand il expire ? Comment le client en obtient-il un nouveau pour se reconnecter ? Bloque J3-Y1.
 
 Rappel d'une incohérence chiffrée de la spécification (R-5) : SPEC §4 annonce « environ 3 % des manches s'arrêtent à 1,00x » ; la formule de la même section, avec son arrondi inférieur à deux décimales, donne 3,96 %. Le RTP reste de 97 % pour toute cible à partir de 1,01x. La formule est conservée telle quelle ; le chiffre à annoncer aux joueurs attend la décision.
+
+## 2026-11-28 — Awa — J1-A1 (types transverses, contrats internes) et décisions du décideur produit
+
+**Décisions du décideur produit (Oumarou Sabaly, 2026-11-28).**
+
+1. Toutes les propositions formulées pour les questions ouvertes sont validées en bloc : chaque proposition devient une décision. En particulier Q-1 (le moteur horodate un encaissement) et Q-2 / D-016 (Awa est autorisée à écrire `packages/protocol/src/shared/` et `src/internal/`).
+2. R-1 : au multiplicateur maximal, les mises encore actives sont encaissées d'office (le joueur gagne).
+3. R-6 : une seconde connexion du même compte remplace la première (l'ancienne est évincée).
+4. R-5 : la formule est conservée ; le chiffre exact est 3,96 % de manches à 1,00x (`SPEC.md` est déjà corrigé).
+5. Paramètres chiffrés (mise minimale et maximale, gain maximal, multiplicateur maximal, plafond par manche) : toujours non décidés ; l'équipe continue avec les valeurs de test. Bloquants pour la mise en ligne seulement.
+
+Inscrites au registre : D-013 et D-016 confirmées ; D-019 à D-033 et D-038 ajoutées. Les questions qui ne portaient **aucune proposition** n'ont pas pu être validées et restent ouvertes : R-8, R-9, R-10, Q-3, Q-5, Q-7, Q-13, et, dans Q-6, les seuils et la suite donnée à un signalement (voir l'index en tête du journal).
+
+**À Yao.** L'autorisation d'écrire `packages/protocol/src/shared/` et `src/internal/` a été donnée par le décideur produit ; elle remplace l'accord que je t'avais demandé à l'entrée précédente. J'ai touché, hors de ces deux dossiers et dans ton paquet : `package.json` (dépendance `valibot`), `src/index.ts` (deux lignes d'export) et `README.md` (une section délimitée, « Types transverses et contrats internes »). Rien d'autre. Ce que J1-Y1 doit importer est dans cette section.
+
+**Fait.**
+
+- `packages/protocol/src/shared/` : types de base et schémas (`AmountXof`, `MultiplierCents`, identifiants, `Slot`, heures, graine et empreinte) ; énumérations (`RoundState`, `BetStatus`, `WalletTxType`, `CashoutKind`, `RoundVoidReason`, `Currency`) ; codes d'erreur stables et leurs sous-ensembles par opération ; tables de transitions des manches et des mises, sous forme de données ; dérivation des `txId` (`deriveTxId`) ; seize clés typées de `game_config` avec leur schéma, l'instantané transmis au moteur et `TEST_GAME_CONFIG` (valeurs de test, fictives) ; fonction `validate`.
+- `packages/protocol/src/internal/` : dix événements moteur → mises, quatre événements mises → moteur, la commande passerelle → moteur, l'API HTTP interne passerelle → mises (trois routes), l'état public de la manche et le curseur de chaîne (clés Redis), l'enveloppe de diffusion, les noms des canaux, la dérivation des identifiants d'événements, un catalogue des messages et un exemple valide par message.
+- Bibliothèque de schémas : Valibot 1.x (D-018), ajoutée à `@shivala/protocol` (`package-lock.json` modifié en conséquence).
+- Décisions techniques : D-034 (`txId`), D-035 (fermeture des mises : le moteur a le dernier mot), D-036 (demande d'encaissement par flux Redis), D-037 (manche invalidée sans cinquième état) ; D-014 et D-017 confirmées.
+- Documentation : `DECISIONS.md`, `GAME-RULES.md` (§3 transitions, §5 clés, §6.2 règles tranchées, §6.3 questions ouvertes), `ARCHITECTURE.md` (§3, §4, §5, nouveau §8 « Contrats internes »), `PLAN.md` (mentions « Décision prise », §10), `CONVENTIONS.md` (§2, §3, §4, §5), `CHANGELOG.md`, `packages/protocol/README.md`.
+
+**Vérifié** (exécuté depuis la racine de ma copie de travail, branche `j1/awa-contracts`, le 2026-11-28).
+
+- `npm run typecheck` : réussite (racine et dix espaces de travail).
+- `npm test` : réussite, 17 fichiers, 207 tests (dont 8 fichiers et 198 tests pour `@shivala/protocol`).
+- `npm run lint` : réussite, aucune erreur ni avertissement.
+- `npm run build` : réussite.
+- Critères de J1-A1 : chaque schéma accepte son exemple et refuse des exemples invalides (`contracts.test.ts` et tests de `shared/`) ; un test parcourt les schémas et prouve qu'aucun message émis avant `CRASHED` n'a de champ pouvant porter le point d'arrêt ou la graine (`secrecy.test.ts`) ; `ARCHITECTURE.md` §3 n'a plus de mention « à figer en J1-A1 » ; D-013, D-014 et D-016 ne sont plus « Proposée ».
+
+**Non vérifié.**
+
+- Rien n'a tourné contre un vrai Redis : les flux, clés et canaux sont des contrats, pas encore du code de service. La tenue de la cible de 50 ms avec une demande d'encaissement qui passe par un flux Redis (D-036) **n'est pas mesurée** ; elle le sera en J2-K3 et J5-S4.
+- Le poids réel de Valibot dans le lot du navigateur n'est pas mesuré (J4-I1, `npm run size`).
+- Mes tests n'ont pas été lancés avec le code des autres branches de la vague 1 (fairness, db, tests, simulation), que je n'ai pas lues.
+
+**En suspens.**
+
+- J1-Y1 (Yao) et J1-M1 (Mariam) peuvent démarrer : ce qu'ils importent est listé dans `packages/protocol/README.md`.
+- Consommation du flux du moteur par un service de mises répliqué : un seul lecteur actif, ou tolérance au désordre par la table des transitions. À choisir par Mariam en J2-M4, puis à consigner dans `ARCHITECTURE.md` §8.2.
+- Authentification entre services internes (passerelle → mises) : à fixer en J3 (Yao et Mariam).
+- Procédure de reprise quand le curseur de chaîne est absent ou incohérent : `RUNBOOK.md` (J5-K1).
+- `package-lock.json` : toute autre branche de la vague 1 qui ajoute une dépendance créera un conflit de fusion sur ce fichier ; il se résout en relançant `npm install` après fusion.
+
+**Demandes aux autres.**
+
+- À Yao (J1-Y1) : ajouter `export * from './client/index.js';` à `src/index.ts` sans retirer les deux exports existants ; proposer les messages hors SPEC §5, dont le refus d'un encaissement (`betId`, `requestId`, `CashoutRejectionCode`) et l'éviction d'une session (`SESSION_REPLACED`, R-6) ; fixer la forme des multiplicateurs dans les messages client (les contrats internes sont en centièmes entiers).
+- À Mariam (J1-M1, J2-M1) : ajouter `valibot@^1.5.0` à `@shivala/wallet-connector` ; utiliser `deriveTxId` ; prévoir dans `rounds` un marqueur de manche invalidée (D-037) et l'unicité de `chain_index` (D-030) ; proposer la valeur de `creditAlertAfterMs` en J2-M4.
+- À Koffi (J1-K2, J1-K3, J2) : `chainIndex` est défini ici comme le rang de consommation, strictement croissant d'une manche à la suivante ; la correspondance avec l'ordre de génération de la chaîne t'appartient. R-3 est tranchée : arrondi à l'inférieur à deux décimales. Le moteur n'émet jamais un refus `CASHOUT_TOO_LATE` avant d'avoir lui-même constaté l'arrêt de la manche.
+- À Seydou (J1-S2) : `INTERNAL_MESSAGE_CATALOG` donne, pour chaque message durable, son schéma et s'il révèle le résultat ; la part des manches à 1,00x se compare désormais à 3,96 % (D-023).
+
+**Questions pour le décideur produit.**
+
+Aucune question nouvelle. Trois points portés à sa connaissance, qui découlent des règles validées et ne demandent une réponse que s'ils ne conviennent pas :
+
+- **Encaissement manuel à 1,00x.** Avec l'arrondi à l'inférieur (R-3), une demande reçue pendant les 166 premières millisecondes de la course est décidée à 1,00x : le joueur récupère sa mise, sans gain.
+- **Marge de fermeture des mises.** Pendant les 200 dernières millisecondes de `BETTING` (`betIntakeGuardMs`, valeur technique de départ, réglable jusqu'à 0), le service de mises n'engage plus de débit et répond « mises fermées », pour éviter des débits aussitôt annulés. Le compte à rebours affiché au joueur est donc en pratique raccourci d'autant.
+- **Manche suivante et service de mises.** Conséquence de R-7 : une nouvelle manche ne s'ouvre que lorsque le service de mises a confirmé l'enregistrement des résultats de la précédente. Un portefeuille lent n'arrête pas le jeu ; une panne du service de mises ou de la base, si.
