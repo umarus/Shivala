@@ -1,0 +1,159 @@
+import { readFileSync } from 'node:fs';
+
+import { validate } from '@shivala/protocol';
+import type * as v from 'valibot';
+import { describe, expect, it } from 'vitest';
+
+import { WALLET_CALLS, WALLET_CALL_NAMES, WALLET_CALL_TIMEOUTS_MS, WALLET_CONTRACT_VERSION, buildBalancePath } from './api.js';
+import { WALLET_PROTOCOL_ERROR_CODES, WALLET_PROTOCOL_ERROR_HTTP_STATUS, WALLET_REFUSAL_CODES } from './codes.js';
+import { WALLET_API_EXAMPLES, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
+import { walletProtocolErrorSchema } from './schemas.js';
+import { WALLET_SIGNATURE_HEADERS, WALLET_SIGNATURE_MAX_SKEW_MS, buildWalletSigningString, hashWalletBody } from './signature.js';
+
+/**
+ * docs/WALLET-API.md is handed over as is to the Bet360 wallet team: every example in it must
+ * be valid against the contract (PLAN J1-M1). Each fenced block to check is preceded by a
+ * marker line `<!-- exemple: <key> -->`.
+ */
+const DOC = readFileSync(new URL('../../../../docs/WALLET-API.md', import.meta.url), 'utf8');
+
+interface DocBlock {
+  readonly key: string | null;
+  readonly language: string;
+  readonly content: string;
+}
+
+const readBlocks = (markdown: string): DocBlock[] => {
+  const blocks: DocBlock[] = [];
+  const lines = markdown.split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    const language = /^```([a-z]+)$/.exec(lines[index] ?? '')?.[1];
+    if (language === undefined) {
+      continue;
+    }
+    const key = /^<!-- exemple: ([A-Za-z.-]+) -->$/.exec(lines[index - 1] ?? '')?.[1] ?? null;
+    const content: string[] = [];
+    index += 1;
+    while (index < lines.length && lines[index] !== '```') {
+      content.push(lines[index] ?? '');
+      index += 1;
+    }
+    blocks.push({ key, language, content: content.join('\n') });
+  }
+  return blocks;
+};
+
+const BLOCKS = readBlocks(DOC);
+const JSON_BLOCKS = BLOCKS.filter((block) => block.language === 'json');
+
+const SCHEMAS: Record<string, v.GenericSchema> = {
+  error: walletProtocolErrorSchema,
+  ...Object.fromEntries(
+    WALLET_CALL_NAMES.flatMap((name) => [
+      [`${name}.request`, WALLET_CALLS[name].requestSchema],
+      [`${name}.response`, WALLET_CALLS[name].responseSchema],
+    ]),
+  ),
+};
+
+const parsedExamples = (key: string): unknown[] =>
+  JSON_BLOCKS.filter((block) => block.key === key).map((block) => JSON.parse(block.content) as unknown);
+
+describe('docs/WALLET-API.md examples', () => {
+  it('marks every JSON block with a known example key', () => {
+    expect(JSON_BLOCKS.length).toBeGreaterThan(0);
+    for (const block of JSON_BLOCKS) {
+      expect(block.key, block.content).not.toBeNull();
+      expect(Object.keys(SCHEMAS), block.content).toContain(block.key);
+    }
+  });
+
+  it('contains only JSON blocks that are valid against the schema of their call', () => {
+    for (const block of JSON_BLOCKS) {
+      const schema = SCHEMAS[block.key ?? ''];
+      expect(schema, block.content).toBeDefined();
+      if (schema !== undefined) {
+        expect(validate(schema, JSON.parse(block.content)), block.content).toMatchObject({ ok: true });
+      }
+    }
+  });
+
+  it.each(WALLET_CALL_NAMES)('shows the request, an OK response and a REFUSED response of %s', (name) => {
+    const examples = WALLET_API_EXAMPLES[name];
+    if (name === 'balance') {
+      // GET: no body; the request is shown as a request line.
+      expect(DOC).toContain(`GET ${buildBalancePath(WALLET_API_EXAMPLES.balance.request.playerId)}`);
+    } else {
+      expect(parsedExamples(`${name}.request`)).toEqual([examples.request]);
+    }
+    expect(parsedExamples(`${name}.response`)).toEqual([examples.ok, examples.refused]);
+    expect(DOC).toContain(`\`${WALLET_CALLS[name].method} ${WALLET_CALLS[name].path}\``);
+  });
+
+  it('shows a rejected request', () => {
+    expect(parsedExamples('error').length).toBe(1);
+  });
+
+  it('documents every code, with the HTTP status of each protocol error', () => {
+    for (const code of WALLET_REFUSAL_CODES) {
+      expect(DOC, code).toMatch(new RegExp(`^\\| \`${code}\` \\|`, 'm'));
+    }
+    for (const code of WALLET_PROTOCOL_ERROR_CODES) {
+      expect(DOC, code).toContain(`| \`${code}\` | \`${WALLET_PROTOCOL_ERROR_HTTP_STATUS[code]}\` |`);
+    }
+  });
+
+  it('lists for each call exactly the refusal codes of the contract', () => {
+    const section = (name: string): string => {
+      const start = DOC.indexOf(`### 3.${WALLET_CALL_NAMES.indexOf(name as (typeof WALLET_CALL_NAMES)[number]) + 1} `);
+      const end = DOC.indexOf('\n### ', start + 1);
+      return DOC.slice(start, end);
+    };
+    for (const name of WALLET_CALL_NAMES) {
+      const text = section(name);
+      for (const code of WALLET_REFUSAL_CODES) {
+        const expected = (WALLET_CALLS[name].refusalCodes as readonly string[]).includes(code);
+        expect(text.includes(`\`${code}\``), `${name} / ${code}`).toBe(expected);
+      }
+    }
+  });
+
+  it('documents the timeouts, the signature headers, the window and the contract version of the code', () => {
+    const formatMs = (value: number): string => `${new Intl.NumberFormat('fr-FR').format(value).replace(/\s/g, ' ')} ms`;
+    for (const name of WALLET_CALL_NAMES) {
+      const call = WALLET_CALLS[name];
+      expect(DOC).toContain(`| \`${call.method} ${call.path}\` | ${formatMs(WALLET_CALL_TIMEOUTS_MS[name])} |`);
+    }
+    for (const header of Object.values(WALLET_SIGNATURE_HEADERS)) {
+      expect(DOC.toLowerCase()).toContain(`| \`${header}\` |`);
+    }
+    expect(DOC).toContain(`d'au plus **${WALLET_SIGNATURE_MAX_SKEW_MS / 1_000} secondes**`);
+    expect(DOC).toContain(`\`${WALLET_CONTRACT_VERSION}\``);
+  });
+});
+
+describe('docs/WALLET-API.md signature example', () => {
+  const bodyText = JSON.stringify(WALLET_API_EXAMPLES.debit.request);
+  const body = new TextEncoder().encode(bodyText);
+
+  it('shows the exact body bytes of the signed example and their length', () => {
+    expect(BLOCKS.some((block) => block.language === 'text' && block.content === bodyText)).toBe(true);
+    expect(DOC).toContain(`(${body.byteLength} octets,`);
+  });
+
+  it('shows the signing string computed by the code', () => {
+    const shown = BLOCKS.filter((block) => block.key === 'signature.signing-string').map((block) => block.content);
+    expect(shown).toEqual([buildWalletSigningString({ ...WALLET_SIGNATURE_EXAMPLE_PARTS, body })]);
+  });
+
+  it('shows the hash of an empty body and the example header values', () => {
+    expect(DOC).toContain(hashWalletBody(new Uint8Array()));
+    expect(DOC).toContain(`| \`${WALLET_SIGNATURE_EXAMPLE_PARTS.keyId}\` |`);
+    expect(DOC).toContain(`| \`${WALLET_SIGNATURE_EXAMPLE_PARTS.timestampMs}\` |`);
+    expect(DOC).toContain(`| \`${WALLET_SIGNATURE_EXAMPLE_PARTS.nonce}\` |`);
+  });
+
+  it('contains no key and no computed signature', () => {
+    expect(DOC).not.toMatch(/v1=[0-9a-f]{64}/);
+  });
+});
