@@ -1087,3 +1087,42 @@ Branche `j1/seydou-cs1`, où sont intégrés J1-A3, J1-CY1, J1-CY2, J1-CM1 et J1
 
 - **Q-21** — Le préavis de 24 heures doit-il couvrir aussi le gain maximal par mise (`maxPayoutPerBet`), le plafond par manche (`maxRoundExposure`) et la mise maximale (`maxBet`) ? Aujourd'hui ces trois valeurs changent d'une manche à l'autre sans préavis, et les baisser pour une manche choisie produit l'effet d'une baisse du multiplicateur maximal, que le préavis interdit (EC-45). Le plafond par manche n'est publié nulle part. *Recommandation : oui pour les trois ; à défaut, publier le plafond par manche avec chaque manche et tracer publiquement chaque changement.*
 - **Rappel, déjà posé** — la version de `WALLET-API.md` que l'équipe portefeuille a en main (Q-15), et la réponse à P-3 : c'est le seul point qui bloque la mise en ligne sans dépendre de nous.
+
+## 2026-11-28 — Koffi — tâche J2-K1 (machine à états de la manche)
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`).
+
+- **`RoundMachine`** : cycle `BETTING → RUNNING → CRASHED → SETTLED`, logique pure et déterministe. Injectés : `Clock` (monotone pour la course, heure murale pour les seuls horodatages), `SeedSource` (graine suivante, sel public), `RoundIdSource` (identifiants indépendants de la chaîne, D-062), `OutputSink` (toutes les sorties en une suite ordonnée : curseur de chaîne, événement durable, état public, diffusion), `EngineLogger`. Entrées par `handle()` : heure de réception prise en premier (D-013). Aucun accès Redis, base ou réseau ; aucun minuteur réel ; aucun mouvement d'argent.
+- Tirage à la création de la manche par **une seule fonction**, `drawRound` (EC-34) : elle lit `houseEdgeBps` et `maxMultiplierCents` dans la configuration de la manche, tire avec, et rend ces mêmes valeurs à publier avec `toPublicGameConfig(config)` (D-039, D-046). Instant d'arrêt par `elapsedMsToReach`.
+- Événements conformes à `@shivala/protocol`, validés avant émission (`engineEventSchema`, `serverMessageSchema`, `publicRoundSnapshotSchema`, `chainCursorSchema`), avec `engineEpoch` et `seq` continu (D-058, D-059). Fermeture des mises (D-035), encaissement d'office au multiplicateur maximal avant l'arrêt dans le flux (D-019), manche invalidée (`abortRound()`, motif `ENGINE_ABORT` : D-037, D-056), attente de `bets.round_closed` et des 3 s avant `SETTLED` (D-025), configuration figée par manche (D-030), sel refusé au chargement s'il ne satisfait pas `publicSaltSchema` (D-041).
+- Secret : résultat scellé dans `RoundSecret` ; la machine n'expose aucune échéance de la course ni l'objet manche ; `Round`, `RoundSecret`, `drawRound` ne sont pas exportés.
+- Dépendances ajoutées à `@shivala/engine` : `@shivala/protocol` et `@shivala/fairness` (autorisées par `ARCHITECTURE.md` §5.8 ; `package-lock.json` modifié mécaniquement, deux lignes).
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussis. `npm test` : **68 fichiers, 1 671 réussis, 0 en échec, 12 écarts attendus, 28 à faire** (1 585 réussis à l'arrivée ; 86 ajoutés, tous dans `services/engine/`).
+- Critères de la fiche J2-K1, chacun par un test : états dans l'ordre sur 10 000 manches simulées ; `BETTING` 6 000 ms et `CRASHED` 3 000 ms ; `JSON.stringify` et `util.inspect` de l'objet manche sans point d'arrêt ni graine avant `CRASHED` ; aucun événement antérieur à `CRASHED` ne les porte ; `round.crashed` vérifié par `verifyRound` avec les paramètres du `round.betting` de la même manche (`VERIFIED`, 10 000 sur 10 000, à travers deux changements de marge et de plafond) ; `publicConfig` égal à `toPublicGameConfig` ; aucun `Date.now()` hors `clock.ts` ; aucune empreinte de la manche N+1 avant la graine de la manche N.
+- Secret, deux preuves. (1) Balayage de tout ce qui sort de la machine sur 10 000 manches : 470 798 entrées (sorties, journaux, 41 673 rendus `JSON.stringify` / `util.inspect` de la machine), dont 363 772 pendant qu'une manche est scellée : 0 graine avant sa révélation, 0 champ de résultat. Idem sur 1 500 manches dont plusieurs centaines invalidées. (2) Non-interférence : 120 paires de machines identiques en tout sauf la graine, sorties identiques au caractère près jusqu'à l'arrêt de la plus courte. Les deux tests ont été essayés contre une fuite introduite exprès (un bit déduit de l'instant d'arrêt dans un journal ; la graine dans un journal) : chacun échoue, puis le code a été remis en état.
+- Paquet compilé essayé hors Vitest : 20 manches enchaînées depuis `dist/`.
+
+**Non vérifié, ou pas fait.**
+
+- **Contrôle par `auditServerMessages` de `@shivala/tests` (validation ajoutée J1-A3).** Il ne peut pas être un test du moteur : `services/engine` n'a pas le droit de dépendre de `tests/` (`ARCHITECTURE.md` §5.8). Je l'ai exécuté **une fois, à la main, sans le versionner** : diffusion de 2 000 manches dont 469 invalidées, tolérance 0, **0 violation**. Le test permanent revient à `tests/` (J2-S1). L'oracle parcourt tous les messages pour chaque manche : sur 10 000 manches il faut le découper.
+- Rien n'a tourné sur Redis : l'écriture conditionnelle, le curseur et le battement sont J2-K3.
+- Mesure de la boucle d'événements et de la cible de 50 ms : J2-K2 et J3-K2.
+
+**En suspens.**
+
+- **J2-K2 n'est pas faite, et la machine seule est incomplète pour l'argent** : une demande d'encaissement est comptée et laissée sans décision ni refus ; `autoCashoutCents` et `forcedCashoutCents` sont enregistrés mais pas appliqués. Conséquence tant que J2-K2 manque : une mise avec cible qui court jusqu'au multiplicateur maximal serait encaissée au maximum, pas à sa cible. À ne brancher sur rien avant J2-K2.
+- Redélivrance d'une entrée : la machine ignore un `eventId` déjà répondu **dans la manche en cours**. Une mise d'une manche passée relue après coup reçoit `engine.bet_refused` / `ROUND_NOT_FOUND` ; la protection contre une relecture après redémarrage est le curseur de lecture de J2-K3.
+- Bascule (`ENGINE_FAILOVER`) : J3-K1. `abortRound()` ne couvre que le motif `ENGINE_ABORT`.
+
+**Demandes aux autres.**
+
+- **À Awa — état public d'une manche invalidée (contrat `PublicRoundSnapshot`).** Entre `engine.round_voided` et `bets.round_closed`, aucune variante ne décrit « invalidée, clôture attendue ». J'écris la variante `SETTLED` avec `voided: true` **dès l'invalidation** (`settledAtMs` = instant de l'invalidation), puis une seconde fois à `engine.round_settled`. L'autre choix laissait un état `RUNNING` périmé à un joueur qui se connecte. À confirmer, ou à remplacer par une variante dédiée.
+- **À Awa — refus d'une entrée visant une autre manche.** `engine.bet_refused` porte `ROUND_NOT_FOUND` avec le `roundId` de la demande ; pour `bets.cancel_requested`, la liste des codes n'a pas `ROUND_NOT_FOUND` : je réponds `BETTING_CLOSED`. À confirmer.
+- **À Awa — `round.voided` (client) ne porte pas le motif**, que D-056 demande d'ajouter (J2-Y1) : le moteur le publiera dès que le schéma l'aura.
+- **À Seydou (J2-S1, J2-S2).** `@shivala/engine` exporte `RoundMachine`, `ManualClock`, `MemoryOutput`, `MemoryLogger`, `RoundCloser`, `driveRounds`, `createChainSeedSource`, `createSequentialRoundIdSource`. Le contrôle `auditServerMessages` sur la diffusion du moteur est à écrire dans `tests/` (voir ci-dessus).
+- **À Mariam.** `engine.round_started.registeredBetCount` compte les mises inscrites et non retirées à l'instant du départ. Le moteur ne passe à `SETTLED` que sur un `bets.round_closed` dont `roundId` et `voided` correspondent à la manche qu'il attend ; tout autre est ignoré et journalisé.
+
+**Questions pour le décideur produit.** Aucune.

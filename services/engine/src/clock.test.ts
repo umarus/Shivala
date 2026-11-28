@@ -1,0 +1,51 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { createSystemClock } from './clock.js';
+import { ManualClock } from './testing/manual-clock.js';
+
+const SRC = import.meta.dirname;
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [path] : [];
+  });
+}
+
+describe('engine clock (CONVENTIONS §5)', () => {
+  it('system clock: the monotonic time never goes back and the wall clock is an integer', () => {
+    const clock = createSystemClock();
+    const first = clock.monotonicMs();
+    const second = clock.monotonicMs();
+    expect(second).toBeGreaterThanOrEqual(first);
+    expect(Number.isSafeInteger(clock.wallClockMs())).toBe(true);
+  });
+
+  it('reads the wall clock in clock.ts only, and nowhere else in the engine (SPEC §2)', () => {
+    const offenders = sourceFiles(SRC)
+      .filter((path) => /\bDate\s*\.\s*now\b|new Date\(/.test(readFileSync(path, 'utf8')))
+      .map((path) => path.slice(SRC.length + 1));
+    expect(offenders).toEqual(['clock.ts']);
+  });
+
+  it('uses no real timer anywhere in the engine sources: time is injected', () => {
+    const offenders = sourceFiles(SRC).filter((path) => /\bset(Timeout|Interval|Immediate)\b/.test(readFileSync(path, 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+
+  it('manual clock: moves only by hand, fractions included, and never backwards', () => {
+    const clock = new ManualClock({ startMs: 10, wallOriginMs: 1_000 });
+    expect(clock.monotonicMs()).toBe(10);
+    clock.advance(0.25);
+    expect(clock.monotonicMs()).toBe(10.25);
+    expect(clock.wallClockMs()).toBe(1_010);
+    clock.advanceTo(500);
+    expect(clock.monotonicMs()).toBe(500);
+    expect(() => clock.advance(-1)).toThrow();
+    expect(() => clock.advanceTo(499)).toThrow();
+  });
+});
