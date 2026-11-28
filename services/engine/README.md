@@ -11,11 +11,9 @@ Horloge du jeu. Fait tourner le cycle `BETTING → RUNNING → CRASHED → SETTL
 | Tâche | Contenu | État |
 | --- | --- | --- |
 | J2-K1 | Machine à états de la manche | **Faite** (ce document) |
-| J2-K2 | Arbitrage des encaissements (manuel, automatique, gain maximal) | À faire |
+| J2-K2 | Arbitrage des encaissements (manuel, automatique, gain maximal) | **Faite** |
 | J2-K3 | Adaptateurs Redis, battement de synchronisation | À faire |
 | J3-K1, J3-K2 | Actif/secours, processus, mesures | À faire |
-
-Tant que J2-K2 n'est pas faite : une demande d'encaissement (`gateway.cashout_requested`) est comptée et laissée sans décision ni refus, et les seuils d'une mise (`autoCashoutCents`, `forcedCashoutCents`) sont enregistrés sans être appliqués. **La machine seule ne doit donc pas être mise devant des joueurs.**
 
 ## Machine à états (J2-K1)
 
@@ -51,7 +49,7 @@ et un quatrième, réservé au processus du moteur : `abortRound()` (manche inva
 
 ### Secret du point d'arrêt
 
-La graine, le point d'arrêt et l'instant d'arrêt sont scellés dans `RoundSecret` (champs privés : invisibles pour `JSON.stringify`, `util.inspect`, la copie et l'énumération). Avant l'arrêt, la seule chose que le reste du moteur peut en obtenir est la réponse à « la manche est-elle arrêtée à cet instant écoulé ? », posée avec le temps réel.
+La graine, le point d'arrêt et l'instant d'arrêt sont scellés dans `RoundSecret` (champs privés : invisibles pour `JSON.stringify`, `util.inspect`, la copie et l'énumération). Avant l'arrêt, le reste du moteur ne peut lui poser que trois questions, toutes avec le temps réellement écoulé : « la manche est-elle arrêtée à cet instant ? », « quel est le multiplicateur d'un encaissement reçu à cet instant ? » (la courbe, publique tant que la manche court) et « ce seuil, que la courbe a atteint, est-il gagné ? » (répond toujours non avant que la courbe l'atteigne). Aucune ne renseigne sur un instant qui n'est pas encore venu.
 
 - La machine n'expose **aucune échéance de la course** : ni « prochain réveil », ni durée prévue. Qui la pilote appelle `tick()` à une cadence qui ne dépend pas de la manche.
 - L'objet manche ne sort pas de la machine : `roundSnapshot` rend des données simples, celles de l'état public. `Round`, `RoundSecret` et `drawRound` ne sont pas exportés par le paquet.
@@ -67,9 +65,33 @@ Preuves (`npm test -w @shivala/engine`) :
 | `round.test.ts`, `round-secret.test.ts` | L'objet manche et son secret sous `JSON.stringify` et `util.inspect` |
 | `round-machine.test.ts` | Chaque règle ci-dessus, une par une |
 
-### Pour J2-K2, J2-K3, J2-S1, J2-S2
+## Arbitrage des encaissements (J2-K2)
 
-- **J2-K2** : `#onCashoutRequested` et le point marqué dans `#advance` (seuils atteints avant l'arrêt) ; le registre (`bet-registry.ts`) porte déjà cible, seuil et statut `CASHED`.
+Le moteur décide seul d'un encaissement (D-013) et ne déplace aucun argent : une décision est un événement `engine.cashout_decided` qui porte un multiplicateur en centièmes. Le gain est calculé par le service de mises.
+
+| Cas | Règle | Nature |
+| --- | --- | --- |
+| Demande du joueur (`gateway.cashout_requested`) | Heure prise à la réception, en tête de `handle()`. Multiplicateur = courbe à cette heure, **arrondie au centième inférieur** (D-021). Reçue à l'instant d'arrêt ou après : refusée `CASHOUT_TOO_LATE` (SPEC §8), et ce refus ne part qu'après que la machine a elle-même émis l'arrêt | `MANUAL` |
+| Cible automatique | Décidée **au multiplicateur exact demandé**, dès qu'un `tick` ou une entrée constate que la courbe l'a atteint, sans connexion du joueur. Cible égale au point d'arrêt : gagnée (D-020) | `AUTO` |
+| Gain maximal par mise | Décidée d'office au seuil `forcedCashoutCents` fourni par le service de mises (D-032) ; il l'emporte s'il est atteint avant la cible ; au même multiplicateur, c'est la cible qui s'applique | `MAX_PAYOUT` |
+| Multiplicateur maximal | Toute mise encore active est encaissée à ce multiplicateur (D-019) | `MAX_MULTIPLIER` |
+| Manche à 1,00x | Rien n'est gagné, aucune décision (D-022) | — |
+
+- **Une décision par mise.** Une demande rejouée avec le même `requestId` reçoit la réponse de la première fois : pas de seconde décision, et le même refus. Les réponses sont gardées pour la manche en cours.
+- **Refus typés**, envoyés au seul joueur qui a demandé (`bet.cashout_rejected`) : `BET_NOT_FOUND` (mise inconnue ou d'un autre joueur, sans distinction), `BET_NOT_ACTIVE` (déjà encaissée ou retirée), `ROUND_NOT_RUNNING`, `CASHOUT_TOO_LATE`.
+- **Les décisions précèdent l'arrêt de leur manche dans le flux**, y compris celles qui tombent au point d'arrêt exactement ; elles ne partent qu'à l'instant où la courbe atteint leur multiplicateur.
+- **Une seule réponse par mise soumise** (D-064, S-5) : un `bets.bet_placed` relu, pendant la manche ou pour une autre manche, n'a pas de seconde réponse.
+- **Jamais au-dessus du point d'arrêt.** Tout multiplicateur d'une décision sort de `RoundSecret` (`cashoutCentsAt`, `reachesThreshold`) ou du résultat révélé à l'arrêt ; le scellé ne répond jamais au-dessus du point d'arrêt.
+
+| Fichier | Ce qu'il prouve |
+| --- | --- |
+| `cashout-arbitration.test.ts` | Chaque règle, une par une : 1 ms avant l'arrêt accepté, 1 ms après refusé ; multiplicateur de l'heure de réception ; cible à 2,00x décidée à 200 centièmes sans connexion ; même `requestId` deux fois, une décision ; gain maximal, une décision d'office ; D-054 ; D-064 |
+| `cashout-arbitration.property.test.ts` | **100 000 manches**, instants de réception aléatoires (fractions de milliseconde, serrés autour de l'instant d'arrêt), seuils serrés autour du point d'arrêt : aucune décision au-dessus du point d'arrêt ni du multiplicateur maximal ; chaque décision et chaque refus est celui que donne un modèle des règles écrit à part ; `CASHOUT_TOO_LATE` seulement après l'arrêt |
+| `round-secret.test.ts` | Les deux questions de l'arbitrage ne regardent pas en avant ; la borne au point d'arrêt ne joue jamais (200 000 tirages jusqu'au dernier nombre flottant avant l'arrêt) |
+| `cashout-arbitration.perf.test.ts` | 10 000 mises actives : durée d'un `tick` |
+
+### Pour J2-K3, J2-S1, J2-S2
+
 - **J2-K3** : un adaptateur implémente `OutputSink` (écriture atomique conditionnée à l'époque et au curseur) et appelle `handle()` de façon synchrone à la lecture de chaque entrée, après l'avoir validée contre son schéma.
 - **Tests et simulation** : `ManualClock`, `MemoryOutput`, `MemoryLogger`, `RoundCloser`, `driveRounds` sont exportés pour faire tourner la machine réelle sans attente.
 

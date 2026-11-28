@@ -19,8 +19,9 @@ export interface RoundInit {
  * One round: its public facts, and its sealed outcome.
  *
  * Every enumerable property is public information. The outcome is held in a private field and
- * is reachable through `hasCrashedBy` (a yes/no question on the real elapsed time) and
- * `reveal` only. Serialising or inspecting a round before it has crashed or has been voided
+ * is reachable through `hasCrashedBy`, `cashoutCentsAt` and `reachesThreshold` (questions on
+ * the real elapsed time of the run, see `RoundSecret`) and `reveal` only. Serialising or
+ * inspecting a round before it has crashed or has been voided
  * can therefore show neither the seed nor the crash point; `toJSON` returns the public round
  * snapshot, in which both fields exist from `CRASHED` only (`publicRoundSnapshotSchema`).
  */
@@ -63,6 +64,16 @@ export class Round {
   /** Whether the crash instant is reached `elapsedMs` after the start of the run. */
   hasCrashedBy(elapsedMs: number): boolean {
     return this.#secret.hasCrashedBy(elapsedMs);
+  }
+
+  /** Multiplier of a manual cashout received `elapsedMs` after the start, or `null`: too late. */
+  cashoutCentsAt(elapsedMs: number): number | null {
+    return this.#state === 'RUNNING' ? this.#secret.cashoutCentsAt(elapsedMs) : null;
+  }
+
+  /** Whether a cashout at `thresholdCents` is won, the run being `elapsedMs` old. */
+  reachesThreshold(thresholdCents: number, elapsedMs: number): boolean {
+    return this.#state === 'RUNNING' && this.#secret.reachesThreshold(thresholdCents, elapsedMs);
   }
 
   /** `BETTING` -> `RUNNING`. */

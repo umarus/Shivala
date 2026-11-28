@@ -1,6 +1,6 @@
 /**
- * @shivala/engine — public API. Round state machine (J2-K1); the cashout arbitration (J2-K2)
- * and the Redis adapters (J2-K3) come next. Documentation: README.md of this workspace.
+ * @shivala/engine — public API. Round state machine (J2-K1) and cashout arbitration (J2-K2);
+ * the Redis adapters are J2-K3. Documentation: README.md of this workspace.
  *
  * The objects that hold the outcome of a round (`Round`, `RoundSecret`, `drawRound`) are NOT
  * exported: nothing outside this workspace can hold one, let alone question it (SPEC §3).

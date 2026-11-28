@@ -7,10 +7,10 @@ import type { BetsBetPlaced } from '@shivala/protocol';
  * Indexed by `betId` only: the engine enforces no uniqueness per player and slot (D-054);
  * after a withdrawal, another bet of the same player on the same slot registers normally.
  *
- * J2-K1 uses it to answer each submission exactly once (D-035), to count the bets at the
- * start of the run and to cash out the bets still active when the round reaches the maximum
- * multiplier (D-019). The cashout arbitration of J2-K2 (manual, automatic, maximum payout)
- * reads `autoCashoutCents` and `forcedCashoutCents`, which are stored here and not used yet.
+ * It lets the machine answer each submission exactly once (D-035), count the bets at the
+ * start of the run, and decide each cashout once: a bet is `ACTIVE` until it is withdrawn or
+ * cashed out (manual, automatic at `autoCashoutCents`, forced at `forcedCashoutCents`, or at
+ * the maximum multiplier: J2-K2).
  */
 export interface RegisteredBet {
   readonly betId: string;

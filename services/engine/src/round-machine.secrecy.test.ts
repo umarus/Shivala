@@ -287,7 +287,6 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'registeredBetCount',
       'roundId',
       'roundState',
-      'unarbitratedCashoutRequests',
     ]);
     // What is handed out is plain data: mutating it does not reach the round.
     const snapshot = machine.roundSnapshot;
