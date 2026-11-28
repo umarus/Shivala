@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FairnessInputError } from './errors.js';
 import { loadVectorJson } from './test-support/load-vectors.js';
 import { parseChainVector } from './vectors.js';
-import { verifyChainLink, verifyRound } from './verify-round.js';
+import { ROUND_VERDICTS, verifyChainLink, verifyRound } from './verify-round.js';
 
 const chain = parseChainVector(loadVectorJson('chain.json'));
 const params = {
@@ -31,6 +31,7 @@ describe('verifyRound (SPEC §4, player verification)', () => {
     expect(
       verifyRound({ seed: r.seed, previousSeed, ...params, claimedCrashPointCents: r.crashPointCents }),
     ).toEqual({
+      verdict: 'VERIFIED',
       valid: true,
       chainValid: true,
       seedHash: r.seedHash,
@@ -100,6 +101,64 @@ describe('verifyRound (SPEC §4, player verification)', () => {
     expect(() =>
       verifyRound({ seed: r.seed, previousSeed: round(0).seed, ...params, claimedCrashPointCents: 1.5 }),
     ).toThrow(FairnessInputError);
+  });
+});
+
+describe('verifyRound verdict (D-052, J2-K4)', () => {
+  const r = round(8);
+  const link = { seed: r.seed, previousSeed: round(7).seed };
+
+  it('is VERIFIED only when the chain link holds AND a claimed crash point was compared and matches', () => {
+    const result = verifyRound({ ...link, ...params, claimedCrashPointCents: r.crashPointCents });
+    expect(result).toMatchObject({ verdict: 'VERIFIED', valid: true, chainValid: true, crashPointMatches: true });
+  });
+
+  it('is CHAIN_ONLY, never VERIFIED, when no crash point is claimed; `valid` keeps its earlier meaning', () => {
+    const result = verifyRound({ ...link, ...params });
+    expect(result).toMatchObject({ verdict: 'CHAIN_ONLY', valid: true, chainValid: true, crashPointMatches: null });
+  });
+
+  it('EC-20: wrong parameters without a claimed crash point are not reported as verified', () => {
+    const result = verifyRound({ ...link, ...params, houseEdgeBps: 500 });
+    expect(result.crashPointCents).toBe(2401);
+    expect(result.crashPointCents).not.toBe(r.crashPointCents);
+    expect(result.verdict).toBe('CHAIN_ONLY');
+    // The same wrong edge is caught as soon as the published crash point is compared.
+    const compared = verifyRound({ ...link, ...params, houseEdgeBps: 500, claimedCrashPointCents: r.crashPointCents });
+    expect(compared).toMatchObject({ verdict: 'FAILED', valid: false, chainValid: true, crashPointMatches: false });
+  });
+
+  it('is FAILED when the chain link breaks, with or without a claimed crash point', () => {
+    const broken = { seed: r.seed, previousSeed: round(5).seed };
+    expect(verifyRound({ ...broken, ...params })).toMatchObject({ verdict: 'FAILED', valid: false });
+    expect(verifyRound({ ...broken, ...params, claimedCrashPointCents: r.crashPointCents })).toMatchObject({
+      verdict: 'FAILED',
+      valid: false,
+      crashPointMatches: true,
+    });
+  });
+
+  it('is FAILED when the claimed crash point differs, even with a valid chain link', () => {
+    const result = verifyRound({ ...link, ...params, claimedCrashPointCents: r.crashPointCents - 1 });
+    expect(result).toMatchObject({ verdict: 'FAILED', valid: false, chainValid: true });
+  });
+
+  it('stays consistent with the earlier fields on every round and every case', () => {
+    const seen = new Set<string>();
+    for (const current of chain.rounds) {
+      const previous = current.index === 0 ? chain.commitment : round(current.index - 1).seed;
+      for (const previousSeed of [previous, alter(previous)]) {
+        for (const claimedCrashPointCents of [undefined, current.crashPointCents, current.crashPointCents + 1]) {
+          const base = { seed: current.seed, previousSeed, ...params };
+          const result = verifyRound(claimedCrashPointCents === undefined ? base : { ...base, claimedCrashPointCents });
+          expect(result.valid).toBe(result.chainValid && result.crashPointMatches !== false);
+          expect(result.verdict === 'VERIFIED').toBe(result.chainValid && result.crashPointMatches === true);
+          expect(result.verdict === 'FAILED').toBe(!result.valid);
+          seen.add(result.verdict);
+        }
+      }
+    }
+    expect([...seen].sort()).toEqual([...ROUND_VERDICTS].sort());
   });
 });
 

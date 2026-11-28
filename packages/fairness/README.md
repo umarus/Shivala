@@ -33,7 +33,7 @@ roundHmac(seed: string, publicSalt: string, hash?: HashProvider): string   // 64
 drawFromHmac(hmacHex: string): number                                      // entier de 52 bits
 drawFromSeed(seed: string, publicSalt: string, hash?: HashProvider): number
 seedHash(seed: string, hash?: HashProvider): string                        // SHA-256 des 32 octets
-houseEdgeToBps(houseEdge: number): number                                  // 0.03 -> 300
+houseEdgeToBps(houseEdge: number): number                                  // 0.03 -> 300 ; aide à la saisie, appelée par aucun service (D-040)
 formatMultiplierCents(multiplierCents: number): string                     // 237 -> "2.37"
 ```
 
@@ -53,8 +53,12 @@ interface RoundVerificationInput {
   maxMultiplierCents: number;
   claimedCrashPointCents?: number;  // point d'arrêt annoncé, facultatif
 }
+type RoundVerdict = 'VERIFIED' | 'CHAIN_ONLY' | 'FAILED';
+ROUND_VERDICTS: readonly RoundVerdict[]
+
 interface RoundVerification {
-  valid: boolean;                   // chaînage correct et point d'arrêt annoncé conforme (s'il est fourni)
+  verdict: RoundVerdict;            // la conclusion à afficher ou à exploiter (D-052)
+  valid: boolean;                   // « aucun contrôle effectué n'a échoué » ; NE veut PAS dire « vérifiée »
   chainValid: boolean;
   seedHash: string;
   crashPointCents: number;          // recalculé
@@ -62,7 +66,18 @@ interface RoundVerification {
 }
 ```
 
-Une vérification en échec est un résultat (`valid: false`), pas une exception.
+Une vérification en échec est un résultat (`verdict: 'FAILED'`), pas une exception.
+
+**Verdict (J2-K4, D-052).** Vérifier une manche, c'est faire deux contrôles : le chaînage, et la comparaison du point d'arrêt recalculé au point d'arrêt publié.
+
+| `verdict` | Chaînage | Point d'arrêt | `valid` | À dire |
+| --- | --- | --- | --- | --- |
+| `VERIFIED` | valide | comparé, conforme | `true` | « manche vérifiée » |
+| `CHAIN_ONLY` | valide | recalculé, **non comparé** (`claimedCrashPointCents` absent) | `true` | « chaînage vérifié ; point d'arrêt recalculé, non comparé » |
+| `FAILED` | invalide, ou point d'arrêt non conforme | — | `false` | « échec de la vérification » |
+
+- Seul `VERIFIED` autorise le mot « vérifiée » ou un signal de réussite. Avec `CHAIN_ONLY`, un sel, une marge ou un multiplicateur maximal faux passent inaperçus.
+- **Changement d'API : ajout seulement.** `verdict` (et le type `RoundVerdict`, la constante `ROUND_VERDICTS`) sont nouveaux. `valid`, `chainValid`, `seedHash`, `crashPointCents` et `crashPointMatches` gardent leur nom, leur type et leur sens. `valid` reste vrai pour `CHAIN_ONLY` : ne plus s'en servir pour conclure. Un test qui compare l'objet entier par égalité stricte doit ajouter le champ `verdict`.
 
 ### Chaîne de graines (J1-K2)
 
@@ -85,7 +100,7 @@ class SeedChain {
 - Mémoire : seuls des points de reprise sont gardés, un tous les `checkpointInterval` indices (par défaut `ceil(sqrt(length))`). Lire une graine coûte au plus `checkpointInterval − 1` empreintes ; `seeds()` ne garde qu'un bloc à la fois.
 - `buildSeedChain` est synchrone et coûte `length` empreintes (5,6 s pour 10 millions) : à lancer une fois au démarrage, hors de la boucle des manches.
 - **Secret.** Une instance contient de quoi prédire les manches à venir. Ses champs sont privés et `toJSON()` ne rend que des informations publiques ; la bibliothèque n'écrit rien nulle part. Le stockage de la graine d'origine relève du moteur et de l'exploitation.
-- Longueur proposée pour la production : 10 000 000 (`docs/FAIRNESS.md` §8).
+- Longueur retenue pour la production : 10 000 000 (D-043, `docs/FAIRNESS.md` §8).
 
 ### Courbe du multiplicateur (J1-K3, D-017)
 
@@ -127,7 +142,16 @@ npm run verify-round -w @shivala/fairness -- \
   --house-edge-bps 300 --max-multiplier-cents 100000 [--crash-point 24.51]
 ```
 
-La commande compile le paquet puis lance `dist/cli/verify-round-main.js`. Elle affiche le point d'arrêt recalculé et « chaîne valide » ; code de sortie 0 (vérifiée), 1 (échec : graine altérée ou point d'arrêt différent), 2 (arguments invalides). La logique est dans `src/cli/verify-round.ts` (pure, testée) ; `verify-round-main.ts` ne fait qu'écrire sur la sortie.
+La commande compile le paquet puis lance `dist/cli/verify-round-main.js`. Elle affiche le résultat du chaînage, le point d'arrêt recalculé, les paramètres utilisés (sel, marge, multiplicateur maximal), puis une ligne de résultat :
+
+| Code de sortie | Ligne de résultat | Cas |
+| --- | --- | --- |
+| 0 | `Résultat : manche vérifiée` | Chaînage valide **et** `--crash-point` fourni et conforme |
+| 1 | `Résultat : ÉCHEC DE LA VÉRIFICATION` | Graine altérée, ou point d'arrêt différent |
+| 2 | (erreur sur la sortie d'erreur) | Arguments invalides |
+| 3 | `Résultat : chaînage vérifié ; point d’arrêt recalculé, non comparé` | Chaînage valide, `--crash-point` absent (D-052) |
+
+**Changement de comportement (J2-K4) :** sans `--crash-point`, l'outil sortait avec le code 0 et « manche vérifiée » ; il sort maintenant avec le code 3. Un script qui teste `$? -eq 0` doit fournir `--crash-point`. La logique est dans `src/cli/verify-round.ts` (pure, testée) ; `verify-round-main.ts` ne fait qu'écrire sur la sortie.
 
 ## Fichiers
 
@@ -144,6 +168,6 @@ La commande compile le paquet puis lance `dist/cli/verify-round-main.js`. Elle a
 
 ## Commandes et durées
 
-`npm test -w @shivala/fairness` : 150 tests, environ 8 s, dont 4,7 s pour le test sur 1 000 000 de tirages. Les tests n'écrivent aucun fichier.
+`npm test -w @shivala/fairness` : 161 tests, environ 8 s, dont 4,7 s pour le test sur 1 000 000 de tirages. Les tests n'écrivent aucun fichier.
 
-Tâches : `docs/PLAN.md` (J1-K1, J1-K2, J1-K3).
+Tâches : `docs/PLAN.md` (J1-K1, J1-K2, J1-K3, J1-CK1, J2-K4).
