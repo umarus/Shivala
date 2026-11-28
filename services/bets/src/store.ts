@@ -1,0 +1,338 @@
+import type { WalletTxStatus } from '@shivala/db';
+import type { BetStatus, BetTransitionTrigger, BetView, GameConfig, RoundState, Slot, WalletTxType } from '@shivala/protocol';
+import { deriveTxId } from '@shivala/protocol';
+import pg from 'pg';
+
+/**
+ * SQL of the bets service, and nothing else: no rule of the game lives here. Every function
+ * takes the connection it runs on, so that the caller decides what shares a transaction.
+ *
+ * `bigint` columns come back from `pg` as strings; they are converted here. Every value is an
+ * integer below `Number.MAX_SAFE_INTEGER`, enforced by the CHECK constraints of the schema.
+ *
+ * LOCK ORDER, for every transaction of the service: the cursor of the engine events (when
+ * taken), then the round, then the bet, then its wallet movements. The database guard of the
+ * mark "submitted" (migration 0007) takes the round FOR SHARE: a writer that held the bet
+ * first would deadlock with the application of `engine.round_started`.
+ */
+
+export type Queryable = Pick<pg.Pool | pg.PoolClient, 'query'>;
+
+export interface RoundRow {
+  readonly id: string;
+  readonly chainIndex: number;
+  readonly state: RoundState;
+  readonly voided: boolean;
+  readonly config: GameConfig;
+  /** Indicative wall-clock end of betting (`engine.round_opened.closesAtMs`). */
+  readonly closesAtMs: number;
+}
+
+export interface BetRow {
+  readonly id: string;
+  readonly roundId: string;
+  readonly playerId: string;
+  readonly slot: Slot;
+  readonly amount: number;
+  readonly autoCashoutCents: number | null;
+  readonly forcedCashoutCents: number;
+  readonly exposure: number;
+  readonly status: BetStatus;
+  readonly statusTrigger: BetTransitionTrigger | null;
+  readonly cashoutMultiplierCents: number | null;
+  readonly payout: number | null;
+  readonly requestId: string;
+  /** The mark "submitted to the engine" (D-064, S-1). */
+  readonly submitted: boolean;
+}
+
+export interface WalletTxRow {
+  readonly txId: string;
+  readonly betId: string;
+  readonly type: WalletTxType;
+  readonly amount: number;
+  readonly status: WalletTxStatus;
+  readonly attempts: number;
+  readonly walletCode: string | null;
+}
+
+interface RoundRecord {
+  id: string;
+  chain_index: string;
+  state: RoundState;
+  voided: boolean;
+  config: GameConfig;
+  closes_at_ms: string;
+}
+
+interface BetRecord {
+  id: string;
+  round_id: string;
+  player_id: string;
+  slot: number;
+  amount: string;
+  auto_cashout: string | null;
+  forced_cashout_cents: string;
+  exposure: string;
+  status: BetStatus;
+  status_trigger: BetTransitionTrigger | null;
+  cashout_multiplier: string | null;
+  payout: string | null;
+  request_id: string;
+  submitted: boolean;
+}
+
+interface WalletTxRecord {
+  tx_id: string;
+  bet_id: string;
+  type: WalletTxType;
+  amount: string;
+  status: WalletTxStatus;
+  attempts: number;
+  wallet_code: string | null;
+}
+
+const ROUND_COLUMNS = `id, chain_index, state, voided, config, round(extract(epoch FROM closes_at) * 1000)::bigint AS closes_at_ms`;
+const BET_COLUMNS = `id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, status, status_trigger,
+  cashout_multiplier, payout, request_id, submitted_at IS NOT NULL AS submitted`;
+const WALLET_TX_COLUMNS = `tx_id, bet_id, type, amount, status, attempts, wallet_code`;
+
+const toNumberOrNull = (value: string | null): number | null => (value === null ? null : Number(value));
+
+const toRound = (row: RoundRecord): RoundRow => ({
+  id: row.id,
+  chainIndex: Number(row.chain_index),
+  state: row.state,
+  voided: row.voided,
+  config: row.config,
+  closesAtMs: Number(row.closes_at_ms),
+});
+
+const toBet = (row: BetRecord): BetRow => ({
+  id: row.id,
+  roundId: row.round_id,
+  playerId: row.player_id,
+  slot: row.slot === 2 ? 2 : 1,
+  amount: Number(row.amount),
+  autoCashoutCents: toNumberOrNull(row.auto_cashout),
+  forcedCashoutCents: Number(row.forced_cashout_cents),
+  exposure: Number(row.exposure),
+  status: row.status,
+  statusTrigger: row.status_trigger,
+  cashoutMultiplierCents: toNumberOrNull(row.cashout_multiplier),
+  payout: toNumberOrNull(row.payout),
+  requestId: row.request_id,
+  submitted: row.submitted,
+});
+
+const toWalletTx = (row: WalletTxRecord): WalletTxRow => ({
+  txId: row.tx_id,
+  betId: row.bet_id,
+  type: row.type,
+  amount: Number(row.amount),
+  status: row.status,
+  attempts: row.attempts,
+  walletCode: row.wallet_code,
+});
+
+/** A bet as its owner sees it (`BetView` of the internal API). */
+export const toBetView = (bet: BetRow): BetView => ({
+  betId: bet.id,
+  roundId: bet.roundId,
+  slot: bet.slot,
+  amount: bet.amount,
+  autoCashoutCents: bet.autoCashoutCents,
+  status: bet.status,
+  cashoutMultiplierCents: bet.cashoutMultiplierCents,
+  payout: bet.payout,
+});
+
+/** Runs `work` in one transaction on a dedicated connection; rolls back when it throws. */
+export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Name of the violated constraint when the error is a refusal of the database, else `null`. */
+export function violatedConstraint(error: unknown): string | null {
+  return error instanceof pg.DatabaseError ? (error.constraint ?? null) : null;
+}
+
+// --- rounds -----------------------------------------------------------------
+
+type RowLock = 'NONE' | 'SHARE' | 'UPDATE';
+const LOCK_CLAUSE: Readonly<Record<RowLock, string>> = { NONE: '', SHARE: ' FOR SHARE', UPDATE: ' FOR UPDATE' };
+
+/**
+ * `SHARE` is what a placement holds while it records a bet, starts a debit attempt or marks a
+ * bet: it lets other placements through and makes the application of `engine.round_started`
+ * and `engine.round_voided` (which update the row) wait, and the other way round (O-7, S-1).
+ */
+export async function findRound(db: Queryable, roundId: string, lock: RowLock = 'NONE'): Promise<RoundRow | null> {
+  const { rows } = await db.query<RoundRecord>(`SELECT ${ROUND_COLUMNS} FROM rounds WHERE id = $1${LOCK_CLAUSE[lock]}`, [roundId]);
+  return rows[0] === undefined ? null : toRound(rows[0]);
+}
+
+// --- bets -------------------------------------------------------------------
+
+export async function findBet(db: Queryable, betId: string, lock: Exclude<RowLock, 'SHARE'> = 'NONE'): Promise<BetRow | null> {
+  const { rows } = await db.query<BetRecord>(`SELECT ${BET_COLUMNS} FROM bets WHERE id = $1${LOCK_CLAUSE[lock]}`, [betId]);
+  return rows[0] === undefined ? null : toBet(rows[0]);
+}
+
+export async function findBetByRequestId(db: Queryable, requestId: string): Promise<BetRow | null> {
+  const { rows } = await db.query<BetRecord>(`SELECT ${BET_COLUMNS} FROM bets WHERE request_id = $1`, [requestId]);
+  return rows[0] === undefined ? null : toBet(rows[0]);
+}
+
+export interface NewBet {
+  readonly id: string;
+  readonly roundId: string;
+  readonly playerId: string;
+  readonly slot: Slot;
+  readonly amount: number;
+  readonly autoCashoutCents: number | null;
+  readonly forcedCashoutCents: number;
+  readonly exposure: number;
+  readonly requestId: string;
+}
+
+/**
+ * Records a `PENDING` bet and its debit, to send. The triggers of the schema add the exposure
+ * of the bet to the counter of the round and refuse the insert when the cap would be exceeded
+ * (D-061), when the slot is held (D-054) or when the `requestId` exists (SPEC §7).
+ */
+export async function insertBetWithDebit(db: Queryable, bet: NewBet): Promise<void> {
+  await db.query(
+    `INSERT INTO bets (id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, request_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [bet.id, bet.roundId, bet.playerId, bet.slot, bet.amount, bet.autoCashoutCents, bet.forcedCashoutCents, bet.exposure, bet.requestId],
+  );
+  await insertWalletTx(db, bet.id, 'DEBIT', bet.amount);
+}
+
+/** Moves a bet along `BET_STATUS_TRANSITIONS`. The database refuses any other change. */
+export async function transitionBet(db: Queryable, betId: string, to: BetStatus, trigger: BetTransitionTrigger): Promise<void> {
+  await db.query(`UPDATE bets SET status = $2, status_trigger = $3 WHERE id = $1`, [betId, to, trigger]);
+}
+
+/** S-1: the mark. The database stamps it and refuses it once the round started or was voided. */
+export async function markBetSubmitted(db: Queryable, betId: string): Promise<void> {
+  await db.query(`UPDATE bets SET submitted_at = clock_timestamp() WHERE id = $1`, [betId]);
+}
+
+/** S-4: remembers that `bets.bet_placed` was just written, to space the re-emissions. */
+export async function touchBetSubmissionSent(db: Queryable, betId: string): Promise<void> {
+  await db.query(`UPDATE bets SET submission_last_sent_at = clock_timestamp() WHERE id = $1 AND status = 'PENDING' AND submitted_at IS NOT NULL`, [betId]);
+}
+
+/** Bets of a round in a given status, locked, in a stable order. */
+export async function lockBetsOfRound(db: Queryable, roundId: string, status: BetStatus): Promise<readonly BetRow[]> {
+  const { rows } = await db.query<BetRecord>(`SELECT ${BET_COLUMNS} FROM bets WHERE round_id = $1 AND status = $2 ORDER BY id FOR UPDATE`, [roundId, status]);
+  return rows.map(toBet);
+}
+
+export async function countBetsOfRound(db: Queryable, roundId: string): Promise<Readonly<Partial<Record<BetStatus, number>>>> {
+  const { rows } = await db.query<{ status: BetStatus; n: number }>(`SELECT status, count(*)::int AS n FROM bets WHERE round_id = $1 GROUP BY status`, [roundId]);
+  return Object.fromEntries(rows.map((row) => [row.status, row.n]));
+}
+
+/**
+ * `playerState` (D-068): the bets of the player that hold a slot (D-054: never a `CANCELLED`
+ * one) in the two most recent rounds recorded, whatever their state.
+ */
+export async function findPlayerBetsOfLatestRounds(db: Queryable, playerId: string, rounds: number): Promise<readonly BetRow[]> {
+  const { rows } = await db.query<BetRecord>(
+    `SELECT ${BET_COLUMNS}
+       FROM bets
+      WHERE player_id = $1 AND status <> 'CANCELLED'
+        AND round_id IN (SELECT id FROM rounds ORDER BY chain_index DESC LIMIT $2)
+      ORDER BY (SELECT chain_index FROM rounds WHERE rounds.id = bets.round_id) DESC, slot`,
+    [playerId, rounds],
+  );
+  return rows.map(toBet);
+}
+
+// --- wallet_tx --------------------------------------------------------------
+
+export async function insertWalletTx(db: Queryable, betId: string, type: WalletTxType, amount: number): Promise<void> {
+  await db.query(`INSERT INTO wallet_tx (tx_id, bet_id, type, amount) VALUES ($1, $2, $3, $4)`, [deriveTxId(betId, type), betId, type, amount]);
+}
+
+export async function findWalletTx(db: Queryable, betId: string, type: WalletTxType, lock: Exclude<RowLock, 'SHARE'> = 'NONE'): Promise<WalletTxRow | null> {
+  const { rows } = await db.query<WalletTxRecord>(`SELECT ${WALLET_TX_COLUMNS} FROM wallet_tx WHERE tx_id = $1${LOCK_CLAUSE[lock]}`, [deriveTxId(betId, type)]);
+  return rows[0] === undefined ? null : toWalletTx(rows[0]);
+}
+
+/** Counts one more request sent for a movement that is still to settle. `false`: it is settled. */
+export async function countWalletTxAttempt(db: Queryable, txId: string): Promise<boolean> {
+  const result = await db.query(`UPDATE wallet_tx SET attempts = attempts + 1 WHERE tx_id = $1 AND status = 'PENDING'`, [txId]);
+  return result.rowCount === 1;
+}
+
+/** Settles a pending movement, or records the code of an answer that leaves it pending. `false`: already settled. */
+export async function recordWalletTxAnswer(db: Queryable, txId: string, status: WalletTxStatus, walletCode: string | null): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE wallet_tx SET status = $2, wallet_code = coalesce($3, wallet_code) WHERE tx_id = $1 AND status = 'PENDING'`,
+    [txId, status, walletCode],
+  );
+  return result.rowCount === 1;
+}
+
+export interface PendingRollbackRow {
+  readonly txId: string;
+  readonly betId: string;
+  readonly playerId: string;
+  readonly attempts: number;
+  readonly debitStatus: WalletTxStatus;
+  readonly debitWalletCode: string | null;
+  /** Time since the rollback was recorded, on the database clock. */
+  readonly ageMs: number;
+}
+
+/** Rollbacks still to send or to replay (W-4), oldest first, with what W-2 needs to know of their debit. */
+export async function findPendingRollbacks(db: Queryable): Promise<readonly PendingRollbackRow[]> {
+  const { rows } = await db.query<{
+    tx_id: string;
+    bet_id: string;
+    player_id: string;
+    attempts: number;
+    debit_status: WalletTxStatus;
+    debit_wallet_code: string | null;
+    age_ms: string;
+  }>(
+    `SELECT w.tx_id, w.bet_id, b.player_id, w.attempts, d.status AS debit_status, d.wallet_code AS debit_wallet_code,
+            round(extract(epoch FROM clock_timestamp() - w.created_at) * 1000)::bigint AS age_ms
+       FROM wallet_tx w
+       JOIN bets b ON b.id = w.bet_id
+       JOIN wallet_tx d ON d.tx_id = w.bet_id || ':debit'
+      WHERE w.type = 'ROLLBACK' AND w.status = 'PENDING'
+      ORDER BY w.created_at, w.tx_id`,
+  );
+  return rows.map((row) => ({
+    txId: row.tx_id,
+    betId: row.bet_id,
+    playerId: row.player_id,
+    attempts: row.attempts,
+    debitStatus: row.debit_status,
+    debitWalletCode: row.debit_wallet_code,
+    ageMs: Number(row.age_ms),
+  }));
+}
+
+// --- audit_log ----------------------------------------------------------------
+
+/** Appends a line to `audit_log`. Identifiers, codes and amounts only: never a secret (CONVENTIONS §6). */
+export async function appendAuditLog(db: Queryable, action: string, payload: Readonly<Record<string, string | number | null>>): Promise<void> {
+  await db.query(`INSERT INTO audit_log (actor, action, payload) VALUES ('bets-service', $1, $2)`, [action, JSON.stringify(payload)]);
+}
