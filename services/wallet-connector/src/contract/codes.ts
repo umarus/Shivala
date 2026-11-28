@@ -31,7 +31,10 @@ export const WALLET_REFUSAL_CODES = [
   'SESSION_EXPIRED',
   /** The wallet knows no successful debit for the bet (credit) or for `originalTxId` (rollback). */
   'DEBIT_NOT_FOUND',
-  /** Credit refused: the debit of the bet was rolled back. */
+  /**
+   * The debit of the bet was rolled back. Answers a credit for that bet, and a debit that
+   * reaches the wallet AFTER its own rollback (D-051): a rolled back debit is never applied.
+   */
   'DEBIT_ROLLED_BACK',
   /** Rollback refused: a credit was already paid for the bet. */
   'DEBIT_ALREADY_CREDITED',
@@ -47,11 +50,17 @@ export const SESSION_VALIDATE_REFUSAL_CODES = [
 
 export const BALANCE_REFUSAL_CODES = ['PLAYER_NOT_FOUND'] as const satisfies readonly WalletRefusalCode[];
 
-/** SPEC §6: a debit is refused for insufficient balance or blocked player. */
+/**
+ * SPEC §6: a debit is refused for insufficient balance or blocked player.
+ * `DEBIT_ROLLED_BACK` (D-051) answers a debit whose `txId` was already rolled back: the game
+ * gave up on that bet at betting close and cancelled it before the wallet received the debit.
+ * It is what the game ASKS of the wallet; the real wallet has not confirmed it (P-3).
+ */
 export const DEBIT_REFUSAL_CODES = [
   'INSUFFICIENT_FUNDS',
   'PLAYER_BLOCKED',
   'PLAYER_NOT_FOUND',
+  'DEBIT_ROLLED_BACK',
 ] as const satisfies readonly WalletRefusalCode[];
 
 /**
@@ -64,8 +73,9 @@ export const CREDIT_REFUSAL_CODES = [
 ] as const satisfies readonly WalletRefusalCode[];
 
 /**
- * `DEBIT_NOT_FOUND` is RESERVED, not decided: whether the wallet answers `OK` or this refusal
- * to the rollback of a debit it never saw is an open question (WALLET-API.md §10, P-3).
+ * Rollback of a debit the wallet never saw, or refused: the game asks for `OK` without any
+ * movement (D-051). `DEBIT_NOT_FOUND` stays possible because the real wallet may answer so
+ * (WALLET-API.md §10, P-3); the bets service handles both (D-050).
  */
 export const ROLLBACK_REFUSAL_CODES = [
   'DEBIT_NOT_FOUND',

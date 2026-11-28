@@ -21,7 +21,7 @@ import {
 } from './schemas.js';
 
 /** Version of this contract. Any change of field, code or rule bumps it (CHANGELOG.md). */
-export const WALLET_CONTRACT_VERSION = '1.0.0-draft.1';
+export const WALLET_CONTRACT_VERSION = '1.0.0-draft.2';
 
 /** Content type of every request and response body. */
 export const WALLET_CONTENT_TYPE = 'application/json; charset=utf-8';

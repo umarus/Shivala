@@ -8,11 +8,17 @@ import { WALLET_CALLS, WALLET_CALL_NAMES, WALLET_CALL_TIMEOUTS_MS, WALLET_CONTRA
 import { WALLET_PROTOCOL_ERROR_CODES, WALLET_PROTOCOL_ERROR_HTTP_STATUS, WALLET_REFUSAL_CODES } from './codes.js';
 import { WALLET_API_EXAMPLES, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
 import { walletProtocolErrorSchema } from './schemas.js';
-import { WALLET_SIGNATURE_HEADERS, WALLET_SIGNATURE_MAX_SKEW_MS, buildWalletSigningString, hashWalletBody } from './signature.js';
+import {
+  WALLET_NONCE_RETENTION_MS,
+  WALLET_SIGNATURE_HEADERS,
+  WALLET_SIGNATURE_MAX_SKEW_MS,
+  buildWalletSigningString,
+  hashWalletBody,
+} from './signature.js';
 
 /**
  * docs/WALLET-API.md is handed over as is to the Bet360 wallet team: every example in it must
- * be valid against the contract (PLAN J1-M1). Each fenced block to check is preceded by a
+ * be valid against the contract (PLAN J1-M1, J1-CM1). Each fenced block to check is preceded by a
  * marker line `<!-- exemple: <key> -->`.
  */
 const DOC = readFileSync(new URL('../../../../docs/WALLET-API.md', import.meta.url), 'utf8');
@@ -110,12 +116,34 @@ describe('docs/WALLET-API.md examples', () => {
       return DOC.slice(start, end);
     };
     for (const name of WALLET_CALL_NAMES) {
-      const text = section(name);
-      for (const code of WALLET_REFUSAL_CODES) {
-        const expected = (WALLET_CALLS[name].refusalCodes as readonly string[]).includes(code);
-        expect(text.includes(`\`${code}\``), `${name} / ${code}`).toBe(expected);
-      }
+      // One line per call, "Refus possible(s) : `A`, `B`.": the codes up to the first full stop.
+      const lines = section(name)
+        .split('\n')
+        .filter((line) => /^Refus possibles? : /.test(line));
+      expect(lines, name).toHaveLength(1);
+      const listed = [...(lines[0] ?? '').split('. ')[0]!.matchAll(/`([A-Z_]+)`/g)].map((match) => match[1]);
+      expect([...listed].sort(), name).toEqual([...WALLET_CALLS[name].refusalCodes].sort());
     }
+  });
+
+  it('says what changed since the version already handed over, and asks the priority question first (J1-CM1)', () => {
+    expect(DOC).toContain('## Historique des versions');
+    expect(DOC).toContain('| `1.0.0-draft.1` |');
+    expect(DOC.indexOf('## Historique des versions')).toBeLessThan(DOC.indexOf('## 1. En bref'));
+    const questions = DOC.slice(DOC.indexOf('## 10. '), DOC.indexOf('## 11. '));
+    const numbers = [...questions.matchAll(/^\| (P-[0-9]+) \|/gm)].map((match) => match[1]);
+    expect(numbers).toEqual(['P-3', 'P-1', 'P-2', 'P-4', 'P-5', 'P-6', 'P-7', 'P-8', 'P-9', 'P-10', 'P-11', 'P-12', 'P-13', 'P-14']);
+    expect(questions.indexOf('### 10.1 Question prioritaire — P-3')).toBeLessThan(questions.indexOf('| P-1 |'));
+    expect(questions).toContain('`DEBIT_ROLLED_BACK`');
+  });
+
+  it('states the rules of D-048, D-049 and D-051 in the words the plan asks for', () => {
+    expect(DOC).toContain('**Seul `outcome` porte l\'issue.**');
+    expect(DOC).toContain('**Réponses : un champ inconnu est ignoré.**');
+    expect(DOC).toContain('reprend le `txId` de la requête');
+    expect(DOC).toContain('**les réponses ne sont pas signées**');
+    expect(DOC).not.toContain('à relire par l\'architecte');
+    expect(DOC).toContain(`**${WALLET_NONCE_RETENTION_MS / 1_000} dernières secondes**`);
   });
 
   it('documents the timeouts, the signature headers, the window and the contract version of the code', () => {
