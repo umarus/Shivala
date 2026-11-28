@@ -17,6 +17,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@shivala/fairness": "*",
+    "@shivala/protocol": "*",
     "ioredis": "^6.1.0"
   }
 }
