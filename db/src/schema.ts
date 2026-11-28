@@ -1,0 +1,119 @@
+/**
+ * Names and enumerations of the database schema (migrations 0002 to 0006), for the services
+ * that write to it. The SQL files are the source of truth; `schema.test.ts` checks that the
+ * lists below are the ones written in the CHECK constraints.
+ *
+ * `@shivala/db` does not depend on `@shivala/protocol` (ARCHITECTURE §5.8): the enumerations
+ * that exist there (`ROUND_STATES`, `BET_STATUSES`, `WALLET_TX_TYPES`, `ROUND_VOID_REASONS`,
+ * `BET_STATUS_TRANSITIONS`) are mirrored here. The bets service, which depends on both,
+ * checks at compile time that the two sides agree.
+ */
+
+export const DB_TABLES = {
+  rounds: 'rounds',
+  roundExposure: 'round_exposure',
+  bets: 'bets',
+  betStatusHistory: 'bet_status_history',
+  walletTx: 'wallet_tx',
+  walletTxHistory: 'wallet_tx_history',
+  gameConfig: 'game_config',
+  auditLog: 'audit_log',
+  engineEventCursor: 'engine_event_cursor',
+  engineEventsApplied: 'engine_events_applied',
+} as const;
+export type DbTableName = (typeof DB_TABLES)[keyof typeof DB_TABLES];
+export const DB_TABLE_NAMES: readonly DbTableName[] = Object.values(DB_TABLES);
+
+/** Tables that accept INSERT only: UPDATE, DELETE and TRUNCATE are refused by trigger. */
+export const APPEND_ONLY_TABLES = [
+  DB_TABLES.gameConfig,
+  DB_TABLES.auditLog,
+  DB_TABLES.betStatusHistory,
+  DB_TABLES.walletTxHistory,
+  DB_TABLES.engineEventsApplied,
+] as const satisfies readonly DbTableName[];
+
+export const DB_ROUND_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
+export const DB_ROUND_VOID_REASONS = ['ENGINE_FAILOVER', 'ENGINE_ABORT'] as const;
+export const DB_VOIDABLE_ROUND_STATES = ['BETTING', 'RUNNING'] as const;
+export const DB_BET_STATUSES = ['PENDING', 'ACTIVE', 'CASHED', 'LOST', 'CANCELLED', 'REFUNDED'] as const;
+export type DbBetStatus = (typeof DB_BET_STATUSES)[number];
+export const DB_BET_TRANSITION_TRIGGERS = [
+  'ENGINE_REGISTERED',
+  'DEBIT_REFUSED',
+  'DEBIT_UNRESOLVED_AT_CLOSE',
+  'ENGINE_REFUSED',
+  'PLAYER_CANCELLED',
+  'CASHOUT_DECIDED',
+  'ROUND_CRASHED',
+  'ROUND_VOIDED',
+] as const;
+export type DbBetTransitionTrigger = (typeof DB_BET_TRANSITION_TRIGGERS)[number];
+
+/** The status changes the trigger `bets_guard_update` accepts, and no other. */
+export const DB_BET_STATUS_TRANSITIONS = [
+  { from: 'PENDING', to: 'ACTIVE', trigger: 'ENGINE_REGISTERED' },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'DEBIT_REFUSED' },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'DEBIT_UNRESOLVED_AT_CLOSE' },
+  { from: 'PENDING', to: 'CANCELLED', trigger: 'ENGINE_REFUSED' },
+  { from: 'PENDING', to: 'REFUNDED', trigger: 'ROUND_VOIDED' },
+  { from: 'ACTIVE', to: 'CANCELLED', trigger: 'PLAYER_CANCELLED' },
+  { from: 'ACTIVE', to: 'CASHED', trigger: 'CASHOUT_DECIDED' },
+  { from: 'ACTIVE', to: 'LOST', trigger: 'ROUND_CRASHED' },
+  { from: 'ACTIVE', to: 'REFUNDED', trigger: 'ROUND_VOIDED' },
+] as const satisfies readonly { from: DbBetStatus; to: DbBetStatus; trigger: DbBetTransitionTrigger }[];
+
+export const DB_WALLET_TX_TYPES = ['DEBIT', 'CREDIT', 'ROLLBACK'] as const;
+
+/**
+ * Statuses of a `wallet_tx` row (D-050, D-057, D-062). Defined here until `@shivala/protocol`
+ * carries the list.
+ *
+ * - `PENDING`: no final answer yet; to send, or to replay with the same `tx_id`.
+ * - `SUCCEEDED`: the wallet answered `OK`.
+ * - `REFUSED`: final refusal of the wallet, or rejected request; not replayed (D-062).
+ * - `NOT_APPLICABLE`: nothing to move — rollback of a debit the wallet says it never applied.
+ * - `UNRESOLVED`: debit cancelled while its outcome was never known (D-057, W-4). Never
+ *   replayed; on the watch list (`DEBITS_TO_WATCH_SQL`) until the reconciliation settles it.
+ */
+export const WALLET_TX_STATUSES = ['PENDING', 'SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE', 'UNRESOLVED'] as const;
+export type WalletTxStatus = (typeof WALLET_TX_STATUSES)[number];
+
+/** Statuses a `wallet_tx` row never leaves. */
+export const FINAL_WALLET_TX_STATUSES = ['SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE'] as const satisfies readonly WalletTxStatus[];
+
+/** Alerts an applied engine event may be recorded with (`engine_events_applied.anomaly`). */
+export const DB_ENGINE_EVENT_ANOMALIES = ['ENGINE_EVENT_ANOMALY', 'ENGINE_DECISION_REJECTED'] as const;
+
+/** Keys of `game_config` bound by the 24 h notice of D-055, as written in the trigger. */
+export const DB_NOTICE_BOUND_CONFIG_KEYS = ['houseEdgeBps', 'maxMultiplierCents'] as const;
+
+/** Notice period written in `game_config_notice_satisfied` (D-055). */
+export const DB_DRAW_PARAMETER_NOTICE_HOURS = 24;
+
+/**
+ * Constraints whose violation is an expected business answer, by the `constraint` field of
+ * the PostgreSQL error. Everything else is a defect.
+ */
+export const DB_CONSTRAINTS = {
+  /** A bet that is not CANCELLED already holds the slot (D-054): `SLOT_TAKEN`. */
+  betSlotHolder: 'bets_slot_holder_key',
+  /** The `requestId` was already used (SPEC §7, D-062): replay, or `REQUEST_ID_CONFLICT`. */
+  betRequestId: 'bets_request_id_key',
+  /** The round is full (D-061): `ROUND_EXPOSURE_EXCEEDED`. */
+  roundExposureCap: 'round_exposure_within_cap',
+  /** A movement already exists for this bet and type (D-034). */
+  walletTxId: 'wallet_tx_pkey',
+  /** A movement does not agree with its bet; checked at commit. */
+  walletTxAgreesWithBet: 'wallet_tx_agrees_with_bet',
+  /** Change of a draw parameter announced less than 24 h ahead (D-055). */
+  drawParameterNotice: 'game_config_draw_parameter_notice',
+  /** The transaction announcing a draw parameter change stayed open too long (D-055). */
+  drawParameterPromptCommit: 'game_config_draw_parameter_prompt_commit',
+  /** Two rows of a key with the same `valid_from` (D-055, rule 6). */
+  gameConfigKeyValidFrom: 'game_config_key_valid_from_key',
+  /** The engine event is not the next one: early, or already applied (D-058). */
+  engineEventInOrder: 'engine_events_applied_in_order',
+  /** The engine event comes from a deposed epoch (D-059). */
+  engineEventEpochNotStale: 'engine_events_applied_epoch_not_stale',
+} as const;

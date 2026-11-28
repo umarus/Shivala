@@ -11,10 +11,46 @@ Schéma et migrations PostgreSQL : `rounds`, `bets`, `wallet_tx`, `game_config`,
 | Tâche | Contenu | État |
 | --- | --- | --- |
 | J1-M2 | Outil de migration, commandes, migration de contrôle | Fait |
-| J2-M1 | Tables métier de SPEC §7, contraintes d'unicité, garde-fous d'ajout seul | À faire (attend J1-A1 et Q-4) |
-| J2-M5 | Configuration du jeu et journal d'audit | À faire |
+| J2-M1 | Tables métier de SPEC §7 et ce que les décisions de clôture y ajoutent (migrations `0002` à `0006`), requêtes de référence, jeu de données de développement | Fait |
+| J2-M5 | Configuration du jeu et journal d'audit (lecture, recontrôle du préavis) | À faire |
 
-Aucune table métier n'existe encore : la seule migration du dépôt est une migration de contrôle.
+## Schéma (J2-M1)
+
+Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée avec la décision qui la demande.
+
+| Migration | Tables | Ce que la base garantit elle-même |
+| --- | --- | --- |
+| `0002_create-rounds.sql` | `rounds`, `round_exposure` | `seed` et `crash_point` nuls tant que la manche n'est ni arrêtée ni invalidée ; graine révélée contrôlée contre l'empreinte (SHA-256 des 32 octets) ; `house_edge_bps` et `max_multiplier_cents` archivés, égaux à ceux de `config`, immuables (D-039) ; états limités à `ROUND_STATE_TRANSITIONS` ; marqueur `voided` avec motif, état et date d'invalidation (D-037, D-056) ; `chain_index` et `seed_hash` uniques ; compteur d'exposition plafonné par un `CHECK` (D-061) |
+| `0003_create-bets.sql` | `bets`, `bet_status_history` | Unicité de (`round_id`, `player_id`, `slot`) **parmi les lignes non `CANCELLED`** (index partiel, D-054) ; `request_id` unique ; montants `BIGINT` > 0 ; gain ≤ `floor(amount × cashout_multiplier / 100)` ; identité et montants immuables ; statut limité à `BET_STATUS_TRANSITIONS`, chaque changement tracé par déclencheur (D-027) ; exposition ajoutée à l'insertion, retirée au passage à `CANCELLED`, dans la transaction de la mise |
+| `0004_create-wallet-tx.sql` | `wallet_tx`, `wallet_tx_history` | `tx_id` unique et égal à `<bet_id>:<type>` (D-034) ; montant > 0 et immuable ; cinq statuts ; un statut définitif ne change plus ; un débit `UNRESOLVED` n'est jamais rejoué (D-057) ; `attempts` ne diminue pas ; chaque changement tracé ; à la validation de la transaction, un mouvement concorde avec sa mise (débit et annulation = mise ; annulation seulement si `CANCELLED` ou `REFUNDED` ; crédit seulement si `CASHED`, égal au gain) |
+| `0005_create-game-config-and-audit-log.sql` | `game_config`, `audit_log` | Ajout seul : `UPDATE`, `DELETE` et `TRUNCATE` refusés ; `created_at` fixé par la base ; préavis de 24 heures pour `houseEdgeBps` et `maxMultiplierCents`, sauf première ligne de la clé (D-055) ; pas deux lignes d'une clé au même `valid_from` |
+| `0006_create-engine-event-ledger.sql` | `engine_event_cursor`, `engine_events_applied` | Une seule ligne de curseur ; elle n'avance que par l'insertion d'un événement appliqué, de `seq` = curseur + 1 et d'époque non inférieure (D-058, D-059) ; mémoire de chaque position (`seq`, `event_id`, époque), événement entier obligatoire pour une anomalie ou un gain en litige |
+
+Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
+
+**Unités.** Les colonnes nommées par SPEC §7 gardent leur nom : `crash_point`, `auto_cashout` et `cashout_multiplier` sont des **centièmes entiers** (2,37x → 237) ; `amount`, `payout`, `exposure` sont des francs CFA entiers. Les colonnes ajoutées portent leur unité (`house_edge_bps`, `max_multiplier_cents`, `forced_cashout_cents`). Le pilote `pg` rend un `BIGINT` sous forme de chaîne : l'appelant valide et convertit.
+
+**Statuts de `wallet_tx`** (`WALLET_TX_STATUSES`) : `PENDING` (à envoyer ou à rejouer), `SUCCEEDED` (abouti), `REFUSED` (refus définitif ou requête rejetée ; plus rejoué, D-062), `NOT_APPLICABLE` (sans objet : annulation d'un débit que le portefeuille dit ne pas connaître, D-050), `UNRESOLVED` (débit annulé sans que son issue ait jamais été connue, D-057 ; liste à surveiller).
+
+**Plafond par manche (D-061).** Le service n'écrit pas le compteur : il insère la mise avec son exposition (D-031), et la base l'ajoute à `round_exposure`. Si le plafond serait dépassé, l'insertion échoue sur la contrainte `round_exposure_within_cap` et rien n'est enregistré : c'est le refus `ROUND_EXPOSURE_EXCEEDED`. Le compteur ne peut pas diverger des mises.
+
+**Curseur des événements du moteur (D-058).** Appliquer un événement, c'est, dans une même transaction : insérer sa ligne dans `engine_events_applied` (ce qui verrouille et avance le curseur), puis écrire son effet. Un `seq` hors tour est refusé par la contrainte `engine_events_applied_in_order` ; une époque destituée par `engine_events_applied_epoch_not_stale`. Le verrou de la ligne du curseur est le verrou commun aux répliques.
+
+### Ce que `src/` exporte pour les services
+
+- `DB_CONSTRAINTS` : nom des contraintes dont la violation est une réponse métier attendue (`SLOT_TAKEN`, rejeu d'un `requestId`, plafond de manche, préavis, ordre des événements).
+- `WALLET_TX_STATUSES`, `FINAL_WALLET_TX_STATUSES`, et le miroir des énumérations de `@shivala/protocol` écrites dans les contraintes (`DB_BET_STATUSES`, `DB_BET_STATUS_TRANSITIONS`…). `db/` ne dépend pas de `@shivala/protocol` (`ARCHITECTURE.md` §5.8) : `schema.test.ts` contrôle le miroir contre le SQL, et le service de mises le contrôlera contre le protocole.
+- Requêtes de référence : `RECENT_ROUNDS_SQL` (historique, D-047 : une manche sans graine révélée n'en sort pas), `VOIDED_ROUNDS_SQL` et `ROUND_TOTALS_SQL` (journal des manches invalidées, D-056), `DEBITS_TO_WATCH_SQL` (D-057, W-5), `PENDING_WALLET_TX_SQL` (reconstruction de la file des crédits).
+- `seedDevelopmentGameConfig` : voir ci-dessous.
+
+### Jeu de données de développement
+
+`npm run seed:dev -w @shivala/db` insère dans `game_config` les seize clés avec les **valeurs de test, fictives** de `GAME-RULES.md` §5.1 et §5.2 (`seeds/dev-game-config.sql`, auteur `dev-seed: TEST VALUES - FICTITIOUS (D-038)`). Ce n'est pas une migration : la commande refuse de s'exécuter si `NODE_ENV=production`, et ne touche pas une clé qui a déjà une ligne.
+
+### Tests
+
+- `npm test -w @shivala/db` : tests sans base (nommage des migrations, miroir des énumérations contre le SQL, jeu de données).
+- Tests d'intégration : fichiers `src/*.integration.test.ts`. Ils demandent `DATABASE_URL` vers un serveur PostgreSQL où le rôle peut créer des bases : chaque fichier crée sa propre base jetable, y applique les migrations, puis la supprime. **Sans `DATABASE_URL`, ils sont ignorés** (`describe.skipIf`) ; ils attendent la commande `npm run test:integration` de J2-A1. Lancement direct : `DATABASE_URL=postgres://… npx vitest run db/src/`.
 
 ## Outil de migration
 
@@ -38,11 +74,12 @@ Depuis la racine du dépôt :
 | --- | --- |
 | `npm run migrate -w @shivala/db` | Applique, dans l'ordre, les migrations en attente. Ne fait rien si la base est à jour. |
 | `npm run migrate:status -w @shivala/db` | Liste chaque migration : `applied`, `pending`, `MODIFIED`, `MISSING FILE`. Lecture seule : ne crée rien. |
+| `npm run seed:dev -w @shivala/db` | Insère le jeu de données de développement de `game_config` (valeurs de test). Refuse `NODE_ENV=production`. |
 | `npm test -w @shivala/db` | Tests unitaires (sans base). |
 
 Codes de sortie : `0` réussite ; `1` échec d'exécution ou conflit (migration appliquée modifiée ou supprimée) ; `2` configuration absente ou invalide.
 
-Les deux commandes compilent d'abord l'espace de travail (`dist/`, ignoré par git), puis lancent `dist/cli.js`.
+Les commandes compilent d'abord l'espace de travail (`dist/`, ignoré par git), puis lancent `dist/cli.js`.
 
 ### Connexion
 
@@ -92,6 +129,10 @@ C'est la même règle que pour les lignes d'argent (SPEC §7) : on ajoute, on ne
 
 ## Limites connues
 
-- Le verrou attend sans limite : un `migrate` bloqué par un autre resté ouvert doit être interrompu à la main.
-- Vérification réelle faite sur PostgreSQL 16.15 local (pas de Docker dans l'environnement de l'agent) ; l'image de développement est PostgreSQL 17. Voir `docs/JOURNAL.md`.
-- Les tests contre une vraie base (application, rejeu, conflit, concurrence) ne sont pas encore automatisés : ils attendent `npm run test:integration` (J2-A1).
+- Le verrou de migration attend sans limite : un `migrate` bloqué par un autre resté ouvert doit être interrompu à la main.
+- **Version de PostgreSQL.** Toutes les vérifications réelles (J1-M2, J2-M1) ont été faites sur PostgreSQL 16.15 local, faute de Docker dans l'environnement de l'agent ; l'image de développement est PostgreSQL 17. À rejouer avec `npm run test:integration` (J2-A1).
+- **Les garde-fous sont des déclencheurs.** Le propriétaire des tables peut les désactiver. Avant la mise en ligne, les services doivent se connecter avec un rôle qui n'est pas propriétaire (droits `SELECT`, `INSERT`, `UPDATE` seulement) ; les rôles ne sont pas encore définis.
+- **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement puis reste ouverte le rendrait public plus tard que `created_at`. Un contrôle différé refuse la validation plus de 5 secondes après l'insertion, mais une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle du service de mises (J2-M5) est donc nécessaire ; l'instant réel de validation n'est lisible que si le serveur active `track_commit_timestamp`.
+- `ROUND_TOTALS_SQL` compte les lignes de `rounds` à chaque appel : à mesurer quand la table aura grossi (J3-M1).
+- `engine_events_applied` garde une ligne par événement du moteur, sans purge : volume à mesurer, partitionnement à prévoir avant la mise en ligne.
+- Le miroir des énumérations n'est comparé à `@shivala/protocol` par aucun test de `db/` (dépendance non autorisée) : contrôle à écrire dans `services/bets` (J2-M3).

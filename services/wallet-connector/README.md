@@ -30,11 +30,66 @@ Règles à retenir pour qui utilise `WalletClient` :
 - `DEBIT_ROLLED_BACK` peut refuser un `debit` : le débit est arrivé après son annulation (D-051). La mise a déjà été refusée au joueur : trace, aucun mouvement (D-050).
 - Aucune clé de signature dans le dépôt : les tests en génèrent une à chaque exécution.
 
-## À construire (jalon 2)
+## Client HTTP signé (J2-M2)
 
-- Client HTTP signé implémentant `WalletClient` : délais d'attente, erreurs typées, mesure du délai des appels.
-- Portefeuille simulé (Fastify) : idempotence par `txId`, solde insuffisant, joueur bloqué, mémoire des nonces (`WALLET_NONCE_RETENTION_MS`), comportement de D-051 (annulation d'un débit inconnu : `OK` sans mouvement, mémorisée ; débit tardif : `DEBIT_ROLLED_BACK`) avec ses deux réglages de test, et injection de pannes (lenteur, indisponibilité, réponse perdue, réponse croisée).
-- Alerte immédiate et mesure des champs ignorés à brancher sur `readWalletResponse` (J2-M2, J2-M4).
+`src/client/` : `HttpWalletClient` implémente `WalletClient` au-dessus de `node:http` / `node:https`.
+
+```ts
+const client = new HttpWalletClient({
+  baseUrl,            // https://… ; http:// seulement avec allowInsecureHttp (portefeuille simulé)
+  keyId, secret,      // clé de signature : vient de la configuration, jamais du dépôt
+  observer,           // journal, mesures et alertes du service appelant
+});
+const result = await client.debit({ txId: deriveTxId(betId, 'DEBIT'), playerId, roundId, betId, amount });
+```
+
+Ce qu'il garantit :
+
+- **Requête validée avant tout envoi** contre le schéma strict du contrat. Une requête non conforme (`txId` non dérivé de la mise, montant non entier…) fait rejeter l'appel avec `WalletRequestError` : rien ne part. C'est un défaut de programmation, pas une réponse du portefeuille.
+- **Signature** HMAC-SHA256 de chaque tentative, avec un horodatage et un nonce neufs (`WALLET-API.md` §7). Le chemin de `baseUrl`, s'il y en a un, fait partie de la cible signée.
+- **Délai sur chaque appel** (`WALLET_CALL_TIMEOUTS_MS`, réglable par appel), qui couvre tout l'échange jusqu'au dernier octet du corps.
+- **Toute réponse passe par `readWalletResponse`**, et par rien d'autre : champs inconnus ignorés, écho du `txId` et de l'`originalTxId` comparé à la requête (EC-31), réponse illisible jamais prise pour un succès.
+- **`UNKNOWN` n'est ni un succès ni un échec** : délai dépassé (`TIMEOUT`), coupure ou refus de connexion (`NETWORK_ERROR`), statut autre que 200, 400, 401, 409 (`HTTP_ERROR`), réponse illisible ou trop longue (`INVALID_RESPONSE`). Le client ne rejoue jamais lui-même : la politique de rejeu appartient à l'appelant.
+- **Quand l'appel rend la main, la tentative est terminée de notre côté** : après un délai dépassé ou une panne, la connexion est détruite avant que la promesse ne se résolve (D-057, W-2). Cela ne rappelle pas une requête déjà partie : le portefeuille peut encore la recevoir.
+
+**Compte rendu de chaque appel** (`WalletClientObserver.onCall`) : appel, `txId`, issue, code, raison de l'issue inconnue, cause d'une réponse illisible, statut HTTP, durée (horloge monotone), **noms** des champs ignorés, et `immediateAlert` (réponse `200` illisible sur un appel d'argent : à alerter tout de suite, D-049). Jamais de jeton, de corps, de solde ni de signature. `createWalletCallRecorder()` fournit des compteurs en mémoire (issues par appel, durées, champs ignorés, alertes immédiates). Brancher le journal et l'alerte `WALLET_MOVEMENT_REFUSED` sur ce port est le travail de J2-M3 et J2-M4.
+
+## Portefeuille simulé (J2-M2)
+
+`src/simulated/` : `createSimulatedWallet({ keys, nowMs })` — serveur Fastify qui implémente le contrat `1.0.0-draft.2`. **Pour les tests et le développement uniquement : il refuse d'être créé si `NODE_ENV=production`.** Ses commandes de test sont des appels de fonction, jamais des routes HTTP.
+
+Ce qu'il fait comme un portefeuille :
+
+- vérifie la signature dans l'ordre de `WALLET-API.md` §7.3 (en-têtes et signature, horodatage à ± 30 s, nonce, puis corps) ; **mémoire des nonces de 90 s** (`REPLAYED_REQUEST`, EC-37) ;
+- valide les requêtes en objets stricts (`400 INVALID_REQUEST`) ;
+- tient des soldes entiers en mémoire ; refuse un débit pour solde insuffisant, joueur bloqué ou inconnu ; accepte toujours le crédit d'une mise débitée ; rend la mise exacte à l'annulation ;
+- **idempotence par `txId`** : la première réponse définitive (succès ou refus) est rendue telle quelle à tout rejeu, sans mouvement ; même `txId` avec un autre contenu : `409 TX_ID_CONFLICT` ;
+- valide des jetons de session de test (`ledger.setSession`), avec expiration ;
+- **D-051** : annulation d'un débit jamais appliqué → `OK` sans mouvement, mémorisée ; le débit qui arrive ensuite est refusé `DEBIT_ROLLED_BACK`. Deux réglages (`ledger.settings`) : `unknownDebitRollback: 'DEBIT_NOT_FOUND'` (annulation refusée, rien n'est mémorisé) et `lateDebit: 'APPLIED'` (le débit annulé est appliqué quand même ; `movements()` le marque `appliedAfterRollback`, pour les tests de rapprochement).
+
+Pannes pilotées par les tests (`injectFault({ call?, txId?, times?, fault })`) :
+
+| `fault.kind` | Effet |
+| --- | --- |
+| `DELAY` | Latence avant traitement |
+| `NO_RESPONSE` | Aucune réponse : requête perdue (`NOT_APPLIED`) ou **réponse perdue après effet** (`APPLIED`) ; connexion laissée ouverte (délai dépassé) ou coupée |
+| `HTTP_ERROR` | Statut d'erreur (5xx, 429, ou un 4xx fabriqué avec son corps), avant ou après effet |
+| `HOLD` | **Requête retenue avant que le portefeuille la voie**, puis délivrée par `releaseHeld(index)` — après l'annulation, par exemple (D-057, EC-21) |
+| `DUPLICATE_DELIVERY` | La requête arrive deux fois ; la première copie est traitée, l'appelant reçoit la réponse à la seconde (`401 REPLAYED_REQUEST`, EC-50) |
+| `CROSS_RESPONSES` | Deux requêtes traitées normalement reçoivent chacune la réponse de l'autre (`times: 2`) |
+| `EXTRA_FIELDS`, `MISSING_FIELD`, `WRONG_TX_ID`, `RAW_BODY` | Réponse altérée au retour : champ en plus, champ manquant, `txId` faux, corps qui n'est pas du JSON |
+
+Et aussi : `setUnavailable(true)` (indisponibilité totale), `replayReceived(index)` (**rejoue octet pour octet une requête déjà reçue**, même nonce), `receivedRequests()`, `heldRequests()`, `ledger.movements()` (mouvements réellement appliqués), `rememberedNonces()`, `openConnections()`.
+
+### Ce que les tests ont montré, à savoir pour J2-M3 et J2-M4
+
+- **Un refus croisé n'est pas détecté (EC-50 a, ouvert).** Un refus ne nomme aucun mouvement : la réponse `REFUSED` d'un autre débit est lue comme le refus de celui-ci, alors qu'il a été appliqué. Le test `OPEN GAP EC-50 (a)` le montre ; il est à retourner le jour où les refus reprendront le `txId` (question P-13).
+- **`ERROR` / `REPLAYED_REQUEST` ne veut pas dire « rien n'a été fait » (EC-50 b).** Avec `DUPLICATE_DELIVERY`, le débit est appliqué et l'appelant lit `ERROR`. Seul le rejeu du même `txId` dit la vérité.
+- **La fenêtre d'horodatage borne le débit tardif.** Un débit retenu puis délivré plus de 30 s après sa signature est rejeté `REQUEST_EXPIRED`, dans tous les modes : si le portefeuille réel vérifie l'horodatage à la réception, un débit annulé ne peut plus être appliqué au-delà de cette fenêtre.
+
+## Tests
+
+`npm test -w @shivala/wallet-connector` : aucun test ne demande de base ni de réseau extérieur. Les tests de bout en bout (`src/connector.*.test.ts`) font parler le vrai client au portefeuille simulé sur un port éphémère de `127.0.0.1`, avec une horloge murale simulée commune ; `src/test-support.ts` fournit le montage. La clé de signature est tirée au hasard à chaque exécution.
 
 ## Contraintes
 

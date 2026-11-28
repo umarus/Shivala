@@ -1212,3 +1212,75 @@ Branche `j2/awa-a1`, partie de `main` (jalon 1 fusionné). Mariam (J2-M1, J2-M2)
 - **À Mariam.** `engine.round_started.registeredBetCount` compte les mises inscrites et non retirées à l'instant du départ. Le moteur ne passe à `SETTLED` que sur un `bets.round_closed` dont `roundId` et `voided` correspondent à la manche qu'il attend ; tout autre est ignoré et journalisé.
 
 **Questions pour le décideur produit.** Aucune.
+---
+
+## 2026-11-28 — Mariam — tâches J2-M1 (schéma de base) et J2-M2 (connecteur portefeuille, portefeuille simulé)
+
+Branche `j2/mariam-m1-m2`. Je n'ai modifié que `db/`, `services/wallet-connector/` et cette entrée. `docs/WALLET-API.md` n'est pas touché (contrat transmis : toute modification passe par une nouvelle version). Je n'ai fait ni J2-M3 ni J2-M4.
+
+**Fait — J2-M1** (détail : `db/README.md`, et les commentaires de chaque migration).
+
+- Migrations `0002` à `0006` : `rounds`, `round_exposure`, `bets`, `bet_status_history`, `wallet_tx`, `wallet_tx_history`, `game_config`, `audit_log`, `engine_event_cursor`, `engine_events_applied`.
+- **D-054** : index unique partiel (`round_id`, `player_id`, `slot`) sur les lignes non `CANCELLED` ; `request_id` et `tx_id` uniques, inchangés.
+- **D-039, D-037, D-056, D-047** : `rounds` archive `house_edge_bps`, `max_multiplier_cents` (égaux à ceux de `config`, immuables), `chain_index`, le marqueur `voided` avec motif, état et date ; `seed` et `crash_point` nuls tant que la manche n'est ni arrêtée ni invalidée, et la graine révélée est contrôlée contre l'empreinte ; index partiels pour `recentRounds` et `voidedRounds`.
+- **D-055** : `created_at` fixé par la base ; déclencheur du préavis de 24 heures pour `houseEdgeBps` et `maxMultiplierCents`, première ligne de la clé exemptée ; (`key`, `valid_from`) unique.
+- **D-058, D-059** : une ligne de curseur, qui n'avance que par l'insertion de l'événement appliqué (`seq` = curseur + 1, époque non inférieure) ; mémoire de chaque position avec `event_id` (EC-43), événement entier pour une anomalie ou un gain en litige.
+- **D-061** : compteur d'exposition par manche, plafonné par un `CHECK`.
+- **D-027, D-057, D-062** : identité et montants immuables, statuts limités aux transitions du protocole, chaque changement tracé par déclencheur ; `wallet_tx.status` a cinq valeurs, dont `UNRESOLVED` (issue jamais connue) et `NOT_APPLICABLE` (sans objet) ; requête de la liste des débits à surveiller.
+- Jeu de données de développement (`npm run seed:dev -w @shivala/db`, valeurs de test nommées comme telles, refus si `NODE_ENV=production`) ; requêtes de référence exportées.
+
+**Fait — J2-M2** (détail : `services/wallet-connector/README.md`).
+
+- `HttpWalletClient` : requête validée puis signée, délai sur chaque appel, toute réponse lue par `readWalletResponse` (EC-31), `UNKNOWN` sur délai dépassé, coupure, 5xx ou réponse illisible, connexion détruite avant de rendre la main (W-2), compte rendu de chaque appel (durée, noms des champs ignorés, alerte immédiate).
+- Portefeuille simulé Fastify : contrat `1.0.0-draft.2` complet, D-051 avec ses deux réglages, mémoire des nonces de 90 s, et les pannes demandées — latence, réponse perdue avant ou après effet, erreur HTTP, indisponibilité, **débit retenu puis délivré après l'annulation**, **requête rejouée octet pour octet**, **requête livrée deux fois**, **deux réponses croisées**, champ en plus, champ manquant, `txId` faux, corps illisible. Refuse `NODE_ENV=production`.
+
+**Choix que j'ai faits et qu'Awa doit relire** (changement de contrat : schéma de base).
+
+1. **D-061 par déclencheur.** Le service n'écrit pas le compteur : il insère la mise avec son exposition, la base l'ajoute et refuse l'insertion si le plafond serait dépassé (contrainte `round_exposure_within_cap`) ; le passage à `CANCELLED` la retire. Même garantie que la « mise à jour conditionnelle » de la décision, sans divergence possible entre le compteur et les mises. Le refus arrive sous forme d'erreur de contrainte, que le service traduit en `ROUND_EXPOSURE_EXCEEDED`.
+2. **Noms de colonnes de SPEC §7 gardés** (`crash_point`, `auto_cashout`, `cashout_multiplier`), en centièmes entiers ; les colonnes ajoutées portent leur unité.
+3. **Colonnes ajoutées hors SPEC §7** : `rounds.config` et `config_version` (configuration de la manche, D-030), `opened_at`, `closes_at`, `settled_at` ; `bets.forced_cashout_cents` (D-060), `bets.exposure` (D-031), `bets.status_trigger` (cause du dernier changement : D-062 distingue une annulation du joueur des autres) ; `wallet_tx.wallet_code`.
+4. **Un mouvement concorde avec sa mise, contrôlé à la validation de la transaction** : crédit seulement si la mise est `CASHED` et pour son gain exact ; annulation seulement si `CANCELLED` ou `REFUNDED`.
+5. **Totaux du journal des manches invalidées** : « manches enregistrées » = manches dont l'issue est enregistrée (arrêtées ou invalidées), manche en cours exclue.
+6. **Statuts de `wallet_tx`** : `PENDING`, `SUCCEEDED`, `REFUSED`, `NOT_APPLICABLE`, `UNRESOLVED`. Un statut définitif ne change plus ; un `UNRESOLVED` n'est jamais rejoué et ne se règle que par le rapprochement.
+7. **Requête non conforme côté client** : l'appel est rejeté par une exception (`WalletRequestError`), rien ne part. Ce n'est pas une des quatre issues.
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : **63 fichiers réussis, 6 ignorés ; 1 673 tests réussis, 0 en échec, 12 écarts attendus, 91 ignorés, 28 à faire** (1 585 à l'arrivée ; +17 dans `db/`, +71 dans `services/wallet-connector/`). Les 91 ignorés sont mes tests d'intégration, sans `DATABASE_URL`.
+- **Contre un vrai PostgreSQL : 16.15 local**, port 55420, dossier temporaire, arrêté et supprimé ensuite (pas de Docker dans mon environnement). `DATABASE_URL=… npx vitest run db/src/` : **11 fichiers, 139 tests réussis, dont les 91 d'intégration**. Chaque fichier crée sa base, applique les sept migrations, la supprime. Y tournent tous les critères de la fiche J2-M1 et de son ajout J1-A3 : migrations sur base vide ; seconde mise sur le même emplacement refusée ; `request_id` et `tx_id` en double refusés ; `UPDATE`, `DELETE`, `TRUNCATE` refusés sur `game_config` et `audit_log` ; montant nul ou négatif refusé ; manche sans graine révélée absente de l'historique ; mise `CANCELLED` puis nouvelle ligne acceptée, seconde ligne non `CANCELLED` refusée, une seule de quatre insertions simultanées sur un emplacement libéré ; changement à 23 h 59 min 59 s refusé, à 24 h accepté (limite exacte prouvée sur la fonction du préavis, à la microseconde), première ligne sans préavis, `created_at` de l'appelant ignoré ; deux incréments simultanés au bord du plafond : un seul passe ; 50 mises simultanées : total jamais dépassé.
+- À la main sur une base à part : `migrate`, `migrate:status` (7 appliquées), `seed:dev` (16 lignes, puis 0 au rejeu), `seed:dev` avec `NODE_ENV=production` (refus, code 1).
+- Connecteur : les onze critères de la fiche J2-M2 et les deux de son ajout J1-A3 ont chacun leur test, vrai client contre portefeuille simulé sur un port éphémère. Trois exécutions de suite sans échec.
+
+**Non vérifié.**
+
+- **PostgreSQL 17** (`postgres:17-alpine`) et `npm run test:integration` : la commande n'existe pas encore (J2-A1). Le critère resté ouvert de J1-M2 le reste.
+- Le client en **HTTPS** : seul `http://` vers le portefeuille simulé a tourné. Aucun TLS, aucun portefeuille réel.
+- Le miroir des énumérations de `db/src/schema.ts` est contrôlé contre le SQL, pas contre `@shivala/protocol` (dépendance `db` → `protocol` non autorisée par `ARCHITECTURE.md` §5.8). Même chose pour les valeurs du jeu de données face à `TEST_GAME_CONFIG`.
+- Rien n'a tourné avec Redis ; aucun service n'écrit encore dans ces tables.
+
+**Constats.**
+
+- **La configuration Vitest racine n'exclut pas `*.integration.test.ts`** (le motif `**/*.test.ts` les prend). Mes six fichiers s'ignorent d'eux-mêmes sans `DATABASE_URL` (`describe.skipIf`). Si la variable est définie pendant `npm test`, ils tournent.
+- **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement et reste ouverte le rendrait public plus tard que `created_at`. J'ai ajouté un contrôle différé (validation refusée plus de 5 s après l'insertion) ; une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle de J2-M5 ne peut lire l'instant réel de validation que si le serveur active `track_commit_timestamp`.
+- **Les garde-fous sont des déclencheurs** : le propriétaire des tables peut les désactiver. Les services doivent se connecter avec un rôle non propriétaire ; ces rôles n'existent pas.
+- **EC-50 (a) montré** : deux débits dont les réponses sont croisées, l'un appliqué, l'autre refusé — le débit appliqué lit `REFUSED / INSUFFICIENT_FUNDS`. Rien dans le contrat ne permet au client de le voir. **EC-50 (b) montré** : requête livrée deux fois, débit appliqué, l'appelant lit `ERROR / REPLAYED_REQUEST`.
+- **La fenêtre d'horodatage borne le débit tardif.** Un débit retenu et délivré plus de 30 s après sa signature est rejeté `REQUEST_EXPIRED` par le simulateur, y compris en mode « débit tardif appliqué ». Si le portefeuille réel vérifie l'horodatage à la réception, c'est une borne à faire confirmer avec P-3.
+
+**En suspens.**
+
+- `bets` n'a pas de marqueur « soumise au moteur » (`PENDING` soumise ou non, D-058) : il dépend de la réponse à EC-44. Il viendra par une nouvelle migration en J2-M3.
+- Journal, alerte `WALLET_MOVEMENT_REFUSED` et mesures à brancher sur `WalletClientObserver` : J2-M3, J2-M4, J3-M1.
+- `engine_events_applied` garde une ligne par événement, sans purge ; `ROUND_TOTALS_SQL` compte la table à chaque appel : à mesurer.
+- `WALLET-API.md` à la prochaine version : demande de repli de D-057 dans P-3, EC-37, et la borne d'horodatage ci-dessus.
+
+**Demandes aux autres.**
+
+- **À Awa (J2-A1)** — exclure `**/*.integration.test.ts` de `npm test`. Mes tests d'intégration lisent `DATABASE_URL` et créent chacun leur base (`createTestDatabase` de `db/src/test-database.ts`, non exporté) : le rôle doit pouvoir créer des bases. Dis-moi si ta commande isole autrement.
+- **À Awa** — relire les sept choix ci-dessus ; entrée `CHANGELOG.md` pour le schéma. Porter `WALLET_TX_STATUSES` dans `@shivala/protocol` (je l'ai défini dans `@shivala/db` faute de type partagé). Trancher : autoriser `db` → `protocol` pour les tests, ou laisser le contrôle du miroir à `services/bets`.
+- **À Awa** — D-055 : faut-il exiger `track_commit_timestamp` sur le serveur, pour que J2-M5 mesure le préavis depuis la validation réelle ? Et les rôles PostgreSQL des services (J3-A1).
+- **À Awa** — EC-50 (b) : j'attends la ligne corrigée de D-050 avant J2-M3. Le simulateur sait produire le cas (`DUPLICATE_DELIVERY`).
+- **À Seydou** — les `it.todo` que ces deux tâches rendent écrivables : D-054 et D-055 de `closing-decisions.test.ts` (index et déclencheur), EC-31, EC-21 et EC-50 de `wallet-contract.test.ts` (client et simulateur), EC-41 (5) de `spec-coverage.test.ts`. Je n'en ai fermé aucun moi-même. Le test `OPEN GAP EC-50 (a)` de `connector.failures.test.ts` fixe un comportement fautif connu : il est à retourner quand les refus reprendront le `txId`.
+- **À Koffi** — rien. Le curseur en base attend `seq` contigu depuis 1 et une époque ≥ 1, comme le contrat.
+
+**Questions pour le décideur produit.** Aucune nouvelle.
