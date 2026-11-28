@@ -200,13 +200,20 @@ export type PublicGameConfigKey = (typeof PUBLIC_GAME_CONFIG_KEYS)[number];
  * draw parameters: the engine writes it in the public round snapshot and in `round.betting`,
  * the gateway copies it into `state.sync`. Display and input help only: the bets service
  * checks every bet against the full configuration of the round, whatever the client shows.
+ * A public configuration that contradicts itself (`minBet` above `maxBet`, `maxBet` above
+ * `maxPayoutPerBet`) is refused, like the complete one.
  */
-export const publicGameConfigSchema = v.strictObject({
-  growthRatePerMs: GAME_CONFIG_VALUE_SCHEMAS.growthRatePerMs,
-  minBet: GAME_CONFIG_VALUE_SCHEMAS.minBet,
-  maxBet: GAME_CONFIG_VALUE_SCHEMAS.maxBet,
-  maxPayoutPerBet: GAME_CONFIG_VALUE_SCHEMAS.maxPayoutPerBet,
-});
+export const publicGameConfigSchema = v.pipe(
+  v.strictObject({
+    growthRatePerMs: GAME_CONFIG_VALUE_SCHEMAS.growthRatePerMs,
+    minBet: GAME_CONFIG_VALUE_SCHEMAS.minBet,
+    maxBet: GAME_CONFIG_VALUE_SCHEMAS.maxBet,
+    maxPayoutPerBet: GAME_CONFIG_VALUE_SCHEMAS.maxPayoutPerBet,
+  }),
+  // Same coherence rules as the complete configuration it is extracted from (EC-48, D-069).
+  v.check((config) => config.minBet <= config.maxBet, 'minBet must not exceed maxBet'),
+  v.check((config) => config.maxBet <= config.maxPayoutPerBet, 'maxBet must not exceed maxPayoutPerBet'),
+);
 export type PublicGameConfig = v.InferOutput<typeof publicGameConfigSchema>;
 
 /**

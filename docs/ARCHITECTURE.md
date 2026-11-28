@@ -2,7 +2,7 @@
 
 Auteur : Awa. Référence : [`SPEC.md`](SPEC.md) (fait foi). Ce document décrit qui fait quoi, qui appelle qui, et les choix structurants. Les contrats détaillés (champs, exemples) sont dans [`PROTOCOL.md`](PROTOCOL.md) (Yao, messages client ↔ serveur) et [`WALLET-API.md`](WALLET-API.md) (Mariam, contrat proposé au portefeuille Bet360) ; le calcul du tirage est dans [`FAIRNESS.md`](FAIRNESS.md) (Koffi), dont le §6 fait foi (D-040). Les contrats internes entre services sont décrits au §8 et définis dans `packages/protocol/src/internal/`.
 
-État au 2026-11-28 (clôture du jalon 1 en cours ; décisions D-054 à D-062 intégrées) : les contrats et la bibliothèque de tirage existent et sont testés ; **aucun service n'existe encore** (jalon 2). Tout ce que ce document dit du comportement des services est une règle à respecter, pas une description de code.
+État au 2026-11-28 (jalon 1 fusionné, jalon 2 démarré ; décisions D-054 à D-069 intégrées) : les contrats et la bibliothèque de tirage existent et sont testés ; **aucun service n'existe encore** (jalon 2 en cours). Tout ce que ce document dit du comportement des services est une règle à respecter, pas une description de code.
 
 Légende : **[SPEC]** = imposé par la spécification ; **[ARCHI]** = choix d'architecture d'Awa, consigné dans [`DECISIONS.md`](DECISIONS.md) et confirmé à l'écriture des contrats internes (tâche J1-A1, 2026-11-28).
 
@@ -170,9 +170,9 @@ Les paramètres de jeu (durées, marge, plafonds) vivent dans la table `game_con
 
 **Paramètres du tirage publiés [décision produit D-039].** La marge (`houseEdgeBps`, points de base entiers) et le multiplicateur maximal (`maxMultiplierCents`, centièmes entiers) d'une manche sont publiés dans `round.betting` avant l'ouverture des mises. Une seule source pour trois usages : la configuration de la manche, figée par le moteur à sa création (`engine.round_opened.config`). Le moteur **tire** le point d'arrêt avec ces deux valeurs, les **publie** telles quelles (diffusion `round.betting`, puis `PublicRoundSnapshot` pour `state.sync`), et le service de mises les **archive** avec la manche (`rounds`). Aucun composant ne relit `game_config` pour connaître les paramètres d'une manche déjà créée. Le calcul lui-même est fixé par `FAIRNESS.md` §6 (D-040, D-041).
 
-**Préavis de 24 heures [décision produit D-055].** Un changement de `houseEdgeBps` ou de `maxMultiplierCents` est annoncé publiquement à son insertion dans `game_config` et n'entre en vigueur que 24 heures plus tard au plus tôt. Trois niveaux l'imposent : un déclencheur de la base (instant d'annonce pris par la base elle-même), le service de mises qui recontrôle chaque ligne avant de l'appliquer, et le contrat (`drawParameterChangeSchema`). La durée est une constante du code (`DRAW_PARAMETER_NOTICE_MS`), pas une clé de configuration. Les joueurs consultent les valeurs en vigueur et les changements à venir (route `drawParameterSchedule`, §8.7).
+**Préavis de 24 heures [décisions produit D-055 et D-063].** Un changement de l'une des **cinq clés liées** — `houseEdgeBps`, `maxMultiplierCents` et, depuis D-063, `maxPayoutPerBet`, `maxBet`, `maxRoundExposure` (`NOTICE_BOUND_GAME_CONFIG_KEYS`) — est annoncé publiquement à son insertion dans `game_config` et n'entre en vigueur que 24 heures plus tard au plus tôt, à la hausse comme à la baisse. Trois niveaux l'imposent : un déclencheur de la base (instant d'annonce pris par la base elle-même), le service de mises qui recontrôle chaque ligne avant de l'appliquer, et le contrat (`noticeBoundChangeSchema`). La durée est une constante du code (`DRAW_PARAMETER_NOTICE_MS`), pas une clé de configuration. Les joueurs consultent les valeurs en vigueur et les changements à venir (route `drawParameterSchedule`, §8.7). Conséquence : ces limites ne sont plus des leviers d'urgence ; en moins de 24 heures, l'exploitation ne peut que suspendre le jeu. Toute autre clé garde la règle de D-015 (prochaine manche).
 
-**Configuration publique de la manche [D-046].** Le client a besoin de quatre valeurs configurables : `growthRatePerMs` pour animer la courbe, `minBet`, `maxBet` et `maxPayoutPerBet` pour borner la saisie. Elles suivent le même chemin que les paramètres du tirage : extraites de la configuration de la manche par `toPublicGameConfig`, publiées par le moteur dans `round.betting` et dans `PublicRoundSnapshot.publicConfig`, recopiées par la passerelle dans `state.sync`. Le client ne code en dur aucune de ces valeurs ; le service de mises ne se fie jamais à ce que le client a affiché. Le reste de la configuration (`maxRoundExposure`, délais techniques, limite de demandes) ne sort pas des services.
+**Configuration publique de la manche [D-046].** Le client a besoin de quatre valeurs configurables : `growthRatePerMs` pour animer la courbe, `minBet`, `maxBet` et `maxPayoutPerBet` pour borner la saisie. Elles suivent le même chemin que les paramètres du tirage : extraites de la configuration de la manche par `toPublicGameConfig`, publiées par le moteur dans `round.betting` et dans `PublicRoundSnapshot.publicConfig`, recopiées par la passerelle dans `state.sync`. Le client ne code en dur aucune de ces valeurs ; le service de mises ne se fie jamais à ce que le client a affiché. Le reste de la configuration (délais techniques, limite de demandes) ne sort pas des services ; `maxRoundExposure` n'est publié que par la route `drawParameterSchedule`, parce qu'il est soumis au préavis (D-063).
 
 ### 5.7 Secrets
 
@@ -223,9 +223,11 @@ Ordre de compilation (`workspaces` du `package.json` racine, une dépendance tou
 
 ### 5.9 Frontière avec le portefeuille [D-048 à D-051]
 
-Le contrat de `WALLET-API.md` est une proposition : le portefeuille réel peut différer, et l'écart s'absorbe dans le seul connecteur (D-011). Quatre règles tiennent quelle que soit sa forme finale.
+Le contrat de `WALLET-API.md` est une proposition : le portefeuille réel peut différer, et l'écart s'absorbe dans le seul connecteur (D-011). Ces règles tiennent quelle que soit sa forme finale.
 
 - **Trois issues, jamais deux.** Un appel est `OK`, `REFUSED` (réponse définitive du portefeuille) ou d'issue inconnue. Une issue inconnue n'est ni un succès ni un échec : on rejoue le même `txId`.
+- **Un débit rejeté n'est pas un débit refusé (D-067).** Une requête de débit rejetée (`ERROR` : `400`, `401`, `409`) ne prouve pas que rien n'a été fait — `REPLAYED_REQUEST` dit même le contraire. Pour l'annulation elle se traite comme une issue inconnue : plus aucun débit pour la mise, annulation envoyée et rejouée (`ROLLBACK_DUTY_BY_DEBIT_OUTCOME`).
+- **Un crédit refusé est un gain dû (D-062, D-066).** Il n'est plus rejoué ; le service client de Bet360 le verse sous 24 heures. Le service de mises lève aussitôt `CREDIT_REFUSED_PAYOUT_DUE`, tient l'état des gains à verser (`refusedCreditsReportSchema`) et lève `REFUSED_CREDIT_PAYOUT_OVERDUE` à l'échéance. Le jeu n'émet jamais de second crédit.
 - **Tolérant à la lecture, strict à l'écriture (D-049).** Le jeu n'envoie que les champs du contrat ; il ignore un champ inconnu dans une réponse, mais exige tous ceux qu'il lit. Une réponse `200` illisible sur un appel d'argent lève une alerte tout de suite : aucun rejeu ne la guérira.
 - **Les codes du portefeuille ne sortent pas (D-050).** Le service de mises et la passerelle les traduisent en `ErrorCode` ; ce qui n'a pas d'équivalent est une anomalie interne (`INTERNAL_ERROR` pour le joueur, alerte pour nous).
 - **Un débit annulé ne doit plus pouvoir être appliqué (D-051).** Le portefeuille simulé le garantit par défaut et sait simuler le contraire ; pour le portefeuille réel, c'est une exigence à obtenir (question P-3, contrat transmis le 2026-11-28), faute de quoi seul le rapprochement révèle un débit tardif.
@@ -263,7 +265,7 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 | `REDIS_KEYS.chainCursor` | Clé | Moteur → moteur (reprise, bascule) | `ChainCursor` |
 | `REDIS_KEYS.engineEpoch` | Clé (compteur) | Moteur → moteur | Époque du moteur actif (D-059) |
 | `REDIS_KEYS.engineEventCursor` | Clé | Moteur → moteur (reprise, bascule) | `EngineEventCursor` : époque et numéro du dernier événement écrit (D-058) |
-| `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur, dernières manches terminées, journal des manches invalidées (D-056), changements annoncés des paramètres du tirage (D-055) |
+| `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur, dernières manches terminées, journal des manches invalidées (D-056), valeurs en vigueur et changements annoncés des cinq clés soumises au préavis (D-055, D-063) |
 
 ### 8.2 Messages durables
 
@@ -289,20 +291,34 @@ Règles communes :
 
 - **Objets stricts.** Un champ inconnu est refusé ; un champ sans valeur vaut `null`, il n'est jamais omis.
 - **Secret du point d'arrêt.** Seuls `engine.round_crashed` et `engine.round_voided` portent le point d'arrêt et la graine. Aucun autre message n'a de champ capable de les porter ; un test parcourt les schémas pour le prouver (`secrecy.test.ts`).
-- **Idempotence.** Chaque événement lié à une manche porte un `eventId` dérivé de son type, de la manche et, s'il y a lieu, de la mise (`deriveEventId`). Un événement déjà traité est acquitté et ignoré. `bets.config_published` est idempotent par `configVersion`.
+- **Idempotence.** Chaque événement lié à une manche porte un `eventId` dérivé de son type, de la manche et, s'il y a lieu, de la mise (`deriveEventId`). Un événement déjà traité est acquitté et ignoré ; pour un événement du moteur, « déjà traité » se prouve : même `eventId` et même époque que l'enregistrement gardé pour sa position (D-065, §8.9). `bets.config_published` est idempotent par `configVersion`.
 - **Ordre et auteur (D-058, D-059).** Chaque événement du moteur porte `engineEpoch` (époque du moteur qui l'a écrit) et `seq` (sa position dans le flux, continue depuis 1). Le service de mises applique les événements **dans l'ordre de `seq` et dans aucun autre**, quel que soit l'ordre dans lequel ils lui parviennent. La règle complète, ses invariants et la table des effets sont au §8.9. L'ancienne règle de « tolérance au désordre » appuyée sur le statut des mises est **supprimée** : elle perdait un gain (EC-22).
-- **Flux des mises vers le moteur.** Un seul lecteur, le moteur actif, qui lit dans l'ordre du flux. Pour une même mise, `bets.cancel_requested` n'est écrit qu'après que la mise est devenue `ACTIVE`, donc après `bets.bet_placed`.
+- **Flux des mises vers le moteur.** Un seul lecteur, le moteur actif, qui lit dans l'ordre du flux. Pour une même mise, `bets.cancel_requested` n'est écrit qu'après que la mise est devenue `ACTIVE`, donc après `bets.bet_placed`. `bets.bet_placed` peut être écrit plusieurs fois pour une mise (reprise, D-064) : le moteur n'y répond qu'une fois.
 - **Heures.** Les champs `...AtMs` sont des heures murales, pour l'affichage et l'archive. Aucune décision ne s'appuie sur elles.
 
 ### 8.3 Fermeture des mises (D-035)
 
-1. Le service de mises valide la demande, enregistre la mise `PENDING`, débite le portefeuille, puis écrit `bets.bet_placed`.
+1. Le service de mises valide la demande, enregistre la mise `PENDING`, débite le portefeuille, puis **soumet** la mise au moteur en deux écritures, dans cet ordre (D-064) : il la **marque « soumise » en base** (S-1), puis écrit `bets.bet_placed` dans le flux (S-2).
 2. Le moteur répond à chaque `bets.bet_placed` par exactement un événement : `engine.bet_registered` s'il l'a lue alors que la manche était en `BETTING` sur son horloge, `engine.bet_refused` sinon.
 3. À l'instant de fermeture, le moteur passe en `RUNNING` sans attendre personne et écrit `engine.round_started`.
 4. Le service de mises ne répond `bet.accepted` qu'après `engine.bet_registered`. Quand il **applique** `engine.round_started` (à son tour dans l'ordre, §8.9) : une mise encore `PENDING` qu'il n'a **pas soumise** au moteur est refusée — il ne lance plus aucun débit pour elle, attend la fin de la tentative en cours, puis annule si le débit a réussi ou si son issue reste inconnue (D-057, W-1 à W-5) ; une mise `PENDING` **déjà soumise** attend la réponse du moteur, qui est `engine.bet_refused` si elle n'a pas été inscrite avant le départ.
 5. Pendant les `betIntakeGuardMs` dernières millisecondes de `BETTING` (heure murale indicative `closesAtMs`), le service de mises n'engage plus de nouveau débit et répond `BETTING_CLOSED`. C'est un confort, pas une garantie : la garantie est le point 2.
 
 L'annulation suit la même logique : `bets.cancel_requested`, puis `engine.bet_unregistered` ou `engine.cancel_refused` ; le débit n'est annulé qu'après confirmation du moteur. Une mise `CANCELLED`, quelle qu'en soit la cause, libère son emplacement : le joueur peut remiser dans la même manche tant que les mises sont ouvertes (D-054). Le moteur n'impose aucune unicité par joueur et emplacement ; c'est la base qui la tient, parmi les mises non `CANCELLED`.
+
+**Les deux écritures d'une soumission (D-064).** Aucune transaction ne réunit la base et Redis ; l'ordre et la reprise sont donc fixés.
+
+| N° | Règle |
+| --- | --- |
+| S-1 | La marque « soumise » est posée dans une transaction de base, sous le verrou qui sérialise aussi l'application de `engine.round_started` et de `engine.round_voided` ; elle est refusée si l'un des deux est déjà appliqué pour la manche, ou si le débit n'a pas réussi |
+| S-2 | `bets.bet_placed` n'est écrit qu'après validation de cette transaction, sans verrou ; son `eventId` dérive de la mise |
+| S-3 | Après le départ ou l'invalidation, plus aucune mise n'est **marquée** ; l'événement d'une mise déjà marquée peut encore être écrit, et le moteur la refuse (`engine.bet_refused`) |
+| S-4 | Une mise marquée et sans réponse appliquée **doit** son événement (`owesBetPlacedEvent`) : le service le réécrit à son démarrage, puis toutes les `resubmitAfterMs`, une fois appliqués tous les événements du moteur qu'il peut lire |
+| S-5 | Le moteur donne une seule réponse par mise ; un `bets.bet_placed` répété est acquitté sans seconde réponse |
+| S-6 | `engine.bet_registered` sur une mise non marquée reste une anomalie (O-8) : le service ne la fait pas jouer de lui-même |
+| S-7 | Une mise soumise sans réponse au-delà d'un seuil lève `BET_SUBMISSION_UNANSWERED` : sa manche ne peut pas se clore |
+
+Un arrêt du service entre S-1 et S-2 laisse une mise marquée que le moteur n'a jamais vue : au redémarrage l'événement est écrit ; la mise joue si les mises sont encore ouvertes, sinon elle est refusée par le moteur, annulée et remboursée. L'ordre inverse est interdit : il laisserait le moteur faire jouer une mise que le départ rembourse (EC-44).
 
 Le plafond par manche est arbitré par la base seule (D-061) : un compteur d'exposition augmenté par une mise à jour conditionnelle dans la transaction qui enregistre la mise.
 
@@ -331,11 +347,11 @@ Le plafond par manche est arbitré par la base seule (D-061) : un compteur d'exp
 
 Six routes `POST`, corps JSON, réseau interne : `placeBet`, `cancelBet`, `playerState`, `recentRounds`, `voidedRounds`, `drawParameterSchedule` (`BETS_INTERNAL_API`). Un refus attendu est une réponse `200` avec `outcome: 'REJECTED'` et un code stable ; tout autre statut HTTP ou un délai dépassé signifie « issue inconnue » et se rejoue avec le même `requestId`. La passerelle fixe elle-même `playerId` à partir de la session authentifiée. L'authentification entre services internes est exigée avant la mise en ligne (D-060) : un compte Redis par service avec des droits limités à ses canaux (J3-A1), et chaque appel HTTP interne authentifié (J3-Y1, J3-M1).
 
-`playerState` ne rend que les mises qui occupent un emplacement (jamais une mise `CANCELLED`, D-054), dans la manche en cours et dans la dernière manche terminée (D-062), au plus une par manche et par emplacement. `cancelBet` n'a pas de `requestId` : la mise est la clé ; une annulation réussie répond `ACCEPTED` à chaque rejeu (D-062).
+`playerState` ne rend que les mises qui occupent un emplacement (jamais une mise `CANCELLED`, D-054), dans **les deux manches les plus récentes que le service de mises a enregistrées**, quel que soit leur état (D-062 précisée par D-068), au plus une par manche et par emplacement. La passerelle les répartit : `bets` pour la manche de l'état public, `previousRoundBets` pour la plus récente des autres. `cancelBet` n'a pas de `requestId` : la mise est la clé ; une annulation réussie répond `ACCEPTED` à chaque rejeu (D-062).
 
 `recentRounds` (D-047) rend au plus 50 manches dont l'arrêt ou l'invalidation est enregistré, la plus récente d'abord, chacune avec ses propres paramètres de tirage, sa graine et son point d'arrêt. Avec `voidedRounds`, c'est la seule route qui porte un point d'arrêt : le service de mises n'en connaît aucun avant `engine.round_crashed` ou `engine.round_voided`, donc elles ne peuvent rien révéler d'une manche en cours. L'identifiant de la manche en cours n'y figure jamais (EC-25).
 
-`voidedRounds` (D-056) rend le journal public des manches invalidées, par pages de 50 au plus, de la plus récente à la plus ancienne (`beforeChainIndex`), avec le total des manches enregistrées et des manches invalidées. `drawParameterSchedule` (D-055) rend les deux paramètres du tirage en vigueur et les changements annoncés, chacun avec son instant d'annonce et son instant d'entrée en vigueur.
+`voidedRounds` (D-056) rend le journal public des manches invalidées, par pages de 50 au plus, de la plus récente à la plus ancienne (`beforeChainIndex`), avec le total des manches enregistrées et des manches invalidées. `drawParameterSchedule` (D-055, D-063) rend les deux paramètres du tirage en vigueur (`current`), les trois limites soumises au préavis en vigueur (`currentLimits` : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`) et les changements annoncés des cinq clés, chacun avec son instant d'annonce et son instant d'entrée en vigueur. Limite connue : 50 changements au plus et pas de curseur (EC-46, révision prévue à la clôture de J2, D-069).
 
 ### 8.8 Des contrats internes aux messages client (D-045, D-053)
 
@@ -360,21 +376,21 @@ Point laissé ouvert, attribué : un joueur resté connecté n'est pas informé 
 
 ### 8.9 Ordre d'application des événements du moteur (D-058, D-059)
 
-Remplace la règle de tolérance au désordre. Code de référence : `packages/protocol/src/internal/event-order.ts` (`classifyEngineEvent`, `ENGINE_EVENT_BET_EFFECTS`) ; preuve de la règle : `event-order.test.ts` du même dossier.
+Remplace la règle de tolérance au désordre. Code de référence : `packages/protocol/src/internal/event-order.ts` (`resolveEngineEvent`, qui s'appuie sur `classifyEngineEvent`, et `ENGINE_EVENT_BET_EFFECTS`) ; preuve de la règle : `event-order.test.ts` et `event-resolution.test.ts` du même dossier.
 
 **Ce que le moteur écrit.** Chaque événement de `engine-events` porte `engineEpoch` et `seq`. `seq` vaut 1 pour le premier événement jamais écrit, puis augmente de 1 sans trou, d'une manche à l'autre et d'une époque à l'autre. L'écriture d'un événement est une opération atomique qui vérifie l'époque du moteur (`REDIS_KEYS.engineEpoch`), vérifie que le curseur (`REDIS_KEYS.engineEventCursor`) est à `seq − 1`, ajoute l'événement au flux et avance le curseur. Si la clé du curseur manque alors que des manches sont déjà enregistrées, le moteur ne démarre pas (même règle que le curseur de chaîne, §8.6 ; reprise manuelle : `RUNBOOK.md`).
 
-**Ce que le service de mises garde.** Un curseur en base : époque et `seq` du dernier événement appliqué. Il n'avance que dans la transaction qui applique l'événement.
+**Ce que le service de mises garde (D-065).** Un curseur en base : époque et `seq` du dernier événement appliqué ; il n'avance que dans la transaction qui applique l'événement. Et, écrit dans la même transaction, **un enregistrement par position appliquée** : `seq`, époque, `eventId` (`appliedEngineEventSchema`). **Toutes les positions sont gardées ; aucune n'est purgée dans cette version.**
 
-**Classement d'un événement reçu** (`classifyEngineEvent(curseur, événement)`) :
+**Classement d'un événement reçu** (`resolveEngineEvent(curseur, événement, enregistrement de sa position)`). `classifyEngineEvent(curseur, événement)` n'en est que la première étape, la règle de position : à une position déjà appliquée elle ne sait pas distinguer une relivraison d'un autre événement, et **un service n'acquitte jamais sur sa seule réponse** (EC-43).
 
 | Cas | Condition | Ce que fait le service | Acquitté ? |
 | --- | --- | --- | --- |
 | `APPLY` | `seq` = curseur + 1 et époque ≥ celle du curseur | Applique l'événement et avance le curseur, dans une seule transaction, sous le verrou du curseur | Oui, après validation de la transaction |
-| `DUPLICATE` | `seq` ≤ curseur, même `eventId` que celui appliqué à cette position | Rien | Oui |
+| `DUPLICATE` | `seq` ≤ curseur, **même `eventId` et même époque** que l'enregistrement de cette position | Rien | Oui |
 | `EARLY` | `seq` > curseur + 1 | Rien ; l'événement est relu plus tard. Au-delà d'un seuil : alerte `ENGINE_EVENT_GAP`, et le traitement reste arrêté à cet endroit | **Non** |
 | `STALE` | `seq` > curseur et époque < celle du curseur | Rien ; alerte `STALE_ENGINE_EPOCH` | Oui |
-| `CONFLICT` | `seq` ≤ curseur avec une époque supérieure, ou un autre `eventId` à une position appliquée | Rien ; alerte `ENGINE_SEQUENCE_CONFLICT` ; une personne décide | Non |
+| `CONFLICT` | `seq` ≤ curseur et l'événement n'est pas celui de l'enregistrement : époque supérieure ou inférieure, autre `eventId`, ou **aucun enregistrement** pour la position | Rien n'est appliqué ; l'événement est conservé en entier ; alerte `ENGINE_SEQUENCE_CONFLICT` (une fois par événement) ; une personne décide. Les positions suivantes continuent d'être appliquées | Non |
 
 **Invariants** (numérotés pour les tests de J2-S1 ; énoncé complet : D-058).
 
@@ -386,11 +402,11 @@ Remplace la règle de tolérance au désordre. Code de référence : `packages/p
 | O-4 | Aucun événement n'est ignoré à cause du statut d'une mise : seuls un doublon et un événement d'époque destituée le sont |
 | O-5 | Une mise ne devient ni `LOST` ni `REFUNDED` tant qu'un événement de `seq` inférieur n'est pas appliqué : aucun gain décidé n'est perdu |
 | O-6 | `engine.round_started` ne refuse que les mises jamais soumises au moteur : aucune mise que le moteur fait jouer n'est remboursée |
-| O-7 | Après application de `engine.round_started` ou `engine.round_voided`, aucun `bets.bet_placed` n'est plus écrit pour la manche ; soumettre une mise et appliquer ces événements se font sous le même verrou |
+| O-7 | Après application de `engine.round_started` ou `engine.round_voided`, aucune mise de la manche n'est plus **marquée « soumise »** ; marquer une mise et appliquer ces événements se font sous le même verrou. L'événement `bets.bet_placed` d'une mise déjà marquée peut encore être écrit ou réécrit (D-064, §8.3) |
 | O-8 | L'effet sur une mise est celui de la table ci-dessous ; une anomalie ne perd rien (événement conservé, alerte, gain gardé en litige) |
 | O-9 | Un événement manquant n'est jamais sauté |
 
-**Table des effets** (`ENGINE_EVENT_BET_EFFECTS`). Lignes : événement appliqué à son tour. Colonnes : état de la mise à cet instant ; `PENDING` est scindé selon que `bets.bet_placed` a été écrit (« soumise ») ou non. → *statut* : transition de `BET_STATUS_TRANSITIONS`, avec son mouvement de portefeuille. « — » : rien à faire, cas attendu. « ⚠ » : anomalie (O-8).
+**Table des effets** (`ENGINE_EVENT_BET_EFFECTS`). Lignes : événement appliqué à son tour. Colonnes : état de la mise à cet instant ; `PENDING` est scindé selon que la mise porte la marque « soumise » en base ou non (D-064 : la marque précède l'écriture de `bets.bet_placed`). → *statut* : transition de `BET_STATUS_TRANSITIONS`, avec son mouvement de portefeuille. « — » : rien à faire, cas attendu. « ⚠ » : anomalie (O-8).
 
 | Événement | `PENDING` non soumise | `PENDING` soumise | `ACTIVE` | `CASHED` | `LOST` | `CANCELLED` | `REFUNDED` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -405,4 +421,4 @@ Remplace la règle de tolérance au désordre. Code de référence : `packages/p
 
 `engine.round_opened` et `engine.round_settled` ne changent aucune mise. Le service de mises n'écrit `bets.round_closed` que lorsqu'aucune mise de la manche n'est plus `PENDING`.
 
-**Lecture du flux.** Libre (D-058) : lecteur unique, ou répliques qui lisent toutes à partir du curseur et dont une seule applique à la fois. Choix et mesure : Mariam, J2-M4, à consigner ici.
+**Lecture du flux.** Libre (D-058) : lecteur unique, ou répliques qui lisent toutes à partir du curseur et dont une seule applique à la fois. Choix et mesure : Mariam, J2-M4, à consigner ici, avec le seuil de `ENGINE_EVENT_GAP`, `resubmitAfterMs` et le seuil de `BET_SUBMISSION_UNANSWERED` (D-064).

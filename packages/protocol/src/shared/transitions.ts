@@ -63,7 +63,9 @@ export const SECRET_KEEPING_ROUND_STATES = ['BETTING', 'RUNNING'] as const satis
  * - `ENGINE_REGISTERED`: the debit succeeded and the engine registered the bet before the
  *   start of the run (`engine.bet_registered`).
  * - `DEBIT_REFUSED`: the wallet refused the debit; no money moved.
- * - `DEBIT_UNRESOLVED_AT_CLOSE`: no usable wallet answer when betting closed (SPEC §6).
+ * - `DEBIT_UNRESOLVED_AT_CLOSE`: the debit has no usable answer: none when betting closed
+ *   (SPEC §6), or a rejected request (`ERROR`), which is handled at once as an unknown outcome
+ *   (D-067). The name is kept: a code is never renamed.
  * - `ENGINE_REFUSED`: the debit succeeded but the engine received the bet after betting
  *   closed (`engine.bet_refused`).
  * - `PLAYER_CANCELLED`: `bet.cancel` during `BETTING`, confirmed by the engine
@@ -105,6 +107,40 @@ export const BET_STATUS_TRANSITIONS = [
   { from: 'ACTIVE', to: 'LOST', trigger: 'ROUND_CRASHED', walletMovement: null },
   { from: 'ACTIVE', to: 'REFUNDED', trigger: 'ROUND_VOIDED', walletMovement: 'ROLLBACK' },
 ] as const satisfies readonly BetStatusTransition[];
+
+/**
+ * What the wallet connector may answer to a debit (D-048, D-049): `OK` and `REFUSED` are final
+ * answers of the wallet, `ERROR` is a rejected request (HTTP 400, 401, 409), `UNKNOWN` is no
+ * usable answer (timeout, 5xx, unreadable).
+ */
+export const DEBIT_OUTCOMES = ['OK', 'REFUSED', 'ERROR', 'UNKNOWN'] as const;
+export type DebitOutcome = (typeof DEBIT_OUTCOMES)[number];
+
+/**
+ * Whether the debit of a bet that does not play must be rolled back, by outcome of the debit
+ * (D-050 as corrected by D-067, EC-50 (b)).
+ *
+ * - `OK`: `IF_BET_ENDS_UNPLAYED` — the debit is applied; it is rolled back when the bet ends
+ *   `CANCELLED` or `REFUNDED`, and only then.
+ * - `REFUSED`: `NEVER` — the wallet states that nothing moved.
+ * - `ERROR`: `ALWAYS` — a rejected request does NOT prove that nothing was done:
+ *   `REPLAYED_REQUEST` says that a first copy of the request was received, `TX_ID_CONFLICT`
+ *   that the `txId` is known. The bet is refused at once (`INTERNAL_ERROR`), no further debit
+ *   is attempted for it (W-1), and the rollback is sent and replayed like for an unknown
+ *   outcome (W-2, W-4, W-5). A rollback too many moves nothing (D-051).
+ * - `UNKNOWN`: `ALWAYS` — SPEC §6.
+ */
+export const ROLLBACK_DUTY_BY_DEBIT_OUTCOME = {
+  OK: 'IF_BET_ENDS_UNPLAYED',
+  REFUSED: 'NEVER',
+  ERROR: 'ALWAYS',
+  UNKNOWN: 'ALWAYS',
+} as const satisfies Record<DebitOutcome, 'IF_BET_ENDS_UNPLAYED' | 'NEVER' | 'ALWAYS'>;
+
+/** `true` when a debit with this outcome must be rolled back as soon as its bet is refused. */
+export function debitOutcomeRequiresRollback(outcome: DebitOutcome): boolean {
+  return ROLLBACK_DUTY_BY_DEBIT_OUTCOME[outcome] === 'ALWAYS';
+}
 
 /** Statuses a bet never leaves. */
 export const TERMINAL_BET_STATUSES = [
