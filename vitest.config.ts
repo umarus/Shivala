@@ -17,7 +17,8 @@ export default defineConfig({
   },
   test: {
     include: ['{packages,services,apps,tools}/*/src/**/*.test.ts', '{db,tests}/src/**/*.test.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    // Integration tests need PostgreSQL and Redis: `npm run test:integration` (vitest.integration.config.ts).
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
     environment: 'node',
     passWithNoTests: false,
   },

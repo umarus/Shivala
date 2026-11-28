@@ -4,7 +4,7 @@ Jeu de type « crash » pour l'opérateur Bet360 : un aventurier adulte poursuiv
 
 Monorepo Node.js / TypeScript strict (npm workspaces). La spécification qui fait foi est [`docs/SPEC.md`](docs/SPEC.md) ; l'organisation de l'équipe est dans [`docs/TEAM.md`](docs/TEAM.md).
 
-> **État au 2026-11-28 : jalon 1 (contrats et tirage), clôture en cours.** Les contrats sont écrits et testés ; la bibliothèque de tirage existe et une seconde implémentation indépendante donne les mêmes résultats. **Aucun service ne tourne encore : on ne peut pas jouer une manche.** Les services arrivent au jalon 2. La suite est dans [`docs/PLAN.md`](docs/PLAN.md).
+> **État au 2026-11-28 au soir : jalon 1 (contrats et tirage) fusionné dans `main` ; jalon 2 (moteur, mises, portefeuille simulé, base) démarré.** Les contrats sont écrits et testés ; la bibliothèque de tirage existe et une seconde implémentation indépendante donne les mêmes résultats. **Aucun service ne tourne encore : on ne peut pas jouer une manche.** Les services sont en cours d'écriture. La suite est dans [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Où en est le projet
 
@@ -13,14 +13,14 @@ Monorepo Node.js / TypeScript strict (npm workspaces). La spécification qui fai
 | **Fait** | Messages client ↔ serveur (`packages/protocol/src/client/`, [`docs/PROTOCOL.md`](docs/PROTOCOL.md)) ; types transverses et contrats entre services (`src/shared/`, `src/internal/`, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §8) ; contrat proposé au portefeuille Bet360 (`services/wallet-connector/src/contract/`, [`docs/WALLET-API.md`](docs/WALLET-API.md), transmis à son équipe le 2026-11-28) ; bibliothèque de tirage et outil de vérification d'une manche (`packages/fairness/`, [`docs/FAIRNESS.md`](docs/FAIRNESS.md)) ; oracle indépendant du tirage et vérification des contrats (`tests/`) ; simulateur de RTP (`tools/simulation/`) ; outil de migration (`db/`) |
 | **Prouvé par des tests exécutés** | Les deux implémentations du tirage donnent exactement le même résultat (aucun écart sur plus de 5,5 millions de comparaisons) ; RTP conforme à 97 % sur 2 × 1 000 000 de manches ; aucun message antérieur à l'arrêt ne peut porter le point d'arrêt ni la graine (sur les schémas) ; chaque demande d'argent porte une clé d'idempotence ; la règle d'ordre des événements du moteur ne perd aucun gain, quel que soit l'ordre d'arrivée (sur un modèle) |
 | **Pas encore** | Moteur, service de mises, connecteur et portefeuille simulé, passerelle, client : dossiers vides de logique. Rien n'est prouvé en exécution (pannes, double mouvement d'argent, 50 ms, charge). Détail : [`docs/TEST-REPORT.md`](docs/TEST-REPORT.md) |
-| **Reste pour clore le jalon 1** | Corrections J1-CY1, J1-CM1, J1-CK1 (en cours), puis J1-CY2 (Yao) et J1-CS1 (Seydou) : `docs/PLAN.md` §4. Tant que J1-CS1 n'est pas faite, quelques tests de `tests/src/contracts/` qui figent des listes de champs et de routes échouent : c'est attendu et consigné dans le journal |
+| **En cours (jalon 2)** | Vague 1 : commande de tests d'intégration (J2-A1, faite), schéma de base (J2-M1), connecteur et portefeuille simulé (J2-M2), machine à états du moteur (J2-K1), proposition de protocole (J2-Y1) : `docs/PLAN.md` §5. Les décisions d'ouverture du jalon (D-063 à D-069) ont étendu des listes que quelques tests de `tests/src/contracts/` figent : ces tests échouent jusqu'à leur réexamen par leur auteur, c'est consigné dans le journal |
 | **Attendu de l'extérieur** | Réponses de l'équipe du portefeuille Bet360 aux questions P-1 à P-12 ; P-3 bloque la mise en ligne ([`docs/DECISIONS.md`](docs/DECISIONS.md), D-057). Questions ouvertes pour le décideur produit : index en tête de [`docs/JOURNAL.md`](docs/JOURNAL.md) |
 
-Règles de jeu décidées par le produit, à connaître avant de lire le code : le moteur seul horodate un encaissement (D-013) ; la marge et le multiplicateur maximal d'une manche sont publiés avant les mises (D-039) et ne changent qu'avec un préavis de 24 heures (D-055) ; les manches invalidées figurent dans un journal public (D-056) ; une mise refusée ou annulée libère son emplacement (D-054). Tout est dans [`docs/GAME-RULES.md`](docs/GAME-RULES.md).
+Règles de jeu décidées par le produit, à connaître avant de lire le code : le moteur seul horodate un encaissement (D-013) ; la marge et le multiplicateur maximal d'une manche sont publiés avant les mises (D-039) et ne changent qu'avec un préavis de 24 heures, étendu au gain maximal par mise, à la mise maximale et au plafond par manche (D-055, D-063) ; un gain dont le crédit est refusé est versé par le service client de Bet360 sous 24 heures (D-066) ; les manches invalidées figurent dans un journal public (D-056) ; une mise refusée ou annulée libère son emplacement (D-054). Tout est dans [`docs/GAME-RULES.md`](docs/GAME-RULES.md).
 
 ## Démarrer
 
-Prérequis : Node.js 22 (voir `.nvmrc`), npm 10 ou plus ; Docker pour PostgreSQL et Redis en local.
+Prérequis : Node.js 22 (voir `.nvmrc`), npm 10 ou plus ; Docker pour PostgreSQL et Redis en local (à défaut : PostgreSQL 16 ou plus et Redis 7 installés sur la machine, voir « Sans Docker »).
 
 ```bash
 nvm use                 # Node 22
@@ -36,7 +36,20 @@ npm run typecheck       # TypeScript strict sur tous les espaces de travail
 npm test                # Vitest, tous les tests
 npm run lint            # ESLint
 npm run build           # compile chaque espace de travail dans dist/
+npm run test:integration  # tests qui demandent PostgreSQL et Redis (fichiers *.integration.test.ts)
 ```
+
+`npm test` n'exécute aucun test d'intégration. `npm run test:integration` lit `DATABASE_URL` et `REDIS_URL` dans l'environnement ou dans `.env`, donne à chaque fichier de test sa propre base migrée et sa propre base logique Redis, et s'arrête avec un message explicite si l'infrastructure ne répond pas (règles : [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md) §8).
+
+**Sans Docker.** Si PostgreSQL et Redis sont installés sur la machine :
+
+```bash
+npm run dev:infra:local        # démarre un PostgreSQL et un Redis jetables (127.0.0.1, ports 5432 et 6379)
+npm run test:integration
+npm run dev:infra:local:down   # les arrête et efface leurs données
+```
+
+Les ports se changent par `POSTGRES_PORT` et `REDIS_PORT` (le script affiche alors les deux variables à exporter). Détail et options : en-tête de `scripts/dev-infra-local.sh`.
 
 Travailler sur un seul espace de travail :
 
@@ -56,7 +69,7 @@ npm run simulate -w @shivala/simulation -- --rounds 1000000 --source fairness --
 npm run migrate:status -w @shivala/db
 ```
 
-Les tests d'intégration (`npm run test:integration`) arrivent avec la tâche J2-A1 ; le lancement des services en une commande (`npm run dev`) au jalon 3 (tâche J3-A1) : il n'y a encore aucun service à lancer.
+Le lancement des services en une commande (`npm run dev`) arrive au jalon 3 (tâche J3-A1) : il n'y a encore aucun service à lancer.
 
 ## Arborescence
 
@@ -77,10 +90,14 @@ Les tests d'intégration (`npm run test:integration`) arrivent avec la tâche J2
 ├── tests/                  Intégration, pannes, sécurité                Seydou
 ├── tools/
 │   └── simulation/         Simulation du RTP, charge                    Seydou
+├── scripts/
+│   ├── dev-infra-local.sh  PostgreSQL + Redis locaux jetables, sans Docker   Awa
+│   └── integration/        Préparation et tests de contrôle de `npm run test:integration`   Awa
 ├── docker-compose.yml      PostgreSQL + Redis de développement
 ├── eslint.config.js
 ├── tsconfig.base.json      Base TypeScript stricte commune
-└── vitest.config.ts
+├── vitest.config.ts        Tests unitaires (`npm test`)
+└── vitest.integration.config.ts   Tests d'intégration (`npm run test:integration`)
 ```
 
 ## Qui possède quoi
