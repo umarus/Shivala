@@ -1,5 +1,5 @@
 /**
- * Names and enumerations of the database schema (migrations 0002 to 0006), for the services
+ * Names and enumerations of the database schema (migrations 0002 to 0007), for the services
  * that write to it. The SQL files are the source of truth; `schema.test.ts` checks that the
  * lists below are the ones written in the CHECK constraints.
  *
@@ -20,6 +20,9 @@ export const DB_TABLES = {
   auditLog: 'audit_log',
   engineEventCursor: 'engine_event_cursor',
   engineEventsApplied: 'engine_events_applied',
+  engineEventConflicts: 'engine_event_conflicts',
+  refusedCredits: 'refused_credits',
+  refusedCreditPayouts: 'refused_credit_payouts',
 } as const;
 export type DbTableName = (typeof DB_TABLES)[keyof typeof DB_TABLES];
 export const DB_TABLE_NAMES: readonly DbTableName[] = Object.values(DB_TABLES);
@@ -31,6 +34,9 @@ export const APPEND_ONLY_TABLES = [
   DB_TABLES.betStatusHistory,
   DB_TABLES.walletTxHistory,
   DB_TABLES.engineEventsApplied,
+  DB_TABLES.engineEventConflicts,
+  DB_TABLES.refusedCredits,
+  DB_TABLES.refusedCreditPayouts,
 ] as const satisfies readonly DbTableName[];
 
 export const DB_ROUND_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
@@ -85,8 +91,14 @@ export const FINAL_WALLET_TX_STATUSES = ['SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE
 /** Alerts an applied engine event may be recorded with (`engine_events_applied.anomaly`). */
 export const DB_ENGINE_EVENT_ANOMALIES = ['ENGINE_EVENT_ANOMALY', 'ENGINE_DECISION_REJECTED'] as const;
 
-/** Keys of `game_config` bound by the 24 h notice of D-055, as written in the trigger. */
-export const DB_NOTICE_BOUND_CONFIG_KEYS = ['houseEdgeBps', 'maxMultiplierCents'] as const;
+/**
+ * Keys of `game_config` bound by the 24 h notice (D-055, extended by D-063), as written in the
+ * trigger since migration 0007. Mirror of `NOTICE_BOUND_GAME_CONFIG_KEYS` of
+ * `@shivala/protocol`: the bets service checks at compile time that the two lists agree.
+ */
+export const DB_NOTICE_BOUND_CONFIG_KEYS = ['houseEdgeBps', 'maxMultiplierCents', 'maxPayoutPerBet', 'maxBet', 'maxRoundExposure'] as const;
+/** Deadline written in `wallet_tx_record_refused_credit` (D-066): refusal + 24 hours. */
+export const DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS = 24;
 
 /** Notice period written in `game_config_notice_satisfied` (D-055). */
 export const DB_DRAW_PARAMETER_NOTICE_HOURS = 24;
@@ -116,4 +128,18 @@ export const DB_CONSTRAINTS = {
   engineEventInOrder: 'engine_events_applied_in_order',
   /** The engine event comes from a deposed epoch (D-059). */
   engineEventEpochNotStale: 'engine_events_applied_epoch_not_stale',
+  /** The mark "submitted" is asked for a bet that is not PENDING (D-064, S-1). */
+  betSubmissionOfPendingBet: 'bets_submission_of_pending_bet',
+  /** The mark "submitted" comes after the start or the voiding of the round (D-064, S-1, S-3). */
+  betSubmissionWhileBetting: 'bets_submission_while_betting',
+  /** The mark "submitted" is asked before the debit succeeded (D-064, S-1). */
+  betSubmissionAfterDebit: 'bets_submission_after_debit',
+  /** An answer of the engine is applied to a bet that was never submitted (D-064, S-6). */
+  betEngineAnswerNeedsSubmission: 'bets_engine_answer_needs_submission',
+  /** A submitted bet is cancelled for its debit instead of waiting for the engine (O-6). */
+  betSubmittedWaitsForEngine: 'bets_submitted_bet_waits_for_engine',
+  /** A credit is recorded as refused without the refusal code of the wallet (D-066). */
+  refusedCreditHasCode: 'wallet_tx_refused_credit_has_code',
+  /** The payment of a refused credit is recorded twice (D-066). */
+  refusedCreditPayout: 'refused_credit_payouts_pkey',
 } as const;

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WALLET_NONCE_RETENTION_MS, WALLET_SIGNATURE_MAX_SKEW_MS } from './contract/signature.js';
 import { createSimulatedWallet, SimulatedWalletForbiddenError } from './simulated/simulated-wallet.js';
 import type { ConnectorHarness } from './test-support.js';
-import { debitOf, startConnectorHarness, TEST_KEY_ID, TEST_PLAYER } from './test-support.js';
+import { debitOf, rollbackOf, startConnectorHarness, TEST_KEY_ID, TEST_PLAYER } from './test-support.js';
 
 // Signature, timestamp window and nonce memory of the simulated wallet (WALLET-API §7), and
 // what the real client sends (J2-M2).
@@ -181,6 +181,41 @@ describe('wallet connector: nonce memory of the simulated wallet (REPLAYED_REQUE
       // "Nothing was done" would be wrong here. Replaying the txId tells the truth, once.
       expect(await h.client.debit(debitOf('bet-1', 500))).toEqual({ outcome: 'OK', txId: 'bet-1:debit', balance: 9_500 });
       expect(h.wallet.ledger.movements()).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('a rejected debit is not "nothing was done" (J2-M2 addition J2-A1; D-067, EC-50)', () => {
+  it('debit applied whose caller only reads REPLAYED_REQUEST: the outcome is ERROR, and a rollback gives the stake back once', async () => {
+    const h = await startConnectorHarness();
+    try {
+      h.wallet.injectFault({ call: 'debit', fault: { kind: 'DUPLICATE_DELIVERY' } });
+      expect(await h.client.debit(debitOf('bet-1', 500))).toEqual(ERROR('REPLAYED_REQUEST'));
+      expect(h.wallet.ledger.balanceOf(TEST_PLAYER)).toBe(9_500);
+
+      // The caller treats the rejection as an unknown outcome (D-067): it rolls back, and replays.
+      const rollback = { outcome: 'OK', txId: 'bet-1:rollback', originalTxId: 'bet-1:debit', balance: 10_000 };
+      expect(await h.client.rollback(rollbackOf('bet-1'))).toEqual(rollback);
+      expect(await h.client.rollback(rollbackOf('bet-1'))).toEqual(rollback);
+      expect(h.wallet.ledger.balanceOf(TEST_PLAYER)).toBe(10_000);
+      expect(h.wallet.ledger.movements().map((movement) => movement.type)).toEqual(['DEBIT', 'ROLLBACK']);
+      // Replaying the debit afterwards returns its first answer and moves nothing.
+      expect(await h.client.debit(debitOf('bet-1', 500))).toMatchObject({ outcome: 'OK' });
+      expect(h.wallet.ledger.balanceOf(TEST_PLAYER)).toBe(10_000);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a rejection whose code contradicts its HTTP status is an unknown outcome, reported as such (EC-50 c)', async () => {
+    const h = await startConnectorHarness();
+    try {
+      const forged = JSON.stringify({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' });
+      h.wallet.injectFault({ call: 'debit', fault: { kind: 'HTTP_ERROR', status: 409, effect: 'NOT_APPLIED', body: forged } });
+      expect(await h.client.debit(debitOf('bet-1', 500))).toEqual({ outcome: 'UNKNOWN', reason: 'INVALID_RESPONSE' });
+      expect(h.recorder.reports().at(-1)).toMatchObject({ httpStatus: 409, invalidResponseCause: 'STATUS_CODE_MISMATCH', immediateAlert: false });
     } finally {
       await h.close();
     }

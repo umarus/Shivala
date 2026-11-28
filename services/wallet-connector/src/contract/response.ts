@@ -30,6 +30,11 @@ export const WALLET_INVALID_RESPONSE_CAUSES = [
   'SCHEMA_MISMATCH',
   /** An `OK` answer whose `txId` or `originalTxId` is not the one of the request. */
   'ECHO_MISMATCH',
+  /**
+   * A rejected request whose code does not go with its HTTP status (`TX_ID_CONFLICT` under a
+   * 401, `REPLAYED_REQUEST` under a 409…): the answer contradicts itself (EC-50 (c), D-067).
+   */
+  'STATUS_CODE_MISMATCH',
 ] as const;
 export type WalletInvalidResponseCause = (typeof WALLET_INVALID_RESPONSE_CAUSES)[number];
 
@@ -88,6 +93,11 @@ const read = (name: WalletCallName, request: JsonObject, httpStatus: number, bod
     const parsed = v.safeParse(walletProtocolErrorSchema, json.value);
     if (!parsed.success) {
       return unreadable('SCHEMA_MISMATCH');
+    }
+    // EC-50 (c): the code of a rejection is cross-checked with its HTTP status. An answer that
+    // contradicts itself tells nothing: unknown outcome, never a known rejection.
+    if (WALLET_PROTOCOL_ERROR_HTTP_STATUS[parsed.output.code] !== httpStatus) {
+      return unreadable('STATUS_CODE_MISMATCH');
     }
     return {
       result: parsed.output,

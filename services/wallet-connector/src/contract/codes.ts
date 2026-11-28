@@ -8,7 +8,8 @@ import * as v from 'valibot';
  * - a REFUSAL is a business answer of the wallet (HTTP 200, `outcome: 'REFUSED'`). It is final
  *   and, for a call that carries a `txId`, it is the answer replayed for that `txId`;
  * - a PROTOCOL ERROR means the request itself was not acceptable (HTTP 400, 401 or 409,
- *   `outcome: 'ERROR'`). Nothing was done and nothing is remembered for the `txId`.
+ *   `outcome: 'ERROR'`). THIS copy of the request did nothing and nothing is remembered for it;
+ *   it does not prove that no other copy was applied (`REPLAYED_REQUEST`, D-067, EC-50).
  *
  * `INSUFFICIENT_FUNDS` and `PLAYER_BLOCKED` are the codes already defined by
  * `@shivala/protocol`; the others exist only between the connector and the wallet. A code is

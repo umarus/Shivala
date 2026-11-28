@@ -11,6 +11,7 @@ import {
   readIntegrationDatabaseUrl,
   refusal,
   setTestBetStatus,
+  submitTestBet,
   SQLSTATE,
 } from './test-database.js';
 
@@ -225,6 +226,11 @@ describe.skipIf(adminUrl === undefined)('table bets (J2-M1; SPEC §7; D-027, D-0
           for (const trigger of DB_BET_TRANSITION_TRIGGERS) {
             const id = `t-${String((counter += 1))}`;
             await insertTestBet(db.pool, { id, roundId, playerId: `player-${String(counter)}` });
+            // Since 0007 the engine answers a submitted bet only (D-064): the bet is marked first
+            // wherever the path, or the attempt itself, is an answer of the engine.
+            if (from !== 'PENDING' ? reach[from]?.[0]?.[1] === 'ENGINE_REGISTERED' : trigger.startsWith('ENGINE_')) {
+              await submitTestBet(db.pool, id);
+            }
             for (const [status, by] of reach[from] ?? []) {
               await db.pool.query(
                 `UPDATE bets SET status = $2, status_trigger = $3, cashout_multiplier = $4, payout = $5 WHERE id = $1`,

@@ -148,8 +148,31 @@ export const insertTestBet = (db: Queryable, input: TestBetInput) =>
     ],
   );
 
-export const setTestBetStatus = (db: Queryable, betId: string, status: string, trigger: string | null) =>
-  db.query(`UPDATE bets SET status = $2, status_trigger = $3 WHERE id = $1`, [betId, status, trigger]);
+/**
+ * Hands a PENDING bet to the engine the way the bets service does (D-064, S-1): its debit is
+ * recorded as succeeded (created when the test did not insert it), then the bet is marked
+ * "submitted". The round must still be in BETTING. Does nothing to a bet already marked.
+ */
+export async function submitTestBet(db: Queryable, betId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO wallet_tx (tx_id, bet_id, type, amount) SELECT id || ':debit', id, 'DEBIT', amount FROM bets WHERE id = $1
+     ON CONFLICT (tx_id) DO NOTHING`,
+    [betId],
+  );
+  await db.query(`UPDATE wallet_tx SET status = 'SUCCEEDED', attempts = attempts + 1 WHERE tx_id = $1 AND status = 'PENDING'`, [`${betId}:debit`]);
+  await db.query(`UPDATE bets SET submitted_at = clock_timestamp() WHERE id = $1 AND submitted_at IS NULL`, [betId]);
+}
+
+/** Triggers that are answers of the engine: they apply to a submitted bet only (0007, S-6). */
+const ENGINE_ANSWER_TRIGGERS: readonly (string | null)[] = ['ENGINE_REGISTERED', 'ENGINE_REFUSED'];
+
+/** Changes the status of a bet. For an answer of the engine, the bet is submitted first. */
+export async function setTestBetStatus(db: Queryable, betId: string, status: string, trigger: string | null): Promise<pg.QueryResult> {
+  if (ENGINE_ANSWER_TRIGGERS.includes(trigger)) {
+    await submitTestBet(db, betId);
+  }
+  return db.query(`UPDATE bets SET status = $2, status_trigger = $3 WHERE id = $1`, [betId, status, trigger]);
+}
 
 export const cashTestBet = (db: Queryable, betId: string, multiplierCents: number, payout: number) =>
   db.query(

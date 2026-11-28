@@ -8,9 +8,15 @@ import { createTestDatabase, inTransaction, readIntegrationDatabaseUrl, refusal,
 // Integration: needs PostgreSQL (DATABASE_URL). Skipped without it; never part of `npm test`.
 const adminUrl = readIntegrationDatabaseUrl();
 
-const INITIAL_VALUES = { houseEdgeBps: 300, maxMultiplierCents: 100_000 } as const;
+const INITIAL_VALUES = {
+  houseEdgeBps: 300,
+  maxMultiplierCents: 100_000,
+  maxPayoutPerBet: 5_000_000,
+  maxBet: 100_000,
+  maxRoundExposure: 50_000_000,
+} as const;
 
-describe.skipIf(adminUrl === undefined)('game_config: 24 h notice of the draw parameters (J2-M1, D-055)', () => {
+describe.skipIf(adminUrl === undefined)('game_config: 24 h notice of the five bound keys (J2-M1, D-055, D-063)', () => {
   let db: TestDatabase;
 
   /** Inserts a row whose `valid_from` is `offset` after the database clock at the insert. */
@@ -93,7 +99,8 @@ describe.skipIf(adminUrl === undefined)('game_config: 24 h notice of the draw pa
   it('leaves the other keys without notice: a change applies to the next round (D-015)', async () => {
     expect((await announce('minBet', 100, '0 seconds')).rows[0]).toMatchObject({ first_of_key: true });
     expect((await announce('minBet', 200, '1 second')).rows[0]).toMatchObject({ first_of_key: false });
-    expect((await announce('maxRoundExposure', 1_000, '0 seconds')).rows[0]).toMatchObject({ first_of_key: true });
+    expect((await announce('bettingDurationMs', 6_000, '0 seconds')).rows[0]).toMatchObject({ first_of_key: true });
+    expect((await announce('bettingDurationMs', 5_000, '0 seconds')).rows[0]).toMatchObject({ first_of_key: false });
   });
 
   it('lets one only of several simultaneous inserts be the first row of a key; the others are changes, refused without notice', async () => {
