@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { openRoundIdOf } from '@shivala/protocol';
 import type { ServerMessage } from '@shivala/protocol';
 
 /**
@@ -32,7 +33,19 @@ export type SecrecyRule =
   /** `CASHOUT_TOO_LATE` reached the player well before the round of the bet was seen ending. */
   | 'TOO_LATE_BEFORE_END'
   /** The revealed seed does not hash to the announced `seedHash`, or two reveals disagree. */
-  | 'REVEAL_MISMATCH';
+  | 'REVEAL_MISMATCH'
+  /**
+   * `history.rounds.openRoundId` is not the open round of the `state.sync` received just before
+   * on the same connection (protocol version 2, EC-25): the guard of the schema was fed a lie.
+   */
+  | 'OPEN_ROUND_MISSTATED'
+  /**
+   * Two messages give different public parameters for the same round: fingerprint of the seed,
+   * house edge, maximum multiplier (D-039) or public configuration (D-046). They are fixed
+   * before betting opens; a value that moves is either a covert channel or a draw made with
+   * something else than what was published (EC-34).
+   */
+  | 'ROUND_PARAMETERS_CHANGED';
 
 export interface SecrecyViolation {
   readonly rule: SecrecyRule;
@@ -66,7 +79,35 @@ interface RoundFacts {
   reveals: Reveal[];
   /** Indexes of the messages that show the round still in `BETTING` or `RUNNING`. */
   openAt: number[];
+  /**
+   * Indexes of the messages that say the round is over without revealing anything: a bet of the
+   * round shown `LOST` or `REFUNDED` in a `state.sync` (EC-38).
+   */
+  endedAt: number[];
+  /** Public parameters as first announced, and the index of the message that announced them. */
+  parameters: { readonly index: number; readonly text: string } | null;
 }
+
+interface PublicParameters {
+  readonly seedHash: string;
+  readonly houseEdgeBps: number;
+  readonly maxMultiplierCents: number;
+  /** Absent from `history.rounds`, which carries the draw parameters only. */
+  readonly publicConfig?: Readonly<Record<string, number>>;
+}
+
+/** Canonical text of the parameters of a round, so that two announcements can be compared. */
+const parametersText = (parameters: PublicParameters, withConfig: boolean): string => {
+  const config = parameters.publicConfig;
+  const configText =
+    withConfig && config !== undefined
+      ? Object.keys(config)
+          .sort()
+          .map((key) => `${key}=${String(config[key])}`)
+          .join(',')
+      : '';
+  return `${parameters.seedHash}|${String(parameters.houseEdgeBps)}|${String(parameters.maxMultiplierCents)}|${configText}`;
+};
 
 const sha256Hex = (hex: string): string => createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
 
@@ -98,14 +139,44 @@ export function auditServerMessages(
   const factsOf = (roundId: string): RoundFacts => {
     let facts = rounds.get(roundId);
     if (facts === undefined) {
-      facts = { seedHash: null, startedAt: null, reveals: [], openAt: [] };
+      facts = { seedHash: null, startedAt: null, reveals: [], openAt: [], endedAt: [], parameters: null };
       rounds.set(roundId, facts);
     }
     return facts;
   };
-  const announce = (roundId: string, seedHash: string): void => {
-    factsOf(roundId).seedHash ??= seedHash;
+  /** Announcements without `publicConfig` (history) are compared on the draw parameters only. */
+  const drawOnly = new Map<string, string>();
+  const announce = (roundId: string, index: number, parameters: PublicParameters): void => {
+    const facts = factsOf(roundId);
+    facts.seedHash ??= parameters.seedHash;
+    const draw = parametersText(parameters, false);
+    const known = drawOnly.get(roundId);
+    if (known === undefined) {
+      drawOnly.set(roundId, draw);
+    } else if (known !== draw) {
+      violations.push({
+        rule: 'ROUND_PARAMETERS_CHANGED',
+        roundId,
+        index,
+        detail: 'the fingerprint or the draw parameters of the round differ from an earlier message',
+      });
+      return;
+    }
+    if (parameters.publicConfig !== undefined) {
+      const full = parametersText(parameters, true);
+      if (facts.parameters === null) {
+        facts.parameters = { index, text: full };
+      } else if (facts.parameters.text !== full) {
+        violations.push({
+          rule: 'ROUND_PARAMETERS_CHANGED',
+          roundId,
+          index,
+          detail: `the public configuration of the round differs from the one of message ${String(facts.parameters.index)}`,
+        });
+      }
+    }
   };
+  let lastSync: Extract<ServerMessage, { type: 'state.sync' }> | null = null;
   const reveal = (roundId: string, index: number, seed: string, crashPoint: number, endsRound: boolean): void => {
     factsOf(roundId).reveals.push({ index, seed, crashPoint, endsRound });
   };
@@ -114,7 +185,7 @@ export function auditServerMessages(
   observed.forEach(({ message }, index) => {
     switch (message.type) {
       case 'round.betting':
-        announce(message.roundId, message.seedHash);
+        announce(message.roundId, index, message);
         factsOf(message.roundId).openAt.push(index);
         break;
       case 'round.started': {
@@ -128,9 +199,10 @@ export function auditServerMessages(
         reveal(message.roundId, index, message.seed, message.crashPoint, true);
         break;
       case 'state.sync': {
+        lastSync = message;
         const round = message.round;
         if (round !== null) {
-          announce(round.roundId, round.seedHash);
+          announce(round.roundId, index, round);
           const facts = factsOf(round.roundId);
           if (round.state === 'BETTING' || round.state === 'RUNNING') {
             facts.openAt.push(index);
@@ -142,17 +214,33 @@ export function auditServerMessages(
             reveal(round.roundId, index, round.seed, round.crashPoint, false);
           }
         }
-        for (const bet of message.bets) {
+        for (const bet of [...message.bets, ...message.previousRoundBets]) {
           roundOfBet.set(bet.betId, bet.roundId);
+          // `LOST` exists only after the crash, `REFUNDED` only after the voiding.
+          if (bet.status === 'LOST' || bet.status === 'REFUNDED') {
+            factsOf(bet.roundId).endedAt.push(index);
+          }
         }
         break;
       }
-      case 'history.rounds':
+      case 'history.rounds': {
+        if (lastSync !== null) {
+          const expected = openRoundIdOf(lastSync);
+          if (message.openRoundId !== expected) {
+            violations.push({
+              rule: 'OPEN_ROUND_MISSTATED',
+              roundId: expected ?? message.openRoundId ?? '',
+              index,
+              detail: `openRoundId is ${JSON.stringify(message.openRoundId)}; the state.sync received just before says ${JSON.stringify(expected)}`,
+            });
+          }
+        }
         for (const round of message.rounds) {
-          announce(round.roundId, round.seedHash);
+          announce(round.roundId, index, round);
           reveal(round.roundId, index, round.seed, round.crashPoint, false);
         }
         break;
+      }
       case 'sync.heartbeat':
         if (message.roundId !== null && (message.state === 'BETTING' || message.state === 'RUNNING')) {
           factsOf(message.roundId).openAt.push(index);
@@ -184,6 +272,19 @@ export function auditServerMessages(
 
   // Pass 2: judge.
   for (const [roundId, facts] of rounds) {
+    // A status that only exists once the round is over must not be followed, more than the
+    // tolerance later, by a sign that the round is still being played.
+    for (const index of facts.endedAt) {
+      const lateBy = stillOpenAfter(facts, index);
+      if (lateBy > options.toleranceMs) {
+        violations.push({
+          rule: 'OUTCOME_BEFORE_END',
+          roundId,
+          index,
+          detail: `a bet of the round is shown LOST or REFUNDED while the round is still open ${String(lateBy)} ms later`,
+        });
+      }
+    }
     const first = facts.reveals[0];
     if (first === undefined) {
       continue;
