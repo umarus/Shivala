@@ -41,3 +41,15 @@ export {
 export type { FairnessRoundVerification, FairnessRoundVerificationInput } from './fairness/fairness-adapter.js';
 export { createTestPrng } from './fairness/prng.js';
 export type { TestPrng } from './fairness/prng.js';
+
+// J1-S2: tools to check the contracts from the outside, reused by the integration tests of the
+// next milestones (run-time secrecy oracle, schema walker).
+export { auditServerMessages } from './contracts/secrecy-monitor.js';
+export type {
+  ObservedMessage,
+  SecrecyAuditOptions,
+  SecrecyRule,
+  SecrecyViolation,
+} from './contracts/secrecy-monitor.js';
+export { OUTCOME_WORDS, describeLeaves, outcomeWordsIn, walkSchema, wordsOf } from './contracts/schema-walk.js';
+export type { LeafType, SchemaFinding, SchemaLeaf, SchemaWalk } from './contracts/schema-walk.js';

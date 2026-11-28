@@ -17,6 +17,9 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@shivala/fairness": "*"
+    "@shivala/fairness": "*",
+    "@shivala/protocol": "*",
+    "@shivala/wallet-connector": "*",
+    "valibot": "^1.5.0"
   }
 }
