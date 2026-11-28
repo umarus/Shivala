@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  MAX_HOUSE_EDGE_BPS,
+  MIN_MAX_MULTIPLIER_CENTS,
   amountXofSchema,
   autoCashoutCentsSchema,
   balanceXofSchema,
   betIdSchema,
   chainIndexSchema,
+  houseEdgeBpsSchema,
+  maxMultiplierCentsSchema,
   multiplierCentsSchema,
   playerIdSchema,
+  publicSaltSchema,
   requestIdSchema,
   roundIdSchema,
   seedHashSchema,
@@ -112,6 +117,36 @@ describe('time and fairness values', () => {
     expect(accepts(seedSchema, hex.slice(1))).toBe(false);
     expect(accepts(seedHashSchema, `${hex}00`)).toBe(false);
     expect(accepts(seedHashSchema, 'zz'.repeat(32))).toBe(false);
+  });
+
+  it('accepts a house edge in whole basis points from 0 to 9 999 only (D-040, D-041)', () => {
+    expect(accepts(houseEdgeBpsSchema, 0)).toBe(true);
+    expect(accepts(houseEdgeBpsSchema, 300)).toBe(true);
+    expect(accepts(houseEdgeBpsSchema, MAX_HOUSE_EDGE_BPS)).toBe(true);
+    expect(accepts(houseEdgeBpsSchema, 10_000)).toBe(false);
+    expect(accepts(houseEdgeBpsSchema, -1)).toBe(false);
+    expect(accepts(houseEdgeBpsSchema, 0.03)).toBe(false);
+    expect(accepts(houseEdgeBpsSchema, '300')).toBe(false);
+  });
+
+  it('accepts a maximum multiplier in whole hundredths from 1.01x (D-041)', () => {
+    expect(accepts(maxMultiplierCentsSchema, MIN_MAX_MULTIPLIER_CENTS)).toBe(true);
+    expect(accepts(maxMultiplierCentsSchema, 100_000)).toBe(true);
+    expect(accepts(maxMultiplierCentsSchema, Number.MAX_SAFE_INTEGER)).toBe(true);
+    expect(accepts(maxMultiplierCentsSchema, 100)).toBe(false);
+    expect(accepts(maxMultiplierCentsSchema, 1000.5)).toBe(false);
+    expect(accepts(maxMultiplierCentsSchema, Number.MAX_SAFE_INTEGER + 1)).toBe(false);
+  });
+
+  it('accepts a public salt of 1 to 256 printable ASCII characters without space (D-041)', () => {
+    expect(accepts(publicSaltSchema, 'shivala-test-public-salt-v1')).toBe(true);
+    expect(accepts(publicSaltSchema, '00000000000000000001a7c2'.padEnd(64, '0'))).toBe(true);
+    expect(accepts(publicSaltSchema, 'x'.repeat(256))).toBe(true);
+    expect(accepts(publicSaltSchema, '')).toBe(false);
+    expect(accepts(publicSaltSchema, 'x'.repeat(257))).toBe(false);
+    expect(accepts(publicSaltSchema, 'with space')).toBe(false);
+    expect(accepts(publicSaltSchema, 'trailing-newline\n')).toBe(false);
+    expect(accepts(publicSaltSchema, 'sel-accentu\u00e9')).toBe(false);
   });
 
   it('accepts a non-negative integer chain index only', () => {

@@ -1,7 +1,13 @@
 import * as v from 'valibot';
 
 import { currencySchema } from './enums.js';
-import { amountXofSchema, chainIndexSchema, multiplierCentsSchema, wallClockMsSchema } from './primitives.js';
+import {
+  amountXofSchema,
+  chainIndexSchema,
+  houseEdgeBpsSchema,
+  maxMultiplierCentsSchema,
+  wallClockMsSchema,
+} from './primitives.js';
 
 /**
  * Typed keys of the `game_config` table (SPEC §7, D-015, GAME-RULES §5).
@@ -25,8 +31,11 @@ export const GAME_CONFIG_VALUE_SCHEMAS = {
   crashedDurationMs: nonNegativeIntegerSchema,
   /** Growth rate k of the curve m(t) = exp(k x t), t in ms (SPEC §3). */
   growthRatePerMs: v.pipe(v.number(), v.finite(), v.gtValue(0)),
-  /** House edge, in [0, 1) (SPEC §4). 0.03 means an RTP of 97 %. */
-  houseEdge: v.pipe(v.number(), v.finite(), v.minValue(0), v.ltValue(1)),
+  /**
+   * House edge in integer basis points (SPEC §4, D-040). 300 means 3 %, an RTP of 97 %.
+   * Published with every round (D-039).
+   */
+  houseEdgeBps: houseEdgeBpsSchema,
   /** Bets per player and per round (SPEC §5). The protocol knows slots 1 and 2 only. */
   slotsPerPlayer: v.picklist([1, 2]),
   /** Period of the synchronisation heartbeat, in ms (SPEC §5). */
@@ -48,8 +57,11 @@ export const GAME_CONFIG_VALUE_SCHEMAS = {
   maxBet: amountXofSchema,
   /** Maximum payout per bet, in XOF; reaching it forces the cashout (SPEC §8). */
   maxPayoutPerBet: amountXofSchema,
-  /** Maximum multiplier, in hundredths; the round stops there (SPEC §4, §8). */
-  maxMultiplierCents: v.pipe(multiplierCentsSchema, v.minValue(101)),
+  /**
+   * Maximum multiplier, in hundredths; the round stops there (SPEC §4, §8).
+   * Published with every round (D-039).
+   */
+  maxMultiplierCents: maxMultiplierCentsSchema,
   /** Exposure cap of a round, in XOF (SPEC §8, Q-10). */
   maxRoundExposure: amountXofSchema,
   /** Requests per second allowed to one player (SPEC §8). */
@@ -83,7 +95,7 @@ export const gameConfigEntrySchema = v.variant('key', [
   entry('bettingDurationMs'),
   entry('crashedDurationMs'),
   entry('growthRatePerMs'),
-  entry('houseEdge'),
+  entry('houseEdgeBps'),
   entry('slotsPerPlayer'),
   entry('syncIntervalMs'),
   entry('currency'),
@@ -112,7 +124,7 @@ export const GAME_CONFIG_ORIGINS = {
   bettingDurationMs: 'SPEC',
   crashedDurationMs: 'SPEC',
   growthRatePerMs: 'SPEC',
-  houseEdge: 'SPEC',
+  houseEdgeBps: 'SPEC',
   slotsPerPlayer: 'SPEC',
   syncIntervalMs: 'SPEC',
   currency: 'SPEC',
@@ -142,7 +154,7 @@ export const TEST_GAME_CONFIG = Object.freeze({
   bettingDurationMs: 6_000,
   crashedDurationMs: 3_000,
   growthRatePerMs: 0.00006,
-  houseEdge: 0.03,
+  houseEdgeBps: 300,
   slotsPerPlayer: 2,
   syncIntervalMs: 1_000,
   currency: 'XOF',
@@ -156,6 +168,18 @@ export const TEST_GAME_CONFIG = Object.freeze({
   maxRoundExposure: 50_000_000,
   requestsPerSecondLimit: 10,
 }) satisfies GameConfig;
+
+/**
+ * The two parameters of the draw that are published with a round (D-039): `round.betting`
+ * announces them before betting opens, so that a player can redo the computation of the crash
+ * point (FAIRNESS §6). They are the values of the round's configuration
+ * (`engine.round_opened.config`), and the very values the engine passed to the draw.
+ */
+export const roundDrawParametersSchema = v.strictObject({
+  houseEdgeBps: houseEdgeBpsSchema,
+  maxMultiplierCents: maxMultiplierCentsSchema,
+});
+export type RoundDrawParameters = v.InferOutput<typeof roundDrawParametersSchema>;
 
 /**
  * The configuration as the bets service hands it to the engine (D-030): Redis key

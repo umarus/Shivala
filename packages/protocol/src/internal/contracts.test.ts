@@ -232,6 +232,29 @@ describe('public round snapshot and chain cursor', () => {
     expectStrictContract(publicRoundSnapshotSchema, example);
   });
 
+  it.each(Object.entries(ROUND_SNAPSHOT_EXAMPLES))(
+    '%s snapshot carries the published draw parameters of the round (D-039)',
+    (_state, example) => {
+      expect(example.houseEdgeBps).toBe(ENGINE_EVENT_EXAMPLES['engine.round_opened'].config.houseEdgeBps);
+      expect(example.maxMultiplierCents).toBe(ENGINE_EVENT_EXAMPLES['engine.round_opened'].config.maxMultiplierCents);
+      const { houseEdgeBps: _edge, ...withoutEdge } = example;
+      const { maxMultiplierCents: _cap, ...withoutCap } = example;
+      expect(validate(publicRoundSnapshotSchema, withoutEdge).ok).toBe(false);
+      expect(validate(publicRoundSnapshotSchema, withoutCap).ok).toBe(false);
+      expect(validate(publicRoundSnapshotSchema, { ...example, houseEdgeBps: 0.03 }).ok).toBe(false);
+      expect(validate(publicRoundSnapshotSchema, { ...example, maxMultiplierCents: 100 }).ok).toBe(false);
+    },
+  );
+
+  it('engine.round_opened carries the draw parameters of the round in its configuration (D-039)', () => {
+    const opened = ENGINE_EVENT_EXAMPLES['engine.round_opened'];
+    const { houseEdgeBps: _edge, ...withoutEdge } = opened.config;
+    const { maxMultiplierCents: _cap, ...withoutCap } = opened.config;
+    expect(validate(engineEventSchema, { ...opened, config: withoutEdge }).ok).toBe(false);
+    expect(validate(engineEventSchema, { ...opened, config: withoutCap }).ok).toBe(false);
+    expect(validate(engineEventSchema, { ...opened, config: { ...opened.config, houseEdgeBps: 0.03 } }).ok).toBe(false);
+  });
+
   it('accepts a round voided during BETTING (never started)', () => {
     const voided = { ...ROUND_SNAPSHOT_EXAMPLES.SETTLED, voided: true, startedAtMs: null };
     expect(validate(publicRoundSnapshotSchema, voided).ok).toBe(true);

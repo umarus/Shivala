@@ -105,7 +105,7 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 
 - **Propriétaire :** Yao. **Dossiers :** `packages/protocol/src/client/`, `packages/protocol/src/index.ts`, `docs/PROTOCOL.md`.
 - **À produire :** types (unions discriminées sur `type`) et schémas de tous les messages de SPEC §5 ; fonctions `parseClientMessage` / `parseServerMessage` qui renvoient une valeur typée ou une erreur typée ; version du protocole et règle de compatibilité ; `docs/PROTOCOL.md` avec, pour chaque message, champs, sens, moment d'envoi et un exemple JSON. Les messages absents de SPEC §5 mais nécessaires (liste Q-8 du journal : réponse à `bet.cancel`, refus d'encaissement, manche invalidée, battement, erreur générique, éviction de session, historique des manches) sont **proposés** dans une section distincte de `PROTOCOL.md`, marqués « ajout hors SPEC §5, validé par Awa ».
-- **Dépendances :** J1-A1.
+- **Dépendances :** J1-A1. **Décision prise (2026-11-28) :** D-039 — `round.betting` porte, en plus des champs de SPEC §5, `houseEdgeBps` et `maxMultiplierCents` (entiers, mêmes noms que les contrats internes : `roundDrawParametersSchema`) ; `state.sync` et l'historique des manches les portent aussi, pour qu'une manche se revérifie avec ses propres paramètres.
 - **Validation :**
   - `npm test -w @shivala/protocol` : un test par message (exemple valide accepté, champ manquant refusé, champ inconnu refusé ou ignoré selon la règle écrite) ;
   - un test extrait tous les blocs JSON de `PROTOCOL.md` et les valide contre les schémas ;
@@ -126,13 +126,13 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 
 - **Propriétaire :** Mariam. **Dossiers :** `db/`.
 - **À produire :** choix de l'outil de migration (à faire consigner par Awa dans `DECISIONS.md`, D-005) ; commandes `npm run migrate -w @shivala/db` et `npm run migrate:status -w @shivala/db` ; une migration initiale vide ou de contrôle ; règle écrite : une migration appliquée n'est jamais modifiée.
-- **Dépendances :** aucune.
-- **Validation :** sur l'infrastructure locale (`npm run dev:infra`), `npm run migrate -w @shivala/db` réussit deux fois de suite (la seconde ne fait rien) ; `migrate:status` liste la migration appliquée.
+- **Dépendances :** aucune. **Décision prise (2026-11-28) :** `postgres-migrations` 5.3.0 derrière une surcouche ; base en UTF8 exigée (D-005, compléments).
+- **Validation :** sur l'infrastructure locale (`npm run dev:infra`), `npm run migrate -w @shivala/db` réussit deux fois de suite (la seconde ne fait rien) ; `migrate:status` liste la migration appliquée. **État au 2026-11-28 :** vérifié par Mariam sur un PostgreSQL 16.15 local, pas sur l'image `postgres:17-alpine` (Docker indisponible) ; à refaire tel qu'écrit avant la clôture de J1 ou, au plus tard, avec J2-A1.
 
 ### J1-K1 — Calcul et vérification du point d'arrêt
 
 - **Propriétaire :** Koffi. **Dossiers :** `packages/fairness/`.
-- **À produire :** fonctions pures, sans entrée/sortie : empreinte d'une graine (SHA-256), `computeCrashPoint(seed, publicSalt, houseEdge, maxMultiplier)` selon la formule exacte de SPEC §4 (HMAC-SHA256, 13 caractères hexadécimaux = 52 bits, arrondi inférieur à 2 décimales, plancher 1,00, plafond), résultat en **centièmes entiers** ; `verifyRound(seed, previousSeed, publicSalt, …)` qui redonne le point d'arrêt et contrôle le chaînage. L'arithmétique doit être décrite pas à pas (ordre des opérations, type numérique) pour qu'une autre implémentation donne **exactement** le même résultat. Le code doit s'exécuter dans Node **et dans le navigateur** (page de vérification, J4-I5). Fichier de vecteurs figés `packages/fairness/vectors/*.json` (graine, sel, marge, plafond → point d'arrêt), exporté.
+- **À produire :** fonctions pures, sans entrée/sortie : empreinte d'une graine (SHA-256), `computeCrashPoint(seed, publicSalt, houseEdgeBps, maxMultiplierCents)` — marge en points de base entiers (300 pour 3 %), plafond en centièmes entiers (unités fixées par D-040, le 2026-11-28 ; la fiche d'origine écrivait `houseEdge, maxMultiplier` sans unité) — selon la formule exacte de SPEC §4 (HMAC-SHA256, 13 caractères hexadécimaux = 52 bits, arrondi inférieur à 2 décimales, plancher 1,00, plafond), résultat en **centièmes entiers** ; `verifyRound(seed, previousSeed, publicSalt, …)` qui redonne le point d'arrêt et contrôle le chaînage. L'arithmétique doit être décrite pas à pas (ordre des opérations, type numérique) pour qu'une autre implémentation donne **exactement** le même résultat. Le code doit s'exécuter dans Node **et dans le navigateur** (page de vérification, J4-I5). Fichier de vecteurs figés `packages/fairness/vectors/*.json` (graine, sel, marge, plafond → point d'arrêt), exporté.
 - **Dépendances :** aucune.
 - **Validation :**
   - `npm test -w @shivala/fairness` : vecteurs figés, dont les cas limites U = 0, U maximal, brut < 1,00, brut dans [1,00 ; 1,01), plafond atteint ;
@@ -174,7 +174,7 @@ But : à la fin de J1, tout message, tout appel et tout événement échangé en
 ### J1-S3 — Simulateur de RTP, première version
 
 - **Propriétaire :** Seydou. **Dossiers :** `tools/simulation/`.
-- **À produire :** outil en ligne de commande qui tire n manches avec `@shivala/fairness` sur une chaîne jetable et mesure : RTP pour des stratégies d'encaissement automatique à cible fixe (1,01x ; 2x ; 10x ; 100x), distribution des points d'arrêt, part des manches à 1,00x ; sortie lisible et sortie JSON.
+- **À produire :** outil en ligne de commande qui tire n manches avec `@shivala/fairness` (`--source fairness`) ou avec l'oracle indépendant de `tests/` (`--source reference`, source par défaut de la première version ; dépendance `tools/simulation → tests` autorisée par D-042) sur une chaîne jetable et mesure : RTP pour des stratégies d'encaissement automatique à cible fixe (1,01x ; 2x ; 10x ; 100x), distribution des points d'arrêt, part des manches à 1,00x ; sortie lisible et sortie JSON.
 - **Dépendances :** J1-K1 (interface), J1-K2.
 - **Validation :** `npm run simulate -w @shivala/simulation -- --rounds 1000000` se termine et affiche, pour chaque cible, un RTP dont l'intervalle de confiance à 99 % contient 97 % (ordre de grandeur sur 1 million de manches : ± 0,3 point à 2x, ± 0,8 point à 10x, ± 2,5 points à 100x ; l'outil calcule et affiche l'intervalle) ; la part mesurée des manches à 1,00x est consignée dans `TEST-REPORT.md` et comparée au chiffre de R-5 (3,96 %, D-023 ; l'ancien « environ 3 % » de la spécification est corrigé).
 
@@ -214,7 +214,7 @@ Koffi et Mariam ne s'attendent jamais l'un l'autre en J2 : chacun développe con
 
 - **Propriétaire :** Mariam. **Dossiers :** `db/`.
 - **À produire :** migrations créant `rounds`, `bets`, `wallet_tx`, `game_config`, `audit_log` selon SPEC §7 : montants en `BIGINT` avec contrainte > 0 ; unicité sur (`round_id`, `player_id`, `slot`) et sur `request_id` ; `tx_id` unique ; statuts et états contraints aux valeurs des énumérations de J1-A1 ; `crash_point` et `seed` nuls tant que la manche n'est pas arrêtée ; `game_config` et `audit_log` en ajout seul, garanti par la base (droits ou déclencheur) ; jeu de données de développement pour `game_config` avec les **valeurs de test** de `GAME-RULES.md` §5.2, nommées comme telles.
-- **Dépendances :** J1-M2, J1-A1. **Décision prise (2026-11-28) :** Q-4 — identité et montants immuables ; statut et compteur d'essais évoluent, chaque changement tracé (D-027). Le schéma prévoit aussi un marqueur de manche invalidée (D-037).
+- **Dépendances :** J1-M2, J1-A1. **Décision prise (2026-11-28) :** Q-4 — identité et montants immuables ; statut et compteur d'essais évoluent, chaque changement tracé (D-027). Le schéma prévoit aussi un marqueur de manche invalidée (D-037), et `rounds` archive la marge et le multiplicateur maximal de chaque manche (`houseEdgeBps`, `maxMultiplierCents`, entiers, lus dans `engine.round_opened.config` : D-039). La clé de `game_config` pour la marge est `houseEdgeBps` (300), plus `houseEdge` (D-040).
 - **Validation (`npm run test:integration`) :** migrations appliquées sur base vide ; insertion d'une seconde mise sur le même (`round_id`, `player_id`, `slot`) refusée ; même `request_id` refusé ; même `tx_id` refusé ; `UPDATE` et `DELETE` sur `game_config` et `audit_log` refusés ; montant nul ou négatif refusé.
 
 ### J2-M2 — Connecteur portefeuille et portefeuille simulé
@@ -249,7 +249,7 @@ Koffi et Mariam ne s'attendent jamais l'un l'autre en J2 : chacun développe con
 
 - **Propriétaire :** Koffi. **Dossiers :** `services/engine/`.
 - **À produire :** cycle `BETTING → RUNNING → CRASHED → SETTLED` avec durées configurables, horloge **injectée** (interface `Clock`, monotone) ; à la création de la manche : graine suivante, point d'arrêt tiré par `@shivala/fairness`, gardé dans un objet non sérialisable ; instant d'arrêt calculé par `elapsedMsToReach` ; arrêt d'office au multiplicateur maximal ; émission des événements par des interfaces de sortie (doublures en mémoire dans les tests) ; révélation de la graine à `CRASHED`.
-- **Dépendances :** J1-A1, J1-K1, J1-K2, J1-K3. **Décision prise (2026-11-28) :** R-1 — les mises encore actives sont encaissées d'office au multiplicateur maximal (D-019).
+- **Dépendances :** J1-A1, J1-K1, J1-K2, J1-K3. **Décision prise (2026-11-28) :** R-1 — les mises encore actives sont encaissées d'office au multiplicateur maximal (D-019) ; D-039 — le point d'arrêt est tiré avec `houseEdgeBps` et `maxMultiplierCents` de la configuration de la manche, et ce sont ces valeurs que le moteur publie à l'ouverture des mises et dans l'état public de la manche.
 - **Validation (`npm test -w @shivala/engine`, horloge simulée, aucune attente réelle) :** les quatre états se suivent toujours dans l'ordre, sur 10 000 manches simulées ; `BETTING` dure 6 000 ms et `CRASHED` 3 000 ms avec la configuration par défaut ; `JSON.stringify` et `util.inspect` de l'objet manche avant `CRASHED` ne contiennent ni le point d'arrêt ni la graine ; aucun événement émis avant `CRASHED` ne les contient ; `round.crashed` porte le point d'arrêt et la graine, et `verifyRound` les valide ; la règle ESLint `Date.now()` ne signale rien.
 
 ### J2-K2 — Arbitrage des encaissements
@@ -438,7 +438,7 @@ J4-I1 à J4-I5 commencent **dès la clôture de J1**, en parallèle de J2 et J3,
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
 - **À produire :** liste des dernières manches (point d'arrêt, graine) ; page publique de vérification : le joueur saisit ou sélectionne une manche, la page recalcule le point d'arrêt et le chaînage **dans le navigateur** avec `@shivala/fairness` et affiche chaque étape ; lien vers `FAIRNESS.md` et vers le code de calcul.
-- **Dépendances :** J4-I2, J1-K1, J1-K2, J3-M1 (source de l'historique ; scriptée en attendant).
+- **Dépendances :** J4-I2, J1-K1, J1-K2, J3-M1 (source de l'historique ; scriptée en attendant). **Décision prise (2026-11-28) :** D-039 — la page recalcule chaque manche avec la marge et le multiplicateur maximal publiés pour **cette** manche (lus dans l'historique), jamais avec des valeurs codées en dur ; D-040 — même arithmétique entière que le serveur (`FAIRNESS.md` §6).
 - **Validation :** la page redonne le point d'arrêt des vecteurs figés de J1-K1 ; une graine altérée affiche un échec explicite ; la page fonctionne sans connexion au serveur de jeu une fois chargée.
 
 ### J4-I6 — Jouable de bout en bout sur mobile
@@ -557,6 +557,7 @@ Créées par Awa à partir des écarts de `TEST-REPORT.md`, une par écart, attr
 | J1 | R-5 — Formule conservée ; 3,96 % de manches à 1,00x | D-023 | J1-K2 (`FAIRNESS.md`) |
 | J1 | R-3 — Multiplicateur arrondi à l'inférieur à deux décimales | D-021 | J1-K3 |
 | J1 | Q-8 — Messages hors SPEC §5 proposés par Yao, validés par Awa | D-029 | J1-Y1 |
+| J1 | Q-14 (EC-11) — Marge et multiplicateur maximal d'une manche publiés dans `round.betting` avant les mises | D-039 | J1-Y1, J1-S2, puis J2-K1, J2-M1, J4-I5 |
 | J2 | R-1 — Mises actives encaissées d'office au multiplicateur maximal | D-019 | J2-K1 |
 | J2 | R-2, R-4 — Égalité gagnante ; manche à 1,00x perdue ; cible minimale 1,01x | D-020, D-022 | J2-K2 |
 | J2 | R-3 — Gain arrondi à l'inférieur au franc | D-021 | J2-M4 |
@@ -579,6 +580,6 @@ Créées par Awa à partir des écarts de `TEST-REPORT.md`, une par écart, attr
 | J4 | Q-7 — Nom du jeu affiché, langue de l'écran, animaux des paliers | J4-I3, J4-I4 (libellés) |
 | J5 | `expectedPeakPlayers` — pic de joueurs simultanés | J5-S4 |
 | J5 | Q-5 — Qui assure le déploiement, la relecture humaine du code d'argent, le test d'intrusion, le coffre de secrets | J5-A1 (dossier de décision) |
-| Mise en ligne (hors jalons) | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit` (D-038) ; bonus et freebets ; R-9 ; R-10 (sel public) ; documentation du portefeuille réel (Q-3) | L'ouverture au public, pas le développement |
+| Mise en ligne (hors jalons) | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit` (D-038) ; bonus et freebets ; R-9 ; R-10 (sel public, et preuve datée de l'ordre de publication : EC-12) ; Q-14, reste (préavis d'un changement de marge ou de plafond) ; documentation du portefeuille réel (Q-3) | L'ouverture au public, pas le développement |
 
 Plus rien ne bloque J1 ni J2 côté produit. La prochaine décision urgente est Q-13 (J3-Y1), puis R-8 (J3-M1).

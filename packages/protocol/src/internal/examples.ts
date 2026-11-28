@@ -180,6 +180,8 @@ const COMMON_SNAPSHOT = {
   openedAtMs: T0,
   closesAtMs: T0 + 6_000,
   configVersion: 7,
+  houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
+  maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
 } as const;
 
 export const ROUND_SNAPSHOT_EXAMPLES = {

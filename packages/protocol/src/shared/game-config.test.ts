@@ -9,6 +9,7 @@ import {
   gameConfigEntrySchema,
   gameConfigSchema,
   gameConfigSnapshotSchema,
+  roundDrawParametersSchema,
 } from './game-config.js';
 import { validate } from './validation.js';
 
@@ -21,7 +22,7 @@ describe('game_config keys (SPEC §7, GAME-RULES §5)', () => {
     expect(TEST_GAME_CONFIG.bettingDurationMs).toBe(6_000); // SPEC §3
     expect(TEST_GAME_CONFIG.crashedDurationMs).toBe(3_000); // SPEC §3
     expect(TEST_GAME_CONFIG.growthRatePerMs).toBe(0.00006); // SPEC §3
-    expect(TEST_GAME_CONFIG.houseEdge).toBe(0.03); // SPEC §4
+    expect(TEST_GAME_CONFIG.houseEdgeBps).toBe(300); // SPEC §4: 3 %, in basis points (D-040)
     expect(TEST_GAME_CONFIG.slotsPerPlayer).toBe(2); // SPEC §5
     expect(TEST_GAME_CONFIG.syncIntervalMs).toBe(1_000); // SPEC §5
     expect(TEST_GAME_CONFIG.currency).toBe('XOF'); // SPEC §1
@@ -46,8 +47,11 @@ describe('game_config keys (SPEC §7, GAME-RULES §5)', () => {
   it.each([
     ['a fractional amount', { minBet: 100.5 }],
     ['a zero maximum bet', { maxBet: 0 }],
-    ['a house edge of 100 %', { houseEdge: 1 }],
-    ['a negative house edge', { houseEdge: -0.01 }],
+    ['a house edge of 100 %', { houseEdgeBps: 10_000 }],
+    ['a negative house edge', { houseEdgeBps: -1 }],
+    ['a house edge that is not a whole number of basis points', { houseEdgeBps: 300.5 }],
+    ['a house edge written as a fraction', { houseEdgeBps: 0.03 }],
+    ['the former float key houseEdge', { houseEdge: 0.03 }],
     ['a flat curve', { growthRatePerMs: 0 }],
     ['a maximum multiplier of 1.00x', { maxMultiplierCents: 100 }],
     ['a fractional maximum multiplier', { maxMultiplierCents: 1000.5 }],
@@ -89,7 +93,8 @@ describe('game_config rows', () => {
   it('refuses an unknown key, a value of the wrong type and an extra column', () => {
     expect(validate(gameConfigEntrySchema, { key: 'crashPoint', value: 250 }).ok).toBe(false);
     expect(validate(gameConfigEntrySchema, { key: 'minBet', value: '100' }).ok).toBe(false);
-    expect(validate(gameConfigEntrySchema, { key: 'houseEdge', value: 3 }).ok).toBe(false);
+    expect(validate(gameConfigEntrySchema, { key: 'houseEdgeBps', value: 0.03 }).ok).toBe(false);
+    expect(validate(gameConfigEntrySchema, { key: 'houseEdge', value: 0.03 }).ok).toBe(false);
     expect(validate(gameConfigEntrySchema, { key: 'minBet', value: 100, note: 'x' }).ok).toBe(false);
   });
 });
@@ -108,5 +113,34 @@ describe('game configuration snapshot handed to the engine (D-030)', () => {
     expect(validate(gameConfigSnapshotSchema, withoutWatermark).ok).toBe(false);
     const { minBet: _minBet, ...incomplete } = TEST_GAME_CONFIG;
     expect(validate(gameConfigSnapshotSchema, { ...snapshot, config: incomplete }).ok).toBe(false);
+  });
+});
+
+describe('draw parameters published with a round (D-039)', () => {
+  it('are two keys of the game configuration, with the same schemas', () => {
+    expect(Object.keys(roundDrawParametersSchema.entries).sort()).toEqual(['houseEdgeBps', 'maxMultiplierCents']);
+    expect(roundDrawParametersSchema.entries.houseEdgeBps).toBe(GAME_CONFIG_VALUE_SCHEMAS.houseEdgeBps);
+    expect(roundDrawParametersSchema.entries.maxMultiplierCents).toBe(GAME_CONFIG_VALUE_SCHEMAS.maxMultiplierCents);
+  });
+
+  it('accept the values of the test configuration and the bounds of the draw (D-041)', () => {
+    const { houseEdgeBps, maxMultiplierCents } = TEST_GAME_CONFIG;
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps, maxMultiplierCents }).ok).toBe(true);
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 0, maxMultiplierCents: 101 }).ok).toBe(true);
+    expect(
+      validate(roundDrawParametersSchema, { houseEdgeBps: 9_999, maxMultiplierCents: Number.MAX_SAFE_INTEGER }).ok,
+    ).toBe(true);
+  });
+
+  it('refuse a missing value, a float, an out-of-range value and any other field', () => {
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 300 }).ok).toBe(false);
+    expect(validate(roundDrawParametersSchema, { maxMultiplierCents: 100_000 }).ok).toBe(false);
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 0.03, maxMultiplierCents: 100_000 }).ok).toBe(false);
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 10_000, maxMultiplierCents: 100_000 }).ok).toBe(false);
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 300, maxMultiplierCents: 100 }).ok).toBe(false);
+    expect(validate(roundDrawParametersSchema, { houseEdgeBps: 300, maxMultiplierCents: 1000.5 }).ok).toBe(false);
+    expect(
+      validate(roundDrawParametersSchema, { houseEdgeBps: 300, maxMultiplierCents: 100_000, crashPointCents: 250 }).ok,
+    ).toBe(false);
   });
 });

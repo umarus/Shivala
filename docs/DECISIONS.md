@@ -12,11 +12,11 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 | D-002 | 2026-11-28 | Monorepo npm workspaces | Actée |
 | D-003 | 2026-11-28 | Fastify pour HTTP | Actée |
 | D-004 | 2026-11-28 | `ws` pour WebSocket | Actée |
-| D-005 | 2026-11-28 | PostgreSQL via `pg` | Actée |
+| D-005 | 2026-11-28 | PostgreSQL via `pg` ; migrations par `postgres-migrations` 5.3.0 (complément J1-M2) | Actée |
 | D-006 | 2026-11-28 | Redis via `ioredis` | Actée |
 | D-007 | 2026-11-28 | BullMQ pour les crédits à retenter | Actée |
 | D-008 | 2026-11-28 | Vitest | Actée |
-| D-009 | 2026-11-28 | Marge de 3 % par défaut | Actée |
+| D-009 | 2026-11-28 | Marge de 3 % par défaut (unité précisée par D-040) | Actée |
 | D-010 | 2026-11-28 | Montants entiers en XOF | Actée |
 | D-011 | 2026-11-28 | Portefeuille Bet360 simulé en attendant sa documentation | Actée |
 | D-012 | 2026-11-28 | Modules ES, résolution `NodeNext`, sources exposées par condition d'export | Actée |
@@ -46,6 +46,11 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 | D-036 | 2026-11-28 | Demande d'encaissement passerelle → moteur par flux Redis | Actée — technique |
 | D-037 | 2026-11-28 | Manche invalidée : pas de cinquième état | Actée — technique |
 | D-038 | 2026-11-28 | Paramètres chiffrés : toujours non décidés, valeurs de test | Actée — produit |
+| D-039 | 2026-11-28 | Marge et multiplicateur maximal d'une manche publiés dans `round.betting` avant les mises (EC-11, Q-14) | Actée — produit |
+| D-040 | 2026-11-28 | Calcul exact du tirage : `FAIRNESS.md` §6 fait foi ; marge en points de base, plafond en centièmes | Actée — technique |
+| D-041 | 2026-11-28 | Domaine du tirage : bornes des paramètres, casse de la graine, forme du sel | Actée — technique |
+| D-042 | 2026-11-28 | `tools/simulation` dépend de `tests` (oracle) ; ordre de compilation | Actée — technique |
+| D-043 | 2026-11-28 | Longueur de la chaîne de graines : 10 000 000 | Actée — technique |
 
 ---
 
@@ -78,6 +83,12 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Contexte.** Écritures d'argent en ajout seul, contraintes d'unicité qui portent l'idempotence.
 - **Choix.** PostgreSQL 17 en développement (`docker-compose.yml`), pilote `pg`, SQL explicite. L'outil de migration est choisi par Mariam (tâche J1-M2) et consigné ici.
 - **Raison.** Imposé par SPEC §2. Les contraintes d'unicité et les transactions de la base sont le dernier rempart contre un double mouvement.
+- **Complément du 2026-11-28 — outil de migration (J1-M2, texte de Mariam, inscrit par Awa).**
+  - **Contexte.** D-005 laisse à J1-M2 le choix de l'outil de migration. Besoins : SQL lisible et relisible par un humain, pilote `pg`, aucun ORM, et une règle « une migration appliquée n'est jamais modifiée » garantie par la machine.
+  - **Choix.** `postgres-migrations` 5.3.0, version figée, derrière une surcouche de `db/src/` (commandes `migrate` et `migrate:status`, lecture de `DATABASE_URL`, nommage strict `NNNN_nom.sql`, refus si un fichier appliqué a été modifié ou supprimé). Avance seule, pas de migration « down ».
+  - **Raison.** C'est l'outil le plus petit qui réunit fichiers SQL bruts, transaction par migration incluant le registre, verrou consultatif et contrôle d'empreinte. `node-pg-migrate` 9.0.0 n'a pas de contrôle d'empreinte ; Postgrator 8.0.1 n'a ni verrou ni transaction englobant le registre ; un outil maison aurait dû réécrire et prouver ces garanties. Risque assumé : bibliothèque sans publication depuis 2021, mais courte, isolée derrière `db/src/migrator.ts` et remplaçable sans toucher aux fichiers SQL.
+  - **Limites connues, acceptées.** Le verrou de migration attend sans limite de durée (comportement de la bibliothèque) : une migration se lance à la main ou par une étape de déploiement surveillée, jamais au démarrage d'un service. La comparaison écartant `node-pg-migrate` et Postgrator est celle de Mariam ; Awa ne l'a pas refaite.
+- **Complément du 2026-11-28 — encodage de la base (Awa, technique).** L'exigence posée par la migration de contrôle `0001_migration-control.sql` est **confirmée et conservée** : la base est en **UTF8**, et la migration échoue sur toute autre valeur de `server_encoding`. Raison : les identifiants de joueur viennent du portefeuille Bet360, dont le format n'est pas connu (Q-3), et `audit_log` portera du texte libre ; une base dans un autre encodage refuserait ou altérerait des caractères, sur des lignes qui ne se corrigent pas (D-027). C'est l'encodage par défaut de l'image `postgres:17-alpine` du dépôt ; pour l'hébergement réel, c'est une exigence à inscrire dans `RUNBOOK.md` (J5-M1). Le classement (`collation`) n'est pas fixé ici : à décider par Mariam en J2-M1 s'il a un effet sur une contrainte d'unicité.
 
 ## D-006 — Redis via `ioredis`
 
@@ -102,6 +113,7 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Contexte.** Paramètre central du tirage (SPEC §4).
 - **Choix.** `houseEdge = 0,03`, soit un RTP de 97 %. Configurable dans `game_config`.
 - **Raison.** Valeur de départ de la spécification. La simulation de 10 millions de manches (J5-S1) doit la retrouver.
+- **Précision du 2026-11-28 (D-040).** La valeur n'est jamais écrite ni transportée comme un nombre à virgule : la clé de `game_config` est `houseEdgeBps`, entier en points de base, valeur de départ **300**. L'écriture `houseEdge = 0,03` ci-dessus reste juste comme valeur, pas comme forme.
 
 ## D-010 — Montants entiers en XOF
 
@@ -284,3 +296,59 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 
 - **Origine.** Produit, 2026-11-28.
 - **Choix.** Mise minimale et maximale, gain maximal par mise, multiplicateur maximal, plafond par manche (et, avec eux, limite de demandes par seconde et pic de joueurs) **ne sont pas décidés**. L'équipe continue avec les valeurs de test, fictives (`TEST_GAME_CONFIG`). Ils ne bloquent pas le développement ; **ils bloquent la mise en ligne**.
+
+## D-039 — Marge et multiplicateur maximal d'une manche publiés avant les mises
+
+- **Origine.** Produit, 2026-11-28. Fait suite à l'écart EC-11 du testeur (`TEST-REPORT.md` §4.2) et répond à la question Q-14 du journal.
+- **Contexte.** Pour refaire le calcul du point d'arrêt, le joueur doit connaître la marge et le multiplicateur maximal de **sa** manche. SPEC §5 ne les mettait dans aucun message, alors que SPEC §7 les rend modifiables. L'opérateur connaît les graines à venir : s'il pouvait changer l'un de ces paramètres sans engagement public préalable, il pourrait modifier le résultat d'une manche tout en restant « vérifiable ».
+- **Choix.** La marge (`houseEdgeBps`) et le multiplicateur maximal (`maxMultiplierCents`) applicables à une manche sont **publiés dans `round.betting`, avant l'ouverture des mises**, pour être inclus dans la vérification du joueur.
+- **Conséquences.**
+  1. Un changement de ces paramètres ne peut s'appliquer qu'à une manche **pas encore ouverte**. Une manche ouverte garde jusqu'au bout les valeurs qu'elle a publiées (cohérent avec D-015 et D-030).
+  2. **La valeur publiée est celle utilisée pour le tirage.** Le moteur tire le point d'arrêt d'une manche avec les deux valeurs de la configuration de cette manche, et ce sont ces mêmes valeurs qu'il publie ; il n'existe pas d'autre source.
+  3. Les deux valeurs sont **archivées avec la manche** (table `rounds`) et rendues avec l'historique : une manche ancienne se revérifie avec ses propres paramètres, pas avec ceux du jour.
+- **Mise en œuvre.**
+  - Contrats internes (Awa, fait) : `engine.round_opened.config` porte déjà la configuration complète de la manche, dont `houseEdgeBps` et `maxMultiplierCents` ; l'état public de la manche (`PublicRoundSnapshot`) les porte désormais dans ses quatre variantes, pour `state.sync` ; `roundDrawParametersSchema` nomme la paire.
+  - Message client `round.betting`, `state.sync`, historique des manches : Yao (J1-Y1), mêmes noms de champs, mêmes unités (entiers).
+  - Colonnes de `rounds` : Mariam (J2-M1). Tirage avec la configuration de la manche : Koffi (J2-K1). `FAIRNESS.md` (où le joueur trouve les deux valeurs) : Koffi.
+- **Ce que la décision ne couvre pas.** Elle ne fixe aucun délai de préavis pour un changement : un paramètre peut changer d'une manche à la suivante, pourvu qu'il soit publié avant les mises. La question du préavis (seconde moitié de Q-14) reste posée au décideur produit dans l'index du journal.
+
+## D-040 — Calcul exact du tirage : `FAIRNESS.md` §6 fait foi
+
+- **Origine.** Technique (Awa), 2026-11-28. Ferme les écarts EC-01, EC-02, EC-03, EC-05, EC-06, EC-07 de `TEST-REPORT.md` et répond à la demande de Koffi (entrée J1-K1 du journal).
+- **Contexte.** SPEC §4 donne la formule du tirage en nombres réels et ne dit ni comment la graine et le sel deviennent des octets, ni dans quelle arithmétique calculer. Deux implémentations honnêtes pouvaient donc diverger. Koffi (`packages/fairness`) et Seydou (oracle de `tests/`, écrit sans lire le code de Koffi) ont retenu, chacun de leur côté, les mêmes précisions.
+- **Choix.** Les précisions suivantes complètent SPEC §4. **Le texte normatif est `docs/FAIRNESS.md` §6** : toute implémentation (moteur, page de vérification, oracle, outil d'un tiers) le suit à la lettre ; en cas de désaccord entre un code et ce texte, c'est le code qui est faux.
+  1. **Clé du HMAC** : les 32 octets obtenus en décodant la graine de l'hexadécimal, pas ses 64 caractères.
+  2. **Chaînage** : SHA-256 de ces mêmes 32 octets ; empreinte écrite en hexadécimal minuscule.
+  3. **Sel** : les octets UTF-8 du texte du sel, tel que publié. Il n'est **jamais décodé**, même s'il a l'apparence d'une empreinte hexadécimale, ni normalisé.
+  4. **Tirage** : les 52 premiers bits de `h` sont ses 13 premiers caractères hexadécimaux, lus comme un entier non signé, **poids fort en tête**.
+  5. **Arithmétique entière exacte, aucun nombre à virgule flottante** : `q = ⌊(10 000 − houseEdgeBps) × 2^52 ÷ (100 × (2^52 − n))⌋`, en entiers de précision arbitraire. `U` n'est jamais calculé.
+  6. **Ordre** : plancher (100) **puis** plafond (`maxMultiplierCents`).
+- **Unités.** `houseEdgeBps` : entier en **points de base** (3 % = 300). `maxMultiplierCents` : entier en **centièmes** (1 000,00x = 100 000). Le résultat est un entier de centièmes. Ces deux noms et ces deux unités sont les seuls employés dans `game_config`, les contrats internes, les messages publics et la bibliothèque. La clé `houseEdge` (0,03) de `game_config` est **remplacée par `houseEdgeBps` (300)** ; aucune conversion depuis un nombre à virgule n'a lieu dans un service (`houseEdgeToBps` reste un outil de la bibliothèque, pour une saisie humaine).
+- **Raison.** Une seule arithmétique sans cas particulier : le calcul flottant naïf de la formule donne un centième faux sur quelques centaines de tirages (mesures concordantes de Koffi et de Seydou), que des graines aléatoires ne rencontrent jamais ; un seul écart rend une manche invérifiable.
+- **État de la preuve.** L'accord de principe des deux implémentations est établi par leurs descriptions (`FAIRNESS.md` §6, `TEST-REPORT.md` §2.1). **La comparaison exécutée des résultats n'est pas faite à cette date** : quatre tests de `tests/src/fairness/comparison.test.ts` échouent sur la branche d'intégration, parce que le raccord passe encore la marge en fraction (0,03) à une fonction qui attend des points de base. Seydou corrige ce raccord ; la preuve T-2 sera constatée à la clôture du jalon (J1-A2). Cette décision fixe la règle, elle ne certifie pas le code.
+
+## D-041 — Domaine du tirage : bornes des paramètres, casse de la graine, forme du sel
+
+- **Origine.** Technique (Awa), 2026-11-28. Ferme EC-04, EC-08, EC-09.
+- **Bornes (EC-08).**
+  - `houseEdgeBps` : entier, de 0 à 9 999. Une marge de 100 % ou plus, négative, ou qui n'est pas un nombre entier de points de base, est refusée.
+  - `maxMultiplierCents` : entier sûr. La bibliothèque de tirage accepte 100 (1,00x) comme borne mathématique ; **la configuration du jeu exige au moins 101** (1,01x), car à 100 chaque manche s'arrêterait à 1,00x.
+  - Hors de ces bornes, toute implémentation **refuse par une erreur** ; aucune ne corrige ni ne borne en silence.
+  - Ce sont les bornes de ce que le calcul sait faire. Les valeurs que Bet360 s'autorise à mettre en ligne (marge minimale et maximale, plafond) restent des décisions produit (D-038).
+- **Casse de la graine (EC-09).** La forme canonique d'une graine et d'une empreinte est **64 caractères hexadécimaux minuscules**. Nos services n'émettent, n'archivent et n'acceptent que cette forme (`seedSchema`, `seedHashSchema`). Un outil de vérification destiné à une personne (ligne de commande, page publique) peut accepter des majuscules en saisie, puisqu'elles désignent les mêmes 32 octets, et rend toujours des minuscules. L'oracle de Seydou, qui refuse les majuscules, et la bibliothèque de Koffi, qui les accepte en entrée, sont donc tous deux conformes : ils ne peuvent pas donner deux résultats différents pour une même graine.
+- **Forme du sel (EC-04).** Le sel public d'une chaîne mise en service est un texte de **1 à 256 caractères ASCII imprimables, sans espace** (codes 0x21 à 0x7E), comparé et utilisé **octet pour octet**, sans retrait d'espaces, sans changement de casse, sans normalisation (`publicSaltSchema` dans `@shivala/protocol`). Le sel vide est refusé partout. Si le sel est une empreinte (bloc Bitcoin, par exemple), c'est sa chaîne hexadécimale **en minuscules, dans l'ordre où les explorateurs publics l'affichent**, qui est le sel. Le calcul lui-même (`FAIRNESS.md` §6) reste défini pour tout texte non vide, et les vecteurs de test à sel non ASCII restent valables : la restriction porte sur ce que l'exploitation a le droit de publier, pour qu'aucun caractère invisible ou ambigu ne puisse séparer deux vérificateurs. Le contrôle se fait là où le sel est chargé (moteur, J2). **Quel** événement fixe le sel, qui l'annonce et quand : question produit R-10, inchangée.
+
+## D-042 — `tools/simulation` dépend de `tests` ; ordre de compilation
+
+- **Origine.** Technique (Awa), 2026-11-28. Traite EC-16.
+- **Contexte.** Le simulateur de RTP sait tirer ses points d'arrêt de deux sources : `@shivala/fairness` et l'oracle indépendant de Seydou, qui vit dans `tests/`. `tools/simulation` importe donc `@shivala/tests`. Le graphe d'`ARCHITECTURE.md` §5.8 ne le prévoyait pas, et la racine compilait `tools/simulation` avant `tests`.
+- **Choix.** La dépendance `tools/simulation → tests` est **autorisée**, pour l'oracle exporté par `@shivala/tests` et rien d'autre. En contrepartie, `tests/` **n'importe jamais** `tools/simulation` (pas de cycle) : la règle « `tests/` peut tout importer » s'entend désormais « sauf `tools/simulation` ». Dans le tableau `workspaces` de la racine, `tests` passe avant `tools/simulation` ; `npm run build` compile dans cet ordre.
+- **Raison.** L'oracle doit rester une seule écriture, dans le dossier du testeur ; le déplacer dans un paquet commun le rapprocherait du code qu'il contrôle. L'autre solution (un onzième espace de travail pour l'oracle) n'apporte rien à cette taille.
+- **Suite.** Le contournement posé par Seydou dans le script `build` de `tools/simulation` (compiler `tests` d'abord) n'est plus nécessaire ; il est sans danger et peut être retiré par son propriétaire.
+
+## D-043 — Longueur de la chaîne de graines
+
+- **Origine.** Technique (Awa), 2026-11-28, sur proposition de Koffi (`FAIRNESS.md` §8).
+- **Choix.** `seedChainLength` = **10 000 000** de graines pour la chaîne de mise en service : environ 8 ans au rythme moyen calculé avec les durées par défaut, 2,85 ans dans le pire cas théorique. Ce n'est pas une clé de `game_config` : la longueur est fixée une fois, à la préparation de la chaîne (SPEC §4). Si les durées ou le coefficient de la courbe changent avant le lancement, elle est recalculée par la même méthode.
+- **Raison.** Satisfait « plusieurs années de manches » (SPEC §4) pour un coût mesuré par Koffi de quelques secondes au démarrage et d'environ 100 Ko de mémoire. Awa n'a pas refait ces mesures.
+
