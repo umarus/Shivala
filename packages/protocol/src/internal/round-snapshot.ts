@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { roundDrawParametersSchema } from '../shared/game-config.js';
+import { publicGameConfigSchema, roundDrawParametersSchema } from '../shared/game-config.js';
 import {
   chainIndexSchema,
   multiplierCentsSchema,
@@ -21,6 +21,10 @@ import {
  * `maxMultiplierCents`, D-039): a player who connects in the middle of a round must be able to
  * read them, and they are needed to verify the round once the seed is revealed.
  *
+ * Every variant also carries the public part of the round's configuration (`publicConfig`,
+ * D-046): growth rate of the curve and stake limits, which the client needs to animate the
+ * run and to bound the stake input. They are the values of `engine.round_opened.config`.
+ *
  * The snapshot is a convenience for display. The bets service does not rely on it: it follows
  * the durable engine events.
  */
@@ -33,6 +37,8 @@ const common = {
   configVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   /** Draw parameters of this round, as published in `round.betting` (D-039). */
   ...roundDrawParametersSchema.entries,
+  /** Public part of this round's configuration, as published in `round.betting` (D-046). */
+  publicConfig: publicGameConfigSchema,
 };
 
 export const bettingRoundSnapshotSchema = v.strictObject({

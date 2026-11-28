@@ -7,6 +7,9 @@ import type {
   PlaceBetResponse,
   PlayerStateRequest,
   PlayerStateResponse,
+  ArchivedRoundView,
+  RecentRoundsRequest,
+  RecentRoundsResponse,
 } from './bets-api.js';
 import type { BetsEvent } from './bets-events.js';
 import type { EngineCommand } from './engine-commands.js';
@@ -182,6 +185,12 @@ const COMMON_SNAPSHOT = {
   configVersion: 7,
   houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
   maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+  publicConfig: {
+    growthRatePerMs: TEST_GAME_CONFIG.growthRatePerMs,
+    minBet: TEST_GAME_CONFIG.minBet,
+    maxBet: TEST_GAME_CONFIG.maxBet,
+    maxPayoutPerBet: TEST_GAME_CONFIG.maxPayoutPerBet,
+  },
 } as const;
 
 export const ROUND_SNAPSHOT_EXAMPLES = {
@@ -222,6 +231,17 @@ const ACTIVE_BET_VIEW = {
   cashoutMultiplierCents: null,
   payout: null,
 } as const;
+
+/** A finished round as returned by the `recentRounds` route. */
+export const ARCHIVED_ROUND_EXAMPLE = {
+  roundId: ROUND_ID,
+  seedHash: FAKE_SEED_HASH,
+  houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
+  maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+  crashPointCents: 250,
+  seed: FAKE_SEED,
+  voided: false,
+} as const satisfies ArchivedRoundView;
 
 export const BETS_API_EXAMPLES = {
   placeBetRequest: {
@@ -275,4 +295,10 @@ export const BETS_API_EXAMPLES = {
     ],
     balance: 24_370,
   } satisfies PlayerStateResponse,
+  recentRoundsRequest: {
+    limit: 50,
+  } satisfies RecentRoundsRequest,
+  recentRoundsResponse: {
+    rounds: [ARCHIVED_ROUND_EXAMPLE],
+  } satisfies RecentRoundsResponse,
 } as const;
