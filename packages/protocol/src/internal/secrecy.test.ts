@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { validate } from '../shared/validation.js';
-import { cancelBetResponseSchema, placeBetResponseSchema, playerStateResponseSchema } from './bets-api.js';
+import {
+  cancelBetResponseSchema,
+  placeBetResponseSchema,
+  playerStateResponseSchema,
+  recentRoundsRequestSchema,
+  recentRoundsResponseSchema,
+} from './bets-api.js';
 import { INTERNAL_MESSAGE_CATALOG } from './catalog.js';
-import { BETS_API_EXAMPLES, BETS_EVENT_EXAMPLES, ENGINE_COMMAND_EXAMPLES, ENGINE_EVENT_EXAMPLES, ROUND_SNAPSHOT_EXAMPLES } from './examples.js';
+import { ARCHIVED_ROUND_EXAMPLE, BETS_API_EXAMPLES, BETS_EVENT_EXAMPLES, ENGINE_COMMAND_EXAMPLES, ENGINE_EVENT_EXAMPLES, ROUND_SNAPSHOT_EXAMPLES } from './examples.js';
 import { bettingRoundSnapshotSchema, publicRoundSnapshotSchema, runningRoundSnapshotSchema } from './round-snapshot.js';
 
 /**
@@ -122,7 +128,19 @@ describe('the public round snapshot keeps the secret during BETTING and RUNNING'
   });
 });
 
-describe('the bets API never carries the crash point or the seed', () => {
+describe('the bets API carries a crash point or a seed for finished rounds only', () => {
+  it('recentRounds is the one route that reveals outcomes, and its request reveals nothing (D-047)', () => {
+    expect([...collectFieldNames(recentRoundsResponseSchema)].filter(mayRevealOutcome).sort()).toEqual([
+      'crashPointCents',
+      'seed',
+    ]);
+    expect([...collectFieldNames(recentRoundsRequestSchema)].filter(mayRevealOutcome)).toEqual([]);
+    // A round without its revealed seed and crash point cannot be listed: no "round in progress" form.
+    const round = ARCHIVED_ROUND_EXAMPLE;
+    const { seed: _seed, crashPointCents: _crashPoint, ...unfinished } = round;
+    expect(validate(recentRoundsResponseSchema, { rounds: [unfinished] }).ok).toBe(false);
+  });
+
   it.each([
     ['placeBetResponse', placeBetResponseSchema, BETS_API_EXAMPLES.placeBetAccepted],
     ['cancelBetResponse', cancelBetResponseSchema, BETS_API_EXAMPLES.cancelBetAccepted],

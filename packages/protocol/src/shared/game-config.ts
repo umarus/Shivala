@@ -182,6 +182,47 @@ export const roundDrawParametersSchema = v.strictObject({
 export type RoundDrawParameters = v.InferOutput<typeof roundDrawParametersSchema>;
 
 /**
+ * Keys of the round's configuration that the game client needs and that are safe to publish
+ * (D-046): the growth rate of the curve, to animate it, and the three stake and payout limits,
+ * to bound what the player may type. Everything else stays between the services
+ * (`maxRoundExposure`, the technical delays, the rate limit).
+ */
+export const PUBLIC_GAME_CONFIG_KEYS = [
+  'growthRatePerMs',
+  'minBet',
+  'maxBet',
+  'maxPayoutPerBet',
+] as const satisfies readonly GameConfigKey[];
+export type PublicGameConfigKey = (typeof PUBLIC_GAME_CONFIG_KEYS)[number];
+
+/**
+ * The public part of a round's configuration (D-046). Published with the round, next to the
+ * draw parameters: the engine writes it in the public round snapshot and in `round.betting`,
+ * the gateway copies it into `state.sync`. Display and input help only: the bets service
+ * checks every bet against the full configuration of the round, whatever the client shows.
+ */
+export const publicGameConfigSchema = v.strictObject({
+  growthRatePerMs: GAME_CONFIG_VALUE_SCHEMAS.growthRatePerMs,
+  minBet: GAME_CONFIG_VALUE_SCHEMAS.minBet,
+  maxBet: GAME_CONFIG_VALUE_SCHEMAS.maxBet,
+  maxPayoutPerBet: GAME_CONFIG_VALUE_SCHEMAS.maxPayoutPerBet,
+});
+export type PublicGameConfig = v.InferOutput<typeof publicGameConfigSchema>;
+
+/**
+ * Extracts the public part of a round's configuration. The only way to build a
+ * `PublicGameConfig`: a key that is not listed in `PUBLIC_GAME_CONFIG_KEYS` cannot leak.
+ */
+export function toPublicGameConfig(config: GameConfig): PublicGameConfig {
+  return {
+    growthRatePerMs: config.growthRatePerMs,
+    minBet: config.minBet,
+    maxBet: config.maxBet,
+    maxPayoutPerBet: config.maxPayoutPerBet,
+  };
+}
+
+/**
  * The configuration as the bets service hands it to the engine (D-030): Redis key
  * `REDIS_KEYS.gameConfig` and body of the `bets.config_published` event.
  */

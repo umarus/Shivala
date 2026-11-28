@@ -1,14 +1,19 @@
 import type * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_GAME_CONFIG, toPublicGameConfig } from '../shared/game-config.js';
 import { validate } from '../shared/validation.js';
 import {
+  BETS_INTERNAL_API,
+  RECENT_ROUNDS_MAX,
   cancelBetRequestSchema,
   cancelBetResponseSchema,
   placeBetRequestSchema,
   placeBetResponseSchema,
   playerStateRequestSchema,
   playerStateResponseSchema,
+  recentRoundsRequestSchema,
+  recentRoundsResponseSchema,
 } from './bets-api.js';
 import { betsEventSchema } from './bets-events.js';
 import { broadcastAudienceSchema, broadcastEnvelopeSchema } from './broadcast.js';
@@ -18,6 +23,7 @@ import { engineCommandSchema } from './engine-commands.js';
 import { engineEventSchema } from './engine-events.js';
 import { deriveEventId, eventIdSchema } from './event-id.js';
 import {
+  ARCHIVED_ROUND_EXAMPLE,
   BETS_API_EXAMPLES,
   BETS_EVENT_EXAMPLES,
   CHAIN_CURSOR_EXAMPLE,
@@ -195,6 +201,8 @@ describe('gateway -> bets internal HTTP API', () => {
     ['cancelBetRejected', cancelBetResponseSchema, BETS_API_EXAMPLES.cancelBetRejected],
     ['playerStateRequest', playerStateRequestSchema, BETS_API_EXAMPLES.playerStateRequest],
     ['playerStateResponse', playerStateResponseSchema, BETS_API_EXAMPLES.playerStateResponse],
+    ['recentRoundsRequest', recentRoundsRequestSchema, BETS_API_EXAMPLES.recentRoundsRequest],
+    ['recentRoundsResponse', recentRoundsResponseSchema, BETS_API_EXAMPLES.recentRoundsResponse],
   ] as const)('%s accepts its example and refuses invalid variants', (_name, schema, example) => {
     expectStrictContract(schema, example);
   });
@@ -227,6 +235,40 @@ describe('gateway -> bets internal HTTP API', () => {
   });
 });
 
+describe('latest finished rounds, source of history.rounds (D-047)', () => {
+  const round = ARCHIVED_ROUND_EXAMPLE;
+
+  it('has its own route, next to the three others', () => {
+    expect(BETS_INTERNAL_API.recentRounds).toEqual({ method: 'POST', path: '/internal/v1/rounds/recent' });
+    const paths = Object.values(BETS_INTERNAL_API).map((route) => route.path);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it('bounds the number of rounds asked for and returned', () => {
+    expect(validate(recentRoundsRequestSchema, { limit: 1 }).ok).toBe(true);
+    expect(validate(recentRoundsRequestSchema, { limit: RECENT_ROUNDS_MAX }).ok).toBe(true);
+    expect(validate(recentRoundsRequestSchema, { limit: 0 }).ok).toBe(false);
+    expect(validate(recentRoundsRequestSchema, { limit: RECENT_ROUNDS_MAX + 1 }).ok).toBe(false);
+    expect(validate(recentRoundsRequestSchema, { limit: 2.5 }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [] }).ok).toBe(true);
+    const full = Array.from({ length: RECENT_ROUNDS_MAX }, () => round);
+    expect(validate(recentRoundsResponseSchema, { rounds: full }).ok).toBe(true);
+    expect(validate(recentRoundsResponseSchema, { rounds: [...full, round] }).ok).toBe(false);
+  });
+
+  it('every round carries its own draw parameters, its seed and its crash point (D-039)', () => {
+    for (const key of Object.keys(round)) {
+      expect(validate(recentRoundsResponseSchema, { rounds: [without(round, key)] }).ok, `missing "${key}"`).toBe(false);
+    }
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, unexpected: true }] }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, houseEdgeBps: 0.03 }] }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, crashPointCents: 2.5 }] }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, crashPointCents: 99 }] }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, seed: null }] }).ok).toBe(false);
+    expect(validate(recentRoundsResponseSchema, { rounds: [{ ...round, voided: true }] }).ok).toBe(true);
+  });
+});
+
 describe('public round snapshot and chain cursor', () => {
   it.each(Object.entries(ROUND_SNAPSHOT_EXAMPLES))('%s snapshot accepts its example and refuses invalid variants', (_state, example) => {
     expectStrictContract(publicRoundSnapshotSchema, example);
@@ -243,6 +285,24 @@ describe('public round snapshot and chain cursor', () => {
       expect(validate(publicRoundSnapshotSchema, withoutCap).ok).toBe(false);
       expect(validate(publicRoundSnapshotSchema, { ...example, houseEdgeBps: 0.03 }).ok).toBe(false);
       expect(validate(publicRoundSnapshotSchema, { ...example, maxMultiplierCents: 100 }).ok).toBe(false);
+    },
+  );
+
+  it.each(Object.entries(ROUND_SNAPSHOT_EXAMPLES))(
+    '%s snapshot carries the public part of the configuration of the round (D-046)',
+    (_state, example) => {
+      const opened = ENGINE_EVENT_EXAMPLES['engine.round_opened'];
+      expect(example.publicConfig).toEqual(toPublicGameConfig(opened.config));
+      expect(validate(publicRoundSnapshotSchema, without(example, 'publicConfig')).ok).toBe(false);
+      for (const key of Object.keys(example.publicConfig)) {
+        const incomplete = { ...example, publicConfig: without(example.publicConfig, key) };
+        expect(validate(publicRoundSnapshotSchema, incomplete).ok, `missing "${key}"`).toBe(false);
+      }
+      // Nothing but the public keys: the exposure cap of the round, for one, stays internal.
+      const leaking = { ...example, publicConfig: { ...example.publicConfig, maxRoundExposure: TEST_GAME_CONFIG.maxRoundExposure } };
+      expect(validate(publicRoundSnapshotSchema, leaking).ok).toBe(false);
+      expect(validate(publicRoundSnapshotSchema, { ...example, publicConfig: { ...example.publicConfig, minBet: 0 } }).ok).toBe(false);
+      expect(validate(publicRoundSnapshotSchema, { ...example, publicConfig: { ...example.publicConfig, growthRatePerMs: 0 } }).ok).toBe(false);
     },
   );
 

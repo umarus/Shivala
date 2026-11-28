@@ -1,6 +1,8 @@
 # Architecture
 
-Auteur : Awa. Référence : [`SPEC.md`](SPEC.md) (fait foi). Ce document décrit qui fait quoi, qui appelle qui, et les choix structurants. Les contrats détaillés (champs, exemples) sont dans `PROTOCOL.md` (Yao) et `WALLET-API.md` (Mariam), à venir au jalon 1. Les contrats internes entre services sont décrits au §8 et définis dans `packages/protocol/src/internal/`.
+Auteur : Awa. Référence : [`SPEC.md`](SPEC.md) (fait foi). Ce document décrit qui fait quoi, qui appelle qui, et les choix structurants. Les contrats détaillés (champs, exemples) sont dans [`PROTOCOL.md`](PROTOCOL.md) (Yao, messages client ↔ serveur) et [`WALLET-API.md`](WALLET-API.md) (Mariam, contrat proposé au portefeuille Bet360) ; le calcul du tirage est dans [`FAIRNESS.md`](FAIRNESS.md) (Koffi), dont le §6 fait foi (D-040). Les contrats internes entre services sont décrits au §8 et définis dans `packages/protocol/src/internal/`.
+
+État au 2026-11-28 (clôture du jalon 1 en cours) : les contrats et la bibliothèque de tirage existent et sont testés ; **aucun service n'existe encore** (jalon 2). Tout ce que ce document dit du comportement des services est une règle à respecter, pas une description de code.
 
 Légende : **[SPEC]** = imposé par la spécification ; **[ARCHI]** = choix d'architecture d'Awa, consigné dans [`DECISIONS.md`](DECISIONS.md) et confirmé à l'écriture des contrats internes (tâche J1-A1, 2026-11-28).
 
@@ -27,16 +29,16 @@ flowchart LR
     X[Portefeuille Bet360<br/>ou portefeuille simulé]
 
     C <-->|WebSocket JSON| G
-    G -->|HTTP interne : bet.place, bet.cancel, état joueur| B
+    G -->|HTTP interne : bet.place, bet.cancel, état joueur, historique| B
     G -->|HTTP interne : session/validate| W
     G -->|flux durable : demande d'encaissement| R
-    E -->|Pub/Sub : round.*, battement| R
+    E -->|Pub/Sub : round.*, battement, refus d'encaissement| R
     R -->|diffusion| G
     E -->|flux durable : cycle de manche, prise en compte des mises, décisions d'encaissement| R
     R -->|consommation| B
     B -->|flux durable : mises soumises, annulations, clôture, configuration| R
     R --> E
-    B -->|Pub/Sub : bet.*, feed.*| R
+    B -->|Pub/Sub : bet.cashed, feed.*| R
     B -->|SQL| P
     B -->|HTTP interne : debit, credit, rollback, balance| W
     W -->|HTTP signé| X
@@ -62,16 +64,16 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Client | Passerelle | WebSocket | `bet.place`, `bet.cancel`, `bet.cashout` | Rejouable grâce au `requestId` [SPEC §5] |
 | Passerelle | Connecteur | HTTP interne | `POST /session/validate` à chaque connexion | [SPEC §6] |
-| Passerelle | Mises | HTTP interne (Fastify) | Placer, annuler, lire l'état d'un joueur pour `state.sync` | Idempotent par `requestId` |
+| Passerelle | Mises | HTTP interne (Fastify) | Placer, annuler, lire l'état d'un joueur pour `state.sync`, lire les dernières manches terminées pour `history.rounds` (D-047) | Idempotent par `requestId` ; la réponse HTTP **est** la réponse au joueur (`bet.accepted`, `bet.rejected`, `bet.cancelled`, `bet.cancel_rejected` : D-053) |
 | Passerelle | Moteur | Flux durable Redis `engine-commands` (D-036) | Demande d'encaissement (`gateway.cashout_requested`) | Heure prise par le moteur à la lecture ; rejouable (une mise s'encaisse une fois) |
 | Mises | Connecteur | HTTP interne | `debit`, `credit`, `rollback`, `balance` | Idempotent par `txId` [SPEC §6] |
 | Connecteur | Portefeuille Bet360 | HTTP signé (HMAC ou TLS mutuel) | Idem | Réseau interne uniquement [SPEC §6] |
-| Moteur | Passerelles | Redis Pub/Sub | `round.betting`, `round.started`, `round.crashed`, battement (1 s), refus d'un encaissement | Perte tolérée : rattrapée par `state.sync` |
+| Moteur | Passerelles | Redis Pub/Sub | `round.betting`, `round.started`, `round.crashed`, `round.voided`, `sync.heartbeat` (1 s), `bet.cashout_rejected` | Perte tolérée : rattrapée par `state.sync` |
 | Moteur | Mises | Flux durable Redis `engine-events` (D-014) | Cycle de manche, prise en compte ou refus de chaque mise, décisions d'encaissement, invalidation | **Aucune perte** : chaque décision vaut de l'argent |
 | Mises | Moteur | Flux durable Redis `bets-events` (D-014) | Mises débitées soumises au moteur (montant, encaissement automatique, seuil de gain maximal), demandes d'annulation, clôture de manche, configuration du jeu | Aucune perte |
-| Moteur | Redis (clés) | `ioredis` | État public de la manche en cours ; position dans la chaîne de graines | Jamais le point d'arrêt ni la graine avant `CRASHED` |
+| Moteur | Redis (clés) | `ioredis` | État public de la manche en cours, avec ses paramètres de tirage (D-039) et sa configuration publique (D-046) ; position dans la chaîne de graines | Jamais le point d'arrêt ni la graine avant `CRASHED` |
 | Mises | Redis (clé) | `ioredis` | Instantané de la configuration du jeu, pour le moteur (D-030) | Versionné |
-| Mises | Passerelles | Redis Pub/Sub | `bet.accepted`, `bet.rejected`, `bet.cashed`, `feed.bet`, `feed.cashout` | Perte tolérée : état relu par `state.sync` |
+| Mises | Passerelles | Redis Pub/Sub | `bet.cashed`, `feed.bet`, `feed.cashout` (D-053 : pas les réponses à `bet.place` et `bet.cancel`, qui reviennent par HTTP) | Perte tolérée : état relu par `state.sync` |
 | Mises | PostgreSQL | `pg` | Toutes les écritures | Transactions ; lignes d'argent en ajout seul [SPEC §7] |
 | Mises | BullMQ | Redis | Crédits à retenter | Persistant, jusqu'au succès [SPEC §6] |
 
@@ -89,7 +91,7 @@ sequenceDiagram
     participant W as Connecteur
 
     Note over E: Nouvelle manche : graine suivante, point d'arrêt tiré avec la marge et le plafond de la manche, gardé en mémoire
-    E-->>G: round.betting (roundId, seedHash, closesAt, houseEdgeBps, maxMultiplierCents)
+    E-->>G: round.betting (roundId, seedHash, closesAt, houseEdgeBps, maxMultiplierCents, publicConfig)
     G-->>C: round.betting
     C->>G: bet.place (roundId, slot, amount, autoCashout, requestId)
     G->>B: placer la mise
@@ -99,8 +101,9 @@ sequenceDiagram
     Note over E: Lue pendant BETTING : inscrite au registre
     E-->>B: engine.bet_registered (flux durable)
     Note over B: Mise ACTIVE
-    B-->>G: bet.accepted + feed.bet
+    B-->>G: réponse HTTP : ACCEPTED (mise, solde)
     G-->>C: bet.accepted
+    B-->>G: feed.bet (diffusion)
     Note over E: Fermeture des mises (6 s, horloge du moteur)
     E-->>B: engine.round_started (flux durable)
     E-->>G: round.started (roundId, startedAt)
@@ -165,6 +168,8 @@ Les paramètres de jeu (durées, marge, plafonds) vivent dans la table `game_con
 
 **Paramètres du tirage publiés [décision produit D-039].** La marge (`houseEdgeBps`, points de base entiers) et le multiplicateur maximal (`maxMultiplierCents`, centièmes entiers) d'une manche sont publiés dans `round.betting` avant l'ouverture des mises. Une seule source pour trois usages : la configuration de la manche, figée par le moteur à sa création (`engine.round_opened.config`). Le moteur **tire** le point d'arrêt avec ces deux valeurs, les **publie** telles quelles (diffusion `round.betting`, puis `PublicRoundSnapshot` pour `state.sync`), et le service de mises les **archive** avec la manche (`rounds`). Aucun composant ne relit `game_config` pour connaître les paramètres d'une manche déjà créée. Le calcul lui-même est fixé par `FAIRNESS.md` §6 (D-040, D-041).
 
+**Configuration publique de la manche [D-046].** Le client a besoin de quatre valeurs configurables : `growthRatePerMs` pour animer la courbe, `minBet`, `maxBet` et `maxPayoutPerBet` pour borner la saisie. Elles suivent le même chemin que les paramètres du tirage : extraites de la configuration de la manche par `toPublicGameConfig`, publiées par le moteur dans `round.betting` et dans `PublicRoundSnapshot.publicConfig`, recopiées par la passerelle dans `state.sync`. Le client ne code en dur aucune de ces valeurs ; le service de mises ne se fie jamais à ce que le client a affiché. Le reste de la configuration (`maxRoundExposure`, délais techniques, limite de demandes) ne sort pas des services.
+
 ### 5.7 Secrets
 
 Aucun secret dans le dépôt [SPEC §1]. La graine d'origine vient d'un coffre de secrets, accessible au seul moteur, accès journalisé dans `audit_log` [SPEC §4]. En développement, le moteur génère une chaîne jetable (`SEED_CHAIN_SOURCE=ephemeral`). Les droits sur la configuration et sur la chaîne de graines sont séparés [SPEC §9].
@@ -212,6 +217,15 @@ Un service n'importe jamais le code d'un autre service, à une exception près :
 
 Ordre de compilation (`workspaces` du `package.json` racine, une dépendance toujours avant ce qui l'importe) : `packages/protocol`, `packages/fairness`, `db`, `services/wallet-connector`, `services/bets`, `services/engine`, `services/gateway`, `apps/game-client`, `tests`, `tools/simulation`. Qui ajoute une dépendance entre espaces de travail vérifie cet ordre et met ce graphe à jour dans le même commit.
 
+### 5.9 Frontière avec le portefeuille [D-048 à D-051]
+
+Le contrat de `WALLET-API.md` est une proposition : le portefeuille réel peut différer, et l'écart s'absorbe dans le seul connecteur (D-011). Quatre règles tiennent quelle que soit sa forme finale.
+
+- **Trois issues, jamais deux.** Un appel est `OK`, `REFUSED` (réponse définitive du portefeuille) ou d'issue inconnue. Une issue inconnue n'est ni un succès ni un échec : on rejoue le même `txId`.
+- **Tolérant à la lecture, strict à l'écriture (D-049).** Le jeu n'envoie que les champs du contrat ; il ignore un champ inconnu dans une réponse, mais exige tous ceux qu'il lit. Une réponse `200` illisible sur un appel d'argent lève une alerte tout de suite : aucun rejeu ne la guérira.
+- **Les codes du portefeuille ne sortent pas (D-050).** Le service de mises et la passerelle les traduisent en `ErrorCode` ; ce qui n'a pas d'équivalent est une anomalie interne (`INTERNAL_ERROR` pour le joueur, alerte pour nous).
+- **Un débit annulé ne doit plus pouvoir être appliqué (D-051).** Le portefeuille simulé le garantit par défaut et sait simuler le contraire ; pour le portefeuille réel, c'est une exigence à obtenir (question P-3), faute de quoi seul le rapprochement quotidien révèle un débit tardif.
+
 ## 6. Mesures à exposer [SPEC §9]
 
 | Mesure | Source |
@@ -225,7 +239,7 @@ Ordre de compilation (`workspaces` du `package.json` racine, une dépendance tou
 
 ## 7. Ce que la spécification ne précise pas
 
-Les lacunes et ambiguïtés relevées à la lecture ont été soumises au décideur produit. Ses réponses du 2026-11-28 sont dans [`DECISIONS.md`](DECISIONS.md) (D-013, D-016, D-019 à D-033, D-038, D-039) et, pour les règles de jeu, dans [`GAME-RULES.md`](GAME-RULES.md) §6.2. Ce qui reste ouvert est listé dans l'index de [`JOURNAL.md`](JOURNAL.md) et dans `GAME-RULES.md` §6.3. Aucune question n'a été tranchée en silence.
+Les lacunes et ambiguïtés relevées à la lecture ont été soumises au décideur produit. Ses réponses du 2026-11-28 sont dans [`DECISIONS.md`](DECISIONS.md) (D-013, D-016, D-019 à D-033, D-038, D-039) ; les précisions techniques prises à la relecture du jalon 1 y sont aussi (D-040 à D-053) et, pour les règles de jeu, dans [`GAME-RULES.md`](GAME-RULES.md) §6.2. Ce qui reste ouvert est listé dans l'index de [`JOURNAL.md`](JOURNAL.md) et dans `GAME-RULES.md` §6.3. Aucune question n'a été tranchée en silence.
 
 ## 8. Contrats internes (J1-A1)
 
@@ -239,10 +253,10 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 | `REDIS_STREAMS.betsEvents` | Flux durable | Service de mises → moteur actif | `BetsEvent` |
 | `REDIS_STREAMS.engineCommands` | Flux durable | Passerelles → moteur actif | `EngineCommand` |
 | `REDIS_PUBSUB_CHANNELS.broadcast` | Pub/Sub | Moteur, mises → passerelles | `BroadcastEnvelope` : audience (tous, ou un joueur) et message serveur → client de J1-Y1, que la passerelle transmet tel quel |
-| `REDIS_KEYS.roundSnapshot` | Clé | Moteur → passerelles | `PublicRoundSnapshot`, pour `state.sync` ; porte la marge et le multiplicateur maximal de la manche (D-039) |
+| `REDIS_KEYS.roundSnapshot` | Clé | Moteur → passerelles | `PublicRoundSnapshot`, pour `state.sync` ; porte la marge et le multiplicateur maximal de la manche (D-039) et sa configuration publique `publicConfig` (D-046) |
 | `REDIS_KEYS.gameConfig` | Clé | Mises → moteur | `GameConfigSnapshot` |
 | `REDIS_KEYS.chainCursor` | Clé | Moteur → moteur (reprise, bascule) | `ChainCursor` |
-| `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur |
+| `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur, dernières manches terminées |
 
 ### 8.2 Messages durables
 
@@ -305,4 +319,27 @@ L'annulation suit la même logique : `bets.cancel_requested`, puis `engine.bet_u
 
 ### 8.7 API interne passerelle → mises
 
-Trois routes `POST`, corps JSON, réseau interne : `placeBet`, `cancelBet`, `playerState` (`BETS_INTERNAL_API`). Un refus attendu est une réponse `200` avec `outcome: 'REJECTED'` et un code stable ; tout autre statut HTTP ou un délai dépassé signifie « issue inconnue » et se rejoue avec le même `requestId`. La passerelle fixe elle-même `playerId` à partir de la session authentifiée. L'authentification entre services internes (réseau, signature) est à fixer en J3-Y1 avec J3-M1.
+Quatre routes `POST`, corps JSON, réseau interne : `placeBet`, `cancelBet`, `playerState`, `recentRounds` (`BETS_INTERNAL_API`). Un refus attendu est une réponse `200` avec `outcome: 'REJECTED'` et un code stable ; tout autre statut HTTP ou un délai dépassé signifie « issue inconnue » et se rejoue avec le même `requestId`. La passerelle fixe elle-même `playerId` à partir de la session authentifiée. L'authentification entre services internes (réseau, signature) est à fixer en J3-Y1 avec J3-M1.
+
+`recentRounds` (D-047) rend au plus 50 manches dont l'arrêt ou l'invalidation est enregistré, la plus récente d'abord, chacune avec ses propres paramètres de tirage, sa graine et son point d'arrêt. C'est la seule route qui porte un point d'arrêt : le service de mises n'en connaît aucun avant `engine.round_crashed` ou `engine.round_voided`, donc elle ne peut rien révéler d'une manche en cours.
+
+### 8.8 Des contrats internes aux messages client (D-045, D-053)
+
+Les messages client ↔ serveur (`packages/protocol/src/client/`, `PROTOCOL.md`) portent les mêmes valeurs que les contrats internes, sous les noms de SPEC §5. Aucune conversion numérique n'existe entre les deux : seulement un renommage, fait par le composant qui construit le message.
+
+| Message client | Construit par | À partir de | Chemin |
+| --- | --- | --- | --- |
+| `round.betting` | Moteur | Configuration de la manche (`houseEdgeBps`, `maxMultiplierCents`, `toPublicGameConfig`), `seedHash`, heure de fermeture | Diffusion, tous |
+| `round.started`, `round.crashed`, `round.voided`, `sync.heartbeat` | Moteur | Son état | Diffusion, tous |
+| `bet.cashout_rejected` | Moteur | Sa décision de refus | Diffusion, le joueur |
+| `bet.accepted`, `bet.rejected` | Passerelle | Réponse HTTP de `placeBet` (`BetView`, solde, code) et `requestId` de la demande | Connexion du demandeur |
+| `bet.cancelled`, `bet.cancel_rejected` | Passerelle | Réponse HTTP de `cancelBet` | Connexion du demandeur |
+| `bet.cashed`, `feed.cashout` | Service de mises | `engine.cashout_decided` et le gain qu'il a calculé | Diffusion, le joueur ; tous |
+| `feed.bet` | Service de mises | Mise devenue `ACTIVE` | Diffusion, tous |
+| `state.sync` | Passerelle | `PublicRoundSnapshot` (Redis) et `playerState` | Connexion |
+| `history.rounds` | Passerelle | `recentRounds` | Connexion, après `state.sync` |
+| `error`, `session.replaced` | Passerelle | Elle-même | Connexion |
+
+Tout message publié par la diffusion est validé contre `serverMessageSchema` par son émetteur ; la passerelle le transmet sans le modifier et n'applique aucune règle de jeu.
+
+Point laissé ouvert, attribué : un joueur resté connecté n'est pas informé d'un changement de solde ou de statut qui survient sans demande de sa part (crédit abouti, remboursement d'une manche invalidée). Proposition attendue de Yao (J2-Y1), sans appel supplémentaire au portefeuille.

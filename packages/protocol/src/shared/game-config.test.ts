@@ -5,11 +5,14 @@ import {
   GAME_CONFIG_ORIGINS,
   GAME_CONFIG_VALUE_SCHEMAS,
   PRODUCT_PENDING_GAME_CONFIG_KEYS,
+  PUBLIC_GAME_CONFIG_KEYS,
   TEST_GAME_CONFIG,
   gameConfigEntrySchema,
   gameConfigSchema,
   gameConfigSnapshotSchema,
+  publicGameConfigSchema,
   roundDrawParametersSchema,
+  toPublicGameConfig,
 } from './game-config.js';
 import { validate } from './validation.js';
 
@@ -142,5 +145,40 @@ describe('draw parameters published with a round (D-039)', () => {
     expect(
       validate(roundDrawParametersSchema, { houseEdgeBps: 300, maxMultiplierCents: 100_000, crashPointCents: 250 }).ok,
     ).toBe(false);
+  });
+});
+
+describe('public part of the configuration of a round (D-046)', () => {
+  it('is exactly the growth rate of the curve and the three stake and payout limits', () => {
+    expect([...PUBLIC_GAME_CONFIG_KEYS].sort()).toEqual(['growthRatePerMs', 'maxBet', 'maxPayoutPerBet', 'minBet']);
+    expect(Object.keys(publicGameConfigSchema.entries).sort()).toEqual([...PUBLIC_GAME_CONFIG_KEYS].sort());
+    for (const key of PUBLIC_GAME_CONFIG_KEYS) {
+      expect(publicGameConfigSchema.entries[key]).toBe(GAME_CONFIG_VALUE_SCHEMAS[key]);
+    }
+  });
+
+  it('is extracted from a configuration without any other key', () => {
+    const publicConfig = toPublicGameConfig(TEST_GAME_CONFIG);
+    expect(publicConfig).toEqual({
+      growthRatePerMs: TEST_GAME_CONFIG.growthRatePerMs,
+      minBet: TEST_GAME_CONFIG.minBet,
+      maxBet: TEST_GAME_CONFIG.maxBet,
+      maxPayoutPerBet: TEST_GAME_CONFIG.maxPayoutPerBet,
+    });
+    expect(validate(publicGameConfigSchema, publicConfig)).toEqual({ ok: true, value: publicConfig });
+  });
+
+  it('refuses a missing key, an internal key, a fractional amount and a non-positive growth rate', () => {
+    const publicConfig = toPublicGameConfig(TEST_GAME_CONFIG);
+    for (const key of PUBLIC_GAME_CONFIG_KEYS) {
+      const { [key]: _removed, ...incomplete } = publicConfig;
+      expect(validate(publicGameConfigSchema, incomplete).ok, `missing "${key}"`).toBe(false);
+    }
+    expect(validate(publicGameConfigSchema, { ...publicConfig, maxRoundExposure: 50_000_000 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, houseEdgeBps: 300 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, minBet: 100.5 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, maxBet: 0 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, growthRatePerMs: 0 }).ok).toBe(false);
+    expect(validate(publicGameConfigSchema, { ...publicConfig, growthRatePerMs: Number.POSITIVE_INFINITY }).ok).toBe(false);
   });
 });
