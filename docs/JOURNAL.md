@@ -292,3 +292,46 @@ Aucune question nouvelle. Trois points portés à sa connaissance, qui découlen
 
 - **Q-14 — Marge et plafond visibles du joueur (EC-11).** Pour vérifier une manche, le joueur doit connaître la marge et le multiplicateur maximal qui s'y appliquaient. Sont-ils publiés avant chaque manche et figés pour une durée annoncée ? *Proposition : publiés dans le message d'ouverture des mises et archivés avec la manche ; tout changement annoncé à l'avance.* Sans cela, l'équité n'est vérifiable qu'en faisant confiance à l'opérateur.
 - Complément chiffré à R-2 : si un point d'arrêt égal à la cible est **perdant**, le RTP attendu passe de 97 % à 96,05 % pour une cible de 1,01x, 96,52 % à 2x, 96,90 % à 10x, 96,99 % à 100x (`TEST-REPORT.md` EC-10).
+---
+
+## 2026-11-28 — Mariam — tâche J1-M1
+
+**Fait.**
+
+- Contrat de l'API portefeuille dans `services/wallet-connector/src/contract/`, exporté par `@shivala/wallet-connector` :
+  - `schemas.ts` : requêtes et réponses des cinq appels de SPEC §6 (Valibot, objets stricts, aucun champ facultatif), construites sur les schémas partagés (`txIdSchema`, `amountXofSchema`, `balanceXofSchema`, `playerIdSchema`, `roundIdSchema`, `betIdSchema`, `currencySchema`) ; rien n'est dupliqué. Les requêtes d'argent refusent un `txId` qui n'est pas celui de `deriveTxId` pour la mise.
+  - `codes.ts` : refus métier par appel (`INSUFFICIENT_FUNDS` et `PLAYER_BLOCKED` repris du protocole ; propres au portefeuille : `PLAYER_NOT_FOUND`, `SESSION_INVALID`, `SESSION_EXPIRED`, `DEBIT_NOT_FOUND`, `DEBIT_ROLLED_BACK`, `DEBIT_ALREADY_CREDITED`) et requêtes rejetées (`INVALID_REQUEST` 400, `INVALID_SIGNATURE` / `REQUEST_EXPIRED` / `REPLAYED_REQUEST` 401, `TX_ID_CONFLICT` 409).
+  - `client.ts` : interface `WalletClient` (`validateSession`, `getBalance`, `debit`, `credit`, `rollback`) ; résultat discriminé sur `outcome` : `OK`, `REFUSED`, `ERROR`, `UNKNOWN`. `UNKNOWN` (délai dépassé, coupure, 5xx, réponse illisible) n'est ni un succès ni un échec.
+  - `signature.ts` : HMAC-SHA256 ; en-têtes `X-Game-Key-Id`, `X-Game-Timestamp`, `X-Game-Nonce`, `X-Game-Signature` ; texte signé de sept lignes (version, clé, horodatage, nonce, méthode, cible, SHA-256 du corps) ; fenêtre de 30 s ; `signWalletRequest`, `verifyWalletSignature` (temps constant, heure injectée), `generateWalletNonce`.
+  - `api.ts` : catalogue `WALLET_CALLS`, délais de départ (`session/validate` 2 000 ms, `balance` 1 000, `debit` 1 500, `credit` 3 000, `rollback` 3 000), `buildBalancePath`. `examples.ts` : un exemple par requête et par réponse.
+- `docs/WALLET-API.md` : document autonome à remettre à l'équipe portefeuille Bet360 (appels, exemples, codes, idempotence, signature, délais, 12 questions P-1 à P-12).
+- `services/wallet-connector/README.md` mis à jour. Dépendances ajoutées à `@shivala/wallet-connector` : `valibot@^1.5.0` et `@shivala/protocol` (`*`) ; `package-lock.json` modifié mécaniquement (npm y a aussi reporté l'entrée `bin` déjà présente dans `packages/fairness/package.json`).
+- **Ni client HTTP ni portefeuille simulé** : jalon 2 (J2-M2).
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite, aucune erreur ni avertissement.
+- `npm test -w @shivala/wallet-connector` : 5 fichiers, 88 tests, tous réussis. Critères de la fiche : un test par appel (exemple valide ; champ inconnu, champ manquant, montant invalide, code étranger refusés) ; tous les blocs JSON de `WALLET-API.md` validés contre les schémas, plus le texte à signer, les codes, les délais et les en-têtes du document comparés au code ; signature : même requête + même clé → même signature, chaque octet du corps modifié un à un → refus. Clé de test tirée au hasard à chaque exécution, jamais écrite.
+- `npm test` (racine) : 39 fichiers, 597 tests : 591 réussis, 2 ignorés, **4 en échec, tous dans `tests/src/fairness/comparison.test.ts`** (raccord fairness / oracle, déjà en échec avant mon travail et hors de mes dossiers). Aucun autre échec.
+- `npm run build -w @shivala/protocol -w @shivala/wallet-connector` : réussite.
+
+**Non vérifié.**
+
+- Aucun échange réel : le contrat n'a été confronté ni au portefeuille Bet360 ni à un serveur HTTP. La signature n'a été vérifiée que par le code qui la produit (pas d'implémentation tierce).
+
+**En suspens.**
+
+- Les règles qui dépendent de P-1 (limites, R-9), P-2 (bonus, freebets), P-3 (annulation d'un débit inconnu) et P-4 (jeton, Q-13) ne sont ni codées ni tranchées. `limits` est un objet transporté sans être lu ; `DEBIT_NOT_FOUND` est réservé pour `rollback` sans que la réponse du portefeuille soit décidée. Le portefeuille simulé de J2-M2 devra choisir un comportement pour P-3 : à décider avec Awa avant de le coder, et à rendre configurable.
+- Mémoire des nonces (`REPLAYED_REQUEST`) : côté serveur, donc dans le portefeuille simulé (J2-M2).
+
+**Demandes aux autres.**
+
+- À Awa — relire les précisions apportées à SPEC §6 (liste dans `WALLET-API.md` §11) : (1) un refus métier est une réponse `200` avec `outcome: 'REFUSED'`, comme dans l'API interne des mises ; (2) champ `balance` dans les réponses de `debit`, `credit`, `rollback` ; (3) `POST /rollback` porte `txId` = `<betId>:rollback` **et** `originalTxId` = `<betId>:debit` (SPEC §6 ne cite que le `txId` du débit ; D-034 me laissait la forme) ; (4) codes propres au portefeuille ; (5) signature HMAC retenue, TLS mutuel en complément possible.
+- À Awa — point d'attention : les réponses du portefeuille sont validées en objets stricts (CONVENTIONS §3). Si le portefeuille réel ajoute un champ, une réponse `OK` devient `UNKNOWN` et un crédit serait rejoué sans fin. À trancher avant l'intégration réelle (tolérer les champs inconnus venant de l'extérieur ?).
+- À Awa — entrée `CHANGELOG.md` pour le contrat portefeuille `1.0.0-draft.1` ; reporter P-1 à P-12 dans l'index des questions si utile. Aucun type partagé ne manquait dans `packages/protocol`.
+- À Awa et Yao — `PLAYER_NOT_FOUND` (refus de débit) et les refus de `session/validate` n'ont pas de code côté joueur ; la correspondance (`PLAYER_BLOCKED`, `UNAUTHENTICATED`, `INTERNAL_ERROR` ?) est à fixer en J2-M3 / J3-Y1.
+- À Seydou (J1-S2) : exemples dans `WALLET_API_EXAMPLES`, catalogue dans `WALLET_CALLS`.
+
+**Questions pour le décideur produit.**
+
+- **Q-15 — Remise de `WALLET-API.md`.** Le document est prêt à être transmis à l'équipe du portefeuille Bet360, avec ses 12 questions (§10). Qui le leur remet, et à qui (voir Q-3) ? Les réponses à P-1 (limites), P-2 (bonus et freebets) et P-3 (annulation d'un débit inconnu) conditionnent des règles d'argent ; P-4 (jeton) bloque J3-Y1.
