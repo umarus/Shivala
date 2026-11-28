@@ -443,3 +443,51 @@ Rappel : les paramètres chiffrés (D-038), R-8, R-9, Q-3, Q-5, Q-6 (seuils), Q-
 **Questions pour le décideur produit.**
 
 - **Q-15 — Remise de `WALLET-API.md`.** Le document est prêt à être transmis à l'équipe du portefeuille Bet360, avec ses 12 questions (§10). Qui le leur remet, et à qui (voir Q-3) ? Les réponses à P-1 (limites), P-2 (bonus et freebets) et P-3 (annulation d'un débit inconnu) conditionnent des règles d'argent ; P-4 (jeton) bloque J3-Y1.
+
+---
+
+## 2026-11-28 — Yao — tâche J1-Y1
+
+**Fait.**
+
+- `packages/protocol/src/client/` : schémas Valibot et types (unions discriminées sur `type`) des messages client ↔ serveur ; `parseClientMessage` / `parseServerMessage` (valeur typée ou `ProtocolParseError`, sans exception) ; `PROTOCOL_VERSION = 1` ; catalogues et exemples exportés. Les schémas partagés d'Awa sont réutilisés, aucun n'est redéfini. `src/index.ts` : une ligne d'export ajoutée, celles d'Awa intactes.
+- `docs/PROTOCOL.md` : transport, règles communes, version et compatibilité, puis chaque message (sens, moment, champs, exemple JSON). Les ajouts hors SPEC §5 sont dans une section distincte (§6), marqués « à valider par Awa ».
+- Messages de SPEC §5 : `round.betting`, `round.started`, `round.crashed`, `feed.bet`, `feed.cashout`, `bet.place`, `bet.cancel`, `bet.cashout`, `bet.accepted`, `bet.rejected`, `bet.cashed`, `state.sync`.
+- Ajouts proposés (D-029) : `bet.cancelled`, `bet.cancel_rejected`, `bet.cashout_rejected`, `round.voided`, `sync.heartbeat`, `error`, `session.replaced` (R-6, D-024 ; fermeture WebSocket 4001), `history.rounds`.
+- **D-039 appliquée** : `round.betting` porte `houseEdgeBps` et `maxMultiplierCents`, publiés avant l'ouverture des mises (ajout à SPEC §5 décidé par le produit, suite à EC-11) ; je les ai aussi mis dans la manche de `state.sync` et dans `history.rounds`, pour qu'un joueur qui se connecte en cours de manche les ait également.
+- **Forme des multiplicateurs côté client** : noms de SPEC §5 (`autoCashout`, `multiplier`, `crashPoint`), valeur en **entiers de centièmes**, comme en interne. Aucune conversion à la passerelle, aucun nombre à virgule sur le fil.
+- **Règle de compatibilité** : objets stricts dans les deux sens ; tout changement d'un message augmente la version ; le serveur annonce `protocolVersion` dans `state.sync` ; client et services déployés ensemble.
+- Secret : `secrecy.test.ts` parcourt les schémas des 13 messages qui peuvent partir avant `round.crashed` (liste relue des champs à toute profondeur, aucun nom évoquant l'arrêt ou la graine, refus d'un tel champ ajouté), et les formes `BETTING` / `RUNNING` de `state.sync`.
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28).
+
+- `npm run typecheck` : réussite.
+- `npm test` : 40 fichiers, 1 017 tests : 1 011 réussis, 2 ignorés, **4 échecs, tous dans `tests/src/fairness/comparison.test.ts`** (déjà en échec sur la branche avant mon travail, sans rapport avec le protocole ; je n'y ai pas touché). `npm test -w @shivala/protocol` : 13 fichiers, 705 tests, tous réussis.
+- `npm run lint` : réussite, aucune erreur ni avertissement.
+- `npm run build -w @shivala/protocol` : réussite.
+- Critères de la fiche : un test par message (exemple accepté, chaque champ manquant refusé, champ inconnu refusé) ; tous les blocs JSON de `PROTOCOL.md` validés contre les schémas (le test a bien attrapé un exemple incomplet pendant l'écriture) ; `amount` refuse non-entier, zéro, négatif, valeur au-delà de `Number.MAX_SAFE_INTEGER` ; `slot` refuse autre chose que 1 ou 2 ; aucune source du paquet n'importe de module Node.
+
+**Non vérifié.**
+
+- Aucun message n'a circulé sur un vrai WebSocket ni dans un navigateur : la passerelle est en J3. « Fonctionne dans le navigateur » est établi par l'absence d'import Node, pas par une exécution dans un navigateur.
+- D-039 n'est pas encore dans `DECISIONS.md` sur ma branche : je l'ai appliquée d'après la consigne reçue.
+
+**En suspens.**
+
+- Les ajouts du §6 de `PROTOCOL.md` attendent la validation d'Awa (J1-A2).
+- Transmission du jeton de session à la connexion : non fixée, attend Q-13 (J3-Y1).
+- `test-helpers.ts` (aides de test) n'est pas exclu de la compilation : il se retrouve dans `dist/` sans être exporté. Sans effet ; à exclure dans `tsconfig.build.json` si Awa le souhaite.
+
+**Demandes aux autres.**
+
+- À Awa — consigner **D-039** dans `DECISIONS.md` et l'entrée « Contrats » de `CHANGELOG.md` pour les messages client.
+- À Awa — `PublicRoundSnapshot` (`src/internal/round-snapshot.ts`) ne porte ni la marge ni le multiplicateur maximal de la manche (seulement `configVersion`) : la passerelle ne peut pas construire `round` de `state.sync`. Demande : y ajouter `houseEdgeBps` et `maxMultiplierCents`, dans les quatre variantes.
+- À Awa — un schéma partagé `houseEdgeBpsSchema` (entier de 0 à 9 999) manque dans `src/shared/` ; je l'ai défini dans `src/client/common.ts`. À déplacer si tu le veux transverse. Même remarque sur le lien entre `houseEdge` (0,03 dans `game_config`) et `houseEdgeBps` : le moteur doit convertir avec `houseEdgeToBps` avant de publier `round.betting`.
+- À Awa — le client a besoin de paramètres configurables qu'aucun message ne porte : `growthRatePerMs` (animation de la courbe), `minBet`, `maxBet`, `maxPayoutPerBet` (panneaux de mise). Je ne les ai pas ajoutés de mon propre chef (hors liste D-029). Proposition : un objet de paramètres publics dans `state.sync` et, pour le coefficient, dans `round.betting`.
+- À Awa — valider le choix des noms : j'ai gardé ceux de SPEC §5 (`crashPoint`, `multiplier`, `autoCashout`) avec une valeur en centièmes, alors que les contrats internes disent `crashPointCents`, `multiplierCents`, `autoCashoutCents`. L'autre choix (suffixe `Cents` partout) est un renommage simple tant que rien n'utilise le contrat.
+- À Mariam (J3-M1) — `history.rounds` a besoin d'une source : dernières manches terminées avec `seedHash`, `seed`, `crashPoint`, `voided`, marge et multiplicateur maximal de la manche. Une route de l'API interne des mises conviendrait ; ces deux paramètres doivent donc être archivés avec la manche (J2-M1).
+- À Mariam et Koffi — vous publiez les messages serveur → client déjà formés (`broadcastEnvelopeSchema(serverMessageSchema)`). `bet.cashout_rejected` / `CASHOUT_TOO_LATE` ne doit jamais partir avant que le moteur ait constaté l'arrêt.
+- À Inès (J4) — `SERVER_MESSAGE_EXAMPLES`, `CLIENT_MESSAGE_EXAMPLES` et `STATE_SYNC_EXAMPLES` peuvent alimenter le serveur scripté. Après `session.replaced`, le client ne se reconnecte pas de lui-même.
+- À Seydou (J1-S2) — `SERVER_MESSAGE_CATALOG` donne pour chaque message `inSpec` et `mayCarryOutcome` ; `CLIENT_MESSAGE_CATALOG` donne `movesMoney`.
+
+**Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) reste ouverte : `feed.bet` / `feed.cashout` ne bornent que la longueur du champ `player`. Q-13 (jeton de session) reste ouverte.

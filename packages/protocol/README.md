@@ -13,6 +13,28 @@ Source unique des types et des schémas de validation des messages, partagée pa
 - Événements internes entre services (moteur ↔ mises ↔ passerelle).
 - Version du protocole et règles de compatibilité ; `docs/PROTOCOL.md` avec exemples.
 
+## Messages client ↔ serveur (J1-Y1, Yao)
+
+Section tenue par Yao. Référence lisible : [`docs/PROTOCOL.md`](../../docs/PROTOCOL.md) (champs, sens, moment d'envoi, un exemple JSON par message). Tout s'importe depuis la racine du paquet.
+
+| Fichier de `src/client/` | Contenu |
+| --- | --- |
+| `client-messages.ts` | Client → serveur : `bet.place`, `bet.cancel`, `bet.cashout` ; `clientMessageSchema`, `ClientMessage` |
+| `server-messages.ts` | Serveur → client : `round.*`, `feed.*`, `bet.*`, `state.sync`, `sync.heartbeat`, `error`, `session.replaced`, `history.rounds` ; `serverMessageSchema`, `ServerMessage` ; `WS_CLOSE_CODES`, `HISTORY_MAX_ROUNDS` |
+| `common.ts` | `PROTOCOL_VERSION`, `houseEdgeBpsSchema`, paramètres du tirage publiés (D-039), `playerBetSchema`, `maskedNameSchema` |
+| `parse.ts` | `parseClientMessage`, `parseServerMessage` : valeur typée ou `ProtocolParseError`, sans exception |
+| `catalog.ts` | `CLIENT_MESSAGE_CATALOG`, `SERVER_MESSAGE_CATALOG` : chaque message, son schéma, son audience, s'il est dans SPEC §5 (`inSpec`), s'il peut porter le résultat d'une manche (`mayCarryOutcome`) |
+| `examples.ts` | Un exemple valide par message (valeurs fictives) ; `STATE_SYNC_EXAMPLES` par état de manche |
+
+À savoir :
+
+- **Unités.** Montants : entiers de XOF. Multiplicateurs (`autoCashout`, `multiplier`, `crashPoint`) : **entiers de centièmes**, sous les noms de SPEC §5 ; aucune conversion à la passerelle. Tirage : `houseEdgeBps`, `maxMultiplierCents`, dans les unités de `@shivala/fairness`. Heures : millisecondes depuis l'époque Unix.
+- **Objets stricts** dans les deux sens : champ inconnu refusé, pas de champ optionnel (`null`). Tout changement d'un message augmente `PROTOCOL_VERSION`.
+- **Secret.** Aucun message antérieur à `round.crashed` n'a de champ pouvant porter le point d'arrêt ou la graine : `secrecy.test.ts` le prouve sur les schémas, avec une liste relue des champs de chacun de ces messages. Ajouter un champ à l'un d'eux fait échouer le test tant que la liste n'est pas mise à jour.
+- **Documentation vérifiée.** `protocol-doc.test.ts` extrait tous les blocs JSON de `docs/PROTOCOL.md` et les valide contre les schémas.
+- **Navigateur.** `browser-safe.test.ts` vérifie qu'aucune source du paquet (hors tests) n'importe un module Node.
+- Ajouts hors SPEC §5 (`inSpec: false`) : proposés, **en attente de validation par Awa** (D-029).
+
 ## Types transverses et contrats internes (J1-A1, Awa)
 
 Section tenue par Awa (D-016). Tout s'importe depuis la racine du paquet : `import { … } from '@shivala/protocol'`. Détail des règles : `docs/ARCHITECTURE.md` §8.
