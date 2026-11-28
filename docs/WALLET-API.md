@@ -2,12 +2,34 @@
 
 | | |
 | --- | --- |
-| Version du contrat | `1.0.0-draft.1` — **proposition**, à valider par l'équipe portefeuille Bet360 |
+| Version du contrat | `1.0.0-draft.2` — **proposition**, à valider par l'équipe portefeuille Bet360. Remplace `1.0.0-draft.1` (historique ci-dessous) |
 | Auteur | Équipe du jeu crash (connecteur portefeuille) |
 | Destinataire | Équipe qui gère le portefeuille interne de Bet360 |
 | Statut | Les règles ci-dessous sont celles que le jeu attend. Les points que nous ne pouvons pas fixer seuls sont au §10, sous forme de questions. |
 
 Ce document se lit seul. Il décrit les cinq appels que le jeu fait au portefeuille, la forme exacte des requêtes et des réponses, les codes d'erreur, la règle d'idempotence, la signature des appels et les délais d'attente.
+
+**Notre première question est au §10.1** (un débit reçu après son annulation) : c'est la seule dont dépend la justesse des soldes des joueurs.
+
+## Historique des versions
+
+| Version | Date | Ce qui change |
+| --- | --- | --- |
+| `1.0.0-draft.1` | 2026-11-28 | Première version transmise |
+| `1.0.0-draft.2` | 2026-11-28 | Voir la liste ci-dessous |
+
+De `1.0.0-draft.1` à `1.0.0-draft.2` :
+
+1. **`POST /rollback` : nouveau champ obligatoire `playerId` dans la requête** (§3.5). Le portefeuille peut ainsi répondre, solde compris, à l'annulation d'un débit qu'il n'a jamais reçu.
+2. **`POST /debit` : nouveau refus `DEBIT_ROLLED_BACK`** pour un débit reçu après son annulation (§3.3, §6.1). Le comportement que nous demandons pour l'annulation d'un débit inconnu est désormais écrit (§3.5) : réponse `OK` sans mouvement, annulation mémorisée. La draft.1 laissait ce point entièrement ouvert ; il reste soumis à votre réponse (§10.1, P-3).
+3. **Réponses : le jeu ignore un champ qu'il ne connaît pas** (§2.1). La draft.1 disait qu'il refusait la réponse. Les champs décrits restent tous obligatoires, et seul `outcome` porte l'issue.
+4. **Réponses `OK` de `debit`, `credit` et `rollback` : elles doivent reprendre le `txId` de la requête** (et `originalTxId` pour `rollback`). Les champs existaient déjà ; ce qui est nouveau, c'est que le jeu refuse une réponse dont l'identifiant diffère (§2.4).
+5. **Réponse illisible à un appel d'argent** : le jeu continue de rejouer, et alerte désormais dès la première occurrence (§2.4, §8.2).
+6. **Crédit refusé** : ce que le jeu fait alors est écrit (§3.4).
+7. **Mémoire des nonces** : 90 secondes au lieu de 60 (§7.3). Avec 60 secondes, un nonce pouvait être oublié à l'instant même où sa requête cessait d'être valable.
+8. **Questions (§10)** : P-3 reformulée et placée en tête (§10.1) ; P-7, P-10 et P-11 mises à jour ; deux questions nouvelles, P-13 (signature des réponses) et P-14 (crédit qui ne peut pas aboutir). Les numéros des questions de la draft.1 sont conservés.
+
+Inchangé : les cinq chemins, les autres champs des requêtes et des réponses, la signature des requêtes (§7.1, §7.2), les délais (§8.1), la règle d'idempotence (§5, points 1 à 7).
 
 ## 1. En bref
 
@@ -34,7 +56,10 @@ Ce document se lit seul. Il décrit les cinq appels que le jeu fait au portefeui
 - HTTPS, réseau interne uniquement. L'URL de base est une donnée de configuration, propre à chaque environnement ; les chemins ci-dessous lui sont relatifs.
 - Corps des requêtes et des réponses : JSON, UTF-8, en-tête `Content-Type: application/json; charset=utf-8`.
 - Noms de champs en `camelCase`.
-- **Objets stricts** : le jeu n'envoie aucun autre champ que ceux décrits, et **refuse une réponse qui contient un champ inconnu ou à laquelle il manque un champ**. Il n'y a pas de champ facultatif. Tout ajout passe par une nouvelle version de ce contrat.
+- **Requêtes strictes** : le jeu n'envoie aucun autre champ que ceux décrits. Tout champ à ajouter à une requête passe par une nouvelle version de ce contrat.
+- **Réponses : un champ inconnu est ignoré.** Si le portefeuille ajoute à une réponse un champ que ce document ne décrit pas, le jeu ne le lit pas et traite la réponse comme si ce champ n'existait pas.
+- **Les champs décrits sont tous obligatoires.** Il n'y a pas de champ facultatif. Une réponse à laquelle il manque un champ décrit, ou dont un champ n'a pas le type attendu, est illisible pour le jeu (§2.4).
+- **Seul `outcome` porte l'issue.** Aucun champ que le jeu ne lit ne doit changer le sens d'une réponse. `"outcome": "OK"` veut dire que le mouvement est fait, définitivement : un `OK` « en attente » ou « sous réserve », signalé par un autre champ, serait pris par le jeu pour un mouvement fait. Un nouveau sens demande une nouvelle version de ce contrat.
 
 ### 2.2 Identifiants
 
@@ -59,6 +84,14 @@ Une mise (`betId`) donne lieu à **un débit** au plus, puis à **un crédit** a
 | Tout le reste | `5xx`, `429`, autre statut, corps illisible, pas de réponse | Sans importance | **Issue inconnue** pour le jeu (§8) |
 
 Un refus métier est une réponse normale, pas une erreur HTTP : c'est pourquoi il porte le statut `200`.
+
+### 2.4 Réponse illisible, réponse qui ne correspond pas à la requête
+
+- **La réponse `OK` à un `debit`, un `credit` ou un `rollback` reprend le `txId` de la requête**, à l'identique ; celle d'un `rollback` reprend aussi `originalTxId`.
+- **Le jeu refuse une réponse `OK` dont le `txId` (ou `originalTxId`) n'est pas celui de sa requête.** Il ne la prend ni pour un succès ni pour un échec : c'est une issue inconnue (§8.2).
+- Sont illisibles de la même façon, avec le statut `200` : un corps qui n'est pas du JSON, un champ décrit absent ou mal typé, un `outcome` autre que `OK` ou `REFUSED`, un `code` de refus qui n'est pas dans la liste de l'appel (§6.1).
+- Devant une réponse illisible à un appel d'argent, le jeu rejoue la même requête avec le même `txId`, comme après un délai dépassé, **et alerte son équipe d'exploitation dès la première occurrence** : rejouer ne corrige pas une réponse mal formée, il faut qu'une personne regarde.
+- Cette comparaison relie la réponse à la requête ; elle ne prouve pas que la réponse vient du portefeuille. Les réponses ne sont pas signées dans cette version : voir §7.7 et la question P-13.
 
 ## 3. Les cinq appels
 
@@ -167,7 +200,7 @@ Réponse en cas de succès :
 { "outcome": "OK", "txId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:debit", "balance": 12000 }
 ```
 
-Refus possibles : `INSUFFICIENT_FUNDS`, `PLAYER_BLOCKED`, `PLAYER_NOT_FOUND`. Un débit refusé ne prélève rien.
+Refus possibles : `INSUFFICIENT_FUNDS`, `PLAYER_BLOCKED`, `PLAYER_NOT_FOUND`, `DEBIT_ROLLED_BACK`. Un débit refusé ne prélève rien.
 
 <!-- exemple: debit.response -->
 ```json
@@ -175,6 +208,8 @@ Refus possibles : `INSUFFICIENT_FUNDS`, `PLAYER_BLOCKED`, `PLAYER_NOT_FOUND`. Un
 ```
 
 Le débit est tout ou rien : jamais de prélèvement partiel.
+
+**Débit reçu après son annulation.** Si le portefeuille a déjà reçu un `rollback` visant ce `txId` (§3.5), nous demandons que le débit soit **refusé définitivement**, sans mouvement, avec le code `DEBIT_ROLLED_BACK`. C'est une demande, pas un fait acquis : voir §10.1 (P-3).
 
 ### 3.4 `POST /credit` — verser un gain
 
@@ -208,7 +243,7 @@ Réponse en cas de succès : `outcome`, `txId` de la requête, `balance` après 
 { "outcome": "OK", "txId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:credit", "balance": 13185 }
 ```
 
-Refus possibles, **tous anormaux** (ils déclenchent une alerte côté jeu) : `DEBIT_NOT_FOUND` (le portefeuille ne connaît aucun débit réussi pour cette mise), `DEBIT_ROLLED_BACK` (le débit de cette mise a été annulé).
+Refus possibles : `DEBIT_NOT_FOUND`, `DEBIT_ROLLED_BACK`. Les deux sont **anormaux** : `DEBIT_NOT_FOUND` dit que le portefeuille ne connaît aucun débit réussi pour cette mise, `DEBIT_ROLLED_BACK` que le débit de cette mise a été annulé. Le jeu n'envoie un crédit que pour une mise dont le débit a reçu `OK` et n'a pas été annulé.
 
 <!-- exemple: credit.response -->
 ```json
@@ -216,6 +251,16 @@ Refus possibles, **tous anormaux** (ils déclenchent une alerte côté jeu) : `D
 ```
 
 Le jeu retente un crédit sans réponse **jusqu'au succès**, pendant des heures s'il le faut, toujours avec le même `txId` (§8).
+
+**Quand un crédit ne peut pas aboutir.** Le joueur a déjà vu son gain à l'écran : le gain est dû, quoi que réponde le portefeuille.
+
+| Réponse au crédit | Ce que fait le jeu |
+| --- | --- |
+| Pas de réponse, `5xx`, `429`, délai dépassé | Rejeu du même `txId` jusqu'au succès, à intervalles croissants ; alerte au bout de quelques minutes |
+| Réponse `200` illisible (§2.4) | Rejeu, comme ci-dessus, **et alerte immédiate** |
+| Refus (`DEBIT_NOT_FOUND`, `DEBIT_ROLLED_BACK`) ou requête rejetée (`400`, `401`, `409`) | **Alerte immédiate.** Le jeu ne rejoue pas : un refus est définitif pour ce `txId` (§5). Le mouvement reste « non abouti » dans les registres du jeu et ressort au rapprochement quotidien (§9). Le jeu ne retire pas le gain au joueur et n'essaie pas de le verser par un autre `txId` |
+
+Dans le dernier cas, le jeu ne peut plus rien faire seul : le versement demande une intervention des deux équipes. Cette procédure n'existe pas encore ; c'est la question P-14.
 
 ### 3.5 `POST /rollback` — annuler un débit
 
@@ -227,12 +272,14 @@ Requête :
 | --- | --- | --- |
 | `txId` | Chaîne | `<betId>:rollback`. Identifiant propre à l'annulation ; clé d'idempotence de cet appel |
 | `originalTxId` | Chaîne | `<betId>:debit`. Le `txId` du débit à annuler |
+| `playerId` | Chaîne | Joueur dont le débit est annulé : le même que dans la requête de débit. Permet au portefeuille de répondre, solde compris, même s'il n'a jamais reçu ce débit |
 
 <!-- exemple: rollback.request -->
 ```json
 {
   "txId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:rollback",
-  "originalTxId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:debit"
+  "originalTxId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:debit",
+  "playerId": "player-1001"
 }
 ```
 
@@ -255,14 +302,24 @@ Réponse en cas de succès :
 }
 ```
 
-Refus possibles : `DEBIT_ALREADY_CREDITED` (un gain a déjà été versé pour cette mise) et `DEBIT_NOT_FOUND`.
+Refus possibles : `DEBIT_ALREADY_CREDITED`, `DEBIT_NOT_FOUND`. Le premier dit qu'un gain a déjà été versé pour cette mise ; le second n'est prévu que si le portefeuille ne peut pas appliquer la règle ci-dessous.
 
 <!-- exemple: rollback.response -->
 ```json
 { "outcome": "REFUSED", "code": "DEBIT_ALREADY_CREDITED" }
 ```
 
-**Point ouvert — annulation d'un débit que le portefeuille ne connaît pas.** Ce cas arrive réellement : le jeu envoie un débit, n'obtient pas de réponse à temps, et doit l'annuler sans savoir s'il a été appliqué. La requête de débit peut même arriver au portefeuille **après** son annulation. La réponse à donner (`OK` sans effet, ou refus `DEBIT_NOT_FOUND`) et ce que devient un débit arrivé après son annulation ne sont pas fixés par ce document : voir §10, P-3. Le code `DEBIT_NOT_FOUND` est réservé dans l'attente de la réponse.
+**Point ouvert — annulation d'un débit que le portefeuille ne connaît pas.** Ce cas arrive réellement : le jeu envoie un débit, n'obtient pas de réponse à temps, et doit l'annuler sans savoir s'il a été appliqué. La requête de débit peut même arriver au portefeuille **après** son annulation. Ce que nous demandons au portefeuille :
+
+| Le portefeuille reçoit un `rollback` dont `originalTxId`… | Réponse demandée |
+| --- | --- |
+| …désigne un débit appliqué | `OK` : le montant est rendu au joueur |
+| …lui est inconnu (débit jamais reçu) | `OK`, **sans mouvement**, avec le solde actuel du joueur `playerId`. **L'annulation est mémorisée** |
+| …désigne un débit qu'il a refusé | `OK`, sans mouvement, avec le solde actuel. L'annulation est mémorisée |
+
+Puis, pour toujours : **un `debit` qui arrive avec un `txId` déjà annulé est refusé**, sans mouvement, avec `DEBIT_ROLLED_BACK` (§3.3). Un débit annulé ne peut plus jamais être appliqué. Le rejeu du même `rollback` renvoie la même réponse ; le rejeu du même débit tardif renvoie le même refus (§5).
+
+Cette règle est une demande. Tant que l'équipe portefeuille ne l'a pas confirmée par écrit, elle n'est pas acquise : voir §10.1 (P-3), qui dit aussi ce que fait le jeu en attendant.
 
 ### 3.6 Requête rejetée (commune aux cinq appels)
 
@@ -292,6 +349,7 @@ C'est la règle la plus importante de ce contrat.
 5. **Même `txId`, contenu différent** (autre montant, autre joueur, autre mise) : le portefeuille ne fait rien et répond `409` avec le code `TX_ID_CONFLICT`. Cela signale un défaut du jeu.
 6. **Durée de conservation.** Le jeu peut rejouer un crédit pendant des heures, et rapproche ses mouvements chaque jour. Il attend que les `txId` soient conservés sans limite de durée ; à défaut, la durée garantie doit être connue (§10, P-6).
 7. L'idempotence porte sur le `txId` et non sur la requête HTTP : une relance est une nouvelle requête, avec un nouvel horodatage, un nouveau nonce et une nouvelle signature (§7), et le même `txId`.
+8. **Une annulation est mémorisée même si son débit est inconnu** (comportement demandé, §3.5 ; à confirmer, P-3) : c'est ce qui permet de refuser ce débit s'il arrive plus tard. Sa durée de conservation est celle des `txId` (point 6).
 
 ## 6. Codes
 
@@ -306,8 +364,8 @@ Les codes sont stables : jamais renommés, jamais réutilisés avec un autre sen
 | `PLAYER_BLOCKED` | `session/validate`, `debit` | Le joueur n'a pas le droit de jouer (compte bloqué, suspendu, exclu) |
 | `PLAYER_NOT_FOUND` | `balance`, `debit` | Aucun joueur ne porte ce `playerId` |
 | `INSUFFICIENT_FUNDS` | `debit` | Solde inférieur au montant demandé |
-| `DEBIT_NOT_FOUND` | `credit`, `rollback` (réservé, P-3) | Aucun débit réussi connu pour cette mise |
-| `DEBIT_ROLLED_BACK` | `credit` | Le débit de cette mise a été annulé |
+| `DEBIT_NOT_FOUND` | `credit`, `rollback` | Aucun débit réussi connu pour cette mise. Pour `rollback` : seulement si le portefeuille ne répond pas `OK` à l'annulation d'un débit inconnu (§3.5, P-3) |
+| `DEBIT_ROLLED_BACK` | `debit`, `credit` | Le débit de cette mise a été annulé. Pour `debit` : le débit est arrivé après son annulation et n'est pas appliqué (§3.3) |
 | `DEBIT_ALREADY_CREDITED` | `rollback` | Un gain a déjà été versé pour cette mise |
 
 ### 6.2 Requêtes rejetées (`outcome` = `ERROR`)
@@ -358,7 +416,7 @@ Dans cet ordre :
 1. Les quatre en-têtes sont présents, une seule fois chacun, et bien formés ; la clé `X-Game-Key-Id` est connue. Sinon : `401 INVALID_SIGNATURE`.
 2. La signature recalculée est égale à la signature reçue, **comparaison en temps constant**. Sinon : `401 INVALID_SIGNATURE`.
 3. L'écart entre `X-Game-Timestamp` et l'heure du portefeuille est d'au plus **30 secondes** (valeur de départ, à convenir). Sinon : `401 REQUEST_EXPIRED`. Les horloges des deux côtés sont synchronisées par NTP.
-4. Le couple (clé, nonce) n'a pas déjà été accepté pendant les **60 dernières secondes** (deux fois la fenêtre). Sinon : `401 REPLAYED_REQUEST`.
+4. Le couple (clé, nonce) n'a pas déjà été accepté pendant les **90 dernières secondes** (trois fois la fenêtre). Sinon : `401 REPLAYED_REQUEST`. Une requête acceptée au tout début de sa fenêtre reste valable 60 secondes : la mémoire des nonces doit durer plus longtemps que cela.
 5. Seulement ensuite : lecture du corps et traitement.
 
 ### 7.4 Protection contre le rejeu
@@ -396,7 +454,19 @@ Ce document ne contient volontairement **aucune clé**, même d'exemple, donc au
 - Secret d'au moins **32 octets** (256 bits) tirés d'un générateur aléatoire cryptographique, propre à chaque environnement.
 - Transmis par un canal sûr convenu entre les deux équipes ; jamais dans un dépôt de code, un courriel, un journal ou un message d'erreur.
 - Rotation : la nouvelle clé reçoit un nouvel `X-Game-Key-Id` ; le portefeuille accepte l'ancienne et la nouvelle pendant la bascule.
-- Les réponses du portefeuille ne sont pas signées : leur intégrité repose sur HTTPS et le réseau interne. Un TLS mutuel peut s'ajouter à la signature ; il ne la remplace pas dans cette version (§10, P-7).
+- Un TLS mutuel peut s'ajouter à la signature ; il ne la remplace pas dans cette version (§10, P-7).
+
+### 7.7 Réponses du portefeuille : non signées dans cette version
+
+Dans cette version, **les réponses ne sont pas signées**. Leur intégrité repose sur HTTPS, sur le réseau interne, et sur la comparaison du `txId` (§2.4). Cette comparaison écarte une réponse croisée ; elle n'écarterait pas une réponse fabriquée par quelqu'un qui connaît le `txId`.
+
+**Nous proposons de signer aussi les réponses**, avec le même secret partagé. Ce n'est pas acquis et rien dans le jeu ne le suppose : c'est la question P-13. Forme proposée, à discuter :
+
+- un en-tête de réponse `X-Wallet-Signature` : `v1=` suivi d'un HMAC-SHA256 en hexadécimal minuscule ;
+- texte signé, cinq lignes séparées par `\n` : `v1` ; la valeur de `X-Game-Key-Id` de la requête ; la valeur de `X-Game-Nonce` de la requête ; le statut HTTP de la réponse ; le SHA-256 des octets exacts du corps de la réponse ;
+- reprendre le nonce de la requête lie la réponse à **cette** requête : une réponse ancienne ne peut pas être présentée à nouveau.
+
+Si l'équipe portefeuille préfère authentifier le serveur par un TLS mutuel plutôt que signer les réponses, cela nous convient aussi : dites-le en réponse à P-13.
 
 ## 8. Délais d'attente et issue inconnue
 
@@ -416,7 +486,7 @@ Le débit est le plus contraint : les mises d'une manche ne sont ouvertes que 6 
 
 ### 8.2 Un délai dépassé n'est ni un succès ni un échec
 
-Quand le jeu n'obtient pas de réponse exploitable (délai dépassé, connexion coupée, statut `5xx` ou inattendu, corps illisible), **il ne sait pas si le mouvement a été fait**. Il ne suppose rien :
+Quand le jeu n'obtient pas de réponse exploitable (délai dépassé, connexion coupée, statut `5xx` ou inattendu, réponse illisible ou qui ne reprend pas le `txId` de la requête — §2.4), **il ne sait pas si le mouvement a été fait**. Il ne suppose rien :
 
 - il **rejoue la même requête avec le même `txId`** jusqu'à obtenir `OK`, `REFUSED` ou `ERROR` ;
 - le portefeuille doit donc répondre au rejeu par sa première réponse si le mouvement avait été fait, ou traiter la requête normalement s'il ne l'avait jamais reçue.
@@ -427,9 +497,11 @@ Ce que le jeu fait ensuite, appel par appel :
 | --- | --- |
 | `session/validate` | La connexion du joueur est refusée ; il réessaie |
 | `balance` | Le solde n'est pas affiché ; aucun autre effet |
-| `debit` | Rejeu du même `txId` tant que les mises sont ouvertes. **Sans réponse à la fermeture des mises : la mise est refusée au joueur et le jeu envoie un `rollback`**, qu'il rejoue jusqu'à réponse. Le portefeuille peut donc recevoir l'annulation d'un débit qu'il a appliqué, ou qu'il n'a jamais reçu, ou qu'il recevra plus tard (§10, P-3) |
-| `credit` | Rejeu du même `txId` **jusqu'au succès**, à intervalles croissants ; alerte interne au bout de quelques minutes. Un gain n'est jamais abandonné |
+| `debit` | Rejeu du même `txId` tant que les mises sont ouvertes. **Sans réponse à la fermeture des mises : la mise est refusée au joueur et le jeu envoie un `rollback`**, qu'il rejoue jusqu'à réponse. Le portefeuille peut donc recevoir l'annulation d'un débit qu'il a appliqué, ou qu'il n'a jamais reçu, ou qu'il recevra plus tard (§3.5, §10.1) |
+| `credit` | Rejeu du même `txId` **jusqu'au succès**, à intervalles croissants ; alerte interne au bout de quelques minutes. Un gain n'est jamais abandonné (§3.4) |
 | `rollback` | Rejeu du même `txId` jusqu'à réponse |
+
+Pour `debit`, `credit` et `rollback`, une réponse `200` illisible (§2.4) est rejouée de la même façon et déclenche en plus une **alerte immédiate** côté jeu.
 
 ### 8.3 Ce que le jeu attend du portefeuille
 
@@ -443,27 +515,68 @@ Le jeu conserve une ligne par mouvement (`txId`, type, montant, statut, nombre d
 
 ## 10. Questions à l'équipe portefeuille Bet360
 
-Ces points ne sont pas tranchés par ce document. Le jeu ne code aucune règle qui en dépende avant d'avoir une réponse écrite.
+Ces points ne sont pas tranchés par ce document. Le jeu ne code aucune règle qui en dépende avant d'avoir une réponse écrite, à une exception près, dite au §10.1.
+
+### 10.1 Question prioritaire — P-3 : un débit reçu après son annulation
+
+**Le cas.** Les mises d'une manche sont ouvertes 6 secondes. Le jeu envoie un `debit` ; il n'obtient pas de réponse avant la fermeture des mises. Il refuse alors la mise au joueur et envoie un `rollback` pour ce débit. Trois situations sont possibles côté portefeuille, et le jeu ne peut pas les distinguer :
+
+1. le débit avait été appliqué : le `rollback` le rembourse. Aucun problème ;
+2. le débit n'arrivera jamais : le `rollback` vise un débit inconnu ;
+3. **le débit arrive après le `rollback`** (requête ralentie sur le réseau, file d'attente, reprise après une panne).
+
+**Le risque.** Dans la situation 3, si le portefeuille applique ce débit tardif, **le joueur est débité d'une mise qui n'existe pas** : la mise lui a été refusée, il ne peut rien gagner, et plus aucune annulation ne viendra (celle du jeu est déjà passée, avant le débit). Le jeu n'en est pas informé.
+
+**Ce que nous demandons** (détail au §3.5) :
+
+- **(a)** Un `rollback` dont `originalTxId` est inconnu du portefeuille, ou désigne un débit refusé, reçoit **`OK`, sans mouvement**, et **le portefeuille mémorise que ce `txId` de débit est annulé**.
+- **(b)** Un `debit` dont le `txId` a déjà été annulé est **refusé définitivement**, sans mouvement : `"outcome": "REFUSED"`, `"code": "DEBIT_ROLLED_BACK"`. Il reste refusé à chaque rejeu.
+- **(c)** Si un `debit` et le `rollback` qui le vise sont traités au même instant, le résultat est l'un des deux ordres ci-dessus, jamais un débit appliqué et non remboursé.
+
+**Nos questions.**
+
+1. Le portefeuille peut-il garantir **(b)** et **(c)** ? C'est le point dont nous ne pouvons pas nous passer.
+2. Peut-il garantir **(a)** ? S'il préfère répondre `REFUSED` / `DEBIT_NOT_FOUND` à l'annulation d'un débit inconnu, le jeu sait le traiter, **à condition que (b) reste vrai** : le débit doit être refusé s'il arrive ensuite.
+3. Pendant combien de temps une annulation est-elle mémorisée (voir aussi P-6) ?
+4. Si **(b)** n'est pas possible : que fait exactement le portefeuille d'un débit qui arrive après son annulation, et par quel moyen le jeu peut-il l'apprendre sans attendre le rapprochement du lendemain ?
+
+**Ce que nous faisons en attendant votre réponse.**
+
+- Le portefeuille simulé, sur lequel le jeu est développé et testé, applique (a), (b) et (c). C'est la seule règle de ce §10 que nous codons avant d'avoir une réponse, parce que le simulateur doit bien se comporter d'une façon ou d'une autre.
+- Le jeu est écrit pour rester juste dans les deux réponses possibles à (a) : `OK` sans mouvement, ou `DEBIT_NOT_FOUND`.
+- Le jeu ne peut pas rester juste si un débit tardif est appliqué. Nos tests vérifient alors seulement que le rapprochement quotidien (§9) détecte l'écart et nomme le mouvement.
+- Chaque débit annulé sans issue connue garde sa ligne dans les registres du jeu et passe au rapprochement quotidien.
+- Nous avons besoin de votre réponse écrite avant la mise en ligne : sans la garantie (b), un joueur peut être débité à tort à chaque lenteur du portefeuille.
+
+### 10.2 Toutes les questions
+
+Les numéros sont ceux de la version `1.0.0-draft.1` ; P-13 et P-14 sont nouvelles.
 
 | N° | Question | Pourquoi elle compte |
 | --- | --- | --- |
+| P-3 | **Débit reçu après son annulation ; annulation d'un débit inconnu.** Question prioritaire, posée en entier au §10.1 | Si un débit tardif est appliqué, le joueur est débité d'une mise qui n'existe pas |
 | P-1 | **Contenu de `limits`** renvoyé par `session/validate`. Quels champs : limites de mise propres au joueur ? plafonds de dépense ou de perte (jeu responsable) ? durée de session ? Qui les applique : le portefeuille en refusant le débit, ou le jeu ? Si c'est le portefeuille, avec quel code de refus ? | Conformité. Aujourd'hui le jeu transporte l'objet sans le lire |
 | P-2 | **Bonus et freebets.** Une mise peut-elle être financée par un solde bonus ou un freebet ? Si oui : `balance` renvoie-t-il un ou plusieurs soldes ? le débit choisit-il lui-même la source ? le gain d'une mise financée par un freebet est-il crédité en entier, net de la mise, sur quel solde ? une annulation rend-elle le freebet ? | Aucun champ de ce contrat ne distingue les soldes. La décision appartient au produit Bet360 |
-| P-3 | **Annulation d'un débit inconnu.** Que répond le portefeuille à un `rollback` dont `originalTxId` lui est inconnu (jamais reçu, ou reçu et refusé) : `OK` sans mouvement, ou refus `DEBIT_NOT_FOUND` ? Et que devient un `debit` qui arrive **après** l'annulation de son `txId` : est-il refusé, ou appliqué ? | Si ce débit tardif est appliqué, le joueur est débité d'une mise qui n'existe pas. Le jeu a besoin qu'un débit annulé ne puisse plus jamais être appliqué |
 | P-4 | **Jeton de session.** Format (opaque, JWT ?), longueur maximale, durée de vie, usage unique ou non. Que doit faire le jeu d'une connexion ouverte quand le jeton expire ? Comment le joueur obtient-il un nouveau jeton pour se reconnecter après une coupure réseau ? `session/validate` doit-il renvoyer une heure d'expiration ? | Reconnexion sur réseau mobile ; un joueur déconnecté garde ses mises en cours |
 | P-5 | **`playerId`.** Format exact, longueur, stabilité dans le temps. Peut-il contenir des caractères à encoder dans une URL ? | Paramètre de `GET /balance` ; clé de toutes nos tables |
-| P-6 | **Conservation des `txId`.** Pendant combien de temps un `txId` rejoué renvoie-t-il sa première réponse ? | Les crédits sont retentés jusqu'au succès, parfois longtemps |
-| P-7 | **Sécurité.** La signature HMAC décrite au §7 convient-elle, seule ou avec un TLS mutuel ? Procédure d'échange et de rotation des clés ? Fenêtre de 30 secondes acceptable ? | À figer avant tout test d'intégration |
+| P-6 | **Conservation des `txId`.** Pendant combien de temps un `txId` rejoué renvoie-t-il sa première réponse ? Même question pour une annulation mémorisée (P-3) | Les crédits sont retentés jusqu'au succès, parfois longtemps |
+| P-7 | **Sécurité des requêtes.** La signature HMAC décrite au §7 convient-elle, seule ou avec un TLS mutuel ? Procédure d'échange et de rotation des clés ? Fenêtre de 30 secondes et mémoire des nonces de 90 secondes acceptables ? | À figer avant tout test d'intégration |
 | P-8 | **Temps de réponse et capacité.** Temps de réponse garanti (99 % des appels) pour `debit` et `credit` ? Limite d'appels par seconde ? Fenêtres de maintenance ? | Un débit doit aboutir en bien moins de 6 secondes ; toutes les mises d'une manche arrivent dans la même fenêtre |
-| P-9 | **Rapprochement.** Comment le jeu obtient-il la liste des mouvements d'une journée (appel, export, fichier) ? Avec quels champs ? | Rapprochement quotidien exigé avant mise en ligne |
-| P-10 | **Autres refus.** Le portefeuille refuse-t-il un débit ou un crédit pour d'autres motifs que ceux du §6 (auto-exclusion, limite atteinte, compte en cours de vérification, plafond de gain soumis à contrôle) ? Un crédit pour une mise débitée est-il bien **toujours** accepté ? | Chaque motif doit avoir un code stable ; un crédit refusé bloque un gain |
-| P-11 | **Champs et évolution.** Le portefeuille a-t-il besoin d'autres champs (identifiant du jeu, canal, devise dans chaque mouvement, `playerId` dans `rollback`) ? Y a-t-il un environnement de test, et à quelle adresse ? | Le jeu refuse tout champ inconnu : un ajout se décide ensemble, par une nouvelle version du contrat |
+| P-9 | **Rapprochement.** Comment le jeu obtient-il la liste des mouvements d'une journée (appel, export, fichier) ? Avec quels champs ? Les débits refusés et les annulations sans mouvement y figurent-ils ? | Rapprochement quotidien exigé avant mise en ligne ; c'est lui qui révèle un débit tardif appliqué (P-3) ou un crédit non abouti (P-14) |
+| P-10 | **Autres refus d'un débit.** Le portefeuille refuse-t-il un débit pour d'autres motifs que ceux du §6 (auto-exclusion, limite atteinte, compte en cours de vérification) ? Avec quels codes ? | Chaque motif doit avoir un code stable. Un code que ce contrat ne liste pas rend la réponse illisible pour le jeu (§2.4). Pour les crédits : P-14 |
+| P-11 | **Champs et évolution.** Cette version ajoute `playerId` à la requête `rollback` : cela vous convient-il ? Le portefeuille a-t-il besoin d'autres champs dans les requêtes (identifiant du jeu, canal, devise dans chaque mouvement) ? Confirmez-vous qu'un champ ajouté à une réponse ne change jamais le sens de `outcome` (§2.1) ? Y a-t-il un environnement de test, et à quelle adresse ? | Le jeu ignore un champ inconnu dans une réponse ; un champ en plus dans une requête, ou un nouveau sens, se décide ensemble, par une nouvelle version du contrat |
 | P-12 | **Annulation après crédit, crédit après annulation.** Le jeu ne les envoie jamais. Le portefeuille confirme-t-il les refus `DEBIT_ALREADY_CREDITED` et `DEBIT_ROLLED_BACK` ? | Garde-fou contre un défaut du jeu |
+| P-13 | **Signature des réponses.** Le portefeuille peut-il signer ses réponses comme proposé au §7.7, ou authentifier le serveur par un TLS mutuel ? Confirmez-vous que chaque réponse `OK` reprend le `txId` de la requête (§2.4) ? | Sans cela, une réponse fabriquée sur le réseau interne peut confirmer un débit qui n'a pas eu lieu : une mise sans débit |
+| P-14 | **Crédit qui ne peut pas aboutir.** (1) Un crédit pour une mise débitée est-il **toujours** accepté, y compris si le compte est bloqué, fermé, auto-exclu ou en cours de vérification depuis le débit ? (2) Un gain élevé peut-il être retenu pour contrôle ? Si oui, que répond le portefeuille — nous avons besoin que `OK` veuille toujours dire « versé » (§2.1) ? (3) Si un crédit est refusé ou ne peut pas être versé : quelle procédure verse son gain au joueur, qui contacter, dans quel délai ? | Le joueur a vu son gain : il lui est dû. Aujourd'hui le jeu alerte et s'arrête là (§3.4) |
 
 ## 11. Pour l'équipe du jeu
 
 - Types, schémas de validation, interface `WalletClient`, signature et exemples : `services/wallet-connector/src/contract/`, exportés par `@shivala/wallet-connector`.
 - Les exemples JSON de ce document et le texte à signer du §7.5 sont validés contre les schémas par un test (`wallet-api-doc.test.ts`) : un exemple modifié ici sans le contrat, ou l'inverse, fait échouer `npm test`.
 - Correspondance avec les questions internes : P-1 = R-9, P-2 = « bonus et freebets » de la spécification §6, P-4 = Q-13, P-5 et la documentation réelle = Q-3.
-- Précisions apportées à la spécification §6, à relire par l'architecte : refus métier en `200` ; champ `balance` dans les réponses aux mouvements ; `rollback` portant son propre `txId` en plus de celui du débit d'origine ; codes propres au portefeuille (§6).
+- Correspondance avec les écarts du rapport de test : EC-21 = P-3 (§10.1), EC-31 = §2.4 et P-13, EC-39 = §2.1, §3.4 et P-14, EC-37 = §7.3.
+- Précisions apportées à la spécification §6, validées par D-048 : refus métier en `200` ; champ `balance` dans les réponses aux mouvements ; `rollback` portant son propre `txId` en plus de celui du débit d'origine ; codes propres au portefeuille (§6) ; signature HMAC-SHA256. **Ajout à la spécification §6 : `playerId` dans la requête `rollback`** (D-048 ; la spécification ne cite que le `txId` du débit d'origine).
+- Réponses du portefeuille (D-049) : champs inconnus ignorés, `txId` comparé à celui de la requête, réponse illisible = issue inconnue et alerte immédiate. Tout passe par `readWalletResponse` ; les noms des champs ignorés (jamais leurs valeurs) sont à journaliser et à compter (J2-M2).
+- Correspondance des refus du portefeuille vers les codes vus par le joueur : D-050. Aucun code propre au portefeuille ne sort du connecteur.
+- Portefeuille simulé (D-051) : `OK` sans mouvement pour l'annulation d'un débit inconnu, `DEBIT_ROLLED_BACK` pour le débit tardif ; deux réglages pour les tests (`DEBIT_NOT_FOUND` ; débit tardif appliqué).
 - Tant que la documentation réelle du portefeuille n'est pas reçue, un portefeuille simulé implémente ce contrat. Le portefeuille réel peut différer : l'écart sera absorbé dans le seul connecteur.

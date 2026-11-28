@@ -36,6 +36,14 @@ export const WALLET_SIGNATURE_HEADERS = {
 /** Largest accepted gap between the signed timestamp and the verifier's clock. Configurable. */
 export const WALLET_SIGNATURE_MAX_SKEW_MS = 30_000;
 
+/**
+ * How long the verifier remembers an accepted (key, nonce), counted from the acceptance.
+ * A request stamped T is acceptable while the verifier's clock is in [T - skew ; T + skew]:
+ * accepted at T - skew, it stays acceptable for 2 x skew. The memory must outlast that, with
+ * a margin (gap EC-37): three times the window.
+ */
+export const WALLET_NONCE_RETENTION_MS = 3 * WALLET_SIGNATURE_MAX_SKEW_MS;
+
 /** Smallest accepted secret: 256 bits. */
 export const WALLET_SIGNATURE_MIN_SECRET_BYTES = 32;
 

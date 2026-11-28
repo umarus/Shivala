@@ -17,7 +17,10 @@ import type {
  * - `TIMEOUT`: no complete answer before the timeout of the call.
  * - `NETWORK_ERROR`: connection refused, reset or cut.
  * - `HTTP_ERROR`: any HTTP status other than 200, 400, 401 and 409 (5xx, 429, redirect…).
- * - `INVALID_RESPONSE`: a body that is not JSON or does not match the schema of the call.
+ * - `INVALID_RESPONSE`: a body that is not JSON, that does not match the schema of the call
+ *   (missing or mistyped field, unknown `outcome`, unknown code), or an `OK` answer that does
+ *   not echo the `txId` of the request. An unknown extra field is NOT a defect (D-049).
+ *   A replay will not cure it: on a money call, alert at once (`readWalletResponse`).
  */
 export const WALLET_UNKNOWN_REASONS = ['TIMEOUT', 'NETWORK_ERROR', 'HTTP_ERROR', 'INVALID_RESPONSE'] as const;
 export type WalletUnknownReason = (typeof WALLET_UNKNOWN_REASONS)[number];
@@ -50,6 +53,9 @@ export type WalletCallResult<TResponse> = TResponse | WalletProtocolError | Wall
  * - no method throws for an expected situation: refusals, protocol errors, timeouts and
  *   network failures are returned values;
  * - every call has a timeout (`WALLET_CALL_TIMEOUTS_MS`);
+ * - every answer goes through `readWalletResponse`, and through nothing else: it ignores
+ *   unknown fields, refuses an `OK` that names another `txId` than the request (unknown
+ *   outcome, immediate alert) and tells which unreadable answers must raise an alert at once;
  * - the client never retries a money call by itself with another `txId`, and never turns an
  *   `UNKNOWN` into a success or a failure: the replay policy belongs to the caller.
  */

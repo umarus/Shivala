@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { WALLET_API_EXAMPLES, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
 import {
   WALLET_NONCE_PATTERN,
+  WALLET_NONCE_RETENTION_MS,
   WALLET_SIGNATURE_HEADERS,
   WALLET_SIGNATURE_MAX_SKEW_MS,
   WALLET_SIGNATURE_MIN_SECRET_BYTES,
@@ -154,6 +155,17 @@ describe('wallet signature replay protection', () => {
   it('returns the verified nonce so that the server can refuse a second use', () => {
     const result = verifyWalletSignature(verifyInput());
     expect(result.ok && result.value.nonce).toBe(signInput.nonce);
+  });
+
+  it('remembers a nonce longer than the request it protects stays acceptable (EC-37)', () => {
+    // A request stamped T, first accepted when the verifier's clock reads T - skew, is still
+    // inside its window until T + skew: the nonce memory must reach beyond that instant.
+    const acceptedAtMs = NOW_MS - WALLET_SIGNATURE_MAX_SKEW_MS;
+    const stillAcceptableUntilMs = NOW_MS + WALLET_SIGNATURE_MAX_SKEW_MS;
+    expect(verifyWalletSignature(verifyInput({ nowMs: acceptedAtMs })).ok).toBe(true);
+    expect(verifyWalletSignature(verifyInput({ nowMs: stillAcceptableUntilMs })).ok).toBe(true);
+    expect(acceptedAtMs + WALLET_NONCE_RETENTION_MS).toBeGreaterThan(stillAcceptableUntilMs);
+    expect(WALLET_NONCE_RETENTION_MS).toBe(90_000);
   });
 
   it('generates 128-bit nonces that match the nonce format and do not repeat', () => {

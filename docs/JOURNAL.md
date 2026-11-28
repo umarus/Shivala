@@ -701,3 +701,48 @@ Les trois corrections « avant J2 » sont courtes et indépendantes ; le jalon 2
 - **Q-15 (rappel, devenue bloquante pour J2-M2)** — P-3 doit partir à l'équipe portefeuille : que devient un débit qui arrive après son annulation ? En attendant, le portefeuille simulé a besoin d'une règle : *proposition : l'annulation d'un débit inconnu réussit sans mouvement et rend ce débit définitivement refusable.*
 - **Q-16 — Manches invalidées (EC-33).** L'opérateur connaît les graines et peut invalider une manche une fois les mises connues ; la manche reste « vérifiable ». *Proposition : motif publié dans `round.voided`, nombre d'invalidations publié et surveillé, toute invalidation tracée dans `audit_log` avec alerte.* S'ajoute au reste de Q-14 (préavis d'un changement de paramètre), toujours ouvert.
 - **Q-17 — Remiser après un refus ou une annulation (EC-24).** Un joueur dont la mise a été refusée, ou qui l'a annulée, peut-il remiser sur le même emplacement dans la même manche ? *Proposition : oui ; seule une mise en attente ou active occupe l'emplacement.* (Awa peut trancher si elle juge la question technique.)
+
+## 2026-11-28 — Mariam — tâche J1-CM1 (contrat portefeuille `1.0.0-draft.2`)
+
+**Fait.**
+
+- `services/wallet-connector/src/contract/`, `WALLET_CONTRACT_VERSION` = `1.0.0-draft.2` :
+  - D-049 — les réponses des cinq appels (succès, refus, requête rejetée) ignorent un champ inconnu, retiré de la valeur typée ; les champs connus restent obligatoires et validés ; les requêtes restent strictes. `listIgnoredResponseFields` rend le nom des champs ignorés (jamais la valeur ; nombre et longueur bornés).
+  - D-048 — `playerId` obligatoire dans la requête `rollback`.
+  - D-051 — `DEBIT_ROLLED_BACK` parmi les refus de `debit`. `DEBIT_NOT_FOUND` reste un refus possible de `rollback` (le portefeuille réel peut répondre ainsi : D-050).
+  - EC-31, D-049 point 3 — nouveau `response.ts`, `readWalletResponse(appel, requête, statut HTTP, corps)` : seul passage d'une réponse vers une issue. Une réponse `OK` dont `txId` (ou `originalTxId`) diffère de la requête est `UNKNOWN` / `INVALID_RESPONSE` (cause `ECHO_MISMATCH`) ; `immediateAlert` vaut `true` pour toute réponse `200` illisible à un appel d'argent. La règle est écrite dans l'interface `WalletClient`. **Le client HTTP n'existe pas encore** (J2-M2) : la fonction est prête et testée, rien ne l'appelle.
+  - EC-37 — `WALLET_NONCE_RETENTION_MS` = 90 s (trois fois la fenêtre) ; §7.3 du document corrigé.
+- `docs/WALLET-API.md` : historique des versions en tête (draft.1 → draft.2, huit points) ; §2.1 réécrit (« seul `outcome` porte l'issue ») ; nouveau §2.4 (écho du `txId`, réponse illisible) ; §3.3, §3.5, §5 point 8, §6.1 (comportement demandé pour l'annulation d'un débit inconnu et le débit tardif) ; §3.4 (EC-39 : ce que fait le jeu d'un crédit qui ne peut pas aboutir) ; nouveau §7.7 (réponses non signées ; signature proposée, non supposée) ; §10 restructuré : **§10.1 = P-3, question prioritaire** (cas, risque, demande (a) (b) (c), quatre questions, ce que nous faisons en attendant), §10.2 = tableau, P-3 en première ligne, P-7, P-9, P-10, P-11 mises à jour, **P-13** (signature des réponses) et **P-14** (crédit qui ne peut pas aboutir) ajoutées ; §11 renvoie à D-048 à D-051.
+- `services/wallet-connector/README.md` mis à jour.
+
+**Vérifié** (exécuté depuis la racine de ma copie le 2026-11-28).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussite.
+- `npm test -w @shivala/wallet-connector` : 6 fichiers, 139 tests, tous réussis. Critères de la fiche : réponse `OK` de chaque appel avec un champ en plus acceptée et champ absent de la valeur typée ; même réponse sans un champ attendu refusée ; requête avec un champ en plus refusée ; `rollback` sans `playerId` refusé ; blocs JSON du document valides.
+- `npm test` (racine) : 53 fichiers, 1 378 tests : 1 349 réussis, **8 en échec, tous dans `tests/src/contracts/`**, 16 écarts attendus, 5 à faire. Trois échouaient avant mon travail (`secrecy.test.ts` ×2, `spec-coverage.test.ts` « the internal API has the three routes… »). **Cinq viennent de mes changements** (je n'y ai pas touché) :
+  1. `wallet-contract.test.ts` — « every answer is a strict object… » : les réponses ne sont plus strictes (D-049).
+  2. `wallet-contract.test.ts` — « an answer with an unknown field, a missing field or a wrong type is not a success » : un champ inconnu est maintenant accepté (D-049).
+  3. `wallet-contract.test.ts` — `it.fails` « EC-21 — a debit that reaches the wallet AFTER its rollback… » : réussit désormais (`DEBIT_ROLLED_BACK` dans `DEBIT_REFUSAL_CODES`).
+  4. `spec-coverage.test.ts` — « each call carries the fields SPEC §6 names » : `rollback` a un troisième champ, `playerId` (D-048).
+  5. `documents.test.ts` — « the document still lists the three open questions… » : P-3 est en tête et P-13, P-14 s'ajoutent.
+
+**Non vérifié.**
+
+- `readWalletResponse` n'a lu aucune réponse HTTP réelle. Le contrat n'a toujours été confronté ni au portefeuille Bet360 ni à une signature calculée par eux.
+- Rien de ce que le document **demande** au portefeuille (annulation mémorisée, débit tardif refusé, écho du `txId`) n'est confirmé par l'équipe portefeuille.
+
+**En suspens.**
+
+- EC-21 : corrigé côté contrat ; **reste ouvert** tant que P-3 n'a pas de réponse écrite. EC-31 : la comparaison est faite ; la signature des réponses n'est qu'une proposition (P-13). EC-39 : cas (1) corrigé, cas (2) écrit ; la procédure de versement d'un crédit refusé n'existe pas (P-14, `RUNBOOK.md` J5-M1).
+- Une réponse `REFUSED` ne porte pas de `txId` : une réponse de refus croisée ne se détecte pas (un débit appliqué lu « refusé » = débit sans mise, vu au rapprochement seulement). Ajouter l'écho aux refus change le contrat : je ne l'ai pas fait.
+- Non traités, hors de cette tâche : EC-40 (plafond par manche entre répliques, J2-M3), EC-22, EC-24, EC-30 (J2-M4), EC-42.
+
+**Demandes aux autres.**
+
+- À Seydou — réexamen de la draft.2. Deux `it.fails` restent « en échec attendu » alors que le défaut est traité ailleurs que là où le test regarde : EC-31 interroge le schéma, qui ne voit pas la requête (la comparaison est dans `readWalletResponse`) ; EC-37 recalcule « deux fois la fenêtre » en dur (la valeur est `WALLET_NONCE_RETENTION_MS`). Les cinq tests listés ci-dessus sont à adapter.
+- À Awa — entrée `CHANGELOG.md` pour `1.0.0-draft.2` ; `CONVENTIONS.md` §3 (précision annoncée par D-049) ; SPEC §6 : `playerId` dans `rollback` (renvoi, Q-16). Trancher : écho du `txId` dans les réponses `REFUSED` (ci-dessus) ? Faut-il que le client refuse aussi un `ERROR` dont le code ne correspond pas au statut HTTP (je ne le vérifie pas) ?
+- À Yao — `PROTOCOL.md` §5.10 promet « rien ne reste débité » alors que l'annulation peut être en cours (EC-21) : la phrase est à nuancer.
+
+**Questions pour le décideur produit.**
+
+- **Q-15 (suite)** — la draft.1 a été transmise aujourd'hui ; la draft.2 la remplace et son historique dit ce qui change. À renvoyer en demandant **d'abord** la réponse à P-3 (§10.1), puis P-13, P-14, P-4.
