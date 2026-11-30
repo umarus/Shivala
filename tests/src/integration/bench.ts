@@ -172,6 +172,11 @@ export interface BenchOptions {
   /** Number of bets services started at once in this process (default 1; 0: none, the test starts real processes). */
   readonly betsNodes?: number;
   readonly betsOverrides?: Partial<BetsServiceDependencies>;
+  /**
+   * `false`: the bets services do NOT read the engine events stream themselves; the test hands
+   * them the events through `courier` (out of order, duplicated, to several instances).
+   */
+  readonly readers?: boolean;
 }
 
 export interface Bench {
@@ -200,6 +205,8 @@ export interface Bench {
   readonly bets: BetsService;
   /** The engine in charge, or `null` when none runs. */
   engine: EngineRuntime | null;
+  /** Delivers the engine events to the bets services when they do not read the stream (`readers: false`). */
+  courier: (() => Promise<void>) | null;
   startEngine(engineEpoch: number, options?: { readonly clock?: Clock; readonly manual?: boolean }): Promise<EngineRuntime>;
   startBetsNode(name: string, overrides?: Partial<BetsServiceDependencies>): Promise<BetsNode>;
   /** One turn of what the test drives by hand: the manual engine, the readers, the taps. */
@@ -352,6 +359,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
       return first.service;
     },
     engine: null,
+    courier: null,
 
     async startEngine(engineEpoch, engineOptions = {}) {
       const engineRedis = await connectEngineRedis(redisUrl);
@@ -391,7 +399,11 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         logger: journal(nodeName),
         broadcaster: new RedisBetsBroadcaster(nodeRedis, { channel }),
         drainEngineEvents: async () => {
-          await holder.reader?.drain();
+          if (options.readers === false) {
+            await bench.courier?.();
+          } else {
+            await holder.reader?.drain();
+          }
         },
         ...(manualClock === null ? {} : { clock: { nowMs: () => manualClock.wallClockMs() } }),
         ...options.betsOverrides,
@@ -411,7 +423,9 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
       await reader.ensureGroup();
       await service.recover();
       service.start();
-      await reader.start();
+      if (options.readers !== false) {
+        await reader.start();
+      }
       let stopped = false;
       const node: BetsNode = {
         name: nodeName,
@@ -440,7 +454,12 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
       if (manualEngine && bench.engine !== null && bench.engine.stopReason === null) {
         await bench.engine.step();
       }
-      await Promise.all(nodes.map((node) => node.reader.pump().catch(() => undefined)));
+      if (options.readers === false) {
+        await tap.refresh();
+        await bench.courier?.();
+      } else {
+        await Promise.all(nodes.map((node) => node.reader.pump().catch(() => undefined)));
+      }
       await tap.refresh();
     },
 

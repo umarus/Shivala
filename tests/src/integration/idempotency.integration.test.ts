@@ -167,4 +167,52 @@ describe('J2-S1 (c) — every money request replayed, every engine event deliver
     const next = await b.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM rounds`);
     expect(next.rows[0]?.n).toBeGreaterThanOrEqual(2);
   }, 90_000);
+
+  it('EC-40 (D-061) — sixty simultaneous bets at the edge of the cap of a round, on three instances: the sum of the exposures never exceeds the cap, and the cap is really filled', async () => {
+    const players = Array.from({ length: 30 }, (_, index) => `s1-cap-${String(index)}`);
+    // Each bet with a target of 2.00x exposes 2 x 1 000 = 2 000: the cap holds exactly 25 of them.
+    const config = Object.freeze({ ...CONFIG, maxRoundExposure: 50_000 });
+    bench = await startBench({ config, players: Object.fromEntries(players.map((id) => [id, 10_000])), chainLabel: 'cap-edge', betsNodes: 3 });
+    const b = bench;
+    await b.until('the first round opens', () => b.tap.events('engine.round_opened').length > 0);
+    const roundId = b.tap.events('engine.round_opened')[0]?.roundId ?? '';
+    const requests: PlaceBetRequest[] = players.flatMap((playerId) => ([1, 2] as const).map((slot) => ({ requestId: `cap-${playerId}-${String(slot)}`, playerId, roundId, slot, amount: 1_000, autoCashoutCents: 200 })));
+    const answers = await b.drive(Promise.all(requests.map((request, index) => (b.nodes[index % 3] ?? b.nodes[0])?.service.placeBet(request))));
+    const accepted = answers.filter((answer) => answer?.outcome === 'ACCEPTED').length;
+    const codes = [...new Set(answers.map((answer) => (answer?.outcome === 'REJECTED' ? answer.code : 'ACCEPTED')))].sort();
+    await b.noPendingMovement();
+    expect(codes).toEqual(['ACCEPTED', 'ROUND_EXPOSURE_EXCEEDED']);
+    expect(accepted).toBe(25);
+    // The engine registered exactly the accepted bets, and the wallet debited exactly them.
+    expect(b.tap.events('engine.bet_registered')).toHaveLength(25);
+    expect(b.wallet.ledger.movements().filter((movement) => movement.type === 'DEBIT')).toHaveLength(25);
+    expect(players.reduce((sum, id) => sum + (10_000 - (b.wallet.ledger.balanceOf(id) ?? 0)), 0)).toBe(25_000);
+    const exposure = await b.pool.query<{ total: string }>(`SELECT coalesce(sum(exposure), 0) AS total FROM bets WHERE round_id = $1 AND status IN ('PENDING', 'ACTIVE')`, [roundId]);
+    expect(Number(exposure.rows[0]?.total)).toBe(50_000);
+    // A bet cancelled frees its exposure: one more bet then fits, and only one.
+    const first = answers.find((answer) => answer?.outcome === 'ACCEPTED');
+    const freed = requests[answers.indexOf(first)];
+    if (first?.outcome !== 'ACCEPTED' || freed === undefined) {
+      throw new Error('no accepted bet');
+    }
+    await b.drive(b.bets.cancelBet({ playerId: freed.playerId, betId: first.bet.betId }));
+    const refusedBefore = requests.filter((_, index) => answers[index]?.outcome === 'REJECTED').slice(0, 4);
+    const second = await b.drive(Promise.all(refusedBefore.map((request, index) => (b.nodes[index % 3] ?? b.nodes[0])?.service.placeBet({ ...request, requestId: `${request.requestId}-again` }))));
+    expect(second.filter((answer) => answer?.outcome === 'ACCEPTED')).toHaveLength(1);
+  }, 60_000);
+
+  it('D-073 — the state of a player asked 300 times in a burst, on three instances: not one call to the wallet', async () => {
+    bench = await startBench({ config: CONFIG, players: { [ALICE]: START }, chainLabel: 'state-burst', betsNodes: 3 });
+    const b = bench;
+    await b.until('the first round opens', () => b.tap.events('engine.round_opened').length > 0);
+    const roundId = b.tap.events('engine.round_opened')[0]?.roundId ?? '';
+    const placed = await b.drive(b.bets.placeBet({ requestId: 'burst-bet', playerId: ALICE, roundId, slot: 1, amount: 1_000, autoCashoutCents: null }));
+    expect(placed.outcome).toBe('ACCEPTED');
+    const before = b.wallet.receivedRequests().length;
+    const states = await Promise.all(Array.from({ length: 300 }, (_, index) => (b.nodes[index % 3] ?? b.nodes[0])?.service.playerState({ playerId: ALICE })));
+    expect(b.wallet.receivedRequests().length).toBe(before);
+    expect(states.every((state) => state?.bets.length === 1 && state.bets[0]?.status === 'ACTIVE')).toBe(true);
+    // The balance shown is the last one a wallet answer gave to THAT instance, or null: never a guess.
+    expect(states.map((state) => state?.balance).every((balance) => balance === null || balance === START - 1_000)).toBe(true);
+  }, 30_000);
 });
