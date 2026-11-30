@@ -1,10 +1,10 @@
 import { BetsService, RedisBetsBroadcaster, RedisBetsEventSink, RedisEngineEventReader, createBetsHttpServer, silentLogger } from '@shivala/bets';
-import { connectEngineRedis, createEngineRuntime } from '@shivala/engine';
+import { createEngineRuntime } from '@shivala/engine';
 import { HttpWalletClient, createWalletCallRecorder } from '@shivala/wallet-connector';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 
-import { FAST_BETS_SETTINGS, PUBLIC_SALT, fictitiousChain, requireEnv, withPrivateBroadcast } from './bench.js';
+import { FAST_BETS_SETTINGS, PUBLIC_SALT, connectBenchEngineRedis, fictitiousChain, requireEnv, withPrivateBroadcast } from './bench.js';
 
 /**
  * J2-S1 (f) — ONE real service in a process of its own, so that a test can really kill it
@@ -22,7 +22,7 @@ const say = (line: string): void => {
 };
 
 async function runEngine(): Promise<void> {
-  const redis = await connectEngineRedis(requireEnv('REDIS_URL'));
+  const redis = await connectBenchEngineRedis(requireEnv('REDIS_URL'));
   const runtime = await createEngineRuntime({
     redis: withPrivateBroadcast(redis, requireEnv('S1_CHANNEL')),
     engineEpoch: Number(requireEnv('S1_EPOCH')),

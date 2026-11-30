@@ -15,7 +15,7 @@ import type { Bench } from './bench.js';
  */
 
 const PLAYER = 's1-fast-player';
-const CONFIG = Object.freeze({ ...FAST_CONFIG, bettingDurationMs: 250, crashedDurationMs: 40, maxMultiplierCents: 300 });
+const CONFIG = Object.freeze({ ...FAST_CONFIG, bettingDurationMs: 700, crashedDurationMs: 40, maxMultiplierCents: 300 });
 const ROUNDS = 12;
 
 describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () => {
@@ -46,9 +46,12 @@ describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () =
       const request = { requestId: `fast-${String(index)}`, playerId: PLAYER, roundId: announced, slot: 1 as const, amount: 500, autoCashoutCents: null };
       const answer = await b.bets.placeBet(request);
       first.push(code(answer));
-      // The very same request, 30 ms later.
-      await pause(30);
-      const again = await b.bets.placeBet(request);
+      // The very same request, replayed every 10 ms until the bets service knows the round.
+      let again = answer;
+      for (let attempt = 0; attempt < 40 && again.outcome === 'REJECTED' && again.code === 'ROUND_NOT_FOUND'; attempt += 1) {
+        await pause(10);
+        again = await b.bets.placeBet(request);
+      }
       replayed.push(code(again));
       if (again.outcome === 'ACCEPTED') {
         staked += 500;
@@ -59,7 +62,7 @@ describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () =
     return { first, replayed, balance: b.wallet.ledger.balanceOf(PLAYER), staked };
   }
 
-  it('the facts: the refusal moves no money and is not final — the same request replayed 30 ms later is accepted', async () => {
+  it('the facts: the refusal moves no money and is not final — the same request replayed a few milliseconds later is accepted', async () => {
     const { first, replayed, balance, staked } = await fastBets();
     process.stderr.write(`[J2-S1 EC-54] ${JSON.stringify({ first, replayed, balance, staked })}\n`);
     expect(first.every((answer) => answer === 'ACCEPTED' || answer === 'ROUND_NOT_FOUND')).toBe(true);

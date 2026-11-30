@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 
 import { BetsService, RedisBetsBroadcaster, RedisBetsEventSink, RedisEngineEventReader } from '@shivala/bets';
 import type { BetsAlert, BetsServiceDependencies, BetsSettings } from '@shivala/bets';
-import { ManualClock, connectEngineRedis, createEngineRuntime } from '@shivala/engine';
+import { ManualClock, createEngineRuntime } from '@shivala/engine';
 import type { Clock, EngineRuntime } from '@shivala/engine';
 import { buildSeedChain } from '@shivala/fairness';
 import type { SeedChain } from '@shivala/fairness';
@@ -250,6 +250,21 @@ async function withAdmin<T>(use: (client: pg.Client) => Promise<T>): Promise<T> 
   }
 }
 
+/**
+ * The Redis connection handed to an engine of the bench: the very settings of
+ * `connectEngineRedis` (a command whose reply was lost is never sent again, no silent retry,
+ * D-059), under ANOTHER connection name. The name matters: `CLIENT LIST` and `CLIENT KILL` are
+ * server-wide, and a test of the engine package kills "the" blocked connection named
+ * `shivala-engine` whatever logical database it uses (EC-55): an engine of this bench running
+ * at the same time in another test file would be cut by it.
+ */
+export async function connectBenchEngineRedis(url: string): Promise<Redis> {
+  const redis = new Redis(url, { connectionName: 'j2-s1-bench-engine', lazyConnect: true, autoResendUnfulfilledCommands: false, maxRetriesPerRequest: 0 });
+  redis.on('error', () => undefined);
+  await redis.connect();
+  return redis;
+}
+
 export function fictitiousChain(label: string, length: number): SeedChain {
   const origin = createHash('sha256').update(`j2-s1 fictitious chain: ${label}`).digest('hex');
   return buildSeedChain(origin, length, { hash: nodeHashProvider });
@@ -362,7 +377,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     courier: null,
 
     async startEngine(engineEpoch, engineOptions = {}) {
-      const engineRedis = await connectEngineRedis(redisUrl);
+      const engineRedis = await connectBenchEngineRedis(redisUrl);
       connections.push(engineRedis);
       const clock = engineOptions.clock ?? manualClock ?? undefined;
       const manual = engineOptions.manual ?? manualClock !== null;
@@ -473,7 +488,8 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         if (performance.now() > deadline) {
           throw new Error(`not reached after ${String(timeoutMs)} ms: ${what}; engine: ${JSON.stringify(bench.engine?.status ?? null)}, stop: ${String(bench.engine?.stopReason ?? null)}`);
         }
-        await pause(2);
+        // Not faster: every turn reads three streams, and `MONITOR`-based tests of other files see it all.
+        await pause(4);
       }
     },
 
