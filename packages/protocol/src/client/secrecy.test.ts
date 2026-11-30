@@ -122,13 +122,16 @@ const REVIEWED_FIELDS: Record<string, readonly string[]> = {
   ],
   // J2-Y1. A change is a configuration key, its value and two instants of the database clock.
   'parameters.announced': ['announcedAtMs', 'change', 'effectiveAtMs', 'key', 'type', 'value'],
-  // J2-Y1. `current` has one field per parameter bound by the notice period: the list of
-  // `src/shared/`, whatever its length. They are configuration values, fixed 24 h ahead.
+  // J2-Y1, J2-Y1b. `current` (the two draw parameters) and `currentLimits` (the three limits,
+  // D-063) have together one field per key bound by the notice period: the list of
+  // `src/shared/`. They are configuration values, the same for every round created at that
+  // instant and announced 24 h ahead: caps, not what a round in progress received or will pay.
   'parameters.schedule': [
     'announcedAtMs',
     'applied',
     'asOfMs',
     'current',
+    'currentLimits',
     'effectiveAtMs',
     'key',
     'noticeMs',
@@ -330,6 +333,8 @@ describe('the messages of J2-Y1 sent during a round refuse an outcome at any dep
       expect(parseServerMessage({ ...schedule, pending: [{ ...schedule.pending[0], [field]: value }] }).ok, field).toBe(false);
       expect(parseServerMessage({ ...schedule, applied: [{ ...schedule.applied[0], [field]: value }] }).ok, field).toBe(false);
       expect(parseServerMessage({ ...schedule, current: { ...schedule.current, [field]: value } }).ok, field).toBe(false);
+      expect(parseServerMessage({ ...schedule, currentLimits: { ...schedule.currentLimits, [field]: value } }).ok, field).toBe(false);
+      expect(parseServerMessage({ ...schedule, [field]: value }).ok, field).toBe(false);
     }
   });
 

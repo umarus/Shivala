@@ -4,9 +4,9 @@ Auteur : Yao (tâches J1-Y1, J1-CY1, J1-CY2, J2-Y1). Référence : [`SPEC.md`](S
 
 Ce document décrit chaque message échangé entre le client de jeu et la passerelle : sens, moment d'envoi, champs, exemple. **Le code fait foi pour les champs** : `packages/protocol/src/client/`, exporté par `@shivala/protocol`. Un test valide tous les exemples JSON de ce document contre les schémas ; un exemple faux fait échouer `npm test`.
 
-Version du protocole : **4** (`PROTOCOL_VERSION`). Ce que chaque version change : §3.1 (version 2), §3.2 (version 3), §3.3 (version 4).
+Version du protocole : **5** (`PROTOCOL_VERSION`). Ce que chaque version change : §3.1 (version 2), §3.2 (version 3), §3.3 (version 4), §3.4 (version 5).
 
-> **La version 4 est une proposition (J2-Y1).** Ses ajouts (§3.3) sont écrits, typés et testés comme le reste, mais n'entrent dans le protocole qu'après la relecture d'Awa, consignée dans `DECISIONS.md` (même circuit que D-029 et D-044). Chacun porte la mention « Proposition (J2-Y1) ».
+> **La version 4 est une proposition (J2-Y1).** Ses ajouts (§3.3) sont écrits, typés et testés comme le reste, mais n'entrent dans le protocole qu'après la relecture d'Awa, consignée dans `DECISIONS.md` (même circuit que D-029 et D-044). Chacun porte la mention « Proposition (J2-Y1) ». **La version 5 (J2-Y1b, §3.4) en fait partie** : elle aligne le calendrier du préavis sur les cinq clés de D-063 et suit le même circuit.
 
 ## 1. Transport
 
@@ -133,6 +133,18 @@ Aucun champ n'est ajouté. `protocolVersion` vaut `3`. Le reste de J1-CY2 ne cha
 
 Aucun champ n'est retiré ni renommé. `protocolVersion` vaut `4`.
 
+### 3.4 Version 5 (J2-Y1b) — proposition
+
+Alignement sur les décisions D-063 et D-068, prises pendant que la version 4 était intégrée.
+
+| Message | Changement par rapport à la version 4 |
+| --- | --- |
+| `parameters.schedule` | **Ajout de `currentLimits`** (obligatoire) : valeurs en vigueur de `maxPayoutPerBet`, `maxBet` et `maxRoundExposure`, les trois limites soumises au préavis depuis D-063. Deux contrôles de plus : la valeur en vigueur de chacune des **cinq** clés est celle de son dernier changement appliqué ; `maxBet` ≤ `maxPayoutPerBet` |
+| `parameters.announced` | **Même forme.** `change.key` prend l'une des cinq clés (le schéma partagé, réutilisé tel quel, en liait deux) |
+| `state.sync` | **Même forme, mêmes contrôles.** Le sens de `previousRoundBets` est corrigé d'après D-068 : la liste n'est pas vide du seul fait que `round` est `CRASHED` ou `SETTLED` (§5.12) |
+
+Aucun message n'est ajouté ; aucun champ n'est retiré ni renommé. `protocolVersion` vaut `5`.
+
 ## 4. Vue d'ensemble
 
 | Sens | Message | Origine | Destinataire | Quand |
@@ -159,7 +171,7 @@ Aucun champ n'est retiré ni renommé. `protocolVersion` vaut `4`.
 | Serveur → client | `history.rounds` | Ajout | Le joueur | Après `state.sync` |
 | Serveur → client | `balance.updated` | Proposition (J2-Y1) | Le joueur | Crédit ou remboursement abouti au portefeuille |
 | Client → serveur | `state.request` | Proposition (J2-Y1) | — | À tout moment |
-| Serveur → client | `parameters.announced` | Proposition (J2-Y1) | Tous | Annonce d'un changement de paramètre soumis au préavis |
+| Serveur → client | `parameters.announced` | Proposition (J2-Y1) | Tous | Annonce d'un changement de l'une des cinq clés soumises au préavis |
 | Client → serveur | `parameters.request` | Proposition (J2-Y1) | — | À tout moment |
 | Serveur → client | `parameters.schedule` | Proposition (J2-Y1) | Le joueur | Réponse à `parameters.request` |
 | Client → serveur | `voided.request` | Proposition (J2-Y1) | — | À tout moment |
@@ -196,9 +208,9 @@ Ouverture des mises d'une nouvelle manche.
 
 > **Ajout à SPEC §5, décidé par le produit (D-039, 2026-11-28).** SPEC §5 ne donne à `round.betting` que `roundId`, `seedHash` et `closesAt`. `houseEdgeBps` et `maxMultiplierCents` y sont ajoutés par décision du décideur produit, à la suite de l'écart EC-11 de `TEST-REPORT.md` : la marge et le multiplicateur maximal applicables à une manche sont **publiés avant l'ouverture des mises**, pour que le joueur puisse les inclure dans sa vérification. Avec la graine révélée et le sel public, ce sont les paramètres de `computeCrashPoint` de `@shivala/fairness`, dans ses unités.
 
-> **Ajout à SPEC §5, décision technique (D-046, 2026-11-28 ; écart EC-35).** `publicConfig` porte les quatre paramètres configurables dont le client a besoin pour animer la courbe et borner la saisie. Ils voyagent **avec la manche** : une configuration est figée pour la durée d'une manche et peut changer à la suivante. Le client ne code en dur aucune de ces valeurs et prend celles de la manche à laquelle il mise. C'est une aide à l'affichage et à la saisie : le service de mises contrôle chaque mise contre la configuration complète de la manche, quoi qu'affiche le client. Ne sont pas publiés : le plafond d'exposition par manche, les délais techniques, la limite de demandes.
+> **Ajout à SPEC §5, décision technique (D-046, 2026-11-28 ; écart EC-35).** `publicConfig` porte les quatre paramètres configurables dont le client a besoin pour animer la courbe et borner la saisie. Ils voyagent **avec la manche** : une configuration est figée pour la durée d'une manche et peut changer à la suivante. Le client ne code en dur aucune de ces valeurs et prend celles de la manche à laquelle il mise. C'est une aide à l'affichage et à la saisie : le service de mises contrôle chaque mise contre la configuration complète de la manche, quoi qu'affiche le client. Ne sont pas publiés avec la manche : le plafond d'exposition par manche (`maxRoundExposure`, publié par `parameters.schedule` seulement, D-063, §6.13), les délais techniques, la limite de demandes.
 
-> **Préavis de 24 heures (décision produit D-055).** Un paramètre soumis au préavis ne change jamais sans annonce : tout changement est publié (`parameters.announced`, §6.11), et ne s'applique **au plus tôt que 24 heures après son annonce**. Le préavis est imposé par la machine ; personne ne peut le raccourcir. La liste des paramètres soumis au préavis est celle du code (`NOTICE_BOUND_GAME_CONFIG_KEYS`, `src/shared/`) : `houseEdgeBps` et `maxMultiplierCents` à ce jour ; par décision produit du 2026-11-28 au soir, `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` s'y ajoutent (inscription par Awa en cours : les messages des §6.11 et §6.13 portent tout paramètre de cette liste, sans changement de leur côté). Les valeurs qu'une manche porte sont donc soit celles de la veille, soit des valeurs annoncées depuis au moins 24 heures. **`openedAtMs` permet de le contrôler de l'extérieur** : une manche ouverte avant l'`effectiveAtMs` d'un changement annoncé ne doit pas porter la valeur annoncée (procédure : §6.13).
+> **Préavis de 24 heures (décision produit D-055).** Un paramètre soumis au préavis ne change jamais sans annonce : tout changement est publié (`parameters.announced`, §6.11), et ne s'applique **au plus tôt que 24 heures après son annonce**. Le préavis est imposé par la machine ; personne ne peut le raccourcir. La liste des paramètres soumis au préavis est celle du code (`NOTICE_BOUND_GAME_CONFIG_KEYS`, `src/shared/`), **cinq clés** : `houseEdgeBps` et `maxMultiplierCents` (D-055), `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` (D-063), à la hausse comme à la baisse. Quatre d'entre elles voyagent avec la manche (`houseEdgeBps`, `maxMultiplierCents`, et dans `publicConfig` `maxBet` et `maxPayoutPerBet`) ; **`maxRoundExposure` n'est publié avec aucune manche**, seulement par `parameters.schedule`. Les valeurs qu'une manche porte sont donc soit celles de la veille, soit des valeurs annoncées depuis au moins 24 heures. **`openedAtMs` permet de le contrôler de l'extérieur** : une manche ouverte avant l'`effectiveAtMs` d'un changement annoncé ne doit pas porter la valeur annoncée (procédure : §6.13).
 
 ```json
 {
@@ -452,12 +464,21 @@ Le jeu ne tient et ne calcule aucun solde (SPEC §6) : `balance` n'est **jamais 
 | `serverTime` | heure | Heure du serveur à la construction du message |
 | `round` | objet ou `null` | Manche en cours (ci-dessous) ; `null` s'il n'y en a pas (démarrage ou bascule du moteur) |
 | `bets` | liste | Mises du joueur **qui occupent un emplacement dans `round`**, et dans aucune autre manche : une au plus par emplacement, jamais une mise `CANCELLED`. Vide s'il n'y en a pas ; toujours vide quand `round` vaut `null` |
-| `previousRoundBets` | liste | Mises du joueur qui occupent un emplacement dans **une** autre manche : celle qui s'est terminée juste avant `round`. Même forme que `bets`. Vide s'il n'y en a pas |
+| `previousRoundBets` | liste | Mises du joueur qui occupent un emplacement dans **une** autre manche : la plus récente, hors `round`, des deux manches les plus récentes que rend `playerState` (D-068). Même forme que `bets`. Vide si le joueur n'y a aucune mise ; **l'état de `round` ne la vide pas** |
 | `balance` | solde ou `null` | Dernier solde rendu par le portefeuille que le service de mises connaît |
 
-**Sources (D-053).** `round` est l'état public de la manche tenu par le moteur (`PublicRoundSnapshot`) : la passerelle le recopie en renommant les champs (§7.1), sans `configVersion` ni les heures internes autres que `openedAtMs`. `bets`, `previousRoundBets` et `balance` viennent de la route `playerState` du service de mises, qui rend les mises du joueur dans la manche en cours et dans la dernière manche terminée (D-062), sans les mises `CANCELLED` (D-054). La passerelle les répartit par `roundId` : celles de la manche de `round` vont dans `bets`, les autres dans `previousRoundBets`.
+**Sources (D-053).** `round` est l'état public de la manche tenu par le moteur (`PublicRoundSnapshot`) : la passerelle le recopie en renommant les champs (§7.1), sans `configVersion` ni les heures internes autres que `openedAtMs`. `bets`, `previousRoundBets` et `balance` viennent de la route `playerState` du service de mises, qui rend les mises du joueur dans **les deux manches les plus récentes que le service de mises a enregistrées, quel que soit leur état** (D-062 précisée par D-068 ; `PLAYER_STATE_ROUNDS`), sans les mises `CANCELLED` (D-054). La passerelle les répartit par `roundId` (D-068) : celles de la manche de `round` vont dans `bets` ; celles de **la plus récente des autres manches rendues** vont dans `previousRoundBets`, une seule manche au plus. Si le moteur a déjà ouvert une manche que le service de mises n'a pas encore enregistrée, ou si `round` vaut `null`, `bets` est vide et `previousRoundBets` porte la manche la plus récente connue du service ; les mises de l'autre manche rendue ne sont alors pas transmises.
 
-**`previousRoundBets` (EC-27, D-062).** Un joueur qui se reconnecte, ou qui envoie `state.request`, après la fin d'une manche y trouve le sort de ses mises : un encaissement confirmé y est `CASHED`, avec son multiplicateur et son gain, même si `bet.cashed` s'est perdu. La liste ne couvre qu'**une** manche : le sort d'une mise plus ancienne n'est pas dans le protocole (historique des mises du joueur : hors de cette version). Quand `round` est lui-même en `CRASHED` ou `SETTLED`, ses mises sont dans `bets`.
+**`previousRoundBets` (EC-27, D-062, D-068).** Un joueur qui se reconnecte, ou qui envoie `state.request`, après la fin d'une manche y trouve le sort de ses mises : un encaissement confirmé y est `CASHED`, avec son multiplicateur et son gain, même si `bet.cashed` s'est perdu. La liste ne couvre qu'**une** manche : le sort d'une mise plus ancienne n'est pas dans le protocole (historique des mises du joueur : hors de cette version).
+
+| `round` | `bets` | `previousRoundBets` |
+| --- | --- | --- |
+| Manche N en `BETTING` ou `RUNNING`, enregistrée par le service de mises | Mises de N | Mises de N−1 |
+| Manche N en `CRASHED` ou `SETTLED` (invalidée ou non) | Mises de N | **Mises de N−1, encore rendues** |
+| Manche N+1 que le service de mises n'a pas encore enregistrée | Vide | Mises de N |
+| `null` | Vide | Mises de la manche la plus récente connue du service |
+
+**La liste n'est donc pas vide quand `round` est `CRASHED` ou `SETTLED`** (D-068 ; les versions précédentes de ce document disaient le contraire). Sans cela, un joueur dont le `bet.cashed` de la manche N−1 s'est perdu et qui se reconnecte pendant les secondes où la manche N est arrêtée ne verrait plus jamais le sort de sa mise. Le client n'en déduit rien sur l'état de `round`, et ne suppose pas que la manche de `previousRoundBets` est celle qui précède immédiatement `round` : il lit le `roundId` de chaque mise.
 
 **États impossibles refusés par le schéma (version 4 ; EC-38, D-062).** Un `state.sync` qui contient l'un de ces cas n'est pas un message valide : la passerelle ne peut pas l'émettre, le client ne l'accepte pas.
 
@@ -475,7 +496,7 @@ Le jeu ne tient et ne calcule aucun solde (SPEC §6) : `balance` n'est **jamais 
 | `SETTLED`, `voided` faux | `PENDING`, `ACTIVE`, `CASHED`, `LOST` | `REFUNDED` |
 | `SETTLED`, `voided` vrai | `PENDING`, `ACTIVE`, `CASHED`, `REFUNDED` | `LOST` : une manche invalidée ne fait perdre aucune mise. `CASHED` aussi si `startedAt` vaut `null` (invalidée avant le départ) |
 
-**Un statut peut être en retard sur la manche, jamais en avance.** Les deux lectures ne sont pas simultanées. Règle pour la passerelle (J3-Y1, J3-Y2) : elle lit `playerState` **d'abord**, l'état de la manche **ensuite** ; un statut peut alors dater de quelques millisecondes (`ACTIVE` dans une manche déjà `CRASHED` : admis, le client affiche « à confirmer » et redemande, §5.3), mais ne peut pas devancer l'état publié. Si le message obtenu n'est pas valide (mises de trois manches, statut en avance), elle **relit les deux sources** au lieu d'émettre ; après des échecs répétés elle répond `error` / `SERVICE_UNAVAILABLE`. `previousRoundBets` n'a pas de tableau de statuts : sa manche est finie pour le moteur, et un statut en retard y est admis.
+**Un statut peut être en retard sur la manche, jamais en avance.** Les deux lectures ne sont pas simultanées. Règle pour la passerelle (J3-Y1, J3-Y2) : elle lit `playerState` **d'abord**, l'état de la manche **ensuite** ; un statut peut alors dater de quelques millisecondes (`ACTIVE` dans une manche déjà `CRASHED` : admis, le client affiche « à confirmer » et redemande, §5.3), mais ne peut pas devancer l'état publié. Si le message obtenu n'est pas valide (mises de trois manches, statut en avance), elle **relit les deux sources** au lieu d'émettre ; après des échecs répétés elle répond `error` / `SERVICE_UNAVAILABLE`. `previousRoundBets` n'a pas de tableau de statuts : sa manche n'est pas `round`, le message n'en publie pas l'état, et un statut en retard y est admis (les cinq statuts qui occupent un emplacement).
 
 `round` a une forme par état. Les formes `BETTING` et `RUNNING` n'ont aucun champ pour le point d'arrêt ou la graine.
 
@@ -503,7 +524,7 @@ Pendant `RUNNING`, le client reprend l'animation à `exp(growthRatePerMs × (heu
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "serverTime": 1795000009500,
   "round": {
     "state": "RUNNING",
@@ -552,7 +573,7 @@ Pendant `BETTING`, sans mise :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "serverTime": 1795000000000,
   "bets": [],
   "previousRoundBets": [],
@@ -580,7 +601,7 @@ Après l'arrêt :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "serverTime": 1795000022000,
   "bets": [],
   "previousRoundBets": [],
@@ -610,7 +631,7 @@ Reconnexion (ou `state.request`) pendant la manche suivante, après un encaissem
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "serverTime": 1795000026000,
   "bets": [],
   "previousRoundBets": [
@@ -649,7 +670,7 @@ Manche invalidée pendant la course : l'encaissement confirmé reste acquis, la 
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "serverTime": 1795000020000,
   "bets": [
     {
@@ -949,7 +970,7 @@ Aucun champ. Pas de `requestId` : la demande ne déplace rien et se rejoue sans 
 
 > **Proposition (J2-Y1).** Annonce publique de D-055.
 
-Un changement d'un paramètre soumis au préavis vient d'être enregistré. Le service de mises diffuse ce message à tous les joueurs connectés **dès l'insertion de la ligne** dans `game_config`.
+Un changement de l'une des **cinq clés soumises au préavis** (D-055, D-063) vient d'être enregistré. Le service de mises diffuse ce message à tous les joueurs connectés **dès l'insertion de la ligne** dans `game_config`.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -959,8 +980,8 @@ Un changement d'un paramètre soumis au préavis vient d'être enregistré. Le s
 
 | Champ | Type | Sens |
 | --- | --- | --- |
-| `key` | nom du paramètre | Un paramètre soumis au préavis (`NOTICE_BOUND_GAME_CONFIG_KEYS`). Le message porte **n'importe quel** paramètre de cette liste : quand elle s'allonge, il ne change pas |
-| `value` | selon `key` | **Valeur à venir**, dans l'unité du paramètre (`houseEdgeBps` : points de base ; `maxMultiplierCents` : centièmes ; montants en francs entiers) |
+| `key` | nom du paramètre | L'une des cinq clés soumises au préavis (`NOTICE_BOUND_GAME_CONFIG_KEYS`) : `houseEdgeBps`, `maxMultiplierCents`, `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`. Toute autre clé est refusée |
+| `value` | selon `key` | **Valeur à venir**, dans l'unité du paramètre (`houseEdgeBps` : points de base ; `maxMultiplierCents` : centièmes ; `maxPayoutPerBet`, `maxBet`, `maxRoundExposure` : francs entiers). Une hausse est annoncée comme une baisse |
 | `announcedAtMs` | heure | Instant de l'annonce : l'insertion de la ligne, à l'horloge de la base |
 | `effectiveAtMs` | heure | **Instant d'application** : une manche créée à partir de cet instant utilise la valeur |
 
@@ -982,7 +1003,7 @@ Le schéma refuse un changement dont `effectiveAtMs` est à moins de 24 heures d
 
 > **Proposition (J2-Y1).**
 
-Demander les valeurs en vigueur et les changements annoncés des paramètres soumis au préavis (D-055). Réponse : `parameters.schedule`, ou `error`. Aucun champ ; pas de `requestId`.
+Demander les valeurs en vigueur et les changements annoncés des cinq clés soumises au préavis (D-055, D-063). Réponse : `parameters.schedule`, ou `error`. Aucun champ ; pas de `requestId`.
 
 ```json
 {
@@ -992,34 +1013,57 @@ Demander les valeurs en vigueur et les changements annoncés des paramètres sou
 
 ### 6.13 `parameters.schedule` — serveur → joueur
 
-> **Proposition (J2-Y1).** Calendrier public de D-055, conçu pour que le préavis soit **vérifiable de l'extérieur** (EC-46).
+> **Proposition (J2-Y1).** Calendrier public de D-055 et D-063, conçu pour que le préavis soit **vérifiable de l'extérieur** (EC-46), et honnête sur ce qui ne l'est pas.
 
-Réponse à `parameters.request`. Source : la route `drawParameterSchedule` du service de mises ; la passerelle répartit ses changements en deux listes d'après `asOfMs`, sans rien calculer d'autre, et peut garder la réponse en mémoire le temps d'une manche.
+Réponse à `parameters.request`. Source : la route `drawParameterSchedule` du service de mises ; la passerelle recopie `current` et `currentLimits`, répartit les changements en deux listes d'après `asOfMs`, sans rien calculer d'autre, et peut garder la réponse en mémoire le temps d'une manche.
 
 | Champ | Type | Sens |
 | --- | --- | --- |
 | `asOfMs` | heure | Horloge de la base quand la source a répondu |
 | `noticeMs` | `86400000` | Durée du préavis : constante du code (`DRAW_PARAMETER_NOTICE_MS`), pas un paramètre. Toute autre valeur est refusée |
-| `current` | objet | Valeur en vigueur de chaque paramètre soumis au préavis : celle qu'une manche créée à `asOfMs` utiliserait. Même schéma que la source |
-| `pending` | liste | **Tous** les changements annoncés et pas encore en vigueur à `asOfMs`. Forme de `change` (§6.11) |
+| `current` | objet | Valeur en vigueur des deux paramètres du tirage, `houseEdgeBps` et `maxMultiplierCents` : celle qu'une manche créée à `asOfMs` utiliserait. Même schéma que la source |
+| `currentLimits` | objet | Valeur en vigueur des trois limites soumises au préavis depuis D-063, en francs entiers : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure` (version 5). Même schéma que la source (`noticeBoundLimitsSchema`). **`maxRoundExposure` n'est publié qu'ici** |
+| `pending` | liste | **Tous** les changements annoncés et pas encore en vigueur à `asOfMs`, pour les cinq clés. Forme de `change` (§6.11) |
 | `applied` | liste | Derniers changements déjà en vigueur à `asOfMs`. Même forme |
+
+`current` et `currentLimits` portent ensemble une valeur pour chacune des cinq clés de `NOTICE_BOUND_GAME_CONFIG_KEYS`, et rien d'autre.
+
+**Secret du point d'arrêt (§2.4).** Ce message peut partir pendant une manche. Les trois limites ont été examinées comme les autres champs : ce sont des montants de configuration, les mêmes pour toute manche créée à cet instant et annoncés 24 heures à l'avance. `maxRoundExposure` est un **plafond**, pas l'exposition reçue par une manche ni la place qu'il y reste ; aucun champ ne nomme une manche. Rien ici ne dépend du tirage d'une manche en cours.
 
 Ce que le schéma impose (un message qui y manque n'est pas valide : la passerelle ne l'émet pas, le client ne l'accepte pas) :
 
-1. chaque changement respecte le préavis (`effectiveAtMs` ≥ `announcedAtMs` + `noticeMs`) ;
+1. chaque changement respecte le préavis (`effectiveAtMs` ≥ `announcedAtMs` + `noticeMs`), pour les cinq clés, hausse ou baisse ;
 2. un changement de `pending` prend effet après `asOfMs` et a été annoncé au plus tard à `asOfMs` : **une annonce datée dans le futur de la réponse qui la publie est refusée** ;
 3. un changement de `applied` est en vigueur à `asOfMs` ;
-4. un paramètre n'a pas deux changements au même instant d'application (D-055, règle 6) ;
-5. **`current` est lié aux changements** : la valeur en vigueur d'un paramètre est celle de son dernier changement de `applied`, quand il y en a un ;
-6. **`pending` est complet** : la source rend au plus 50 changements, ceux en attente d'abord. Une page remplie de changements en attente ne prouverait pas qu'aucun n'est caché : `pending` porte donc 49 changements au plus, et 50 avec `applied`. Au-delà, la passerelle répond `error` / `SERVICE_UNAVAILABLE` plutôt qu'un calendrier tronqué.
+4. une clé n'a pas deux changements au même instant d'application (D-055, règle 6) ;
+5. **`current` et `currentLimits` sont liés aux changements** : la valeur en vigueur de chacune des cinq clés est celle de son dernier changement de `applied`, quand il y en a un ;
+6. **`pending` est complet** : la source rend au plus 50 changements, ceux en attente d'abord. Une page remplie de changements en attente ne prouverait pas qu'aucun n'est caché : `pending` porte donc 49 changements au plus, et 50 avec `applied`. Au-delà, la passerelle répond `error` / `SERVICE_UNAVAILABLE` plutôt qu'un calendrier tronqué ;
+7. les limites en vigueur sont cohérentes : `maxBet` ≤ `maxPayoutPerBet` (D-063, règle 5).
 
-**Vérifier le préavis de l'extérieur.** Un joueur, ou un tiers qui garde une connexion ouverte, n'a besoin de faire confiance à aucune heure déclarée par le serveur :
+**Vérifier le préavis de l'extérieur.** Un joueur, ou un tiers qui garde une connexion ouverte, n'a besoin de faire confiance à aucune heure déclarée par le serveur. Les étapes 1 à 3 valent pour les **cinq** clés ; l'étape 4 pour **quatre** ; `maxRoundExposure` s'arrête à l'étape 3.
 
-1. Il note **à sa propre horloge** l'instant où il voit un changement pour la première fois : à la réception de `parameters.announced`, ou dans le `pending` d'un `parameters.schedule` demandé régulièrement (une fois par heure donne une certitude à une heure près).
-2. Il contrôle que `effectiveAtMs` est au moins 24 heures après cet instant, à la précision de sa propre écoute. Un changement qui apparaît avec un `announcedAtMs` antérieur à un calendrier où il ne figurait pas est **antidaté** : `pending` étant complet, c'est une preuve.
-3. À chaque `round.betting`, il compare les valeurs de la manche (`houseEdgeBps`, `maxMultiplierCents`, et dans `publicConfig` celles qui sont soumises au préavis) au calendrier, à l'instant `openedAtMs` de la manche : **une manche ouverte avant l'`effectiveAtMs` d'un changement ne doit pas porter sa valeur** ; une valeur qui n'est ni l'ancienne ni une valeur annoncée et échue est une violation. Une manche ouverte juste après `effectiveAtMs` qui porte encore l'ancienne valeur n'en est pas une (la nouvelle s'applique à la prochaine manche créée).
+1. **Dater l'annonce soi-même.** Il note **à sa propre horloge** l'instant où il voit un changement pour la première fois : à la réception de `parameters.announced`, ou dans le `pending` d'un `parameters.schedule` demandé régulièrement (une fois par heure donne une certitude à une heure près).
+2. **Contrôler le délai.** `effectiveAtMs` est au moins 24 heures après cet instant, à la précision de sa propre écoute. Un changement qui apparaît avec un `announcedAtMs` antérieur à un calendrier où il ne figurait pas est **antidaté** : `pending` étant complet, c'est une preuve.
+3. **Contrôler que le calendrier ne se contredit pas.** D'une réponse à la suivante, pour chacune des cinq clés : la valeur de `current` ou de `currentLimits` ne change que par un changement qu'il a vu dans `pending` et dont l'`effectiveAtMs` est passé ; un changement vu dans `pending` n'en disparaît pas avant son échéance (pas de retrait, D-055) et se retrouve ensuite dans `applied` avec les mêmes valeurs et les mêmes instants ; `maxBet` ≤ `maxPayoutPerBet` reste vrai à chaque échéance annoncée.
+4. **Comparer chaque manche au calendrier** (quatre clés). À chaque `round.betting`, il compare `houseEdgeBps`, `maxMultiplierCents` et, dans `publicConfig`, `maxBet` et `maxPayoutPerBet`, au calendrier à l'instant `openedAtMs` de la manche : **une manche ouverte avant l'`effectiveAtMs` d'un changement ne doit pas porter sa valeur** ; une valeur qui n'est ni l'ancienne ni une valeur annoncée et échue est une violation. Une manche ouverte juste après `effectiveAtMs` qui porte encore l'ancienne valeur n'en est pas une (la nouvelle s'applique à la prochaine manche créée).
 
-**Ce que ces messages ne permettent pas encore** (demandes à Awa, journal J2-Y1) : contrôler une manche **archivée** (`history.rounds` n'a ni instant d'ouverture ni `chainIndex`, sa source non plus) ; lire les changements appliqués au-delà de la dernière page (la source n'a pas de curseur) ; contrôler `maxRoundExposure` manche par manche (il n'est publié avec aucune manche, D-046) ; détecter une réécriture du calendrier sans l'avoir observé (rien n'est signé ni chaîné).
+| Clé | Publiée avec la manche | Ce qu'un tiers contrôle | Ce qu'il ne contrôle pas |
+| --- | --- | --- | --- |
+| `houseEdgeBps`, `maxMultiplierCents` | Oui (`round.betting`, `state.sync`) | Étapes 1 à 4 ; et, la graine révélée, que le point d'arrêt a bien été tiré avec ces deux valeurs (`FAIRNESS.md`) | — |
+| `maxBet`, `maxPayoutPerBet` | Oui, dans `publicConfig` | Étapes 1 à 4 sur la valeur **publiée** avec la manche | Que le service de mises **applique** cette valeur : `publicConfig` est une aide à la saisie (D-046). Seul le joueur concerné voit l'effet réel, sur sa propre mise (`bet.rejected` / `AMOUNT_ABOVE_MAX` ; `bet.cashed` de `kind` `MAX_PAYOUT`) ; un gain de `feed.cashout` supérieur au `maxPayoutPerBet` de la manche est le seul écart visible de tous |
+| `maxRoundExposure` | **Non** | Étapes 1 à 3 : l'annonce, le délai, la continuité du calendrier | **Tout ce qui touche une manche** (ci-dessous) |
+
+**Ce qui reste invérifiable de l'extérieur.**
+
+- **`maxRoundExposure`, manche par manche.** Il n'est publié avec aucune manche (D-046, D-063 règle 4) : rien ne dit quelle valeur une manche donnée a utilisée. Un tiers ne peut pas non plus recalculer l'exposition d'une manche : `feed.bet` porte les montants, pas les cibles d'encaissement automatique dont l'exposition dépend. Un joueur refusé (`bet.rejected` / `ROUND_EXPOSURE_EXCEEDED`) ne peut donc pas contrôler que le plafond appliqué était celui du calendrier. Pour cette clé, le préavis publié est une **déclaration datée et cohérente**, pas une preuve d'application.
+- **L'application réelle de `maxBet` et de `maxPayoutPerBet`** au-delà de sa propre mise (tableau ci-dessus).
+- **Une manche archivée**, pour les cinq clés : `history.rounds` n'a ni instant d'ouverture ni `chainIndex`, sa source non plus ; l'étape 4 ne se fait que sur une manche observée en direct.
+- **Un changement inséré puis appliqué pendant que personne n'écoutait** : le tiers contrôle le préavis à la précision de sa propre écoute, pas au-delà. Les heures `announcedAtMs` d'un changement déjà dans `applied` à sa première lecture sont une déclaration du serveur.
+- **Les changements appliqués anciens** : la source n'a pas de curseur, `applied` ne porte que les derniers.
+- **Une réécriture du calendrier entre deux lectures** d'un observateur absent : rien n'est signé ni chaîné.
+- **La première valeur d'une clé** : elle n'est pas un changement (D-055) et ne figure dans aucune liste ; seule sa valeur en vigueur est publiée.
+
+Demandes correspondantes à Awa : journal, entrées J2-Y1 et J2-Y1b.
 
 ```json
 {
@@ -1029,6 +1073,11 @@ Ce que le schéma impose (un message qui y manque n'est pas valide : la passerel
   "current": {
     "houseEdgeBps": 300,
     "maxMultiplierCents": 100000
+  },
+  "currentLimits": {
+    "maxPayoutPerBet": 5000000,
+    "maxBet": 100000,
+    "maxRoundExposure": 50000000
   },
   "pending": [
     {
@@ -1044,6 +1093,12 @@ Ce que le schéma impose (un message qui y manque n'est pas valide : la passerel
       "value": 300,
       "announcedAtMs": 1794136000000,
       "effectiveAtMs": 1794222400000
+    },
+    {
+      "key": "maxBet",
+      "value": 100000,
+      "announcedAtMs": 1792408000000,
+      "effectiveAtMs": 1792494400000
     }
   ]
 }
@@ -1178,7 +1233,7 @@ Référence : D-053 et [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.8. Qui construit
 | `bet.cashout_rejected` | Moteur | — | Diffusion, au joueur |
 | `balance.updated` (proposition) | Service de mises, à la réponse `OK` du portefeuille à un `credit` ou à un `rollback` | Solde de cette réponse ; mise telle qu'enregistrée | Diffusion, au joueur |
 | `parameters.announced` (proposition) | Service de mises, à l'insertion de la ligne dans `game_config` | La ligne insérée (`created_at`, `valid_from`) | Diffusion, à tous |
-| `parameters.schedule` (proposition) | Passerelle | Route `drawParameterSchedule` ; `changes` réparti en `pending` et `applied` d'après `asOfMs` | Connexion qui a fait la demande |
+| `parameters.schedule` (proposition) | Passerelle | Route `drawParameterSchedule` ; `current` et `currentLimits` recopiés ; `changes` réparti en `pending` et `applied` d'après `asOfMs` | Connexion qui a fait la demande |
 | `voided.rounds` (proposition) | Passerelle | Route `voidedRounds` ; `openRoundId` : manche en `BETTING` ou `RUNNING` de l'état public lu à cet instant | Connexion qui a fait la demande |
 
 Deux conséquences pour le client :
@@ -1193,8 +1248,9 @@ Les huit ajouts des §6.1 à §6.8 sont validés (D-044) ; les noms et unités (
 | Sujet | État |
 | --- | --- |
 | **Version 4 (J2-Y1)** : `balance.updated`, `state.request`, `parameters.*`, `voided.*`, `reason`, `openedAtMs`, états impossibles de `state.sync`, codes 4002 à 4005 | **Proposition**, complète (schémas, exemples, tests). Entre dans le protocole après relecture d'Awa, consignée dans `DECISIONS.md` |
-| Paramètres soumis au préavis au-delà de `houseEdgeBps` et `maxMultiplierCents` | Décision produit du 2026-11-28 au soir : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`. Inscription dans `src/shared/` par Awa ; `parameters.announced` et `parameters.schedule` les porteront sans changement de schéma de leur côté (ils réutilisent `drawParameterChangeSchema` et le `current` de la source). L'exemple du §6.13 sera à régénérer |
-| Vérification du préavis sur une manche archivée ; `chainIndex` dans l'historique ; curseur du calendrier ; `maxRoundExposure` publié avec la manche ; calendrier signé ou chaîné | Hors de portée des messages tant que les sources ne les portent pas (EC-46, EC-47) : demandes à Awa (journal, entrée J2-Y1) |
+| **Version 5 (J2-Y1b)** : `currentLimits` dans `parameters.schedule` ; cinq clés soumises au préavis (D-063) ; `previousRoundBets` selon D-068 | **Proposition**, complète (schéma, exemple, tests), même circuit que la version 4 |
+| Ordre des deux manches de `playerState` | Une mise rendue par `playerState` porte `roundId`, pas `chainIndex`. Quand aucune des deux manches rendues n'est `round` (moteur en avance d'une manche, ou `round` `null`), la passerelle ne sait pas, d'après ce contrat seul, laquelle est « la plus récente » (D-068). Demande à Awa : `chainIndex` dans la vue d'une mise, ou les mises groupées par manche dans l'ordre |
+| Vérification du préavis sur une manche archivée ; `chainIndex` dans l'historique ; curseur du calendrier ; `maxRoundExposure` appliqué à une manche (publié par le calendrier seulement, D-063) ; calendrier signé ou chaîné | Hors de portée des messages tant que les sources ne les portent pas (EC-46, EC-47) ; liste complète de ce qui reste invérifiable : §6.13. Demandes à Awa (journal, entrées J2-Y1 et J2-Y1b) |
 | `state.request` sans appel au portefeuille | La route `playerState` ne dit pas si elle lit le portefeuille. Demande à Awa et Mariam : qu'elle rende le dernier solde connu, sans appel, quand elle sert `state.request` |
 | Transmission du jeton de session à l'ouverture de la connexion ; annonce de la version du client | Non fixées : attendent Q-13 ; à écrire en J3-Y1 |
 | Format et source du pseudo masqué (`player`) | Question produit R-8, ouverte |
