@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { NOTICE_BOUND_GAME_CONFIG_KEYS, NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS } from '../shared/draw-parameter-notice.js';
+import {
+  NOTICE_BOUND_GAME_CONFIG_KEYS,
+  NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS,
+  NOTICE_BOUND_PENDING_CHANGES_MAX,
+  NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY,
+} from '../shared/draw-parameter-notice.js';
 import { ERROR_CODES } from '../shared/error-codes.js';
 import { CLIENT_MESSAGE_CATALOG, CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_CATALOG, SERVER_MESSAGE_TYPES } from './catalog.js';
 import { PROTOCOL_VERSION } from './common.js';
@@ -231,14 +236,18 @@ describe('docs/PROTOCOL.md', () => {
     expect(Object.keys(SERVER_MESSAGE_EXAMPLES['round.voided'])).toContain('reason');
   });
 
-  it('marks every addition of J2-Y1 as a proposal waiting for its review', () => {
+  it('no longer presents versions 4 and 5 as proposals: they are validated (D-071, D-077)', () => {
+    expect(DOCUMENT).not.toMatch(/proposition/i);
+    expect(DOCUMENT).not.toMatch(/proposé/i);
     for (const type of ['balance.updated', 'state.request', 'parameters.announced', 'parameters.request', 'parameters.schedule', 'voided.request', 'voided.rounds']) {
       const start = DOCUMENT.search(new RegExp(`^### \\d+\\.\\d+ \`${type.replace('.', '\\.')}\` — `, 'm'));
       expect(start, type).toBeGreaterThan(0);
       const section = DOCUMENT.slice(start, DOCUMENT.indexOf('\n### ', start + 1));
-      expect(section, type).toContain('> **Proposition (J2-Y1)');
+      expect(section, type).toContain('> **Ajout de J2-Y1, validé (D-071');
     }
-    expect(DOCUMENT).toContain('La version 4 est une proposition (J2-Y1)');
+    expect(DOCUMENT).toContain('Les versions 4 et 5 sont validées');
+    expect(DOCUMENT).toContain('### 3.3 Version 4 (J2-Y1) — validée (D-071)');
+    expect(DOCUMENT).toContain('### 3.4 Version 5 (J2-Y1b) — validée (D-077)');
   });
 
   it('says how the notice period is checked from outside, and what cannot be checked yet (EC-46)', () => {
@@ -291,11 +300,84 @@ describe('docs/PROTOCOL.md', () => {
   });
 
   it('lists the changes of version 5: currentLimits, five bound keys, previousRoundBets after D-068', () => {
-    const version5 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.4 '), DOCUMENT.indexOf('## 4. '));
+    const version5 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.4 '), DOCUMENT.indexOf('### 3.5 '));
     expect(version5).toContain('`currentLimits`');
     expect(version5).toContain('D-063');
     expect(version5).toContain('D-068');
-    expect(version5).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+    expect(version5).toContain('`protocolVersion` vaut `5`');
+  });
+
+  it('lists the changes of version 6: history.rounds, the cap of pending, the announcement after the commit', () => {
+    const version6 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.5 '), DOCUMENT.indexOf('## 4. '));
+    for (const type of ['history.rounds', 'parameters.schedule', 'parameters.announced', 'state.sync']) {
+      expect(version6, type).toContain('`' + type + '`');
+    }
+    expect(version6).toContain('`chainIndex`');
+    expect(version6).toContain('`openedAtMs`');
+    expect(version6).toContain(`au plus ${String(NOTICE_BOUND_PENDING_CHANGES_MAX)} changements`);
+    expect(version6).toContain(`au plus ${String(NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY)} par clé`);
+    expect(version6).toContain('D-072');
+    expect(version6).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+  });
+
+  it('§6.8 documents chainIndex and openedAtMs of an archived round, and §2.4 why they reveal nothing (version 6)', () => {
+    const historySection = DOCUMENT.slice(DOCUMENT.indexOf('### 6.8 '), DOCUMENT.indexOf('### 6.9 '));
+    expect(historySection).toMatch(/^\| `chainIndex` \|/m);
+    expect(historySection).toMatch(/^\| `openedAtMs` \|/m);
+    expect(historySection).toContain('strictement décroissant');
+    expect(historySection).toContain('`mayRoundUseNoticeBoundChange`');
+    for (const field of Object.keys(SERVER_MESSAGE_EXAMPLES['history.rounds'].rounds[0])) {
+      expect(historySection, field).toContain('`' + field + '`');
+    }
+    const secrecy = DOCUMENT.slice(DOCUMENT.indexOf('### 2.4 '), DOCUMENT.indexOf('### 2.5 '));
+    expect(secrecy).toContain("`chainIndex` d'une manche terminée : est-ce une information sur la graine suivante ? Non.");
+    expect(secrecy).toContain("`openedAtMs` d'une manche terminée");
+    expect(secrecy).toContain('inverser SHA-256');
+    expect(secrecy).toContain('Ce que le schéma ne peut pas voir');
+  });
+
+  it('gives one definition of openedAtMs, in §2.2, and points to it from §5.1 (D-071)', () => {
+    const units = DOCUMENT.slice(DOCUMENT.indexOf('### 2.2 '), DOCUMENT.indexOf('### 2.3 '));
+    expect(units).toContain("l'heure murale du moteur, en millisecondes Unix entières, à l'instant de son horloge monotone où la manche entre en `BETTING`");
+    expect(units).toContain("jamais l'horloge de la base");
+    const betting = DOCUMENT.slice(DOCUMENT.indexOf('### 5.1 '), DOCUMENT.indexOf('### 5.2 '));
+    expect(betting).toMatch(/^\| `openedAtMs` \| heure \| \*\*Heure murale du moteur à l'instant où la manche entre en `BETTING`\*\*.*§2\.2/m);
+  });
+
+  it('says that parameters.announced is sent after the commit of the insertion, in §6.11 and in §7.1 (D-072)', () => {
+    const announced = DOCUMENT.slice(DOCUMENT.indexOf('### 6.11 '), DOCUMENT.indexOf('### 6.12 '));
+    expect(announced).toContain("**après la validation de l'insertion**");
+    expect(announced).toContain('D-072');
+    const authors = DOCUMENT.slice(DOCUMENT.indexOf('### 7.1 '), DOCUMENT.indexOf('## 8. '));
+    expect(authors).toMatch(/^\| `parameters\.announced` \| Service de mises, \*\*après la validation de l'insertion\*\*.*D-072/m);
+    expect(DOCUMENT).not.toContain("**dès l'insertion de la ligne**");
+    expect(DOCUMENT).not.toContain("à l'insertion de la ligne dans `game_config` |");
+  });
+
+  it('§6.13 states the cap of pending and no longer the page rule; §5.12 the split of D-077 and the balance of D-073', () => {
+    const schedule = DOCUMENT.slice(DOCUMENT.indexOf('### 6.13 '), DOCUMENT.indexOf('### 6.14 '));
+    expect(schedule).toContain('`NOTICE_BOUND_PENDING_CHANGES_MAX`');
+    expect(schedule).toContain('`NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY`');
+    expect(schedule).toContain(`**${String(NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY)}** changements en attente`);
+    expect(schedule).toContain(`**${String(NOTICE_BOUND_PENDING_CHANGES_MAX)}** pour les cinq clés`);
+    expect(schedule).not.toContain('SCHEDULE_MAX_PENDING_CHANGES');
+    expect(schedule).not.toContain('49 changements');
+    const sync = DOCUMENT.slice(DOCUMENT.indexOf('### 5.12 '), DOCUMENT.indexOf('## 6. '));
+    expect(sync).toContain('D-077');
+    expect(sync).toContain("la première manche de la liste qui n'est pas `round`");
+    expect(sync).toContain('`splitPlayerStateBets`');
+    expect(sync).toContain('D-073');
+    expect(sync).toContain("n'appelle jamais le portefeuille");
+  });
+
+  it('§8 no longer lists as open what D-071, D-073 and D-077 decided', () => {
+    const open = DOCUMENT.slice(DOCUMENT.indexOf('## 8. '));
+    const stillOpen = open.slice(open.indexOf('Reste ouvert :'));
+    expect(stillOpen).not.toContain('Ordre des deux manches');
+    expect(stillOpen).not.toContain('`state.request` sans appel au portefeuille');
+    expect(stillOpen).not.toContain('Demande à Awa');
+    for (const decision of ['D-071', 'D-073', 'D-077']) expect(open, decision).toContain(decision);
+    expect(stillOpen).toContain('Q-24');
   });
 
   it('names the five keys bound by the notice wherever it lists them, and currentLimits in §6.13 (D-063)', () => {
@@ -319,7 +401,11 @@ describe('docs/PROTOCOL.md', () => {
     expect(unverifiable).toContain('`maxRoundExposure`');
     expect(unverifiable).toContain("publié avec aucune manche");
     expect(unverifiable).toContain('`ROUND_EXPOSURE_EXCEEDED`');
-    expect(unverifiable).toContain('archivée');
+    // D-071, D-077: the archived round (for the two draw parameters) and the incomplete calendar left the list.
+    expect(unverifiable).not.toContain('`history.rounds` n\'a ni instant d\'ouverture ni `chainIndex`');
+    expect(unverifiable).not.toContain("n'a pas de curseur");
+    expect(unverifiable).toContain("pas opposable à l'opérateur");
+    expect(unverifiable).toContain('Sont sortis de cette liste avec la version 6');
     expect(unverifiable).toContain('signé ni chaîné');
     expect(ERROR_CODES).toContain('ROUND_EXPOSURE_EXCEEDED');
     expect(ERROR_CODES).toContain('AMOUNT_ABOVE_MAX');

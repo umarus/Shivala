@@ -214,14 +214,18 @@ export const SERVER_MESSAGE_EXAMPLES = {
     type: 'history.rounds',
     openRoundId: ROUND_ID,
     rounds: [
+      // The round before the one in progress: its rank is one below, its revealed seed is the
+      // `seedHash` of the round in progress, and it was opened before it.
       {
         roundId: 'r-000041',
+        chainIndex: 41,
         seedHash: 'ef'.repeat(32),
+        openedAtMs: T0 - 12_000,
         houseEdgeBps: 300,
         maxMultiplierCents: 100_000,
-        crashPoint: 100,
         seed: FAKE_SEED_HASH,
         voided: false,
+        crashPoint: 100,
       },
     ],
   },

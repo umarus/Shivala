@@ -26,7 +26,6 @@ import {
   BALANCE_UPDATE_CAUSES,
   betStatusesAfterWalletMovement,
   betStatusesAllowedIn,
-  SCHEDULE_MAX_PENDING_CHANGES,
   serverMessageSchema,
   VOIDED_MAX_ROUNDS,
   WS_CLOSE_CATALOG,
@@ -34,7 +33,7 @@ import {
 } from './server-messages.js';
 
 /**
- * Protocol version 4 (J2-Y1, proposal): what a player who stayed connected learns, the notice
+ * Protocol version 4 (J2-Y1, validated by D-071): what a player who stayed connected learns, the notice
  * period and the log of voided rounds as the players see them, the impossible states that
  * `state.sync` refuses, and the close codes of the gateway.
  */
@@ -399,12 +398,12 @@ describe('parameters.schedule: the notice period can be checked from outside (D-
   });
 
   it('pending is complete: a page filled with pending changes only is not a valid message (EC-46 a)', () => {
+    // Since version 6 the reason is the cap of the database (D-071): see version-6.test.ts.
     const manyPending = (count: number) =>
       Array.from({ length: count }, (_unused, index) => ({ ...pending, effectiveAtMs: pending.effectiveAtMs + index }));
-    expect(SCHEDULE_MAX_PENDING_CHANGES).toBe(DRAW_PARAMETER_SCHEDULE_MAX - 1);
-    expect(accepts({ ...schedule, applied: [applied], pending: manyPending(SCHEDULE_MAX_PENDING_CHANGES) })).toBe(true);
     expect(accepts({ ...schedule, applied: [], pending: manyPending(DRAW_PARAMETER_SCHEDULE_MAX) })).toBe(false);
     expect(accepts({ ...schedule, pending: manyPending(DRAW_PARAMETER_SCHEDULE_MAX) })).toBe(false);
+    expect(accepts({ ...schedule, applied: [applied], pending: manyPending(DRAW_PARAMETER_SCHEDULE_MAX - 1) })).toBe(false);
   });
 
   it('never holds more changes than one answer of the source', () => {

@@ -4,6 +4,8 @@ import {
   drawParameterChangeSchema,
   DRAW_PARAMETER_NOTICE_MS,
   NOTICE_BOUND_GAME_CONFIG_KEYS,
+  NOTICE_BOUND_PENDING_CHANGES_MAX,
+  NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY,
 } from '../shared/draw-parameter-notice.js';
 import { cashoutKindSchema, roundStateSchema, roundVoidReasonSchema } from '../shared/enums.js';
 import type { BetStatus, WalletTxType } from '../shared/enums.js';
@@ -30,6 +32,7 @@ import type { RoundId } from '../shared/primitives.js';
 import type { ErrorCode } from '../shared/error-codes.js';
 import { BET_STATUS_TRANSITIONS, holdsSlot } from '../shared/transitions.js';
 import {
+  archivedRoundViewSchema,
   DRAW_PARAMETER_SCHEDULE_MAX,
   drawParameterScheduleResponseSchema,
   RECENT_ROUNDS_MAX,
@@ -37,13 +40,7 @@ import {
   voidedRoundsResponseSchema,
   voidedRoundViewSchema,
 } from '../internal/bets-api.js';
-import {
-  liveRoundEntries,
-  maskedNameSchema,
-  playerBetSchema,
-  protocolVersionSchema,
-  publicRoundEntries,
-} from './common.js';
+import { liveRoundEntries, maskedNameSchema, playerBetSchema, protocolVersionSchema } from './common.js';
 
 /**
  * Server -> client messages (SPEC §5 and the additions of docs/PROTOCOL.md §6).
@@ -52,7 +49,9 @@ import {
  * its crash point or its seed. Every message that can be sent earlier is a strict object with
  * no field able to hold either of them; `secrecy.test.ts` proves it on the schemas. The two
  * lists of ended rounds that are sent while a round may be in progress (`history.rounds`,
- * `voided.rounds`) name that round and are refused when they list it.
+ * `voided.rounds`) name that round and are refused when they list it. What they say of an ended
+ * round (its seed, its rank in the chain, the instant it was opened) tells nothing of the round
+ * in progress nor of a round to come: PROTOCOL.md §2.4, `secrecy.test.ts`.
  */
 
 /**
@@ -250,7 +249,7 @@ export function betStatusesAfterWalletMovement(cause: BalanceUpdateCause): reado
 }
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). A credit or a rollback of the player has succeeded at
+ * Addition to SPEC §5 (J2-Y1, D-071). A credit or a rollback of the player has succeeded at
  * the wallet: `balance` is the balance the wallet returned in that very answer, and `bet` is the
  * bet the movement belongs to, as recorded when the answer arrived. No call to the wallet is
  * made for this message. A player who stayed connected learns here his balance after a payout
@@ -376,13 +375,14 @@ export const stateSyncFieldsSchema = v.strictObject({
    */
   bets: slotHoldingBetsSchema,
   /**
-   * The player's bets that hold a slot in ONE other round: the most recent round, other than
-   * `round`, among the two most recent rounds that `playerState` returns (D-062 as made precise
-   * by D-068, EC-27). Same form as `bets`. Empty when the player had none there. The state of
-   * `round` does not empty it: while `round` is `CRASHED` or `SETTLED` its own bets are in
-   * `bets` and the bets of the round before are still listed here, so that a client that
-   * reconnects between two rounds still learns that its cashout was confirmed. Also filled when
-   * `round` is `null`, or when `round` is a round that the bets service has not recorded yet.
+   * The player's bets that hold a slot in ONE other round. `playerState` returns the bets of the
+   * two most recent rounds, most recent round first (D-068, D-077): this list holds the bets of
+   * the FIRST round of that answer that is not `round` (`splitPlayerStateBets`, EC-27). Same
+   * form as `bets`. Empty when the answer holds no other round. The state of `round` does not
+   * empty it: while `round` is `CRASHED` or `SETTLED` its own bets are in `bets` and the bets of
+   * the round before are still listed here, so that a client that reconnects between two rounds
+   * still learns that its cashout was confirmed. When `round` is `null`, or is a round that the
+   * bets service has not recorded yet, it is the most recent round where the player has a bet.
    */
   previousRoundBets: slotHoldingBetsSchema,
   balance: knownBalanceSchema,
@@ -462,6 +462,32 @@ export const sessionReplacedMessageSchema = v.strictObject({
 export type SessionReplacedMessage = v.InferOutput<typeof sessionReplacedMessageSchema>;
 
 /**
+ * How the gateway splits the `bets` of a `playerState` answer between the two lists of
+ * `state.sync` (D-077, point 2). The answer lists the bets of the most recent round first, then
+ * those of the round before; a bet carries `roundId` and no chain index, so the ORDER of the
+ * answer is the only thing that says which round is the most recent.
+ *
+ * - `bets`: the bets whose `roundId` is `roundId`, the round of the public snapshot. None when
+ *   `roundId` is `null`.
+ * - `previousRoundBets`: the bets of the FIRST round of the answer that is not `roundId`. When
+ *   the snapshot has no round, or a round the bets service has not recorded yet, that is the
+ *   most recent round where the player has a bet.
+ *
+ * The bets of a third round, if any, are dropped. The order inside a round is kept. Nothing is
+ * computed: the function only reads `roundId`.
+ */
+export function splitPlayerStateBets<Bet extends { readonly roundId: string }>(
+  betsMostRecentRoundFirst: readonly Bet[],
+  roundId: RoundId | null,
+): { bets: Bet[]; previousRoundBets: Bet[] } {
+  const previousRoundId = betsMostRecentRoundFirst.find((bet) => bet.roundId !== roundId)?.roundId;
+  return {
+    bets: roundId === null ? [] : betsMostRecentRoundFirst.filter((bet) => bet.roundId === roundId),
+    previousRoundBets: betsMostRecentRoundFirst.filter((bet) => bet.roundId === previousRoundId),
+  };
+}
+
+/**
  * Identifier of the round of a `state.sync` whose outcome is still secret (`BETTING` or
  * `RUNNING`), or `null`. It is the value `history.rounds.openRoundId` must have when both
  * messages are built for the same connection: the gateway fills it with this function, the
@@ -477,14 +503,25 @@ export const HISTORY_MAX_ROUNDS = RECENT_ROUNDS_MAX;
 
 /**
  * A finished round, with everything needed to verify it (apart from the public salt). Client
- * form of the internal `ArchivedRoundView` (D-047): `crashPointCents` is renamed `crashPoint`.
+ * form of the internal `ArchivedRoundView` (D-047, D-071): the same fields, reused as they are,
+ * `crashPointCents` renamed `crashPoint` (D-045).
+ *
+ * Since version 6 it carries `chainIndex` and `openedAtMs`:
+ * - `openedAtMs` is the instant the round was opened (the number of its `round.betting`): with
+ *   it the notice period is checked on an archived round as on a live one
+ *   (`mayRoundUseNoticeBoundChange`);
+ * - `chainIndex` is the rank of its seed in the chain: two listed rounds whose ranks differ by 1
+ *   are neighbours, and the `seedHash` of the later one is the `seed` of the earlier one.
+ *
+ * Secrecy. Both describe a round whose outcome is public. The rank is a counter: it says which
+ * seed of the chain was used, and the chain is played towards the preimages (the seed of rank
+ * i is the SHA-256 of the seed of rank i + 1), so a revealed seed and its rank give nothing of
+ * the next seed. No field of an entry names or describes another round.
  */
 export const historyRoundSchema = v.strictObject({
-  ...publicRoundEntries,
+  ...v.omit(archivedRoundViewSchema, ['crashPointCents']).entries,
+  /** Crash point in hundredths; for a voided round, the one it would have had. */
   crashPoint: multiplierCentsSchema,
-  seed: seedSchema,
-  /** `true` when the round was voided: `crashPoint` is the one it would have had. */
-  voided: v.boolean(),
 });
 export type HistoryRound = v.InferOutput<typeof historyRoundSchema>;
 
@@ -496,6 +533,9 @@ export type HistoryRound = v.InferOutput<typeof historyRoundSchema>;
  * (`openRoundId`, see `openRoundIdOf`) and refuses the message when that round is listed, or
  * when a round is listed twice. A list that reveals the round in progress is not a valid
  * message: `parseServerMessage` rejects it, on the server before sending and in the client.
+ *
+ * Order (version 6, D-071): strictly decreasing `chainIndex`, as in the source (`recentRounds`).
+ * A gap between two neighbours is not refused: it can be read (difference above 1).
  */
 export const historyRoundsMessageSchema = v.pipe(
   v.strictObject({
@@ -515,6 +555,10 @@ export const historyRoundsMessageSchema = v.pipe(
     (message) => new Set(message.rounds.map((round) => round.roundId)).size === message.rounds.length,
     'history.rounds must not list a round twice',
   ),
+  v.check(
+    (message) => message.rounds.every((round, index) => index === 0 || round.chainIndex < (message.rounds[index - 1]?.chainIndex ?? 0)),
+    'history.rounds lists rounds by strictly decreasing chainIndex',
+  ),
 );
 export type HistoryRoundsMessage = v.InferOutput<typeof historyRoundsMessageSchema>;
 
@@ -523,9 +567,14 @@ export type HistoryRoundsMessage = v.InferOutput<typeof historyRoundsMessageSche
 // ---------------------------------------------------------------------------
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). A change of a key bound by the notice period has just
+ * Addition to SPEC §5 (J2-Y1, D-071). A change of a key bound by the notice period has just
  * been recorded: which key, its value to come, when it was announced and when it takes effect.
- * Sent to everyone as soon as the row is inserted.
+ *
+ * Sent to everyone AFTER THE COMMIT of the insertion, never from inside the transaction that
+ * inserts the row (D-072): an announcement counts only once it can be read. `announcedAtMs`
+ * keeps its meaning (`game_config.created_at`, the instant of the insertion); a row whose commit
+ * came more than `NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS` after it is never applied, and is not
+ * announced.
  *
  * `change` is the single definition of `src/shared/` (`drawParameterChangeSchema`, the same
  * schema as `noticeBoundChangeSchema`): the message carries any of the five keys that this
@@ -542,15 +591,17 @@ export type ParametersAnnouncedMessage = v.InferOutput<typeof parametersAnnounce
 type ScheduledChange = v.InferOutput<typeof drawParameterChangeSchema>;
 const changeSlot = (change: ScheduledChange): string => `${change.key}:${String(change.effectiveAtMs)}`;
 
-/**
- * Most pending changes one `parameters.schedule` may list. The source returns at most
- * `DRAW_PARAMETER_SCHEDULE_MAX` changes, the pending ones first: a page filled with pending
- * changes only cannot prove that none is hidden (EC-46), so such a page is not a valid message.
- */
-export const SCHEDULE_MAX_PENDING_CHANGES = DRAW_PARAMETER_SCHEDULE_MAX - 1;
+/** `true` when no key has more pending changes than the database admits for one key (D-071). */
+function respectsPendingCapPerKey(pending: readonly ScheduledChange[]): boolean {
+  const perKey = new Map<string, number>();
+  for (const change of pending) {
+    perKey.set(change.key, (perKey.get(change.key) ?? 0) + 1);
+  }
+  return [...perKey.values()].every((count) => count <= NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY);
+}
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). Answer to `parameters.request`: the values in force of
+ * Addition to SPEC §5 (J2-Y1, D-071). Answer to `parameters.request`: the values in force of
  * the FIVE keys bound by the notice period (D-055, D-063), EVERY change announced and not yet in
  * force, and the latest changes already in force. Client form of the internal
  * `drawParameterSchedule` answer, split in two lists by `asOfMs`.
@@ -571,7 +622,11 @@ export const SCHEDULE_MAX_PENDING_CHANGES = DRAW_PARAMETER_SCHEDULE_MAX - 1;
  * - `current` and `currentLimits` are tied to the changes: the value in force of each of the
  *   five keys is the value of its latest change of `applied`, when there is one;
  * - `currentLimits` is coherent: `maxBet` <= `maxPayoutPerBet` (D-063, rule 5);
- * - `pending` is complete: see `SCHEDULE_MAX_PENDING_CHANGES`.
+ * - `pending` is complete, and the reason is a cap, not a page size (version 6, D-071 point 4):
+ *   the database admits at most `NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY` pending changes per
+ *   key, `NOTICE_BOUND_PENDING_CHANGES_MAX` for the five keys, fewer than one answer of the
+ *   source holds. A message with more pending changes than that, in all or for one key, is not
+ *   valid: the true cap is the one the client is told.
  */
 export const parametersScheduleMessageSchema = v.pipe(
   v.strictObject({
@@ -588,13 +643,17 @@ export const parametersScheduleMessageSchema = v.pipe(
      */
     currentLimits: drawParameterScheduleResponseSchema.entries.currentLimits,
     /** Every change announced and not yet in force at `asOfMs`. */
-    pending: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(SCHEDULE_MAX_PENDING_CHANGES)),
+    pending: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(NOTICE_BOUND_PENDING_CHANGES_MAX)),
     /** Latest changes in force at `asOfMs`. */
     applied: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
   }),
   v.check(
     ({ pending, applied }) => pending.length + applied.length <= DRAW_PARAMETER_SCHEDULE_MAX,
     'parameters.schedule: more changes than one answer of the source holds',
+  ),
+  v.check(
+    ({ pending }) => respectsPendingCapPerKey(pending),
+    'parameters.schedule: more pending changes of a key than the database allows (D-071)',
   ),
   v.check(
     ({ asOfMs, pending }) => pending.every((change) => change.announcedAtMs <= asOfMs && asOfMs < change.effectiveAtMs),
@@ -645,7 +704,7 @@ export const voidedRoundSchema = v.strictObject({
 export type VoidedRound = v.InferOutput<typeof voidedRoundSchema>;
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). Answer to `voided.request`: one page of the public log
+ * Addition to SPEC §5 (J2-Y1, D-071). Answer to `voided.request`: one page of the public log
  * of voided rounds, most recent first, with the totals that make the share of voided rounds
  * public (D-056).
  *
@@ -696,7 +755,7 @@ export type VoidedRoundsMessage = v.InferOutput<typeof voidedRoundsMessageSchema
 
 /**
  * WebSocket close codes set by the gateway (application range 4000-4999).
- * Addition to SPEC §5. 4001: D-044. 4002 to 4005: J2-Y1, proposal.
+ * Addition to SPEC §5. 4001: D-044. 4002 to 4005: J2-Y1, validated by D-071.
  */
 export const WS_CLOSE_CODES = {
   /** Sent after `session.replaced`. The client must not reconnect on its own. */

@@ -16,7 +16,7 @@ import { parseServerMessage } from './parse.js';
 import { parametersScheduleMessageSchema, serverMessageSchema } from './server-messages.js';
 
 /**
- * Protocol version 5 (J2-Y1b, proposal): the notice period binds five keys (D-063) and
+ * Protocol version 5 (J2-Y1b, validated by D-077): the notice period binds five keys (D-063) and
  * `parameters.schedule` publishes the values in force of the three limits (`currentLimits`).
  * `state.sync` keeps its form; D-068 changes what `previousRoundBets` means.
  */
@@ -31,8 +31,8 @@ describe('the notice period binds five keys (D-063)', () => {
   const announced = SERVER_MESSAGE_EXAMPLES['parameters.announced'];
   const T = schedule.asOfMs;
 
-  it('the protocol is at version 5: parameters.schedule gained a required field', () => {
-    expect(PROTOCOL_VERSION).toBe(5);
+  it('since version 5, parameters.schedule has a required field more', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(5);
     expect(Object.keys(parametersScheduleMessageSchema.entries).sort()).toEqual(
       ['applied', 'asOfMs', 'current', 'currentLimits', 'noticeMs', 'pending', 'type'].sort(),
     );

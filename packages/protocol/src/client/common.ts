@@ -36,17 +36,22 @@ import {
  * is the key, deliberate exception to SPEC §1); `bets` and `previousRoundBets` of `state.sync`
  * list only bets that hold a slot, at most one per round and slot (D-054, D-062).
  *
- * Version 4 (J2-Y1, proposal): `balance.updated`, `parameters.announced`, `parameters.schedule`,
+ * Version 4 (J2-Y1, validated by D-071): `balance.updated`, `parameters.announced`, `parameters.schedule`,
  * `voided.rounds` and the requests `state.request`, `parameters.request`, `voided.request`;
  * `reason` in `round.voided`; `openedAtMs` in `round.betting` and in the round of `state.sync`;
  * `publicConfig` must be coherent; `state.sync` refuses impossible states (EC-38) and also
  * answers `state.request`; four WebSocket close codes next to 4001. See PROTOCOL.md §3.3.
  *
- * Version 5 (J2-Y1b, proposal): `currentLimits` in `parameters.schedule` (D-063: the notice
- * binds five keys, and the values in force of the three limits are published). No other
+ * Version 5 (J2-Y1b, validated by D-077): `currentLimits` in `parameters.schedule` (D-063: the
+ * notice binds five keys, and the values in force of the three limits are published). No other
  * message changes. See PROTOCOL.md §3.4.
+ *
+ * Version 6 (J2-Y2, asked by D-071 and D-077): `chainIndex` and `openedAtMs` in every round of
+ * `history.rounds`, listed by strictly decreasing `chainIndex`, so that the notice period can be
+ * checked on an archived round; `pending` of `parameters.schedule` capped by what the database
+ * admits (`NOTICE_BOUND_PENDING_CHANGES_MAX`, and per key). See PROTOCOL.md §3.5.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
@@ -80,10 +85,14 @@ export const roundPublicConfigSchema = v.pipe(
  * D-046: growth rate of the curve, stake limits, maximum payout per bet) and the instant it was
  * opened.
  *
- * `openedAtMs` is `openedAtMs` of the engine (`engine.round_opened`, `PublicRoundSnapshot`): the
- * wall-clock instant the round was created, hence the instant its configuration was taken. It
- * is what lets anyone check the notice period from outside (D-055, EC-46): a round opened
- * before the `effectiveAtMs` of an announced change must not carry the announced value.
+ * `openedAtMs` has ONE definition (D-071, point 2): the wall-clock time of the engine, in whole
+ * Unix milliseconds, at the instant of its monotonic clock when the round enters `BETTING`, its
+ * configuration being frozen at that same instant. The engine computes it once per round and
+ * writes the same number in `engine.round_opened`, in `PublicRoundSnapshot` and here; the bets
+ * service archives it as is, and `history.rounds` returns it. Never the clock of the database,
+ * never the time an event was read. It is what lets anyone check the notice period from outside
+ * (D-055, EC-46): a round may carry the value of an announced change only if its `openedAtMs` is
+ * at or after the `effectiveAtMs` of that change (`mayRoundUseNoticeBoundChange`).
  */
 export const liveRoundEntries = {
   ...publicRoundEntries,
