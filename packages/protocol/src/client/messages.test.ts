@@ -66,7 +66,7 @@ describe('every message of the protocol has a schema, an example and strict fiel
     ]);
   });
 
-  it('lists the additions outside SPEC §5: the eight of D-044 and the proposal of J2-Y1', () => {
+  it('lists the additions outside SPEC §5: the eight of D-044 and those of J2-Y1 (D-071)', () => {
     const additions = SERVER_MESSAGE_CATALOG.filter((descriptor) => !descriptor.inSpec)
       .map((descriptor) => descriptor.type)
       .sort();
@@ -236,8 +236,8 @@ describe('publicConfig travels with the round (D-046, protocol version 2)', () =
   const accepts = (message: unknown): boolean => validate(serverMessageSchema, message).ok;
   const LIVE_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
 
-  it('the protocol is at version 5', () => {
-    expect(PROTOCOL_VERSION).toBe(5);
+  it('the protocol is at version 6', () => {
+    expect(PROTOCOL_VERSION).toBe(6);
   });
 
   it('round.betting carries exactly the public keys of the configuration, built by toPublicGameConfig', () => {
@@ -535,7 +535,7 @@ describe('history.rounds', () => {
     validate(serverMessageSchema, { type: 'history.rounds', openRoundId: null, rounds }).ok;
 
   const distinctRounds = (count: number): unknown[] =>
-    Array.from({ length: count }, (_unused, index) => ({ ...round, roundId: `r-${String(index)}` }));
+    Array.from({ length: count }, (_unused, index) => ({ ...round, roundId: `r-${String(index)}`, chainIndex: count - index }));
 
   it('accepts an empty list and at most HISTORY_MAX_ROUNDS rounds, the size of a recentRounds answer (D-047)', () => {
     expect(HISTORY_MAX_ROUNDS).toBe(RECENT_ROUNDS_MAX);

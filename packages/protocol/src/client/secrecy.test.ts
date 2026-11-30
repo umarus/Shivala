@@ -445,7 +445,7 @@ describe('history.rounds cannot list the round in progress (EC-25)', () => {
 
   it('refuses a round listed twice', () => {
     expect(accepts({ ...history, rounds: [finished, finished] })).toBe(false);
-    expect(accepts({ ...history, rounds: [finished, { ...finished, roundId: 'r-000040' }] })).toBe(true);
+    expect(accepts({ ...history, rounds: [finished, { ...finished, roundId: 'r-000040', chainIndex: finished.chainIndex - 1 }] })).toBe(true);
   });
 
   it.each([

@@ -1679,3 +1679,48 @@ Branche `j2/mariam-m3`. Session reprise après l'interruption du 2026-11-28. Je 
 - Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 123 réussis, 44 échecs, **tous** dans `tests/src/contracts/` (listes figées du testeur, à réexaminer par Seydou ; 15 erreurs de type au même endroit) ; `npm run test:integration` : 218 réussis sur 218 (PostgreSQL 16 et Redis locaux).
 - **Désaccord à trancher par Awa avant J2-M4** : forme d'une entrée des flux Redis — Koffi écrit un champ `payload`, Mariam lit un champ `event`. Les deux services ne se sont encore jamais parlé.
 - Reste pour clore J2 : J2-M4, J2-M5, J2-Y2, réexamen des tests de contrat (Seydou), J2-S1, J2-S2, J2-A2. Relecture de J2-K2, J2-K3 et J2-M3 par Awa non faite.
+
+## 2026-11-30 — Yao — tâche J2-Y2 (protocole version 6 : `history.rounds` vérifiable, plafond de `pending`, textes validés)
+
+Branche `j2/yao-y2`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. Aucun message nouveau, aucune décision nouvelle : la version 6 réalise D-071 et D-077 (point 5).
+
+**Fait.**
+
+| Message | Changement | Détail |
+| --- | --- | --- |
+| `history.rounds` | **forme modifiée** | chaque manche porte en plus `chainIndex` et `openedAtMs` (obligatoires) ; `historyRoundSchema` est construit sur `archivedRoundViewSchema` (`crashPointCents` renommé `crashPoint`, tout le reste repris tel quel) ; **contrôle ajouté** : `chainIndex` strictement décroissant (un trou n'est pas refusé, il se lit) |
+| `parameters.schedule` | forme inchangée, **contrôle resserré** | `pending` : 20 au plus (`NOTICE_BOUND_PENDING_CHANGES_MAX`) et 4 au plus par clé (`NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY`) ; **`SCHEDULE_MAX_PENDING_CHANGES` (49) retiré des exports** |
+| `parameters.announced` | forme inchangée | décrit comme émis **après la validation** de l'insertion (D-072) : commentaire du schéma, `PROTOCOL.md` §6.11 et §7.1 |
+| `state.sync` | forme et contrôles inchangés | règle de D-077 point 2 écrite et exécutable : nouvelle fonction `splitPlayerStateBets(bets, roundId)` (la passerelle s'en servira en J3-Y2) |
+
+- **`PROTOCOL_VERSION = 6`.** Les exemples (`SERVER_MESSAGE_EXAMPLES['history.rounds']`, `protocolVersion` des `state.sync`) et les blocs JSON de `PROTOCOL.md` suivent.
+- **`PROTOCOL.md`.** « Proposition » retiré partout (un test le refuse désormais) ; §3.5 (version 6) ; §2.2 et §5.1 : définition unique de `openedAtMs` (D-071 point 2) ; §2.4 et §6.8 : `chainIndex`, `openedAtMs`, ordre, trous ; §5.12 : règle de répartition de D-077 (tableau de six cas, conséquence assumée) et solde selon D-073 ; §6.13 : plafond de `pending`, étape 4 sur une manche archivée, liste de l'invérifiable refaite ; §7.1 ; §8 à jour (décidé / reste ouvert).
+
+**Secret du point d'arrêt — `chainIndex` et `openedAtMs` d'une manche archivée** (raisonnement complet : `PROTOCOL.md` §2.4 ; tests : `version-6.test.ts`, sur une petite chaîne SHA-256 réelle).
+
+- **L'indice d'une manche archivée n'est pas une information sur la graine suivante.** La chaîne est jouée vers les antécédents (`graine[i] = SHA-256(graine[i+1])`) : une graine révélée ne donne que des graines antérieures. L'indice dit laquelle des graines a servi, pas ce qu'elle vaut, et n'entre pas dans le tirage. Il ne révèle que le **rang** de la manche en cours (dernier rang + 1) : un compteur, que `voided.rounds` publiait déjà. La graine de la dernière manche archivée **est** le `seedHash` de la manche en cours, déjà public.
+- **`openedAtMs`** est le nombre déjà publié par le `round.betting` de la manche ; il ne date que des manches finies.
+- Testé : ni la graine de la manche en cours ni une graine à venir n'est dans le message ; hacher tout ce qui est listé n'y mène pas ; la manche en cours est refusée quel que soit le rang ou l'instant qu'on lui donne ; une entrée refuse tout champ nommant une autre manche (`nextSeed`, `nextChainIndex`, `nextOpenedAtMs`…) ; **aucun message pouvant partir avant la fin d'une manche ne porte de `chainIndex`**, et `round.betting` comme les formes `BETTING` et `RUNNING` de `state.sync` le refusent.
+- **Limite, dite au §2.4 :** le schéma refuse la manche en cours par son identifiant ; il ne peut pas refuser une manche « à venir » d'après son rang, puisque le rang de la manche en cours n'est publié par aucun message. Contrôle laissé au client, sans confiance dans le serveur (§6.8, règle 4) : aucune entrée ne porte le `seedHash` de la manche en cours ni un `seedHash` dont le SHA-256 est le sien.
+
+**Réserves d'Awa sur J2-Y1 / J2-Y1b (D-070, D-071 point 1, D-077 point 5).** Levées, toutes dans mon périmètre : `chainIndex` et `openedAtMs` dans `history.rounds` avec l'ordre ; plafond de `pending` ; `parameters.announced` après validation ; « proposition » retiré ; §8 ; §6.13 ; §5.1 et §2.2 ; §5.12 (D-077, D-073) ; §7.1. Restantes : aucune dans mon périmètre. Hors périmètre, donc non faites : README de `@shivala/protocol`, `CHANGELOG.md`, `ARCHITECTURE.md` (demandes ci-dessous).
+
+**Vérifié** (depuis la racine de ma copie, après `npm ci`). `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : 23 fichiers, 1 174 tests, tous réussis (à l'arrivée : 22 fichiers, 1 135). `npm run lint` : réussite. `npm run build` : réussite. `npm run typecheck -w @shivala/engine` : réussite ; `npm test -w @shivala/engine` : 19 fichiers, 142 tests, tous réussis — **le moteur n'émet aucun des messages modifiés**, rien à reprendre chez Koffi.
+
+**Non vérifié.** Aucun service ne construit encore `history.rounds` ni `parameters.schedule` (routes `recentRounds` et `drawParameterSchedule` non codées : J3-M1, J2-M5) ; `splitPlayerStateBets` n'est exécutée que par ses tests. Je n'ai pas lancé `npm test` du dépôt entier.
+
+**Pour Seydou — `tests/src/contracts/` (je n'y ai pas touché).** 47 tests y échouent après ce changement, 44 avant sur ma copie. Champs et exports à reprendre dans les listes figées et les jeux d'essai :
+
+- `history.rounds`, chaque manche : **ajout de `chainIndex`, `openedAtMs`** ; ordre `chainIndex` strictement décroissant exigé. Aucun champ retiré ni renommé.
+- `PROTOCOL_VERSION` vaut **6**.
+- Export **retiré** : `SCHEDULE_MAX_PENDING_CHANGES` (importé par `draw-parameters.test.ts` et `closing-decisions.test.ts`) ; `pending` : 20 au plus, 4 par clé. Export **ajouté** : `splitPlayerStateBets`.
+- Tests que ce changement fait échouer : `closing-decisions.test.ts` « EC-47 — "no round is missing" … an archived round has none » (écart attendu qui passe : l'historique porte `chainIndex`) ; `draw-parameters.test.ts` « history.rounds, every entry » ; `secrecy-monitor.test.ts` « the running round listed in history.rounds: the schema now refuses it … » ; `secrecy.test.ts` « EC-25 — history.rounds … must name that round and is refused when it lists it » (les trois : manches d'essai sans les deux champs). `documents.test.ts` « EC-41 (6) » redevient un écart attendu : README et `CHANGELOG.md` disent encore la version 5.
+- EC-46 (a) et EC-47 de `closing-decisions.test.ts` (signalés par Awa) : la réponse est maintenant aussi dans les messages client.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire la version 6 et la consigner (aucun choix nouveau ; un ajout hors fiche : la fonction `splitPlayerStateBets`). (2) README de `@shivala/protocol` (cite `SCHEDULE_MAX_PENDING_CHANGES` et la version 5), `CHANGELOG.md`, `ARCHITECTURE.md` §8 (« Reste à venir, version 6 ») : hors de mon périmètre. (3) Si le rang de la manche en cours devait un jour être publié (`chainIndex` dans `round.betting`), le schéma pourrait refuser dans `history.rounds` toute manche de rang supérieur ou égal ; aujourd'hui ce contrôle est au client. À décider seulement si le contrôle côté client ne suffit pas.
+- **À Mariam** — J3-M1 : `recentRounds` rend `openedAtMs` tel qu'archivé et l'ordre décroissant, sinon la passerelle ne peut pas émettre `history.rounds`. J2-M5 : `parameters.announced` part après la validation de l'insertion et après le recontrôle de D-072, jamais depuis la transaction.
+- **À Inès** — J4-I5 : la page de vérification peut contrôler le préavis d'une manche de l'historique (`openedAtMs`) pour `houseEdgeBps` et `maxMultiplierCents`, lire les trous (`chainIndex`) et comparer `seedHash` et `seed` de deux voisines ; règle 4 du §6.8 à appliquer à la réception de `history.rounds`.
+
+**Questions pour le décideur produit.** Aucune nouvelle (Q-24 et R-10 restent ouvertes : preuve opposable du préavis).

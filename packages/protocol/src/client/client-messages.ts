@@ -16,7 +16,7 @@ import {
  *
  * None of them carries a `playerId`: the gateway takes it from the authenticated session.
  *
- * The three `bet.*` requests move money. The three `*.request` messages (J2-Y1, proposal) only
+ * The three `bet.*` requests move money. The three `*.request` messages (J2-Y1, D-071) only
  * read: they carry no `requestId`, move nothing, and count in the request rate limit.
  */
 
@@ -62,7 +62,7 @@ export const betCashoutMessageSchema = v.strictObject({
 export type BetCashoutMessage = v.InferOutput<typeof betCashoutMessageSchema>;
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). Ask for the complete state without reconnecting: the
+ * Addition to SPEC §5 (J2-Y1, D-071). Ask for the complete state without reconnecting: the
  * answer is a `state.sync`, built as at connection but from the balance the bets service already
  * knows (no call to the wallet), and not followed by `history.rounds`. This is how a player who
  * stayed connected gets his personal result when a `bet.cashed` may have been lost (EC-27).
@@ -73,7 +73,7 @@ export const stateRequestMessageSchema = v.strictObject({
 export type StateRequestMessage = v.InferOutput<typeof stateRequestMessageSchema>;
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). Ask for the values in force and the announced changes
+ * Addition to SPEC §5 (J2-Y1, D-071). Ask for the values in force and the announced changes
  * of the parameters bound by the notice period (D-055). Answer: `parameters.schedule`.
  */
 export const parametersRequestMessageSchema = v.strictObject({
@@ -82,7 +82,7 @@ export const parametersRequestMessageSchema = v.strictObject({
 export type ParametersRequestMessage = v.InferOutput<typeof parametersRequestMessageSchema>;
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). Ask for one page of the public log of voided rounds
+ * Addition to SPEC §5 (J2-Y1, D-071). Ask for one page of the public log of voided rounds
  * (D-056). Same fields as the internal `voidedRounds` request: `limit` (1 to 50) and the cursor
  * `beforeChainIndex` (`null` for the most recent page, then the lowest `chainIndex` of the page
  * just read). Answer: `voided.rounds`.
