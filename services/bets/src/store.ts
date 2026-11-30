@@ -263,6 +263,70 @@ export async function findPlayerBetsOfLatestRounds(db: Queryable, playerId: stri
   return rows.map(toBet);
 }
 
+/** `true` when the bet was `ACTIVE` at some point: it was accepted, whatever became of it. */
+export async function betWasActive(db: Queryable, betId: string): Promise<boolean> {
+  const { rows } = await db.query(`SELECT 1 FROM bet_status_history WHERE bet_id = $1 AND to_status = 'ACTIVE' LIMIT 1`, [betId]);
+  return rows.length > 0;
+}
+
+/**
+ * S-4: identifiers of the bets that owe their `bets.bet_placed` — marked "submitted", still
+ * `PENDING` — whose last emission (or, when the event was never written, whose mark) is at
+ * least `minAgeMs` old on the database clock. `0`: every bet that owes its event (start-up).
+ * Oldest mark first. Same population as `BETS_OWING_SUBMISSION_SQL` of `@shivala/db`, except
+ * that a bet marked an instant ago is left to the request that is writing its event.
+ */
+export async function findBetIdsOwingSubmission(db: Queryable, minAgeMs: number): Promise<readonly string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT id
+       FROM bets
+      WHERE status = 'PENDING' AND submitted_at IS NOT NULL
+        AND coalesce(submission_last_sent_at, submitted_at) <= clock_timestamp() - make_interval(secs => $1::double precision / 1000)
+      ORDER BY submitted_at, id`,
+    [minAgeMs],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** S-7: submitted bets still without an answer of the engine `olderThanMs` after their mark (database clock). */
+export async function findUnansweredSubmissions(db: Queryable, olderThanMs: number): Promise<readonly { readonly betId: string; readonly roundId: string; readonly waitingMs: number }[]> {
+  const { rows } = await db.query<{ id: string; round_id: string; waiting_ms: string }>(
+    `SELECT id, round_id, round(extract(epoch FROM clock_timestamp() - submitted_at) * 1000)::bigint AS waiting_ms
+       FROM bets
+      WHERE status = 'PENDING' AND submitted_at IS NOT NULL
+        AND submitted_at <= clock_timestamp() - make_interval(secs => $1::double precision / 1000)
+      ORDER BY submitted_at, id`,
+    [olderThanMs],
+  );
+  return rows.map((row) => ({ betId: row.id, roundId: row.round_id, waitingMs: Number(row.waiting_ms) }));
+}
+
+/** Recovery: `PENDING` bets never handed to the engine whose round is still open, oldest first. */
+export async function findUnsubmittedBetIdsOfOpenRounds(db: Queryable): Promise<readonly string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT b.id
+       FROM bets b
+       JOIN rounds r ON r.id = b.round_id
+      WHERE b.status = 'PENDING' AND b.submitted_at IS NULL AND r.state = 'BETTING' AND NOT r.voided
+      ORDER BY b.created_at, b.id`,
+  );
+  return rows.map((row) => row.id);
+}
+
+// --- engine events ------------------------------------------------------------
+
+/**
+ * Code of the most recent `engine.cancel_refused` applied for a bet, or `null`. Found by the
+ * `eventId` derived from the round and the bet (index of migration 0008): any replica reads it.
+ */
+export async function findCancelRefusalCode(db: Queryable, eventId: string): Promise<string | null> {
+  const { rows } = await db.query<{ code: string | null }>(
+    `SELECT event ->> 'code' AS code FROM engine_events_applied WHERE event_id = $1 AND anomaly IS NULL ORDER BY seq DESC LIMIT 1`,
+    [eventId],
+  );
+  return rows[0]?.code ?? null;
+}
+
 // --- wallet_tx --------------------------------------------------------------
 
 export async function insertWalletTx(db: Queryable, betId: string, type: WalletTxType, amount: number): Promise<void> {
@@ -296,6 +360,8 @@ export interface PendingRollbackRow {
   readonly attempts: number;
   readonly debitStatus: WalletTxStatus;
   readonly debitWalletCode: string | null;
+  /** Number of debit requests counted for the bet, by every replica. */
+  readonly debitAttempts: number;
   /** Time since the rollback was recorded, on the database clock. */
   readonly ageMs: number;
 }
@@ -309,9 +375,10 @@ export async function findPendingRollbacks(db: Queryable): Promise<readonly Pend
     attempts: number;
     debit_status: WalletTxStatus;
     debit_wallet_code: string | null;
+    debit_attempts: number;
     age_ms: string;
   }>(
-    `SELECT w.tx_id, w.bet_id, b.player_id, w.attempts, d.status AS debit_status, d.wallet_code AS debit_wallet_code,
+    `SELECT w.tx_id, w.bet_id, b.player_id, w.attempts, d.status AS debit_status, d.wallet_code AS debit_wallet_code, d.attempts AS debit_attempts,
             round(extract(epoch FROM clock_timestamp() - w.created_at) * 1000)::bigint AS age_ms
        FROM wallet_tx w
        JOIN bets b ON b.id = w.bet_id
@@ -326,6 +393,7 @@ export async function findPendingRollbacks(db: Queryable): Promise<readonly Pend
     attempts: row.attempts,
     debitStatus: row.debit_status,
     debitWalletCode: row.debit_wallet_code,
+    debitAttempts: row.debit_attempts,
     ageMs: Number(row.age_ms),
   }));
 }

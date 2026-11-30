@@ -18,9 +18,9 @@ import { ROLLBACK_ANSWER_RULES, ROLLBACK_REPLAY_ALERT, rollbackAnswerKey } from 
  *
  * W-2 — a rollback never overtakes the debit it cancels on our side. When the debit never
  * answered (bet refused at the close of betting), the rollback waits for the end of the
- * attempt: at once when this process ran the attempt and knows it is over, otherwise
- * `debitAttemptBoundMs` after the bet was refused (no attempt starts after that instant, W-1,
- * and none lasts longer than the timeout of the call).
+ * attempt: at once when this process ran EVERY attempt counted for the bet and knows that none
+ * is running, otherwise `debitAttemptBoundMs` after the bet was refused (no attempt is counted
+ * after that instant, W-1, and none lasts longer than the timeout of the call).
  */
 
 export interface RollbackWorkerDependencies {
@@ -30,10 +30,12 @@ export interface RollbackWorkerDependencies {
   readonly logger: BetsLogger;
   readonly settings: Pick<BetsSettings, 'debitAttemptBoundMs' | 'rollbackRetryInitialMs' | 'rollbackRetryMaxMs'>;
   /**
-   * What this process knows of the debit attempts it ran for a bet: `IN_FLIGHT` (one is still
-   * running), `OVER` (it ran them all and none is running), `NOT_OURS` (it never ran any).
+   * What this process knows of the debit attempts it ran itself for a bet: how many it
+   * counted, and whether one is still running. `null`: it never ran any.
    */
-  readonly localDebitAttempts: (betId: string) => 'IN_FLIGHT' | 'OVER' | 'NOT_OURS';
+  readonly localDebitAttempts: (betId: string) => { readonly counted: number; readonly inFlight: boolean } | null;
+  /** Balance the wallet returned with a rollback it applied (display only). */
+  readonly onBalance?: (playerId: string, balance: number) => void;
 }
 
 export interface RollbackRunReport {
@@ -104,8 +106,10 @@ export class RollbackWorker {
     // W-2: only a debit that never answered may still be running somewhere on our side.
     if (rollback.debitStatus !== 'UNRESOLVED' || rollback.debitWalletCode !== null) return true;
     const local = this.#deps.localDebitAttempts(rollback.betId);
-    if (local === 'IN_FLIGHT') return false;
-    if (local === 'OVER') return true;
+    if (local?.inFlight === true) return false;
+    // Every attempt counted in the database is ours and none is running: the debit is over.
+    if (local !== null && local.counted >= rollback.debitAttempts) return true;
+    // Attempts of another replica, or of a previous life of this one: wait for their upper bound.
     return rollback.ageMs >= this.#deps.settings.debitAttemptBoundMs;
   }
 
@@ -117,6 +121,7 @@ export class RollbackWorker {
     }
     const answer = await wallet.rollback({ txId: rollback.txId, originalTxId: deriveTxId(rollback.betId, 'DEBIT'), playerId: rollback.playerId });
 
+    if (answer.outcome === 'OK') this.#deps.onBalance?.(rollback.playerId, answer.balance);
     if (answer.outcome === 'OK' || answer.outcome === 'REFUSED') {
       const rule = ROLLBACK_ANSWER_RULES[rollbackAnswerKey(answer, rollback.debitStatus)];
       const code = answer.outcome === 'REFUSED' ? answer.code : null;

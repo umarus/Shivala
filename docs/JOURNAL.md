@@ -1393,3 +1393,66 @@ Branche `j2/yao-y1b`. Je n'ai modifié que `packages/protocol/src/client/`, `doc
 - **À Inès** — J4-I5 : la page du préavis affiche cinq valeurs (`current` et `currentLimits`) ; J4-I4 : ne pas supposer `previousRoundBets` vide quand la manche est arrêtée.
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-30 — Mariam — tâches J2-M1 et J2-M2 (« Ajout J2-A1 »), J2-M3 (placement et annulation des mises)
+
+Branche `j2/mariam-m3`. Session reprise après l'interruption du 2026-11-28. Je n'ai modifié que `db/`, `services/wallet-connector/`, `services/bets/` et cette entrée. Je n'ai fait ni J2-M4 ni J2-M5.
+
+**Ce que j'ai trouvé à la reprise.** Un commit terminé (migration `0007`, compléments du connecteur) : relu et rejoué, il tient (typage, 268 tests unitaires et 126 tests d'intégration des trois dossiers à l'arrivée). Un commit « wip » de sept fichiers dans `services/bets/src/` : requêtes SQL, table de D-050, application des événements du moteur, envoi des annulations, ports, calculs. **Il n'avait ni logique de placement, ni API HTTP, ni doublure du moteur, ni aucun test, et rien n'y avait jamais été exécuté.** Je l'ai gardé comme base après relecture, et j'y ai repris : la règle W-2 de l'envoi des annulations (elle se fiait à « ce processus a fini ses tentatives », faux dès qu'une autre réplique en a lancé une : elle compare maintenant le nombre de tentatives comptées en base à celles de ce processus), la sélection des mises à réémettre (une mise marquée à l'instant était réécrite par la boucle de fond en même temps que par sa propre demande), et une fonction morte.
+
+**Fait — (1) « Ajout J2-A1 » de J2-M1 et J2-M2.** Tout est dans le commit du 2026-11-28, vérifié aujourd'hui : préavis sur les cinq clés de D-063 (refus à 23 h 59 min 59 s et acceptation à 24 h, **pour chacune des cinq clés**, `maxBet` compris) ; marque « soumise au moteur » posée une fois, à l'horloge de la base, refusée après le départ ou l'invalidation et avant un débit réussi (D-064) ; une ligne par position appliquée, deux lignes de même `seq` refusées, événements en conflit conservés (D-065) ; état des gains dont le crédit est refusé, échéance à 24 heures, inscription du versement (D-066) ; `rounds.opened_at` existait déjà (D-069). Connecteur : code d'un `ERROR` recoupé avec son statut HTTP (EC-50 c) ; débit appliqué puis rejeté `REPLAYED_REQUEST` → issue `ERROR`, annulation qui rétablit le solde une seule fois. Ajouté aujourd'hui : `db/README.md` décrit `0007`, et **migration `0008`** (un index sur `engine_events_applied (event_id)`, voir plus bas).
+
+**Fait — (2) J2-M3** (détail : `services/bets/README.md`).
+
+- `BetsService` (`service.ts`) : `placeBet`, `cancelBet`, `playerState`, `applyEngineEvent`, `recover`, boucle de fond. La réponse à une demande est la valeur de retour ; rien n'est publié vers un joueur (D-053).
+- API HTTP interne (`http.ts`, Fastify) : les trois routes de la tâche, corps et réponses validés par les schémas de `@shivala/protocol` ; `200` pour une réponse, refus attendu compris ; `400` corps non conforme ; `503` issue pas encore connue (la passerelle rejoue le même `requestId`) ; `500` sans aucun détail interne. Les trois autres routes de `BETS_INTERNAL_API` répondent `404` (J2-M5, J3-M1).
+- Validation sur la configuration **de la manche** (D-030) ; emplacement, `requestId` et plafond arbitrés par la base seule (D-054, D-062, D-061).
+- Débit avant acceptation ; chaque tentative comptée avant son envoi sous le verrou partagé de la manche (W-1) ; refus immédiat à la fermeture (W-3) ; annulation après la fin locale du débit (W-2), rejouée jusqu'à une réponse définitive (W-4), tracée, alertée, débit sur la liste à surveiller (W-5) ; `ERROR` traité comme une issue inconnue (D-067). Table de données : `wallet-outcomes.ts`, un test par ligne.
+- Soumission en deux écritures dans l'ordre de D-064 : marque en base (S-1), puis `bets.bet_placed` (S-2) ; réémission au démarrage et toutes les `resubmitAfterMs` (S-4) ; alerte `BET_SUBMISSION_UNANSWERED` (S-7).
+- Événements du moteur du placement appliqués dans l'ordre de `seq`, par `resolveEngineEvent` et la table des effets (`engine.round_opened`, `bet_registered`, `bet_refused`, `bet_unregistered`, `cancel_refused`, `round_started`).
+- `RedisBetsEventSink` : écriture de `bets-events` dans le flux Redis. Doublure du moteur en mémoire (`EngineDouble`, exportée pour J2-M4 et J2-S1).
+
+**Choix que j'ai faits et qu'Awa doit relire.**
+
+1. **Seuils de D-064, fixés ici : `resubmitAfterMs` = 2 000 ms, seuil de `BET_SUBMISSION_UNANSWERED` = 30 000 ms** (valeurs proposées par la décision, non mesurées). À consigner dans `ARCHITECTURE.md` §8.9, que je ne modifie pas.
+2. **Réponse à un rejeu.** Elle est reconstruite depuis la base (statut, cause, statut et code du débit), jamais mémorisée à part. Un refus prononcé **avant** tout enregistrement (validation, emplacement pris, plafond, `BETTING_CLOSED`) n'est donc pas mémorisé : le même `requestId` rejoué est réévalué, et peut être accepté. « Même demande, même réponse » vaut dès qu'une mise est enregistrée.
+3. **Emplacement que la manche n'offre pas** (`slot` 2 quand `slotsPerPlayer` vaut 1) : `SLOT_TAKEN`, faute de code propre.
+4. **Annulation d'une mise encore `PENDING`** : `BET_NOT_ACTIVE` ; `bets.cancel_requested` n'est écrit que pour une mise `ACTIVE` (§8.2).
+5. **Refus d'annulation.** Le service ne le mémorise pas : il lit l'événement `engine.cancel_refused` appliqué pour la mise, par son `eventId`, depuis n'importe quelle réplique. D'où la migration `0008` (index), sans quoi la recherche parcourt une table jamais purgée.
+6. **Débit qui répond `OK` après la fermeture.** La mise est déjà refusée et l'annulation enregistrée ; le débit **reste `UNRESOLVED`** (seul le rapprochement le règle, W-5) et la réponse tardive laisse une ligne `audit_log` (`debit.answer_after_refusal`).
+7. **Garde d'admission** (`betIntakeGuardMs`) : appliquée à la validation et aux **rejeux** d'un débit, pas à la première tentative d'une mise déjà enregistrée.
+8. **Alerte locale `WALLET_DEBIT_ANOMALY`** (débit refusé `PLAYER_NOT_FOUND`, réponse de débit illisible) : D-050 demande une alerte et ne nomme aucun code d'`OPERATIONAL_ALERTS`.
+9. **Forme d'une entrée du flux `bets-events`** : un champ `event` qui porte l'événement en JSON. Le contrat nomme le flux, pas ses champs.
+10. **Événements de fin de manche** (`cashout_decided`, `round_crashed`, `round_voided`, `round_settled`) : le service **s'arrête** devant eux (ni appliqués, ni acquittés, ni sautés) jusqu'à J2-M4.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). PostgreSQL **16.15** et Redis **7.0.15** locaux, jetables (ports 55420 et 63720), arrêtés et supprimés ensuite. Pas de Docker : rien n'a tourné sur PostgreSQL 17.
+
+- `npm run lint` : réussite. `npm run build` : `db`, `wallet-connector` et `bets` compilent ; **`@shivala/engine` échoue** (état connu de `j2/integration`). `npm run typecheck` : aucune erreur dans mes trois dossiers ; erreurs restantes dans `services/engine` et `tests/` (connues).
+- `npm test` : **mes trois dossiers, 21 fichiers, 333 tests réussis, 0 en échec** (268 à l'arrivée). Dans le dépôt entier : 75 échecs, tous dans `services/engine` (3 fichiers) et `tests/src/contracts/` (8 fichiers), aucun chez moi.
+- `npm run test:integration` : **15 fichiers, 186 tests réussis, 0 en échec** (126 à l'arrivée ; +60 dans `services/bets`). Dix exécutions de suite sans échec, après correction de six de mes essais qui dépendaient de la charge de la machine (délais trop courts, assertion faite avant la fin d'une écriture).
+- Les essais d'intégration de `services/bets` font tourner le **service réel sur PostgreSQL**, le **vrai client signé contre le portefeuille simulé en HTTP**, et, pour `submission.integration.test.ts`, le **flux Redis réel** ; le moteur est la doublure. Chaque essai a sa base, clonée de celle du fichier.
+- Cas d'argent, chacun avec son essai : même `requestId` deux fois, puis quatre fois **en parallèle sur deux instances** → une mise, un débit ; deux mises concurrentes sur un emplacement → une seule, l'autre jamais débitée ; délai dépassé du débit → rejeu du même `txId`, un mouvement ; réponse perdue après effet → un mouvement ; portefeuille muet jusqu'à la fermeture → refus immédiat, aucun débit ensuite, annulation partie **après** la fin de la tentative ; **P-3**, débit retenu puis délivré après son annulation → `DEBIT_ROLLED_BACK`, aucun mouvement ; débit appliqué mais répondu après la fermeture → remboursé une fois ; `ERROR` / `REPLAYED_REQUEST` après effet → annulation, solde rétabli, alerte ; `ERROR` / `TX_ID_CONFLICT` ; `REFUSED` (trois codes) → aucune annulation ; annulation rejouée → aucun second mouvement ; réponse d'annulation perdue, rejetée, `DEBIT_NOT_FOUND` (deux lectures), `DEBIT_ALREADY_CREDITED` ; les cinq cas de D-054 ; 50 placements simultanés au bord du plafond sur deux instances → 20 acceptés, total exact ; arrêt entre la marque et l'événement puis reprise, mises ouvertes (la mise joue) et mises fermées (refusée par le moteur doublé, remboursée) ; arrêt juste après le débit, avant toute écriture → un seul débit ; annulation en toute fin de fenêtre, lue par le moteur après la fermeture (refusée, la mise joue) et avant (annulée, remboursée une fois).
+- **Les essais ont été éprouvés par mutation** : événement écrit avant la marque, annulation qui n'attend pas le débit, `ERROR` sans annulation, classement par position seule, reprise sans réémission — chacune fait échouer les essais qui la visent.
+
+**Non vérifié.**
+
+- PostgreSQL 17 ; TLS ; un portefeuille réel ; la charge. Les seuils et les délais sont des valeurs de départ.
+- **W-1 entre le comptage d'une tentative et son départ sur le réseau** : la tentative est comptée sous le verrou, envoyée juste après. Si le départ de la manche est appliqué dans cet intervalle, la requête part quelques millisecondes après. L'annulation attend alors la fin de cette tentative (W-2) : sur une autre réplique, par la marge `debitAttemptBoundMs` (délai d'un appel + 500 ms), pas par une preuve.
+- Un arrêt **brutal** du processus : les essais d'arrêt simulent la panne par un flux ou un client qui échoue, puis un service neuf sur la même base ; aucun processus n'est tué.
+- Aucun lecteur du flux `engine-events` n'existe : `applyEngineEvent` est appelé par la doublure.
+
+**En suspens.**
+
+- J2-M4 : événements de fin de manche, gains, crédits, clôture ; choix du mode de lecture du flux et seuil de `ENGINE_EVENT_GAP`.
+- `feed.bet` : le service signale la mise devenue `ACTIVE` (`BetActivationListener`), il ne publie pas le message, qui exige le pseudo masqué (R-8, J3-M1).
+- Processus, journal, mesures, authentification interne (D-060) : J3-M1.
+- Mesure du nombre de mises annulées par joueur et par manche (D-054) : J3-M1.
+
+**Demandes aux autres.**
+
+- **À Awa** — relire les dix choix ci-dessus. En particulier : (1) consigner les deux seuils dans `ARCHITECTURE.md` §8.9 ; (3) faut-il un code propre pour un emplacement non offert ? (8) ajouter une alerte pour un débit refusé `PLAYER_NOT_FOUND` ou illisible à `OPERATIONAL_ALERTS`, ou me dire lequel des codes existants employer ; (9) fixer dans le contrat la forme d'une entrée des trois flux Redis. Entrée `CHANGELOG.md` pour les migrations `0007` et `0008`.
+- **À Awa** — `owesBetPlacedEvent` dit qu'une mise marquée doit son événement « à chaque `resubmitAfterMs` » : je compte l'écart depuis la **marque** tant que l'événement n'a jamais été écrit, pour ne pas doubler l'écriture de la demande en cours. Dis-moi si tu lis la règle autrement.
+- **À Koffi** (J2-K3) — le lecteur de `bets-events` : un champ `event` en JSON par entrée (`BETS_EVENT_STREAM_FIELD`, `readBetsEventStream`). `bets.bet_placed` peut arriver plusieurs fois pour une mise (S-4) ; `bets.cancel_requested` aussi (double clic du joueur) : une réponse à chaque lecture me convient, je n'en applique qu'une.
+- **À Seydou** — `EngineDouble` et le banc `services/bets/src/testing/harness.ts` (non exporté) sont là pour J2-S1. Les `it.todo` que cette tâche rend écrivables : EC-44 (service arrêté entre les deux écritures : je n'ai couvert que le point « après la marque » ; le point « avant la marque » est l'essai « arrêt juste après le débit »), D-054 côté service, EC-21, EC-50 (b), le test de concurrence de D-061. Je n'en ai fermé aucun moi-même.
+
+**Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) retient la publication de `feed.bet`.

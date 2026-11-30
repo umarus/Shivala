@@ -1,5 +1,5 @@
 import type { AppliedEngineEvent, BetOrderingState, EngineEvent, EngineEventCursor, EngineEventDisposition } from '@shivala/protocol';
-import { ENGINE_EVENT_BET_EFFECTS, deriveEventId, resolveEngineEvent } from '@shivala/protocol';
+import { ENGINE_EVENT_BET_EFFECTS, resolveEngineEvent } from '@shivala/protocol';
 import type pg from 'pg';
 
 import type { BetNotifier } from './notifier.js';
@@ -294,9 +294,4 @@ export class EngineEventApplier {
     }
     return { anomaly: false };
   }
-}
-
-/** `eventId` of the refusal the engine answers to the cancellation of a bet. */
-export function cancelRefusedEventId(roundId: string, betId: string): string {
-  return deriveEventId('engine.cancel_refused', roundId, betId);
 }

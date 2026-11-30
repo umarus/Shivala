@@ -1,0 +1,80 @@
+import { BETS_INTERNAL_API, cancelBetRequestSchema, cancelBetResponseSchema, placeBetRequestSchema, placeBetResponseSchema, playerStateRequestSchema, playerStateResponseSchema } from '@shivala/protocol';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { fastify } from 'fastify';
+import * as v from 'valibot';
+
+import type { BetsLogger } from './ports.js';
+import { silentLogger } from './ports.js';
+import type { BetsService } from './service.js';
+import { OutcomeUnknownError } from './service.js';
+
+/**
+ * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7), for the three routes of
+ * J2-M3: `placeBet`, `cancelBet`, `playerState`. The other three routes of `BETS_INTERNAL_API`
+ * (`recentRounds`, `voidedRounds`, `drawParameterSchedule`) belong to J2-M5 and J3-M1 and
+ * answer 404 until then.
+ *
+ * Statuses, as the contract reads them:
+ * - `200`: the answer of the route, valid against its schema — an expected refusal included
+ *   (`outcome: 'REJECTED'`);
+ * - `400`: the body does not match the schema of the route. A defect of the caller;
+ * - `503`: the outcome is not known yet. The caller replays the same request;
+ * - `500`: unexpected failure. Same meaning for the caller: outcome unknown, replay.
+ * No answer carries an internal message, a stack trace or a code of the wallet (D-050).
+ *
+ * Authentication between internal services is required before going live (D-060) and is not
+ * part of this task (J3-M1): this server must only listen on the internal network.
+ */
+
+/** Bodies of the non-200 answers. The gateway reads the status, never this text. */
+export const BETS_HTTP_ERRORS = {
+  400: { error: 'INVALID_REQUEST' },
+  500: { error: 'INTERNAL_ERROR' },
+  503: { error: 'OUTCOME_UNKNOWN' },
+} as const;
+
+export interface BetsHttpServerOptions {
+  readonly logger?: BetsLogger;
+}
+
+type AnySchema = v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>;
+
+export function createBetsHttpServer(service: BetsService, options: BetsHttpServerOptions = {}): FastifyInstance {
+  const logger = options.logger ?? silentLogger;
+  const app = fastify({ logger: false, bodyLimit: 16 * 1024 });
+
+  const route = <TRequest extends AnySchema, TResponse extends AnySchema>(
+    path: string,
+    requestSchema: TRequest,
+    responseSchema: TResponse,
+    handle: (request: v.InferOutput<TRequest>) => Promise<v.InferOutput<TResponse>>,
+  ): void => {
+    app.post(path, async (request, reply: FastifyReply) => {
+      const parsed = v.safeParse(requestSchema, request.body);
+      if (!parsed.success) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
+      try {
+        // The answer is checked against the contract before it leaves: never a shape of our own.
+        return await reply.code(200).send(v.parse(responseSchema, await handle(parsed.output)));
+      } catch (error) {
+        if (error instanceof OutcomeUnknownError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
+        logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
+        return reply.code(500).send(BETS_HTTP_ERRORS[500]);
+      }
+    });
+  };
+
+  route(BETS_INTERNAL_API.placeBet.path, placeBetRequestSchema, placeBetResponseSchema, (body) => service.placeBet(body));
+  route(BETS_INTERNAL_API.cancelBet.path, cancelBetRequestSchema, cancelBetResponseSchema, (body) => service.cancelBet(body));
+  route(BETS_INTERNAL_API.playerState.path, playerStateRequestSchema, playerStateResponseSchema, (body) => service.playerState(body));
+
+  // A body that is not JSON, or too large: the same 400 as a body of the wrong shape.
+  app.setErrorHandler((error, _request, reply) => {
+    const status = typeof (error as { statusCode?: unknown }).statusCode === 'number' ? (error as { statusCode: number }).statusCode : 500;
+    if (status >= 400 && status < 500) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
+    logger.error('http_failure', { error: error instanceof Error ? error.name : 'unknown error' });
+    return reply.code(500).send(BETS_HTTP_ERRORS[500]);
+  });
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'NOT_FOUND' }));
+
+  return app;
+}
