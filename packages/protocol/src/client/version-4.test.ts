@@ -343,6 +343,7 @@ describe('parameters.schedule: the notice period can be checked from outside (D-
       asOfMs: source.asOfMs,
       noticeMs: DRAW_PARAMETER_NOTICE_MS,
       current: source.current,
+      currentLimits: source.currentLimits,
       pending: source.changes.filter((change) => change.effectiveAtMs > source.asOfMs),
       applied: source.changes.filter((change) => change.effectiveAtMs <= source.asOfMs),
     };
@@ -401,7 +402,7 @@ describe('parameters.schedule: the notice period can be checked from outside (D-
     const manyPending = (count: number) =>
       Array.from({ length: count }, (_unused, index) => ({ ...pending, effectiveAtMs: pending.effectiveAtMs + index }));
     expect(SCHEDULE_MAX_PENDING_CHANGES).toBe(DRAW_PARAMETER_SCHEDULE_MAX - 1);
-    expect(accepts({ ...schedule, pending: manyPending(SCHEDULE_MAX_PENDING_CHANGES) })).toBe(true);
+    expect(accepts({ ...schedule, applied: [applied], pending: manyPending(SCHEDULE_MAX_PENDING_CHANGES) })).toBe(true);
     expect(accepts({ ...schedule, applied: [], pending: manyPending(DRAW_PARAMETER_SCHEDULE_MAX) })).toBe(false);
     expect(accepts({ ...schedule, pending: manyPending(DRAW_PARAMETER_SCHEDULE_MAX) })).toBe(false);
   });

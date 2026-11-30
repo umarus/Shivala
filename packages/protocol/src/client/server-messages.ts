@@ -1,6 +1,10 @@
 import * as v from 'valibot';
 
-import { drawParameterChangeSchema, DRAW_PARAMETER_NOTICE_MS } from '../shared/draw-parameter-notice.js';
+import {
+  drawParameterChangeSchema,
+  DRAW_PARAMETER_NOTICE_MS,
+  NOTICE_BOUND_GAME_CONFIG_KEYS,
+} from '../shared/draw-parameter-notice.js';
 import { cashoutKindSchema, roundStateSchema, roundVoidReasonSchema } from '../shared/enums.js';
 import type { BetStatus, WalletTxType } from '../shared/enums.js';
 import {
@@ -372,9 +376,13 @@ export const stateSyncFieldsSchema = v.strictObject({
    */
   bets: slotHoldingBetsSchema,
   /**
-   * The player's bets that hold a slot in ONE other round, the round that ended just before
-   * `round` (D-062, EC-27): same form as `bets`. Empty when the player had none. A client that
-   * reconnects after the end of a round learns here whether its cashout was confirmed.
+   * The player's bets that hold a slot in ONE other round: the most recent round, other than
+   * `round`, among the two most recent rounds that `playerState` returns (D-062 as made precise
+   * by D-068, EC-27). Same form as `bets`. Empty when the player had none there. The state of
+   * `round` does not empty it: while `round` is `CRASHED` or `SETTLED` its own bets are in
+   * `bets` and the bets of the round before are still listed here, so that a client that
+   * reconnects between two rounds still learns that its cashout was confirmed. Also filled when
+   * `round` is `null`, or when `round` is a round that the bets service has not recorded yet.
    */
   previousRoundBets: slotHoldingBetsSchema,
   balance: knownBalanceSchema,
@@ -511,17 +519,19 @@ export const historyRoundsMessageSchema = v.pipe(
 export type HistoryRoundsMessage = v.InferOutput<typeof historyRoundsMessageSchema>;
 
 // ---------------------------------------------------------------------------
-// Notice period of the game parameters (D-055), as the players see it
+// Notice period of the game parameters (D-055, D-063), as the players see it
 // ---------------------------------------------------------------------------
 
 /**
- * Addition to SPEC §5 (J2-Y1, proposal). A change of a parameter bound by the notice period has
- * just been recorded: which parameter, its value to come, when it was announced and when it
- * takes effect. Sent to everyone as soon as the row is inserted.
+ * Addition to SPEC §5 (J2-Y1, proposal). A change of a key bound by the notice period has just
+ * been recorded: which key, its value to come, when it was announced and when it takes effect.
+ * Sent to everyone as soon as the row is inserted.
  *
- * `change` is the single definition of `src/shared/` (`drawParameterChangeSchema`): the message
- * carries any parameter that this schema binds, and a change that leaves less than the notice
- * period is not a valid message.
+ * `change` is the single definition of `src/shared/` (`drawParameterChangeSchema`, the same
+ * schema as `noticeBoundChangeSchema`): the message carries any of the five keys that this
+ * schema binds (D-055, D-063: `houseEdgeBps`, `maxMultiplierCents`, `maxPayoutPerBet`, `maxBet`,
+ * `maxRoundExposure`), and a change that leaves less than the notice period is not a valid
+ * message. Its form did not change when the list grew from two keys to five.
  */
 export const parametersAnnouncedMessageSchema = v.strictObject({
   type: v.literal('parameters.announced'),
@@ -541,9 +551,15 @@ export const SCHEDULE_MAX_PENDING_CHANGES = DRAW_PARAMETER_SCHEDULE_MAX - 1;
 
 /**
  * Addition to SPEC §5 (J2-Y1, proposal). Answer to `parameters.request`: the values in force of
- * the parameters bound by the notice period, EVERY change announced and not yet in force, and the
- * latest changes already in force. Client form of the internal `drawParameterSchedule` answer
- * (D-055), split in two lists by `asOfMs`.
+ * the FIVE keys bound by the notice period (D-055, D-063), EVERY change announced and not yet in
+ * force, and the latest changes already in force. Client form of the internal
+ * `drawParameterSchedule` answer, split in two lists by `asOfMs`.
+ *
+ * The values in force come in two objects, as in the source: `current` for the two draw
+ * parameters, `currentLimits` for the three limits (version 5, D-063). `maxRoundExposure` is
+ * published here and with no round. Secrecy: the three limits are configuration amounts, the
+ * ones a round created at `asOfMs` would use. They are caps, not what a round has received or
+ * still accepts, and they are known 24 h ahead: they say nothing of a round in progress.
  *
  * What the schema imposes, so that the notice can be checked from outside (EC-46):
  * - `noticeMs` is the constant of the code: the promised period is part of the message;
@@ -552,8 +568,9 @@ export const SCHEDULE_MAX_PENDING_CHANGES = DRAW_PARAMETER_SCHEDULE_MAX - 1;
  *   announcement dated in the future of the answer that publishes it is refused;
  * - a change of `applied` is in force at `asOfMs`;
  * - a parameter has at most one change per instant of effect (D-055, rule 6);
- * - `current` is tied to the changes: the value in force of a parameter is the value of its
- *   latest change of `applied`, when there is one;
+ * - `current` and `currentLimits` are tied to the changes: the value in force of each of the
+ *   five keys is the value of its latest change of `applied`, when there is one;
+ * - `currentLimits` is coherent: `maxBet` <= `maxPayoutPerBet` (D-063, rule 5);
  * - `pending` is complete: see `SCHEDULE_MAX_PENDING_CHANGES`.
  */
 export const parametersScheduleMessageSchema = v.pipe(
@@ -565,6 +582,11 @@ export const parametersScheduleMessageSchema = v.pipe(
     noticeMs: v.literal(DRAW_PARAMETER_NOTICE_MS),
     /** Values a round created at `asOfMs` would use. Same schema as the source. */
     current: drawParameterScheduleResponseSchema.entries.current,
+    /**
+     * Values in force at `asOfMs` of the three limits bound by the notice since D-063. Same
+     * schema as the source (`noticeBoundLimitsSchema`).
+     */
+    currentLimits: drawParameterScheduleResponseSchema.entries.currentLimits,
     /** Every change announced and not yet in force at `asOfMs`. */
     pending: v.pipe(v.array(drawParameterChangeSchema), v.maxLength(SCHEDULE_MAX_PENDING_CHANGES)),
     /** Latest changes in force at `asOfMs`. */
@@ -586,9 +608,13 @@ export const parametersScheduleMessageSchema = v.pipe(
     const slots = [...pending, ...applied].map(changeSlot);
     return new Set(slots).size === slots.length;
   }, 'parameters.schedule: at most one change of a parameter per instant of effect (D-055)'),
-  v.check(({ current, applied }) => {
-    const values: Record<string, unknown> = current;
-    return Object.keys(values).every((key) => {
+  v.check(
+    ({ currentLimits }) => currentLimits.maxBet <= currentLimits.maxPayoutPerBet,
+    'parameters.schedule: maxBet in force is at most maxPayoutPerBet in force (D-063)',
+  ),
+  v.check(({ current, currentLimits, applied }) => {
+    const values = { ...current, ...currentLimits };
+    return NOTICE_BOUND_GAME_CONFIG_KEYS.every((key) => {
       const ofKey = applied.filter((change) => change.key === key);
       const latest = ofKey.reduce<ScheduledChange | null>(
         (found, change) => (found === null || change.effectiveAtMs > found.effectiveAtMs ? change : found),
@@ -596,7 +622,7 @@ export const parametersScheduleMessageSchema = v.pipe(
       );
       return latest === null || latest.value === values[key];
     });
-  }, 'parameters.schedule: the value in force of a parameter is the value of its latest applied change'),
+  }, 'parameters.schedule: the value in force of a key is the value of its latest applied change'),
 );
 export type ParametersScheduleMessage = v.InferOutput<typeof parametersScheduleMessageSchema>;
 
