@@ -169,7 +169,7 @@ export interface BenchOptions {
   readonly walletTimeoutsMs?: Partial<Record<WalletCallName, number>>;
   /** Do not start an engine: the test starts its own (`startEngine`). */
   readonly withoutEngine?: boolean;
-  /** Number of bets services started at once (default 1). */
+  /** Number of bets services started at once in this process (default 1; 0: none, the test starts real processes). */
   readonly betsNodes?: number;
   readonly betsOverrides?: Partial<BetsServiceDependencies>;
 }
@@ -184,7 +184,11 @@ export interface Bench {
   readonly wallet: SimulatedWallet;
   readonly walletClient: WalletClient;
   readonly walletRecorder: WalletCallRecorder;
+  /** What a separate process needs to reach the simulated wallet (`service-process.ts`). */
+  readonly walletAccess: { readonly baseUrl: string; readonly keyId: string; readonly secretHex: string };
   readonly chain: SeedChain;
+  readonly chainLabel: string;
+  readonly chainLength: number;
   readonly clock: ManualClock | null;
   readonly tap: Tap;
   readonly alerts: BetsAlert[];
@@ -214,7 +218,7 @@ export interface Bench {
 }
 
 /** The engine's connection, with the ONE argument naming the broadcast channel replaced by a channel private to the test. */
-function withPrivateBroadcast(redis: Redis, channel: string): Redis {
+export function withPrivateBroadcast(redis: Redis, channel: string): Redis {
   const swap = (args: unknown[]): unknown[] => args.map((arg) => (arg === REDIS_PUBSUB_CHANNELS.broadcast ? channel : arg));
   return new Proxy(redis, {
     get(target, property) {
@@ -330,7 +334,10 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     wallet,
     walletClient,
     walletRecorder,
+    walletAccess: { baseUrl, keyId: KEY_ID, secretHex: secret.toString('hex') },
     chain,
+    chainLabel: options.chainLabel,
+    chainLength: options.chainLength ?? 2_048,
     clock: manualClock,
     tap,
     alerts,

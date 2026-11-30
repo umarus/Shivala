@@ -1,0 +1,75 @@
+import type { PlaceBetResponse } from '@shivala/protocol';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { FAST_CONFIG, pause, startBench } from './bench.js';
+import type { Bench } from './bench.js';
+
+/**
+ * J2-S1 — EC-54 (found while writing the kill tests). The engine announces a round to the
+ * players (`round.betting`, broadcast) in the same write as `engine.round_opened`; the bets
+ * service only knows the round once it has READ and applied that event. A bet sent in between
+ * — by the fastest clients, at every round — is refused `ROUND_NOT_FOUND`.
+ *
+ * No money is at stake (nothing is debited, and the same request replayed a moment later is
+ * accepted), but a player is refused a valid bet on a round the server has just announced.
+ */
+
+const PLAYER = 's1-fast-player';
+const CONFIG = Object.freeze({ ...FAST_CONFIG, bettingDurationMs: 250, crashedDurationMs: 40, maxMultiplierCents: 300 });
+const ROUNDS = 12;
+
+describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () => {
+  let bench: Bench | null = null;
+
+  afterEach(async () => {
+    await bench?.close();
+    bench = null;
+  });
+
+  async function fastBets(): Promise<{ first: string[]; replayed: string[]; balance: number | null; staked: number }> {
+    bench = await startBench({ config: CONFIG, players: { [PLAYER]: 1_000_000 }, clock: 'REAL', chainLabel: 'opening-race', chainLength: 64 });
+    const b = bench;
+    const first: string[] = [];
+    const replayed: string[] = [];
+    let staked = 0;
+    const code = (answer: PlaceBetResponse): string => (answer.outcome === 'ACCEPTED' ? 'ACCEPTED' : answer.code);
+    for (let index = 0; index < ROUNDS; index += 1) {
+      // The broadcast as a gateway receives it.
+      let announced: string | undefined;
+      while (announced === undefined) {
+        const seen = b.tap.broadcast.filter((entry) => entry.message.type === 'round.betting')[index];
+        announced = seen?.message.type === 'round.betting' ? seen.message.roundId : undefined;
+        if (announced === undefined) {
+          await pause(1);
+        }
+      }
+      const request = { requestId: `fast-${String(index)}`, playerId: PLAYER, roundId: announced, slot: 1 as const, amount: 500, autoCashoutCents: null };
+      const answer = await b.bets.placeBet(request);
+      first.push(code(answer));
+      // The very same request, 30 ms later.
+      await pause(30);
+      const again = await b.bets.placeBet(request);
+      replayed.push(code(again));
+      if (again.outcome === 'ACCEPTED') {
+        staked += 500;
+      }
+    }
+    await b.until('the last round settles', () => b.tap.events('engine.round_settled').length >= ROUNDS, 30_000);
+    await b.noPendingMovement();
+    return { first, replayed, balance: b.wallet.ledger.balanceOf(PLAYER), staked };
+  }
+
+  it('the facts: the refusal moves no money and is not final — the same request replayed 30 ms later is accepted', async () => {
+    const { first, replayed, balance, staked } = await fastBets();
+    process.stderr.write(`[J2-S1 EC-54] ${JSON.stringify({ first, replayed, balance, staked })}\n`);
+    expect(first.every((answer) => answer === 'ACCEPTED' || answer === 'ROUND_NOT_FOUND')).toBe(true);
+    expect(replayed).toEqual(Array.from({ length: ROUNDS }, () => 'ACCEPTED'));
+    // Every bet of this player is lost or cashed by nobody: at most its stakes are gone.
+    expect(balance).toBeGreaterThanOrEqual(1_000_000 - staked);
+  }, 60_000);
+
+  it.fails('EC-54 OPEN — a bet placed as soon as `round.betting` is received should never be refused ROUND_NOT_FOUND', async () => {
+    const { first } = await fastBets();
+    expect(first.filter((answer) => answer === 'ROUND_NOT_FOUND')).toEqual([]);
+  }, 60_000);
+});
