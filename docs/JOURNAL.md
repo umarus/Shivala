@@ -1679,3 +1679,76 @@ Branche `j2/mariam-m3`. Session reprise après l'interruption du 2026-11-28. Je 
 - Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 123 réussis, 44 échecs, **tous** dans `tests/src/contracts/` (listes figées du testeur, à réexaminer par Seydou ; 15 erreurs de type au même endroit) ; `npm run test:integration` : 218 réussis sur 218 (PostgreSQL 16 et Redis locaux).
 - **Désaccord à trancher par Awa avant J2-M4** : forme d'une entrée des flux Redis — Koffi écrit un champ `payload`, Mariam lit un champ `event`. Les deux services ne se sont encore jamais parlé.
 - Reste pour clore J2 : J2-M4, J2-M5, J2-Y2, réexamen des tests de contrat (Seydou), J2-S1, J2-S2, J2-A2. Relecture de J2-K2, J2-K3 et J2-M3 par Awa non faite.
+
+## 2026-11-30 — Mariam — tâche J2-M4 (encaissements, gains, file des crédits, clôture de manche) et premier essai réel moteur ↔ mises
+
+Branche `j2/mariam-m4`. Je n'ai modifié que `db/`, `services/wallet-connector/`, `services/bets/`, `package-lock.json` (deux lignes : dépendances de test) et cette entrée. Je n'ai pas fait J2-M5. La session a été coupée une fois ; le travail a été repris tel quel et vérifié de nouveau en entier avant d'écrire ceci.
+
+**Fait — (1) forme des flux et contrat de `playerState`.**
+
+- **Un champ `payload`** qui porte le message en JSON, dans les deux sens : ce que j'écris dans `bets-events`, ce que je lis dans `engine-events` (`STREAM_PAYLOAD_FIELD` de `services/bets/src/redis-events.ts`, même valeur que celle du moteur ; un test compare les deux constantes). `BETS_EVENT_STREAM_FIELD` reste exporté, avec cette valeur.
+- **`playerState`** : l'ordre « manche la plus récente d'abord, puis emplacement » était déjà celui de la requête ; **il ne lit plus le portefeuille** (D-073) — `balance` est le dernier solde qu'une réponse du portefeuille a donné à cette réplique, ou `null`. Essai : portefeuille coupé, cinq appels, aucune requête reçue par le portefeuille. `recentRounds` rend `chainIndex` et `openedAtMs` (D-071).
+
+**Fait — (2) J2-M4** (détail : `services/bets/README.md`, « Ce que J2-M4 livre »).
+
+- Les dix événements du moteur sont appliqués dans l'ordre de `seq`, par `resolveEngineEvent`, une ligne par position, aucune purge. Le service ne s'arrête plus devant la fin de manche.
+- **Gain calculé en un seul endroit** (`payout.ts`, `cashoutPayout`) : `min(floor(amount × multiplierCents / 100), maxPayoutPerBet)`, en entiers. Recoupement de D-060 (`crossCheckCashoutDecision`) avant toute écriture ; décision rejetée → aucun mouvement, événement gardé en entier, alerte `ENGINE_DECISION_REJECTED`.
+- Mise `CASHED` et ligne de crédit **dans la transaction qui avance le curseur** (D-070). Crédit envoyé ensuite, compté avant l'envoi, rejoué avec le même `txId` jusqu'à une réponse définitive ; table de données `CREDIT_ANSWER_RULES`.
+- **File des crédits.** `wallet_tx` est la file persistante. Deux relanceurs derrière un même port : `BullCreditDispatcher` (BullMQ, D-007 : un travail par crédit, identifiant `credit_<betId>` parce que BullMQ refuse « : ») et `LocalCreditDispatcher` (en processus, par défaut : il ne demande que la base). Les deux se reconstruisent depuis `wallet_tx` (`rebuildCreditQueue`, appelé au démarrage et par la boucle de fond).
+- Crédit refusé (D-062, D-066) : plus rejoué, deux alertes au premier refus, état des gains à verser (`refusedCreditsReport`), alerte de retard, inscription du versement par ajout, aucun second crédit.
+- Arrêt : mises actives `LOST`, archive de `crash_point` et de `seed`. Invalidation : mises en attente ou actives `REFUNDED` et annulées, encaissements confirmés conservés, alerte `ROUND_VOIDED`, ligne `audit_log`. `bets.round_closed` écrit quand plus aucune mise de la manche n'est `PENDING`, réécrit jusqu'à `engine.round_settled`.
+- `engine.round_opened` : recoupement des cinq clés liées avec `game_config` à `openedAtMs` (D-071) ; valeur en avance → `DRAW_PARAMETER_NOTICE_VIOLATED`, la manche n'est pas arrêtée.
+- Publications validées par `parseServerMessage` : `bet.cashed`, `balance.updated` (à chaque `OK` d'un crédit ou d'une annulation), `feed.cashout` seulement si un pseudo masqué est fourni (R-8).
+- Routes HTTP `recentRounds` et `voidedRounds`. Lecteur du flux (`RedisEngineEventReader`).
+- **Migration `0009`** : contrainte « gain ≤ exposition » sur `bets` (demandée par la relecture de la vague 1, jamais posée) et commentaire corrigé des statuts de `wallet_tx`. Aucune autre migration n'était nécessaire : l'état des gains refusés, les conflits et la mémoire des positions venaient avec `0007`.
+- Portefeuille simulé sous l'entrée `@shivala/wallet-connector/simulated` (demande d'Awa). L'entrée principale le réexporte encore : `tests/` l'importe de là et je n'y touche pas.
+
+**Choix que j'ai faits et qu'Awa doit relire.**
+
+1. **Mode de lecture du flux (D-058).** Toutes les répliques sont consommatrices du **même groupe `bets`**, chacune sous son nom ; l'accusé de réception ne décide de rien, le curseur en base seul. Événement en avance ou en conflit : jamais acquitté, relu à chaque tour. Entrées d'une réplique muette reprises par `XAUTOCLAIM` après `engineEventClaimIdleMs`. À consigner dans `ARCHITECTURE.md` §8.9.
+2. **Seuils fixés ici** (non mesurés) : `ENGINE_EVENT_GAP` après **5 000 ms** ; `bets.round_closed` réécrit toutes les **1 000 ms** ; reprise d'une entrée après **5 000 ms** ; pause entre deux essais d'un crédit de 200 ms à 30 s. `creditAlertAfterMs` : je propose de garder la valeur de `game_config` de la manche (180 000 ms dans les valeurs de test), sans seconde source.
+3. **Manche invalidée, en base.** `engine.round_voided` pose le marqueur d'invalidation et révèle la graine ; l'état ne devient `SETTLED` qu'à `engine.round_settled`. Entre les deux, la ligne est « invalidée, en `BETTING` ou `RUNNING` » : aucune mise n'y est acceptée.
+4. **Recoupement de D-060**, lu à la lettre : je n'ai pas ajouté de contrôle « multiplicateur ≤ seuil d'office » pour `AUTO` et `MAX_MULTIPLIER`, que la décision ne demande que pour `MANUAL` ; le plafond du gain et la contrainte de la base restent le dernier rempart.
+5. **Un arrêt dont la graine ne correspond pas à l'empreinte publiée**, ou dont le point d'arrêt dépasse le maximum, est refusé par la base : je l'enregistre comme anomalie (événement gardé, alerte), la manche reste `RUNNING` et ne se clôt pas. Une personne doit décider ; rien ne le dit encore dans `RUNBOOK.md`.
+6. **Alertes levées une fois par processus** (crédit en attente trop longtemps, gain en retard, réponse illisible, trou dans le flux) : une autre réplique ou un redémarrage les relève. Celles d'un refus et d'une requête rejetée sont arbitrées par la base, donc uniques.
+7. **Avance de l'horloge pour l'essai des 24 heures** : `reportOverdueRefusedCredits(clockAdvanceMs)` accepte un décalage, qui n'existe que pour les essais ; la base, elle, n'est jamais avancée.
+8. **Point d'arrêt d'un test dans le code** : `beforeEngineEventStep`, appelé dans la transaction d'application, sert à simuler un arrêt entre deux écritures. Jamais renseigné hors des essais.
+
+**Premier essai réel moteur ↔ mises** (`services/bets/src/real-engine.integration.test.ts`). Le vrai moteur (`createEngineRuntime`, machine, arbitrage, adaptateurs Redis, non modifié) et le vrai service, qui ne se parlent que par Redis, avec PostgreSQL et le portefeuille simulé en HTTP. L'essai tient les deux rôles qui n'existent pas encore : la passerelle (il écrit `gateway.cashout_requested`) et J2-M5 (il publie `REDIS_KEYS.gameConfig` avant le démarrage du moteur).
+
+- **Horloge manuelle, quatre manches** : manche complète (encaissement manuel à 2,00x, automatique à 1,50x, une mise perdue, une demande trop tardive refusée par le moteur) ; manche à 1,00x (trois mises perdues, cible de 1,01x comprise) ; manche invalidée en `RUNNING` (encaissement confirmé conservé, deux mises remboursées) ; manche invalidée en `BETTING`. **Soldes finaux des trois joueurs vérifiés au franc près**, portefeuille et `wallet_tx` comparés ligne à ligne, aucun gain au-dessus de `amount × point d'arrêt`, archive égale à la chaîne de graines.
+- **Temps réel, trois manches** avec des durées raccourcies (mises 1,2 s, pause 150 ms, 2,00x en 231 ms), les deux services laissés à leurs boucles : soldes au franc près, calculés d'avance d'après les points d'arrêt de la chaîne.
+- **Aucun désaccord trouvé** entre les deux services : noms des flux, groupes (`engine` et `bets`), création du groupe `bets` par le moteur à partir du premier événement, champ `payload`, ordre et numérotation, accusés (aucune entrée en attente dans aucun des trois flux à la fin), clôture attendue par le moteur. Tous les messages diffusés par les deux services sont valides pour le client.
+- **Deux faits à connaître.** (a) Sans `REDIS_KEYS.gameConfig`, le moteur ne démarre pas : c'est J2-M5, pas encore fait. (b) Le moteur ignore un `bets.round_closed` qu'il n'attend pas ; mon service le réécrit donc jusqu'à `engine.round_settled`, ce qui couvre aussi un moteur relancé.
+- **Isolement des essais.** La diffusion Redis est commune à toutes les bases logiques d'un serveur (remarque de Koffi). Pour ne pas fausser les comptes de messages de ses essais, la connexion remise au moteur remplace, dans les arguments du script, le nom du canal de diffusion par un canal propre à l'essai ; rien d'autre de ce que le moteur envoie n'est touché. J'ai d'abord essayé un préfixe de clés : il ne convient pas, le moteur compare le nom du flux rendu par Redis à sa constante et n'aurait plus rien lu.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). PostgreSQL **16.15** et Redis **7.0.15** locaux, jetables (ports 55420 et 63720), arrêtés et supprimés ensuite. Pas de Docker : rien n'a tourné sur PostgreSQL 17.
+
+- `npm run lint` : réussite. `npm run build` : réussite, dix espaces. `npm run typecheck` : aucune erreur dans mes trois dossiers ; les erreurs restantes sont dans `tests/` (connues).
+- `npm test` : **mes trois dossiers sans échec** ; dans le dépôt entier, 44 échecs, tous dans `tests/src/contracts/` (les mêmes qu'à l'arrivée).
+- `npm run test:integration` : **22 fichiers, 275 tests, tous réussis** (218 à l'arrivée), suite entière en parallèle avec les essais du moteur de Koffi.
+- **Cas d'argent, chacun avec son essai contre le portefeuille simulé** : décision livrée deux fois, puis dix fois sur deux instances → un crédit ; seconde décision sur une mise déjà encaissée → anomalie, aucun second crédit ; arrêt livré avant la décision → `CASHED`, un crédit ; départ livré avant l'inscription → `ACTIVE`, aucune annulation ; mêmes événements à deux instances dans des ordres différents avec doublons → un effet chacun ; événement étranger à une position appliquée (il portait une décision d'encaissement) → aucun effet, conservé, une alerte, positions suivantes appliquées ; époque destituée → aucun effet, alerte ; crédit en délai dépassé puis réussi ; réponse du crédit perdue après effet ; dix échecs puis succès (`attempts` = 11, avec l'aiguilleur local et avec BullMQ) ; portefeuille coupé toute la manche (la manche se clôt, les gains arrivent ensuite) ; file BullMQ vidée de force → plus aucune relance, puis reconstruite ; champ inconnu dans la réponse ; requête rejetée et réponse illisible ; crédit refusé (deux codes) et son état jusqu'au versement ; arrêt entre la mise `CASHED` et sa ligne de crédit → ni l'une ni l'autre, curseur intact ; arrêt après l'enregistrement du gain et avant l'appel → repris, versé une fois ; deux instances envoient le même crédit ; invalidation en `RUNNING` avec encaissement confirmé et mises actives ; invalidation en `BETTING` (mise active, mise soumise sans réponse, débit sans issue) ; remboursement dont la réponse est perdue ; encaissement d'office au gain maximal (exactement le plafond) et au multiplicateur maximal ; propriété sur 200 000 cas et manche de huit mises : aucun gain au-dessus de `amount × multiplicateur`, du plafond ni de l'exposition.
+- **Épreuve par mutation**, cinq essais, code remis en état : recoupement retiré (6 échecs), crédit refusé rejoué (2), clôture malgré une mise en attente (1), ligne de crédit non écrite (20), événement en avance appliqué (3).
+
+**Non vérifié.**
+
+- PostgreSQL 17, TLS, un portefeuille réel, la charge. Aucun des seuils n'est mesuré.
+- **Aucun processus n'a été tué** : les arrêts sont simulés (exception dans la transaction, service arrêté proprement puis service neuf sur la même base).
+- **Bascule du moteur** (J3-K1) : un moteur d'une époque supérieure n'a été joué que par la doublure, jamais par deux vrais moteurs.
+- Plusieurs répliques du lecteur ont été essayées dans un même processus (deux lecteurs, deux services, une base), pas dans deux processus.
+- La file BullMQ avec plusieurs répliques actives en même temps ; la politique `noeviction` de Redis (D-007) n'est vérifiée par rien.
+- La purge par Redis d'une entrée encore en attente dans le groupe (le flux n'est jamais tronqué aujourd'hui).
+
+**En suspens.**
+
+- J2-M5 (configuration, publication vers le moteur, recontrôle du préavis, rôles).
+- Le processus qui assemble lecteur, file, diffusion et API (J3-M1) ; l'accès du service client à l'état des gains à verser ; `feed.bet` et `feed.cashout` (R-8).
+- Retirer le portefeuille simulé de l'entrée principale du connecteur, quand `tests/` importera la nouvelle entrée.
+
+**Demandes aux autres.**
+
+- **À Awa** — inscrire dans `@shivala/protocol` le champ `payload` et le nom du groupe `engine` (je lis aujourd'hui les constantes de `@shivala/engine` dans mes essais seulement) ; consigner dans `ARCHITECTURE.md` §8.9 le mode de lecture et les seuils (choix 1 et 2) ; relire les choix 3 à 8 ; dire quoi faire d'un arrêt que la base refuse (choix 5) ; règle de `CONVENTIONS.md` §8 pour les essais qui diffusent (un canal par essai, ou un serveur Redis par fichier) ; entrée `CHANGELOG.md` pour la migration `0009`. `OPERATIONAL_ALERTS` n'a toujours pas de code pour un débit refusé `PLAYER_NOT_FOUND` (demande de J2-M3, encore ouverte).
+- **À Koffi** — rien à changer. Pour information : le lecteur du moteur compare le nom du flux rendu par Redis à sa constante, donc une connexion à préfixe de clés ne lui fait rien lire, sans erreur ni journal ; et `ENGINE_CONSUMER_GROUP` me serait utile dans le contrat plutôt que dans ton paquet.
+- **À Seydou** — `EngineDouble` sait maintenant décider un encaissement, arrêter, invalider et clore une manche, et retenir ses événements pour les livrer dans le désordre ; `real-engine.integration.test.ts` montre comment lancer le vrai moteur à côté du vrai service. Rappel : `tests/` importe encore le portefeuille simulé de l'entrée principale du connecteur.
+
+**Questions pour le décideur produit.** Aucune nouvelle. Q-23 (par quel canal le service client reçoit l'alerte, consulte l'état et inscrit un versement) retient l'exposition de ce qui est fait ici ; R-8 (pseudo masqué) retient `feed.cashout`.
