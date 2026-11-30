@@ -75,11 +75,19 @@ describe(`cashout arbitration — ${String(BETS)} active bets (PLAN J2-K2)`, () 
     // Sorting 10 000 thresholds, once per round: measured around 2 ms here, bound kept loose.
     expect(start).toBeLessThan(100);
     engine.clock.advanceTo(BETTING_MS + 5);
-    const before = performance.now();
-    engine.machine.handle({ type: 'gateway.cashout_requested', requestId: 'req-1', playerId: 'p-9999', betId: 'b-9999', gatewayReceivedAtMs: 1 });
-    const manual = performance.now() - before;
-    expect(engine.output.events.at(-1)).toMatchObject({ type: 'engine.cashout_decided', kind: 'MANUAL', betId: 'b-9999' });
-    expect(manual).toBeLessThan(LIMIT_MS);
+    // 200 manual cashouts, each measured alone. One sample on a shared machine may include a
+    // pause of the runtime: the median and the 90th centile are asserted, not the maximum.
+    const durations: number[] = [];
+    for (let i = 0; i < 200; i += 1) {
+      const id = String(BETS - 1 - i);
+      const before = performance.now();
+      engine.machine.handle({ type: 'gateway.cashout_requested', requestId: `req-${id}`, playerId: `p-${id}`, betId: `b-${id}`, gatewayReceivedAtMs: 1 });
+      durations.push(performance.now() - before);
+      expect(engine.output.events.at(-1)).toMatchObject({ type: 'engine.cashout_decided', kind: 'MANUAL', betId: `b-${id}` });
+    }
+    const sorted = [...durations].sort((x, y) => x - y);
+    expect(sorted[100]).toBeLessThan(LIMIT_MS / 5);
+    expect(sorted[180]).toBeLessThan(LIMIT_MS);
   });
 
   it('worst case, reported and bounded loosely: 10 000 bets with the same target are all decided in the one tick that reaches it', () => {
