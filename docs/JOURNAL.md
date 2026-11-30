@@ -1672,3 +1672,10 @@ Branche `j2/mariam-m3`. Session reprise après l'interruption du 2026-11-28. Je 
 - **À Seydou** — `EngineDouble` et le banc `services/bets/src/testing/harness.ts` (non exporté) sont là pour J2-S1. Les `it.todo` que cette tâche rend écrivables : EC-44 (service arrêté entre les deux écritures : je n'ai couvert que le point « après la marque » ; le point « avant la marque » est l'essai « arrêt juste après le débit »), D-054 côté service, EC-21, EC-50 (b), le test de concurrence de D-061. Je n'en ai fermé aucun moi-même.
 
 **Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) retient la publication de `feed.bet`.
+
+## 2026-11-30 — Coordinateur : vague 2 du jalon 2 intégrée
+
+- Intégrées sur `j2/integration` : J2-Y1b (Yao, protocole version 5), réparation du moteur + J2-K2 + J2-K3 (Koffi), ajouts J2-A1 + J2-M3 (Mariam), relecture de la vague 1 et décisions D-070 à D-077 (Awa).
+- Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 123 réussis, 44 échecs, **tous** dans `tests/src/contracts/` (listes figées du testeur, à réexaminer par Seydou ; 15 erreurs de type au même endroit) ; `npm run test:integration` : 218 réussis sur 218 (PostgreSQL 16 et Redis locaux).
+- **Désaccord à trancher par Awa avant J2-M4** : forme d'une entrée des flux Redis — Koffi écrit un champ `payload`, Mariam lit un champ `event`. Les deux services ne se sont encore jamais parlé.
+- Reste pour clore J2 : J2-M4, J2-M5, J2-Y2, réexamen des tests de contrat (Seydou), J2-S1, J2-S2, J2-A2. Relecture de J2-K2, J2-K3 et J2-M3 par Awa non faite.
