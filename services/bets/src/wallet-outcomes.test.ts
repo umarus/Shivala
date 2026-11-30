@@ -1,11 +1,13 @@
 import { WALLET_TX_STATUSES } from '@shivala/db';
 import { BET_REJECTION_CODES, BET_STATUS_TRANSITIONS, DEBIT_OUTCOMES, OPERATIONAL_ALERT_CODES, ROLLBACK_DUTY_BY_DEBIT_OUTCOME } from '@shivala/protocol';
-import { DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES, WALLET_PROTOCOL_ERROR_CODES, WALLET_REFUSAL_CODES } from '@shivala/wallet-connector';
+import { CREDIT_REFUSAL_CODES, DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES, WALLET_PROTOCOL_ERROR_CODES, WALLET_REFUSAL_CODES } from '@shivala/wallet-connector';
 import { describe, expect, it } from 'vitest';
 
 import type { DebitAnswerKey, RollbackAnswerKey } from './wallet-outcomes.js';
 import {
   BETS_LOCAL_ALERTS,
+  CREDIT_ANSWER_RULES,
+  creditAnswerKey,
   DEBIT_ANSWER_RULES,
   DEBIT_UNRESOLVED_AT_CLOSE_RULE,
   ROLLBACK_ANSWER_RULES,
@@ -126,5 +128,27 @@ describe('ROLLBACK_ANSWER_RULES: one row per final answer of the wallet to a rol
       if (rule.alert !== null) expect(OPERATIONAL_ALERT_CODES).toContain(rule.alert);
     }
     expect(OPERATIONAL_ALERT_CODES).toContain(ROLLBACK_REPLAY_ALERT);
+  });
+});
+
+describe('CREDIT_ANSWER_RULES: one row per answer of the wallet to a credit (D-050, D-062, D-066, D-070)', () => {
+  it.each([
+    ['OK', { creditStatus: 'SUCCEEDED', alerts: [] }],
+    ['REFUSED:DEBIT_NOT_FOUND', { creditStatus: 'REFUSED', alerts: ['WALLET_MOVEMENT_REFUSED', 'CREDIT_REFUSED_PAYOUT_DUE'] }],
+    ['REFUSED:DEBIT_ROLLED_BACK', { creditStatus: 'REFUSED', alerts: ['WALLET_MOVEMENT_REFUSED', 'CREDIT_REFUSED_PAYOUT_DUE'] }],
+    ['ERROR', { creditStatus: 'PENDING', alerts: ['WALLET_MOVEMENT_REFUSED'] }],
+    ['UNKNOWN:UNREADABLE', { creditStatus: 'PENDING', alerts: ['WALLET_MOVEMENT_REFUSED'] }],
+    ['UNKNOWN:NO_ANSWER', { creditStatus: 'PENDING', alerts: [] }],
+  ] as const)('%s', (key, expected) => {
+    expect(CREDIT_ANSWER_RULES[key]).toEqual(expected);
+  });
+
+  it('reads every answer of the connector, and only a REFUSED answer is final without being a success', () => {
+    expect(creditAnswerKey({ outcome: 'OK' })).toBe('OK');
+    for (const code of CREDIT_REFUSAL_CODES) expect(CREDIT_ANSWER_RULES[creditAnswerKey({ outcome: 'REFUSED', code })].creditStatus).toBe('REFUSED');
+    expect(creditAnswerKey({ outcome: 'ERROR', code: 'INVALID_SIGNATURE' })).toBe('ERROR');
+    expect(creditAnswerKey({ outcome: 'UNKNOWN', reason: 'INVALID_RESPONSE' })).toBe('UNKNOWN:UNREADABLE');
+    for (const reason of ['TIMEOUT', 'NETWORK_ERROR', 'HTTP_ERROR']) expect(creditAnswerKey({ outcome: 'UNKNOWN', reason })).toBe('UNKNOWN:NO_ANSWER');
+    for (const rule of Object.values(CREDIT_ANSWER_RULES)) for (const alert of rule.alerts) expect(OPERATIONAL_ALERT_CODES).toContain(alert);
   });
 });

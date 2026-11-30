@@ -1,7 +1,7 @@
 import type { BetRejectionCode, BetTransitionTrigger, DebitOutcome, OperationalAlertCode } from '@shivala/protocol';
 import { ROLLBACK_DUTY_BY_DEBIT_OUTCOME } from '@shivala/protocol';
 import type { WalletTxStatus } from '@shivala/db';
-import type { DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES, WalletProtocolErrorCode } from '@shivala/wallet-connector';
+import type { CREDIT_REFUSAL_CODES, DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES, WalletProtocolErrorCode } from '@shivala/wallet-connector';
 
 /**
  * Correspondence between the answers of the wallet and what the game does with them, AS DATA
@@ -190,3 +190,59 @@ export function rollbackAnswerKey(
  * the first occurrence, without stopping the replays (D-049, D-050).
  */
 export const ROLLBACK_REPLAY_ALERT: OperationalAlertCode = 'WALLET_MOVEMENT_REFUSED';
+
+// ---------------------------------------------------------------------------
+// credit (J2-M4)
+// ---------------------------------------------------------------------------
+
+export type CreditRefusalCode = (typeof CREDIT_REFUSAL_CODES)[number];
+
+/** An answer of the wallet to a credit, as a key of the table: `OK`, `REFUSED:<code>`, `ERROR`, `UNKNOWN:<kind>`. */
+export type CreditAnswerKey = 'OK' | `REFUSED:${CreditRefusalCode}` | 'ERROR' | 'UNKNOWN:UNREADABLE' | 'UNKNOWN:NO_ANSWER';
+
+export interface CreditAnswerRule {
+  /** Status of the `wallet_tx` row of the credit after this answer. `PENDING`: replayed with the same `txId`. */
+  readonly creditStatus: Extract<WalletTxStatus, 'SUCCEEDED' | 'REFUSED' | 'PENDING'>;
+  /** Alerts raised at the first occurrence for the credit; the replays, when there are any, go on. */
+  readonly alerts: readonly OperationalAlertCode[];
+}
+
+/**
+ * One row per answer of the wallet to a credit (D-050, D-062, D-066, D-070 point 6). The bet
+ * is `CASHED` and stays so whatever the wallet answers: the gain is owed (SPEC §6).
+ *
+ * - `OK`: delivered; an unknown field in the answer changes nothing (D-049).
+ * - `REFUSED`: final, the replay would get the same answer: not replayed (D-062). The gain is
+ *   paid by Bet360 customer service within 24 hours (D-066): two alerts, at once.
+ * - `ERROR`: the request itself was rejected. It stays `PENDING`, is replayed, and is reported
+ *   at once (D-070: only `REFUSED` is final).
+ * - `UNKNOWN`: no usable answer. Replayed until the wallet answers; an UNREADABLE answer is
+ *   reported at once (D-049), a missing one only after `creditAlertAfterMs`
+ *   (`CREDIT_PENDING_TOO_LONG`).
+ */
+export const CREDIT_ANSWER_RULES = {
+  OK: { creditStatus: 'SUCCEEDED', alerts: [] },
+  'REFUSED:DEBIT_NOT_FOUND': { creditStatus: 'REFUSED', alerts: ['WALLET_MOVEMENT_REFUSED', 'CREDIT_REFUSED_PAYOUT_DUE'] },
+  'REFUSED:DEBIT_ROLLED_BACK': { creditStatus: 'REFUSED', alerts: ['WALLET_MOVEMENT_REFUSED', 'CREDIT_REFUSED_PAYOUT_DUE'] },
+  ERROR: { creditStatus: 'PENDING', alerts: ['WALLET_MOVEMENT_REFUSED'] },
+  'UNKNOWN:UNREADABLE': { creditStatus: 'PENDING', alerts: ['WALLET_MOVEMENT_REFUSED'] },
+  'UNKNOWN:NO_ANSWER': { creditStatus: 'PENDING', alerts: [] },
+} as const satisfies Record<CreditAnswerKey, CreditAnswerRule>;
+
+export function creditAnswerKey(
+  answer:
+    | { readonly outcome: 'OK' }
+    | { readonly outcome: 'REFUSED'; readonly code: CreditRefusalCode }
+    | { readonly outcome: 'ERROR'; readonly code: WalletProtocolErrorCode }
+    | { readonly outcome: 'UNKNOWN'; readonly reason: string },
+): CreditAnswerKey {
+  switch (answer.outcome) {
+    case 'OK':
+    case 'ERROR':
+      return answer.outcome;
+    case 'REFUSED':
+      return `REFUSED:${answer.code}`;
+    case 'UNKNOWN':
+      return answer.reason === 'INVALID_RESPONSE' ? 'UNKNOWN:UNREADABLE' : 'UNKNOWN:NO_ANSWER';
+  }
+}

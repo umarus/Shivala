@@ -34,8 +34,8 @@ export interface RollbackWorkerDependencies {
    * counted, and whether one is still running. `null`: it never ran any.
    */
   readonly localDebitAttempts: (betId: string) => { readonly counted: number; readonly inFlight: boolean } | null;
-  /** Balance the wallet returned with a rollback it applied (display only). */
-  readonly onBalance?: (playerId: string, balance: number) => void;
+  /** Called when the wallet applied a rollback (`OK`), with the balance of that very answer (display only). */
+  readonly onBalance?: (playerId: string, balance: number, betId: string) => void;
 }
 
 export interface RollbackRunReport {
@@ -121,7 +121,7 @@ export class RollbackWorker {
     }
     const answer = await wallet.rollback({ txId: rollback.txId, originalTxId: deriveTxId(rollback.betId, 'DEBIT'), playerId: rollback.playerId });
 
-    if (answer.outcome === 'OK') this.#deps.onBalance?.(rollback.playerId, answer.balance);
+    
     if (answer.outcome === 'OK' || answer.outcome === 'REFUSED') {
       const rule = ROLLBACK_ANSWER_RULES[rollbackAnswerKey(answer, rollback.debitStatus)];
       const code = answer.outcome === 'REFUSED' ? answer.code : null;
@@ -130,6 +130,8 @@ export class RollbackWorker {
         alerts.raise({ code: rule.alert, context: { txId: rollback.txId, betId: rollback.betId, call: 'rollback', walletCode: code } });
       }
       this.#retries.delete(rollback.txId);
+      // After the answer is recorded: whoever is told reads the bet with its movement settled.
+      if (answer.outcome === 'OK') this.#deps.onBalance?.(rollback.playerId, answer.balance, rollback.betId);
       logger.info('rollback_settled', { txId: rollback.txId, status: rule.rollbackStatus, attempts: rollback.attempts + 1 });
       return true;
     }

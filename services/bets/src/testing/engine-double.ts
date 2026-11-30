@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { BetsEvent, EngineEvent, GameConfig } from '@shivala/protocol';
+import type { BetsBetPlaced, BetsEvent, CashoutKind, EngineEvent, GameConfig, RoundVoidReason } from '@shivala/protocol';
 import { TEST_GAME_CONFIG, deriveEventId } from '@shivala/protocol';
 
 import type { BetsEventSink } from '../ports.js';
@@ -15,7 +15,13 @@ import type { BetsEventSink } from '../ports.js';
  *   it while its round is in `BETTING`, by `engine.bet_refused` otherwise; a repeated
  *   `bets.bet_placed` gets no second answer (S-5);
  * - it answers `bets.cancel_requested` by `engine.bet_unregistered` or `engine.cancel_refused`;
- * - it numbers its events with a contiguous `seq` and stamps them with its epoch (D-058, D-059).
+ * - it numbers its events with a contiguous `seq` and stamps them with its epoch (D-058, D-059);
+ * - it ends a round when the test says so (`decideCashout`, `crashRound`, `voidRound`), reveals
+ *   then the seed whose fingerprint it published at the opening, and settles the round once it
+ *   read the `bets.round_closed` it waits for (D-025).
+ *
+ * It decides NOTHING by itself about a cashout: the test gives the multiplier, the kind and
+ * the crash point, right or wrong — that is how a faulty engine is played (D-060).
  *
  * The tests decide when it reads (`pauseReading`, `read`), when betting closes (`startRound`)
  * and whether a write to the stream fails (`failWrites`).
@@ -38,8 +44,25 @@ export interface OpenRoundInput {
 
 interface CurrentRound {
   readonly id: string;
-  state: 'BETTING' | 'RUNNING';
-  readonly registry: Set<string>;
+  state: 'BETTING' | 'RUNNING' | 'CRASHED' | 'VOIDED' | 'SETTLED';
+  /** Bets in play, with what the bets service said of them. */
+  readonly registry: Map<string, BetsBetPlaced>;
+  /** Fictitious seed of the round: its SHA-256 is the fingerprint published at the opening. */
+  readonly seed: string;
+  readonly config: GameConfig;
+  startedAt: number;
+}
+
+export interface CashoutDecisionInput {
+  readonly multiplierCents: number;
+  /** Default `MANUAL`. */
+  readonly kind?: CashoutKind;
+  /** Default: a generated `requestId` for `MANUAL`, `null` otherwise. */
+  readonly requestId?: string | null;
+  /** Default: the player the bet was placed by. */
+  readonly playerId?: string;
+  /** Default: the current round. */
+  readonly roundId?: string;
 }
 
 type EngineEventBody = EngineEvent extends infer E ? (E extends EngineEvent ? Omit<E, 'eventId' | 'emittedAtMs' | 'engineEpoch' | 'seq'> : never) : never;
@@ -61,6 +84,13 @@ export class EngineDouble implements BetsEventSink {
   readonly #answered = new Set<string>();
   readonly #inbox: BetsEvent[] = [];
   #reading = true;
+  #delivering = true;
+  /** Events emitted while the delivery is held, in order of `seq`: the test delivers them as it likes. */
+  readonly held: EngineEvent[] = [];
+  /** `bets.round_closed` events read, in order (repeated ones included). */
+  readonly roundClosures: Extract<BetsEvent, { type: 'bets.round_closed' }>[] = [];
+  /** `false`: the engine reads `bets.round_closed` and does not settle; the test calls `settleRound`. */
+  autoSettle = true;
   #writeFailure: Error | null = null;
   #chain: Promise<unknown> = Promise.resolve();
 
@@ -126,13 +156,14 @@ export class EngineDouble implements BetsEventSink {
     const roundId = input.roundId ?? `r-${randomBytes(6).toString('hex')}`;
     const config: GameConfig = { ...TEST_GAME_CONFIG, ...input.config };
     await this.#serial(async () => {
-      this.#round = { id: roundId, state: 'BETTING', registry: new Set() };
+      const seed = randomBytes(32).toString('hex');
+      this.#round = { id: roundId, state: 'BETTING', registry: new Map(), seed, config, startedAt: 0 };
       const openedAtMs = this.#nowMs();
       await this.#emit({
         type: 'engine.round_opened',
         roundId,
         chainIndex: this.#chainIndex++,
-        seedHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+        seedHash: createHash('sha256').update(Buffer.from(seed, 'hex')).digest('hex'),
         openedAtMs,
         closesAtMs: openedAtMs + (input.closesInMs ?? config.bettingDurationMs),
         configVersion: 1,
@@ -147,13 +178,73 @@ export class EngineDouble implements BetsEventSink {
     return this.#serial(async () => {
       const round = this.#requireRound();
       round.state = 'RUNNING';
-      await this.#emit({ type: 'engine.round_started', roundId: round.id, startedAtMs: this.#nowMs(), registeredBetCount: round.registry.size });
+      round.startedAt = this.#nowMs();
+      await this.#emit({ type: 'engine.round_started', roundId: round.id, startedAtMs: round.startedAt, registeredBetCount: round.registry.size });
     });
   }
 
   /** Bets in the registry of the current round. */
   registeredBets(): readonly string[] {
-    return [...(this.#round?.registry ?? [])];
+    return [...(this.#round?.registry.keys() ?? [])];
+  }
+
+  /** `engine.cashout_decided` for a bet, with exactly what the test says (D-013; a wrong decision plays a faulty engine, D-060). */
+  decideCashout(betId: string, input: CashoutDecisionInput): Promise<void> {
+    return this.#serial(async () => {
+      const round = this.#requireRound();
+      const kind = input.kind ?? 'MANUAL';
+      await this.#emit({
+        type: 'engine.cashout_decided',
+        roundId: input.roundId ?? round.id,
+        betId,
+        playerId: input.playerId ?? round.registry.get(betId)?.playerId ?? 'unknown-player',
+        kind,
+        multiplierCents: input.multiplierCents,
+        elapsedMs: Math.max(0, this.#nowMs() - round.startedAt),
+        requestId: input.requestId === undefined ? (kind === 'MANUAL' ? `cashout-${randomBytes(4).toString('hex')}` : null) : input.requestId,
+      });
+    });
+  }
+
+  /** The crash point is reached: `engine.round_crashed`, which reveals the seed. */
+  crashRound(crashPointCents: number): Promise<void> {
+    return this.#serial(async () => {
+      const round = this.#requireRound();
+      round.state = 'CRASHED';
+      const crashedAtMs = this.#nowMs();
+      await this.#emit({ type: 'engine.round_crashed', roundId: round.id, crashPointCents, seed: round.seed, crashedAtMs, elapsedMs: Math.max(0, crashedAtMs - round.startedAt) });
+    });
+  }
+
+  /** The round is voided in its current state (`BETTING` or `RUNNING`): `engine.round_voided`, which reveals the seed. */
+  voidRound(reason: RoundVoidReason = 'ENGINE_ABORT', crashPointCents = 150): Promise<void> {
+    return this.#serial(async () => {
+      const round = this.#requireRound();
+      if (round.state !== 'BETTING' && round.state !== 'RUNNING') throw new Error('engine double: a round is voided from BETTING or RUNNING only');
+      const voidedInState = round.state;
+      round.state = 'VOIDED';
+      await this.#emit({ type: 'engine.round_voided', roundId: round.id, reason, voidedInState, crashPointCents, seed: round.seed, voidedAtMs: this.#nowMs() });
+    });
+  }
+
+  /** `engine.round_settled` for the current round, whether or not its closure was read. */
+  settleRound(): Promise<void> {
+    return this.#serial(() => this.#settle());
+  }
+
+  /** State of the current round as the double sees it. */
+  roundState(): CurrentRound['state'] | null {
+    return this.#round?.state ?? null;
+  }
+
+  /** From now on the events are emitted (numbered, kept in `held`) but not delivered: the test delivers them, in any order. */
+  holdDelivery(): void {
+    this.#delivering = false;
+  }
+
+  /** Delivers again; what was held is NOT delivered by this call. */
+  resumeDelivery(): void {
+    this.#delivering = true;
   }
 
   // --- internals ---------------------------------------------------------------
@@ -176,7 +267,7 @@ export class EngineDouble implements BetsEventSink {
       if (this.#answered.has(event.betId)) return;
       this.#answered.add(event.betId);
       if (round !== null && round.id === event.roundId && round.state === 'BETTING') {
-        round.registry.add(event.betId);
+        round.registry.set(event.betId, event);
         await this.#emit({ type: 'engine.bet_registered', roundId: event.roundId, betId: event.betId });
       } else {
         const code = round !== null && round.id === event.roundId ? 'BETTING_CLOSED' : 'ROUND_NOT_FOUND';
@@ -190,7 +281,20 @@ export class EngineDouble implements BetsEventSink {
         const closed = round !== null && round.id === event.roundId && round.state !== 'BETTING';
         await this.#emit({ type: 'engine.cancel_refused', roundId: event.roundId, betId: event.betId, code: closed ? 'BETTING_CLOSED' : 'BET_NOT_FOUND' });
       }
+    } else if (event.type === 'bets.round_closed') {
+      this.roundClosures.push(event);
+      // The closure the engine waits for, and no other (same rule as the real machine).
+      const expected = round !== null && round.id === event.roundId && ((round.state === 'CRASHED' && !event.voided) || (round.state === 'VOIDED' && event.voided));
+      if (expected && this.autoSettle) await this.#settle();
     }
+  }
+
+  async #settle(): Promise<void> {
+    const round = this.#requireRound();
+    if (round.state !== 'CRASHED' && round.state !== 'VOIDED') return;
+    const voided = round.state === 'VOIDED';
+    round.state = 'SETTLED';
+    await this.#emit({ type: 'engine.round_settled', roundId: round.id, voided, settledAtMs: this.#nowMs() });
   }
 
   async #emit(body: EngineEventBody): Promise<void> {
@@ -203,6 +307,10 @@ export class EngineDouble implements BetsEventSink {
       seq: ++this.#seq,
     } as EngineEvent;
     this.emitted.push(event);
+    if (!this.#delivering) {
+      this.held.push(event);
+      return;
+    }
     await this.#deliver(event);
   }
 }

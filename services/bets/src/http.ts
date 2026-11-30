@@ -1,4 +1,16 @@
-import { BETS_INTERNAL_API, cancelBetRequestSchema, cancelBetResponseSchema, placeBetRequestSchema, placeBetResponseSchema, playerStateRequestSchema, playerStateResponseSchema } from '@shivala/protocol';
+import {
+  BETS_INTERNAL_API,
+  cancelBetRequestSchema,
+  cancelBetResponseSchema,
+  placeBetRequestSchema,
+  placeBetResponseSchema,
+  playerStateRequestSchema,
+  playerStateResponseSchema,
+  recentRoundsRequestSchema,
+  recentRoundsResponseSchema,
+  voidedRoundsRequestSchema,
+  voidedRoundsResponseSchema,
+} from '@shivala/protocol';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { fastify } from 'fastify';
 import * as v from 'valibot';
@@ -9,10 +21,13 @@ import type { BetsService } from './service.js';
 import { OutcomeUnknownError } from './service.js';
 
 /**
- * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7), for the three routes of
- * J2-M3: `placeBet`, `cancelBet`, `playerState`. The other three routes of `BETS_INTERNAL_API`
- * (`recentRounds`, `voidedRounds`, `drawParameterSchedule`) belong to J2-M5 and J3-M1 and
- * answer 404 until then.
+ * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7): `placeBet`, `cancelBet`,
+ * `playerState` (J2-M3), `recentRounds` and `voidedRounds` (J2-M4). The last route of
+ * `BETS_INTERNAL_API`, `drawParameterSchedule`, belongs to J2-M5 and answers 404 until then.
+ *
+ * `recentRounds` and `voidedRounds` are the only routes that carry a crash point and a seed:
+ * they read rounds whose outcome is recorded, which the database keeps NULL before
+ * `engine.round_crashed` or `engine.round_voided` is applied (SPEC §3).
  *
  * Statuses, as the contract reads them:
  * - `200`: the answer of the route, valid against its schema — an expected refusal included
@@ -66,6 +81,8 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API.placeBet.path, placeBetRequestSchema, placeBetResponseSchema, (body) => service.placeBet(body));
   route(BETS_INTERNAL_API.cancelBet.path, cancelBetRequestSchema, cancelBetResponseSchema, (body) => service.cancelBet(body));
   route(BETS_INTERNAL_API.playerState.path, playerStateRequestSchema, playerStateResponseSchema, (body) => service.playerState(body));
+  route(BETS_INTERNAL_API.recentRounds.path, recentRoundsRequestSchema, recentRoundsResponseSchema, (body) => service.recentRounds(body));
+  route(BETS_INTERNAL_API.voidedRounds.path, voidedRoundsRequestSchema, voidedRoundsResponseSchema, (body) => service.voidedRounds(body));
 
   // A body that is not JSON, or too large: the same 400 as a body of the wrong shape.
   app.setErrorHandler((error, _request, reply) => {

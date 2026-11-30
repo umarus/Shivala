@@ -143,7 +143,8 @@ export const insertTestBet = (db: Queryable, input: TestBetInput) =>
       input.playerId ?? 'player-1',
       input.slot ?? 1,
       input.amount ?? 500,
-      input.exposure ?? (input.amount ?? 500) * 2,
+      // Above any payout the tests record (multipliers up to 5.00x): `bets_payout_within_exposure` (0009).
+      input.exposure ?? (input.amount ?? 500) * 5,
       input.requestId ?? `req-${input.id}`,
     ],
   );

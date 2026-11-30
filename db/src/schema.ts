@@ -1,5 +1,5 @@
 /**
- * Names and enumerations of the database schema (migrations 0002 to 0008), for the services
+ * Names and enumerations of the database schema (migrations 0002 to 0009), for the services
  * that write to it. The SQL files are the source of truth; `schema.test.ts` checks that the
  * lists below are the ones written in the CHECK constraints.
  *
@@ -72,15 +72,17 @@ export const DB_BET_STATUS_TRANSITIONS = [
 export const DB_WALLET_TX_TYPES = ['DEBIT', 'CREDIT', 'ROLLBACK'] as const;
 
 /**
- * Statuses of a `wallet_tx` row (D-050, D-057, D-062). Defined here until `@shivala/protocol`
- * carries the list.
+ * Statuses of a `wallet_tx` row (D-050, D-057, D-062, D-070 point 6). Mirror of
+ * `WALLET_TX_STATUSES` of `@shivala/protocol`, checked by the bets service.
  *
- * - `PENDING`: no final answer yet; to send, or to replay with the same `tx_id`.
+ * - `PENDING`: no final answer yet; to send, or to replay with the same `tx_id`. A credit or a
+ *   rollback whose request was rejected (`ERROR`) stays here: replayed, alert at once.
  * - `SUCCEEDED`: the wallet answered `OK`.
- * - `REFUSED`: final refusal of the wallet, or rejected request; not replayed (D-062).
+ * - `REFUSED`: the wallet answered `REFUSED`, and only that; final, never replayed (D-062).
  * - `NOT_APPLICABLE`: nothing to move — rollback of a debit the wallet says it never applied.
- * - `UNRESOLVED`: debit cancelled while its outcome was never known (D-057, W-4). Never
- *   replayed; on the watch list (`DEBITS_TO_WATCH_SQL`) until the reconciliation settles it.
+ * - `UNRESOLVED`: debit cancelled while its outcome was never known, or whose request was
+ *   rejected (D-057, W-4; D-067). Never replayed; on the watch list (`DEBITS_TO_WATCH_SQL`)
+ *   until the reconciliation settles it.
  */
 export const WALLET_TX_STATUSES = ['PENDING', 'SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE', 'UNRESOLVED'] as const;
 export type WalletTxStatus = (typeof WALLET_TX_STATUSES)[number];
@@ -142,4 +144,6 @@ export const DB_CONSTRAINTS = {
   refusedCreditHasCode: 'wallet_tx_refused_credit_has_code',
   /** The payment of a refused credit is recorded twice (D-066). */
   refusedCreditPayout: 'refused_credit_payouts_pkey',
+  /** A payout above the exposure the bet was counted for (D-031, D-070): a defect. */
+  betPayoutWithinExposure: 'bets_payout_within_exposure',
 } as const;

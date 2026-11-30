@@ -50,7 +50,9 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
     expect(v.parse(cancelBetResponseSchema, cancelled.body)).toMatchObject({ outcome: 'ACCEPTED', bet: { betId, status: 'CANCELLED' } });
     expect((await post(BETS_INTERNAL_API.cancelBet.path, { playerId: TEST_PLAYER, betId })).body).toMatchObject({ outcome: 'ACCEPTED', bet: { betId } });
     await eventually(() => h.balanceOf(), (balance) => balance === 100_000);
-    expect(v.parse(playerStateResponseSchema, (await post(BETS_INTERNAL_API.playerState.path, { playerId: TEST_PLAYER })).body)).toMatchObject({ bets: [], balance: 100_000 });
+    // D-073: the balance of the state is the one of the last wallet answer (here the rollback), never a call of its own.
+    const state2 = await eventually(async () => v.parse(playerStateResponseSchema, (await post(BETS_INTERNAL_API.playerState.path, { playerId: TEST_PLAYER })).body), (body) => body.balance === 100_000);
+    expect(state2).toMatchObject({ bets: [], balance: 100_000 });
   });
 
   it('answers an expected refusal with 200 and a stable code, never with an HTTP error', async () => {
@@ -102,7 +104,7 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
     expect((await h.pool.query(`SELECT 1 FROM bets`)).rows).toHaveLength(1);
   });
 
-  it('answers 500 without any internal detail when the service fails, and 404 on the routes of later tasks', async () => {
+  it('answers 500 without any internal detail when the service fails, and 404 on the route of a later task', async () => {
     const roundId = await h.engine.openRound();
     await h.pool.query('SELECT 1');
     const broken = createBetsHttpServer({
@@ -116,8 +118,7 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
     } finally {
       await broken.close();
     }
-    for (const later of [BETS_INTERNAL_API.recentRounds, BETS_INTERNAL_API.voidedRounds, BETS_INTERNAL_API.drawParameterSchedule]) {
-      expect((await post(later.path, {})).status, later.path).toBe(404);
-    }
+    // The last route of the contract belongs to J2-M5.
+    expect((await post(BETS_INTERNAL_API.drawParameterSchedule.path, {})).status).toBe(404);
   });
 });

@@ -2,13 +2,14 @@ import type { EngineEvent } from '@shivala/protocol';
 import { ENGINE_EVENT_EXAMPLES, deriveEventId, deriveTxId } from '@shivala/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PLACEMENT_ENGINE_EVENT_TYPES } from './engine-events.js';
+import { OUTCOME_ENGINE_EVENT_TYPES, PLACEMENT_ENGINE_EVENT_TYPES } from './engine-events.js';
 import type { BetsHarness } from './testing/harness.js';
 import { eventually, startBetsHarness } from './testing/harness.js';
 
 // Integration (CONVENTIONS §8): the engine events of the placement, applied in the order of
-// `seq` on a real PostgreSQL (D-058, D-059, D-065). The outcome of a round (cashouts, crash,
-// voiding, settlement) is J2-M4: this version stops at those events without skipping them.
+// `seq` on a real PostgreSQL (D-058, D-059, D-065). The events of the outcome of a round
+// (cashouts, crash, voiding, settlement) have their own files: `cashout*.integration.test.ts`,
+// `round-outcome.integration.test.ts`, `event-order.integration.test.ts` (J2-M4).
 
 describe('bets service: application of the engine events of the placement (J2-M3; ARCHITECTURE §8.9)', () => {
   let h: BetsHarness;
@@ -112,16 +113,8 @@ describe('bets service: application of the engine events of the placement (J2-M3
     expect(h.alerts).toMatchObject([{ code: 'REGISTERED_BET_COUNT_MISMATCH', context: { roundId, engine: 4, bets: 1 } }]);
   });
 
-  it('stops at the events of the outcome of a round, which belong to J2-M4: nothing applied, nothing acknowledged, nothing skipped (O-9)', async () => {
-    const { roundId, betId } = await acceptedBet();
-    await h.engine.startRound();
+  it('applies the ten engine events: the outcome of a round no longer stops the application (J2-M4)', () => {
     const outcomeTypes = (Object.keys(ENGINE_EVENT_EXAMPLES) as EngineEvent['type'][]).filter((type) => !(PLACEMENT_ENGINE_EVENT_TYPES as readonly string[]).includes(type));
-    expect(outcomeTypes.sort()).toEqual(['engine.cashout_decided', 'engine.round_crashed', 'engine.round_settled', 'engine.round_voided']);
-    for (const type of outcomeTypes) {
-      const event = { ...ENGINE_EVENT_EXAMPLES[type], roundId, engineEpoch: 1, seq: 4 } as EngineEvent;
-      expect(await h.service.applyEngineEvent(event), type).toEqual({ disposition: 'DEFERRED', acknowledge: false, anomaly: false });
-    }
-    expect(await cursor()).toEqual([1, 3]);
-    expect(await bet(betId)).toMatchObject({ status: 'ACTIVE' });
+    expect(outcomeTypes.sort()).toEqual([...OUTCOME_ENGINE_EVENT_TYPES].sort());
   });
 });

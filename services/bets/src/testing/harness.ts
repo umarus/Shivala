@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
-import type { BetsEvent, PlaceBetRequest } from '@shivala/protocol';
+import type { BetsEvent, BroadcastAudience, EngineEvent, PlaceBetRequest, ServerMessage } from '@shivala/protocol';
 import type { SimulatedWallet, SimulatedWalletSettings, WalletCallName, WalletClient } from '@shivala/wallet-connector';
 import { HttpWalletClient, createSimulatedWallet, createWalletCallRecorder } from '@shivala/wallet-connector';
 import pg from 'pg';
@@ -42,6 +42,13 @@ export const TEST_SETTINGS: BetsSettings = Object.freeze({
   rollbackRetryInitialMs: 20,
   rollbackRetryMaxMs: 80,
   backgroundIntervalMs: 25,
+  creditRetryInitialMs: 10,
+  creditRetryMaxMs: 40,
+  creditAlertAfterMs: null,
+  roundClosedResendAfterMs: 100,
+  engineEventGapAlertMs: 300,
+  engineEventReadBlockMs: 50,
+  engineEventClaimIdleMs: 400,
 });
 
 /** One call of the service to the wallet, as seen from the service (monotonic instants). */
@@ -63,8 +70,17 @@ export interface BetsHarnessOptions {
   readonly events?: (engine: EngineDouble) => BetsEventSink;
   /** Timeout of a debit and of a rollback call. Default `TEST_DEBIT_TIMEOUT_MS`. */
   readonly debitTimeoutMs?: number;
+  /** Timeout of a credit call. Default 2 000 ms. */
+  readonly creditTimeoutMs?: number;
   /** Starts the background loop of the first service. Default `true`. */
   readonly background?: boolean;
+  /** Dependencies of the first service, over the defaults of the bench. */
+  readonly service?: Partial<BetsServiceDependencies>;
+  /**
+   * Where the engine double writes its events, instead of handing them straight to the
+   * service: a real Redis stream, for the tests of the reader.
+   */
+  readonly engineDeliver?: (event: EngineEvent) => Promise<unknown>;
 }
 
 export interface BetsHarness {
@@ -79,6 +95,8 @@ export interface BetsHarness {
   readonly service: BetsService;
   /** Alerts raised by every service of this bench. */
   readonly alerts: BetsAlert[];
+  /** Messages every service of this bench handed to the broadcast, in order. */
+  readonly broadcasts: { readonly audience: BroadcastAudience; readonly message: ServerMessage }[];
   /** Another instance on the same database: a replica, or the service after a restart. */
   newService(overrides?: Partial<BetsServiceDependencies>): BetsService;
   deliverEngineEventsTo(service: BetsService): void;
@@ -169,20 +187,23 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
     secret,
     observer: createWalletCallRecorder(),
     allowInsecureHttp: true,
-    timeoutsMs: { ...allCalls(2_000), debit: debitTimeoutMs, rollback: debitTimeoutMs },
+    timeoutsMs: { ...allCalls(2_000), debit: debitTimeoutMs, rollback: debitTimeoutMs, credit: options.creditTimeoutMs ?? 2_000 },
   });
   const walletCalls: ObservedWalletCall[] = [];
   const walletClient = observe(httpClient, walletCalls);
 
   // --- engine double and services ---
   const alerts: BetsAlert[] = [];
+  const broadcasts: { readonly audience: BroadcastAudience; readonly message: ServerMessage }[] = [];
   const services: BetsService[] = [];
   let target: BetsService | null = null;
   const engine = new EngineDouble({
-    deliver: async (event) => {
-      if (target === null) throw new Error('no service receives the engine events');
-      await target.applyEngineEvent(event);
-    },
+    deliver:
+      options.engineDeliver ??
+      (async (event) => {
+        if (target === null) throw new Error('no service receives the engine events');
+        await target.applyEngineEvent(event);
+      }),
   });
   const newService = (overrides: Partial<BetsServiceDependencies> = {}): BetsService => {
     const service = new BetsService({
@@ -190,6 +211,7 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
       wallet: walletClient,
       events: engine,
       alerts: { raise: (alert) => alerts.push(alert) },
+      broadcaster: { publish: (audience, message) => broadcasts.push({ audience, message }) },
       drainEngineEvents: () => engine.drain(),
       ...overrides,
       settings: { ...TEST_SETTINGS, debitAttemptBoundMs: debitTimeoutMs + 150, ...options.settings, ...overrides.settings },
@@ -197,7 +219,7 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
     services.push(service);
     return service;
   };
-  const service = newService(options.events === undefined ? {} : { events: options.events(engine) });
+  const service = newService({ ...options.service, ...(options.events === undefined ? {} : { events: options.events(engine) }) });
   target = service;
   if (options.background !== false) service.start();
 
@@ -211,6 +233,7 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
     engine,
     service,
     alerts,
+    broadcasts,
     newService,
     deliverEngineEventsTo: (next) => {
       target = next;
@@ -261,4 +284,52 @@ export function observedSink(next: BetsEventSink, before: (event: BetsEvent) => 
       await next.write(event);
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Readers shared by the tests of the outcome of a round (J2-M4)
+// ---------------------------------------------------------------------------
+
+export interface BetState {
+  readonly status: string;
+  readonly trigger: string | null;
+  readonly multiplier: number | null;
+  readonly payout: number | null;
+}
+
+/** A bet as the database has it, or `null`. */
+export async function readBet(pool: pg.Pool, betId: string): Promise<BetState | null> {
+  const { rows } = await pool.query<{ status: string; status_trigger: string | null; cashout_multiplier: string | null; payout: string | null }>(
+    `SELECT status, status_trigger, cashout_multiplier, payout FROM bets WHERE id = $1`,
+    [betId],
+  );
+  const row = rows[0];
+  if (row === undefined) return null;
+  return { status: row.status, trigger: row.status_trigger, multiplier: row.cashout_multiplier === null ? null : Number(row.cashout_multiplier), payout: row.payout === null ? null : Number(row.payout) };
+}
+
+export interface WalletTxState {
+  readonly status: string;
+  readonly attempts: number;
+  readonly amount: number;
+  readonly walletCode: string | null;
+}
+
+/** A wallet movement as the database has it, or `null` when it was never recorded. */
+export async function readWalletTx(pool: pg.Pool, txId: string): Promise<WalletTxState | null> {
+  const { rows } = await pool.query<{ status: string; attempts: number; amount: string; wallet_code: string | null }>(`SELECT status, attempts, amount, wallet_code FROM wallet_tx WHERE tx_id = $1`, [txId]);
+  const row = rows[0];
+  return row === undefined ? null : { status: row.status, attempts: row.attempts, amount: Number(row.amount), walletCode: row.wallet_code };
+}
+
+/** Places a bet and requires it to be accepted (`ACTIVE`). Returns its identifier. */
+export async function acceptBet(h: BetsHarness, roundId: string, overrides: Partial<PlaceBetRequest> = {}): Promise<string> {
+  const response = await h.service.placeBet(h.placeRequest(roundId, overrides));
+  if (response.outcome !== 'ACCEPTED') throw new Error(`the bet should have been accepted, got ${response.code}`);
+  return response.bet.betId;
+}
+
+/** Waits until a wallet movement reaches `status`; returns it. */
+export function walletTxSettles(h: BetsHarness, txId: string, status = 'SUCCEEDED'): Promise<WalletTxState | null> {
+  return eventually(() => readWalletTx(h.pool, txId), (tx) => tx?.status === status);
 }

@@ -1,6 +1,19 @@
 import type { WalletTxStatus } from '@shivala/db';
-import type { BetStatus, BetTransitionTrigger, BetView, GameConfig, RoundState, Slot, WalletTxType } from '@shivala/protocol';
-import { deriveTxId } from '@shivala/protocol';
+import { RECENT_ROUNDS_SQL, RECORD_REFUSED_CREDIT_PAYOUT_SQL, REFUSED_CREDIT_TOTALS_SQL, REFUSED_CREDITS_SQL, ROUND_TOTALS_SQL, VOIDED_ROUNDS_SQL } from '@shivala/db';
+import type {
+  ArchivedRoundView,
+  BetStatus,
+  BetTransitionTrigger,
+  BetView,
+  GameConfig,
+  RefusedCredit,
+  RoundState,
+  RoundVoidReason,
+  Slot,
+  VoidedRoundView,
+  WalletTxType,
+} from '@shivala/protocol';
+import { NOTICE_BOUND_GAME_CONFIG_KEYS, deriveTxId } from '@shivala/protocol';
 import pg from 'pg';
 
 /**
@@ -242,6 +255,20 @@ export async function lockBetsOfRound(db: Queryable, roundId: string, status: Be
   return rows.map(toBet);
 }
 
+/** Every bet of a round, locked, in a stable order: what an event about the whole round works on. */
+export async function lockAllBetsOfRound(db: Queryable, roundId: string): Promise<readonly BetRow[]> {
+  const { rows } = await db.query<BetRecord>(`SELECT ${BET_COLUMNS} FROM bets WHERE round_id = $1 ORDER BY id FOR UPDATE`, [roundId]);
+  return rows.map(toBet);
+}
+
+/**
+ * `ACTIVE` -> `CASHED` with the multiplier of the decision and the payout computed once
+ * (`cashoutPayout`). The caller records the credit in the SAME transaction (D-070).
+ */
+export async function cashBet(db: Queryable, betId: string, multiplierCents: number, payout: number): Promise<void> {
+  await db.query(`UPDATE bets SET status = 'CASHED', status_trigger = 'CASHOUT_DECIDED', cashout_multiplier = $2, payout = $3 WHERE id = $1`, [betId, multiplierCents, payout]);
+}
+
 export async function countBetsOfRound(db: Queryable, roundId: string): Promise<Readonly<Partial<Record<BetStatus, number>>>> {
   const { rows } = await db.query<{ status: BetStatus; n: number }>(`SELECT status, count(*)::int AS n FROM bets WHERE round_id = $1 GROUP BY status`, [roundId]);
   return Object.fromEntries(rows.map((row) => [row.status, row.n]));
@@ -311,6 +338,152 @@ export async function findUnsubmittedBetIdsOfOpenRounds(db: Queryable): Promise<
       ORDER BY b.created_at, b.id`,
   );
   return rows.map((row) => row.id);
+}
+
+// --- outcome of a round (J2-M4) --------------------------------------------------
+
+/** `RUNNING` -> `CRASHED`: the outcome is recorded with the round. The database checks the seed against the published fingerprint. */
+export async function recordRoundCrash(db: Queryable, roundId: string, crashPointCents: number, seed: string, crashedAtMs: number): Promise<void> {
+  await db.query(`UPDATE rounds SET state = 'CRASHED', crash_point = $2, seed = $3, crashed_at = to_timestamp($4::double precision / 1000) WHERE id = $1`, [roundId, crashPointCents, seed, crashedAtMs]);
+}
+
+/** The round is voided in its current state (D-037): its seed is revealed, it never crashes. It becomes `SETTLED` with `engine.round_settled`. */
+export async function recordRoundVoiding(
+  db: Queryable,
+  roundId: string,
+  voiding: { readonly reason: RoundVoidReason; readonly voidedInState: 'BETTING' | 'RUNNING'; readonly crashPointCents: number; readonly seed: string; readonly voidedAtMs: number },
+): Promise<void> {
+  await db.query(
+    `UPDATE rounds SET voided = true, void_reason = $2, voided_in_state = $3, crash_point = $4, seed = $5, voided_at = to_timestamp($6::double precision / 1000) WHERE id = $1`,
+    [roundId, voiding.reason, voiding.voidedInState, voiding.crashPointCents, voiding.seed, voiding.voidedAtMs],
+  );
+}
+
+export async function recordRoundSettled(db: Queryable, roundId: string, settledAtMs: number): Promise<void> {
+  await db.query(`UPDATE rounds SET state = 'SETTLED', settled_at = to_timestamp($2::double precision / 1000) WHERE id = $1`, [roundId, settledAtMs]);
+}
+
+export interface RoundToClose {
+  readonly roundId: string;
+  readonly voided: boolean;
+}
+
+/**
+ * Rounds that owe their `bets.round_closed` (D-025): the crash or the voiding is recorded,
+ * the engine has not settled the round yet, and no bet of the round is `PENDING` any more
+ * (ARCHITECTURE §8.9). Every gain of such a round has its `wallet_tx` row: a bet becomes
+ * `CASHED` in the transaction that records its credit. This query IS the outbox of the event:
+ * it is written again until `engine.round_settled` is applied.
+ */
+export async function findRoundsToClose(db: Queryable, roundId: string | null = null): Promise<readonly RoundToClose[]> {
+  const { rows } = await db.query<{ id: string; voided: boolean }>(
+    `SELECT r.id, r.voided
+       FROM rounds r
+      WHERE r.seed IS NOT NULL AND r.state <> 'SETTLED'
+        AND ($1::text IS NULL OR r.id = $1)
+        AND NOT EXISTS (SELECT 1 FROM bets b WHERE b.round_id = r.id AND b.status = 'PENDING')
+      ORDER BY r.chain_index`,
+    [roundId],
+  );
+  return rows.map((row) => ({ roundId: row.id, voided: row.voided }));
+}
+
+/** Highest `chain_index` recorded, or `null`: the `chainWatermark` the engine checks its chain cursor against (D-030). */
+export async function findChainWatermark(db: Queryable): Promise<number | null> {
+  const { rows } = await db.query<{ watermark: string | null }>(`SELECT max(chain_index) AS watermark FROM rounds`);
+  return toNumberOrNull(rows[0]?.watermark ?? null);
+}
+
+/** `recentRounds` (D-047, D-071): rounds whose crash or voiding is recorded, most recent first. */
+export async function findRecentRounds(db: Queryable, limit: number): Promise<readonly ArchivedRoundView[]> {
+  const { rows } = await db.query<{
+    id: string;
+    chain_index: string;
+    seed_hash: string;
+    house_edge_bps: number;
+    max_multiplier_cents: string;
+    crash_point: string;
+    seed: string;
+    voided: boolean;
+    opened_at: Date;
+  }>(RECENT_ROUNDS_SQL, [limit]);
+  return rows.map((row) => ({
+    roundId: row.id,
+    chainIndex: Number(row.chain_index),
+    seedHash: row.seed_hash,
+    // `timestamptz` keeps microseconds; the instant was written from an integer of milliseconds.
+    openedAtMs: row.opened_at.getTime(),
+    houseEdgeBps: row.house_edge_bps,
+    maxMultiplierCents: Number(row.max_multiplier_cents),
+    crashPointCents: Number(row.crash_point),
+    seed: row.seed,
+    voided: row.voided,
+  }));
+}
+
+/** `voidedRounds` (D-056): one page of the public log, most recent first, and the totals. */
+export async function findVoidedRounds(
+  db: Queryable,
+  limit: number,
+  beforeChainIndex: number | null,
+): Promise<{ readonly rounds: readonly VoidedRoundView[]; readonly totals: { readonly roundsRecorded: number; readonly roundsVoided: number } }> {
+  const page = await db.query<{
+    id: string;
+    chain_index: string;
+    seed_hash: string;
+    house_edge_bps: number;
+    max_multiplier_cents: string;
+    void_reason: RoundVoidReason;
+    voided_in_state: 'BETTING' | 'RUNNING';
+    voided_at: Date;
+    crash_point: string;
+    seed: string;
+  }>(VOIDED_ROUNDS_SQL, [limit, beforeChainIndex]);
+  const totals = await db.query<{ rounds_recorded: string; rounds_voided: string }>(ROUND_TOTALS_SQL);
+  return {
+    rounds: page.rows.map((row) => ({
+      roundId: row.id,
+      chainIndex: Number(row.chain_index),
+      seedHash: row.seed_hash,
+      houseEdgeBps: row.house_edge_bps,
+      maxMultiplierCents: Number(row.max_multiplier_cents),
+      reason: row.void_reason,
+      voidedInState: row.voided_in_state,
+      voidedAtMs: row.voided_at.getTime(),
+      crashPointCents: Number(row.crash_point),
+      seed: row.seed,
+    })),
+    totals: { roundsRecorded: Number(totals.rows[0]?.rounds_recorded ?? 0), roundsVoided: Number(totals.rows[0]?.rounds_voided ?? 0) },
+  };
+}
+
+/**
+ * D-071: keys bound by the notice whose value, in the configuration of a round opened at
+ * `openedAtMs`, is the value of a change that was NOT in force yet at that instant. Returns,
+ * per key, the changes announced for later than `openedAtMs` and the value in force then.
+ * Empty when `game_config` holds no row for the keys (the table is fed by J2-M5).
+ */
+export async function findNoticeBoundValuesAt(
+  db: Queryable,
+  openedAtMs: number,
+): Promise<readonly { readonly key: string; readonly inForce: unknown; readonly pending: readonly { readonly value: unknown; readonly effectiveAtMs: number }[] }[]> {
+  const { rows } = await db.query<{ key: string; value: unknown; effective_at_ms: string; in_force: boolean }>(
+    `SELECT key, value, round(extract(epoch FROM valid_from) * 1000)::bigint AS effective_at_ms,
+            valid_from <= to_timestamp($1::double precision / 1000) AS in_force
+       FROM game_config
+      WHERE key = ANY($2::text[])
+      ORDER BY key, valid_from`,
+    [openedAtMs, [...NOTICE_BOUND_GAME_CONFIG_KEYS]],
+  );
+  const byKey = new Map<string, { key: string; inForce: unknown; pending: { value: unknown; effectiveAtMs: number }[] }>();
+  for (const row of rows) {
+    const entry = byKey.get(row.key) ?? { key: row.key, inForce: undefined, pending: [] };
+    // Rows come by increasing `valid_from`: the last one in force wins.
+    if (row.in_force) entry.inForce = row.value;
+    else entry.pending.push({ value: row.value, effectiveAtMs: Number(row.effective_at_ms) });
+    byKey.set(row.key, entry);
+  }
+  return [...byKey.values()];
 }
 
 // --- engine events ------------------------------------------------------------
@@ -396,6 +569,97 @@ export async function findPendingRollbacks(db: Queryable): Promise<readonly Pend
     debitAttempts: row.debit_attempts,
     ageMs: Number(row.age_ms),
   }));
+}
+
+export interface PendingCreditRow {
+  readonly txId: string;
+  readonly betId: string;
+  readonly playerId: string;
+  readonly roundId: string;
+  readonly amount: number;
+  readonly attempts: number;
+  /** Time since the credit was recorded, on the database clock. */
+  readonly ageMs: number;
+  /** `creditAlertAfterMs` of the configuration the round ran with. */
+  readonly alertAfterMs: number;
+}
+
+/**
+ * Credits still to send or to replay, oldest first: `wallet_tx` IS the persistent queue of the
+ * credits (SPEC §6, D-007); whatever relaunches them is rebuilt from here.
+ */
+export async function findPendingCredits(db: Queryable, txId: string | null = null): Promise<readonly PendingCreditRow[]> {
+  const { rows } = await db.query<{ tx_id: string; bet_id: string; player_id: string; round_id: string; amount: string; attempts: number; age_ms: string; alert_after_ms: string | null }>(
+    `SELECT w.tx_id, w.bet_id, b.player_id, b.round_id, w.amount, w.attempts,
+            round(extract(epoch FROM clock_timestamp() - w.created_at) * 1000)::bigint AS age_ms,
+            (r.config ->> 'creditAlertAfterMs') AS alert_after_ms
+       FROM wallet_tx w
+       JOIN bets b ON b.id = w.bet_id
+       JOIN rounds r ON r.id = b.round_id
+      WHERE w.type = 'CREDIT' AND w.status = 'PENDING' AND ($1::text IS NULL OR w.tx_id = $1)
+      ORDER BY w.created_at, w.tx_id`,
+    [txId],
+  );
+  return rows.map((row) => ({
+    txId: row.tx_id,
+    betId: row.bet_id,
+    playerId: row.player_id,
+    roundId: row.round_id,
+    amount: Number(row.amount),
+    attempts: row.attempts,
+    ageMs: Number(row.age_ms),
+    alertAfterMs: Number(row.alert_after_ms ?? Number.POSITIVE_INFINITY),
+  }));
+}
+
+// --- refused credits (D-066) ---------------------------------------------------
+
+interface RefusedCreditRecord {
+  tx_id: string;
+  bet_id: string;
+  round_id: string;
+  player_id: string;
+  amount: string;
+  wallet_refusal_code: string;
+  refused_at_ms: string;
+  payout_due_at_ms: string;
+  status: 'DUE' | 'PAID';
+  paid_at_ms: string | null;
+  payment_reference: string | null;
+}
+
+const toRefusedCredit = (row: RefusedCreditRecord): RefusedCredit => ({
+  betId: row.bet_id,
+  roundId: row.round_id,
+  playerId: row.player_id,
+  txId: row.tx_id,
+  amount: Number(row.amount),
+  walletRefusalCode: row.wallet_refusal_code,
+  refusedAtMs: Number(row.refused_at_ms),
+  payoutDueAtMs: Number(row.payout_due_at_ms),
+  status: row.status,
+  paidAtMs: toNumberOrNull(row.paid_at_ms),
+  paymentReference: row.payment_reference,
+});
+
+/** Gains whose credit was refused, oldest refusal first: those still owed only, or all of them. */
+export async function findRefusedCredits(db: Queryable, dueOnly: boolean): Promise<readonly RefusedCredit[]> {
+  const { rows } = await db.query<RefusedCreditRecord>(REFUSED_CREDITS_SQL, [dueOnly]);
+  return rows.map(toRefusedCredit);
+}
+
+/** Counts of the report of refused credits and the instant they were read at, on the database clock. */
+export async function findRefusedCreditTotals(db: Queryable): Promise<{ readonly asOfMs: number; readonly due: number; readonly overdue: number; readonly paid: number }> {
+  const { rows } = await db.query<{ as_of_ms: string; due: string; overdue: string; paid: string }>(REFUSED_CREDIT_TOTALS_SQL);
+  const row = rows[0];
+  if (row === undefined) throw new Error('the totals of the refused credits could not be read');
+  return { asOfMs: Number(row.as_of_ms), due: Number(row.due), overdue: Number(row.overdue), paid: Number(row.paid) };
+}
+
+/** Records the payment made by customer service (an addition, traced by the database). Rejects when it is already recorded. */
+export async function insertRefusedCreditPayout(db: Queryable, txId: string, paidBy: string, paymentReference: string): Promise<number> {
+  const { rows } = await db.query<{ paid_at_ms: string }>(RECORD_REFUSED_CREDIT_PAYOUT_SQL, [txId, paidBy, paymentReference]);
+  return Number(rows[0]?.paid_at_ms ?? 0);
 }
 
 // --- audit_log ----------------------------------------------------------------

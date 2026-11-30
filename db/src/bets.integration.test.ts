@@ -171,6 +171,18 @@ describe.skipIf(adminUrl === undefined)('table bets (J2-M1; SPEC §7; D-027, D-0
       expect(await refusal(db.pool.query(`UPDATE bets SET payout = 1 WHERE id = 'p-1'`))).toMatchObject({ code: SQLSTATE.restrictViolation });
     });
 
+    it('refuses a payout above the exposure the bet was counted for in the cap of the round (migration 0009; D-031, D-070)', async () => {
+      const roundId = await newRound();
+      // Stake 500 counted for 1 000 (a target of 2.00x): 1 000 is the most this bet may ever pay.
+      await insertTestBet(db.pool, { id: 'pe-1', roundId, amount: 500, exposure: 1_000 });
+      await setTestBetStatus(db.pool, 'pe-1', 'ACTIVE', 'ENGINE_REGISTERED');
+      // floor(500 x 2.37) = 1 185 respects R-3 and still exceeds the exposure.
+      expect(await refusal(cashTestBet(db.pool, 'pe-1', 237, 1_185))).toMatchObject({ constraint: DB_CONSTRAINTS.betPayoutWithinExposure });
+      expect(await refusal(cashTestBet(db.pool, 'pe-1', 237, 1_001))).toMatchObject({ constraint: DB_CONSTRAINTS.betPayoutWithinExposure });
+      await cashTestBet(db.pool, 'pe-1', 200, 1_000);
+      expect((await db.pool.query(`SELECT status, payout FROM bets WHERE id = 'pe-1'`)).rows).toEqual([{ status: 'CASHED', payout: '1000' }]);
+    });
+
     it.each(['amount', 'player_id', 'round_id', 'slot', 'auto_cashout', 'exposure', 'request_id', 'forced_cashout_cents'])(
       'never lets %s of a recorded bet change (D-027)',
       async (column) => {

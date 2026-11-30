@@ -13,17 +13,26 @@ import type {
   PlaceBetResponse,
   PlayerStateRequest,
   PlayerStateResponse,
+  RecentRoundsRequest,
+  RecentRoundsResponse,
+  RefusedCreditsReport,
+  VoidedRoundsRequest,
+  VoidedRoundsResponse,
 } from '@shivala/protocol';
-import { CANCEL_REJECTION_CODES, PLAYER_STATE_ROUNDS, deriveEventId, deriveTxId, owesBetPlacedEvent } from '@shivala/protocol';
+import { CANCEL_REJECTION_CODES, PLAYER_STATE_ROUNDS, deriveEventId, deriveTxId, owesBetPlacedEvent, refusedCreditsReportSchema } from '@shivala/protocol';
 import type { DebitResponse, WalletCallResult, WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
+import * as v from 'valibot';
 
-import type { EngineEventApplication } from './engine-events.js';
+import type { CreditDispatcher } from './credits.js';
+import { CreditWorker, LocalCreditDispatcher } from './credits.js';
+import type { AppliedCashout, ApplicationStep, EngineEventApplication } from './engine-events.js';
 import { EngineEventApplier, orderingStateOf } from './engine-events.js';
 import { betExposure, forcedCashoutCents } from './money.js';
 import { BetNotifier } from './notifier.js';
-import type { AlertSink, BetActivationListener, BetsAlert, BetsEventSink, BetsLogger, BetsSettings, WallClock } from './ports.js';
+import type { AlertSink, BetActivationListener, BetsAlert, BetsBroadcaster, BetsEventSink, BetsLogger, BetsSettings, PlayerNameMasker, WallClock } from './ports.js';
 import { DEFAULT_BETS_SETTINGS, silentLogger, systemWallClock } from './ports.js';
+import { balanceUpdatedMessage, publishCashout, publishValidated, silentBroadcaster } from './publications.js';
 import type { RollbackRunReport } from './rollbacks.js';
 import { RollbackWorker } from './rollbacks.js';
 import type { BetRow, NewBet, RoundRow } from './store.js';
@@ -36,7 +45,13 @@ import {
   findBetIdsOwingSubmission,
   findCancelRefusalCode,
   findPlayerBetsOfLatestRounds,
+  findRecentRounds,
+  findRefusedCreditTotals,
+  findRefusedCredits,
   findRound,
+  findRoundsToClose,
+  findVoidedRounds,
+  insertRefusedCreditPayout,
   findUnansweredSubmissions,
   findUnsubmittedBetIdsOfOpenRounds,
   findWalletTx,
@@ -55,7 +70,9 @@ import type { DebitAnswerRule } from './wallet-outcomes.js';
 import { DEBIT_ANSWER_RULES, debitAnswerKey, debitRuleRequiresRollback, rejectionCodeOfCancelledBet } from './wallet-outcomes.js';
 
 /**
- * Placement and cancellation of bets (PLAN J2-M3; ARCHITECTURE §8.3, §8.7).
+ * The bets service: placement and cancellation of bets (PLAN J2-M3; ARCHITECTURE §8.3, §8.7),
+ * then cashouts, gains, delivery of the credits and closure of the rounds (PLAN J2-M4;
+ * ARCHITECTURE §8.4, §8.5).
  *
  * The answer to `bet.place` and to `bet.cancel` is the RETURN VALUE of this class, the future
  * HTTP answer of the internal API: nothing is published to a player from here (D-053).
@@ -75,6 +92,17 @@ import { DEBIT_ANSWER_RULES, debitAnswerKey, debitRuleRequiresRollback, rejectio
  *
  * A request that cannot learn the outcome in time throws `OutcomeUnknownError` (HTTP 503):
  * the caller replays the same `requestId` and gets the answer of the same bet.
+ *
+ * End of a round (J2-M4), all of it driven by the engine events applied in order:
+ *  5. `engine.cashout_decided`: the decision is cross-checked, the payout computed once, the
+ *     bet made `CASHED` and its credit recorded in one transaction (`engine-events.ts`). After
+ *     the commit: `bet.cashed` to the player, and the credit is handed to the dispatcher, which
+ *     sends it and replays it until the wallet gives a final answer (`credits.ts`);
+ *  6. `engine.round_crashed`: bets still active are `LOST`; `engine.round_voided`: bets still
+ *     pending or active are `REFUNDED` and their stake is rolled back, confirmed cashouts stand;
+ *  7. once the outcome of a round is recorded and none of its bets is `PENDING`, the service
+ *     writes `bets.round_closed` (D-025: the gains are RECORDED, not necessarily delivered) and
+ *     writes it again until `engine.round_settled` is applied.
  */
 
 /** The outcome of the request is not known yet: neither accepted nor refused. Replay the same request. */
@@ -99,6 +127,22 @@ export interface BetsServiceDependencies {
    * answer of the engine may already be in the stream. Plugged by the reader of the stream.
    */
   readonly drainEngineEvents?: () => Promise<void>;
+  /** Broadcast to the gateways (`bet.cashed`, `balance.updated`, `feed.cashout`). Default: publishes nothing. */
+  readonly broadcaster?: BetsBroadcaster;
+  /** Masked nickname of a player for the public feed (R-8, open). Without it no `feed.cashout` is published. */
+  readonly maskPlayerName?: PlayerNameMasker;
+  /**
+   * What relaunches the pending credits (`BullCreditDispatcher` in production, D-007).
+   * Default: the in-process dispatcher, which needs the database only.
+   */
+  readonly creditDispatcher?: (worker: CreditWorker) => CreditDispatcher;
+  /** Test hook: simulates a stop inside the transaction that applies an engine event. Never set in production. */
+  readonly beforeEngineEventStep?: (step: ApplicationStep, event: EngineEvent) => Promise<void> | void;
+}
+
+/** Customer service recorded the payment of a gain twice, or of a gain that is not owed. */
+export class RefusedCreditPayoutError extends Error {
+  override readonly name = 'RefusedCreditPayoutError';
 }
 
 type Recorded = { readonly kind: 'RECORDED' } | { readonly kind: 'REJECTED'; readonly code: BetRejectionCode } | { readonly kind: 'REQUEST_ID_EXISTS' };
@@ -139,9 +183,14 @@ export class BetsService {
   readonly #generateBetId: () => string;
   readonly #drainEngineEvents: (() => Promise<void>) | undefined;
 
+  readonly #broadcaster: BetsBroadcaster;
+  readonly #maskPlayerName: PlayerNameMasker | undefined;
+
   readonly #notifier = new BetNotifier();
   readonly #applier: EngineEventApplier;
   readonly #rollbacks: RollbackWorker;
+  readonly #credits: CreditWorker;
+  readonly #creditDispatcher: CreditDispatcher;
 
   /** Debit drivers of this process, by bet: one at most per bet. */
   readonly #drivers = new Map<string, Promise<void>>();
@@ -152,6 +201,10 @@ export class BetsService {
   /** Bets already reported by `BET_SUBMISSION_UNANSWERED` (S-7): one alert per bet and process. */
   readonly #unansweredAlerted = new Set<string>();
   readonly #unreadableDebitAlerted = new Set<string>();
+  /** Refused credits already reported as overdue (D-066): one alert per credit and process. */
+  readonly #overdueAlerted = new Set<string>();
+  /** When this process last wrote `bets.round_closed` for a round (monotonic clock). */
+  readonly #roundClosedSentAt = new Map<string, number>();
 
   /** A rollback was left unsent by the last run (W-2 wait, or a replay to come). */
   #rollbacksWaiting = false;
@@ -169,6 +222,19 @@ export class BetsService {
     this.#settings = { ...DEFAULT_BETS_SETTINGS, ...deps.settings };
     this.#generateBetId = deps.generateBetId ?? randomUUID;
     this.#drainEngineEvents = deps.drainEngineEvents;
+    this.#broadcaster = deps.broadcaster ?? silentBroadcaster;
+    this.#maskPlayerName = deps.maskPlayerName;
+    this.#credits = new CreditWorker({
+      pool: this.#pool,
+      wallet: this.#wallet,
+      alerts: { raise: (alert) => this.#raise(alert) },
+      logger: this.#logger,
+      settings: this.#settings,
+      onDelivered: (credit, balance) => {
+        this.#onWalletMovementApplied('CREDIT', credit.playerId, credit.betId, balance);
+      },
+    });
+    this.#creditDispatcher = deps.creditDispatcher?.(this.#credits) ?? new LocalCreditDispatcher(this.#credits, this.#settings, this.#logger);
     this.#rollbacks = new RollbackWorker({
       pool: this.#pool,
       wallet: this.#wallet,
@@ -176,8 +242,8 @@ export class BetsService {
       logger: this.#logger,
       settings: this.#settings,
       localDebitAttempts: (betId) => this.#localAttempts.get(betId) ?? null,
-      onBalance: (playerId, balance) => {
-        this.#rememberBalance(playerId, balance);
+      onBalance: (playerId, balance, betId) => {
+        this.#onWalletMovementApplied('ROLLBACK', playerId, betId, balance);
       },
     });
     this.#applier = new EngineEventApplier({
@@ -189,6 +255,15 @@ export class BetsService {
       onRollbackRecorded: () => {
         this.#sendRollbacksSoon();
       },
+      onBetCashed: (cashout) => {
+        this.#onBetCashed(cashout);
+      },
+      onRoundOutcome: (roundId) => {
+        this.closeRounds(roundId).catch((error: unknown) => {
+          this.#logger.error('round_close_failed', { roundId, error: describe(error) });
+        });
+      },
+      ...(deps.beforeEngineEventStep === undefined ? {} : { beforeStep: deps.beforeEngineEventStep }),
     });
   }
 
@@ -260,16 +335,79 @@ export class BetsService {
     }
   }
 
-  /** `playerState` of the internal API (D-068): bets that hold a slot in the two most recent rounds. */
+  /**
+   * `playerState` of the internal API (D-068, D-077): the bets that hold a slot in the two most
+   * recent rounds recorded, the most recent round first, then by slot. NEVER calls the wallet
+   * (D-073): `balance` is the last balance a wallet answer gave this process for the player, or `null`.
+   */
   async playerState(request: PlayerStateRequest): Promise<PlayerStateResponse> {
     const bets = await findPlayerBetsOfLatestRounds(this.#pool, request.playerId, PLAYER_STATE_ROUNDS);
-    const balance = await this.#wallet.getBalance({ playerId: request.playerId });
-    if (balance.outcome === 'OK') this.#rememberBalance(request.playerId, balance.balance);
-    return {
-      playerId: request.playerId,
-      bets: bets.map(toBetView),
-      balance: balance.outcome === 'OK' ? balance.balance : null,
-    };
+    return { playerId: request.playerId, bets: bets.map(toBetView), balance: this.#balances.get(request.playerId) ?? null };
+  }
+
+  /** `recentRounds` of the internal API (D-047, D-071): rounds whose crash or voiding is recorded, most recent first. */
+  async recentRounds(request: RecentRoundsRequest): Promise<RecentRoundsResponse> {
+    return { rounds: [...(await findRecentRounds(this.#pool, request.limit))] };
+  }
+
+  /** `voidedRounds` of the internal API (D-056): one page of the public log of voided rounds, and the totals. */
+  async voidedRounds(request: VoidedRoundsRequest): Promise<VoidedRoundsResponse> {
+    const page = await findVoidedRounds(this.#pool, request.limit, request.beforeChainIndex);
+    return { rounds: [...page.rounds], totals: page.totals };
+  }
+
+  /**
+   * D-066: the state Bet360 customer service consults — every gain whose credit the wallet
+   * refused and that is not recorded as paid, oldest refusal first, with the counts. Never a
+   * route of the gateway; how it is exposed to an operator is J3-M1.
+   */
+  async refusedCreditsReport(): Promise<RefusedCreditsReport> {
+    return inTransaction(this.#pool, async (client) => {
+      // One snapshot: the list and its counts cannot disagree.
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      const due = await findRefusedCredits(client, true);
+      const totals = await findRefusedCreditTotals(client);
+      const asOfMs = Math.max(totals.asOfMs, ...due.map((entry) => entry.refusedAtMs));
+      return v.parse(refusedCreditsReportSchema, {
+        asOfMs,
+        due,
+        totals: { due: due.length, overdue: due.filter((entry) => asOfMs > entry.payoutDueAtMs).length, paid: totals.paid },
+      });
+    });
+  }
+
+  /**
+   * D-066: records that customer service paid a gain whose credit was refused — an addition,
+   * traced in `audit_log` by the database. Neither the bet nor its `wallet_tx` row changes and
+   * NO second credit is issued. Rejects with `RefusedCreditPayoutError` when the gain is not
+   * owed (unknown, or already recorded as paid).
+   */
+  async recordRefusedCreditPayout(input: { readonly txId: string; readonly paidBy: string; readonly paymentReference: string }): Promise<{ readonly txId: string; readonly paidAtMs: number }> {
+    try {
+      return { txId: input.txId, paidAtMs: await insertRefusedCreditPayout(this.#pool, input.txId, input.paidBy, input.paymentReference) };
+    } catch (error) {
+      if (violatedConstraint(error) !== null) throw new RefusedCreditPayoutError('this gain is not owed: unknown, or its payment is already recorded');
+      throw error;
+    }
+  }
+
+  /**
+   * D-066: `REFUSED_CREDIT_PAYOUT_OVERDUE` for every gain still owed 24 hours after its refusal,
+   * on the database clock. `clockAdvanceMs` moves that clock forward for this check only: it
+   * exists for the tests. Returns the credits reported now.
+   */
+  async reportOverdueRefusedCredits(clockAdvanceMs = 0): Promise<readonly string[]> {
+    const totals = await findRefusedCreditTotals(this.#pool);
+    if (totals.due === 0) return [];
+    const nowMs = totals.asOfMs + clockAdvanceMs;
+    const reported: string[] = [];
+    for (const entry of await findRefusedCredits(this.#pool, true)) {
+      if (nowMs <= entry.payoutDueAtMs || this.#overdueAlerted.has(entry.txId)) continue;
+      this.#overdueAlerted.add(entry.txId);
+      this.#raise({ code: 'REFUSED_CREDIT_PAYOUT_OVERDUE', context: { ...entry, overdueMs: nowMs - entry.payoutDueAtMs } });
+      reported.push(entry.txId);
+    }
+    return reported;
   }
 
   /** Applies one durable engine event, in the order of `seq` (ARCHITECTURE §8.9). */
@@ -286,6 +424,9 @@ export class BetsService {
     await this.resubmitOwedBets(0);
     for (const betId of await findUnsubmittedBetIdsOfOpenRounds(this.#pool)) this.#drive(betId);
     await this.#rollbacks.run();
+    // Gains recorded and not delivered when the service stopped; rounds whose closure the engine still waits for.
+    await this.#creditDispatcher.rebuild();
+    await this.closeRounds(null, true);
   }
 
   /** Starts the background loop: rollbacks to replay (W-4), events to re-emit (S-4), S-7 alert. */
@@ -307,11 +448,54 @@ export class BetsService {
     this.#timer = null;
     await this.#ticking;
     await Promise.allSettled([...this.#drivers.values()]);
+    await this.#creditDispatcher.close().catch(() => undefined);
   }
 
   /** Sends every rollback that is due now (W-2, W-4). */
   sendDueRollbacks(): Promise<RollbackRunReport> {
     return this.#rollbacks.run();
+  }
+
+  /**
+   * Makes sure every credit still `PENDING` in `wallet_tx` is on its way to an attempt: the
+   * queue of the credits is rebuilt from the database (D-007). Returns the credits still pending.
+   */
+  rebuildCreditQueue(): Promise<number> {
+    return this.#creditDispatcher.rebuild();
+  }
+
+  /**
+   * D-025: writes `bets.round_closed` for every round that owes it — outcome recorded, not yet
+   * settled by the engine, no bet `PENDING` (so every gain has its `wallet_tx` row). Written
+   * again every `roundClosedResendAfterMs` until `engine.round_settled` is applied; the engine
+   * ignores a closure it does not wait for. Returns the rounds written now.
+   */
+  async closeRounds(roundId: string | null = null, force = false): Promise<readonly string[]> {
+    const written: string[] = [];
+    for (const round of await findRoundsToClose(this.#pool, roundId)) {
+      const lastSentAt = this.#roundClosedSentAt.get(round.roundId);
+      if (!force && lastSentAt !== undefined && performance.now() - lastSentAt < this.#settings.roundClosedResendAfterMs) continue;
+      this.#roundClosedSentAt.set(round.roundId, performance.now());
+      try {
+        await this.#events.write({
+          type: 'bets.round_closed',
+          eventId: deriveEventId('bets.round_closed', round.roundId),
+          roundId: round.roundId,
+          emittedAtMs: this.#clock.nowMs(),
+          voided: round.voided,
+        });
+        written.push(round.roundId);
+      } catch (error) {
+        // The round still owes its closure: the next turn of the background loop writes it.
+        this.#roundClosedSentAt.delete(round.roundId);
+        this.#logger.error('round_closed_not_written', { roundId: round.roundId, error: describe(error) });
+      }
+    }
+    if (this.#roundClosedSentAt.size > 1_000) {
+      const oldest = this.#roundClosedSentAt.keys().next();
+      if (oldest.done !== true) this.#roundClosedSentAt.delete(oldest.value);
+    }
+    return written;
   }
 
   /**
@@ -634,6 +818,10 @@ export class BetsService {
     try {
       await this.#rollbacks.run();
       await this.resubmitOwedBets();
+      await this.#creditDispatcher.rebuild();
+      await this.#credits.reportLateCredits();
+      await this.reportOverdueRefusedCredits();
+      await this.closeRounds();
     } catch (error) {
       this.#logger.error('background_tick_failed', { error: describe(error) });
     }
@@ -648,6 +836,27 @@ export class BetsService {
       })
       .catch((error: unknown) => {
         this.#logger.error('rollback_run_failed', { error: describe(error) });
+      });
+  }
+
+  /** After the commit of a cashout: the personal result to the player, then the credit on its way. */
+  #onBetCashed(cashout: AppliedCashout): void {
+    publishCashout(this.#broadcaster, this.#logger, cashout, this.#balances.get(cashout.bet.playerId) ?? null, this.#maskPlayerName);
+    this.#creditDispatcher.schedule(deriveTxId(cashout.bet.id, 'CREDIT'));
+  }
+
+  /**
+   * The wallet applied a credit or a rollback: its balance is the last one known for the
+   * player, and the player is told (`balance.updated`, protocol 4) with the bet as recorded.
+   */
+  #onWalletMovementApplied(cause: 'CREDIT' | 'ROLLBACK', playerId: string, betId: string, balance: number): void {
+    this.#rememberBalance(playerId, balance);
+    findBet(this.#pool, betId)
+      .then((bet) => {
+        if (bet !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'PLAYER', playerId }, balanceUpdatedMessage(cause, balance, toBetView(bet)));
+      })
+      .catch((error: unknown) => {
+        this.#logger.warn('balance_update_not_published', { betId, error: describe(error) });
       });
   }
 

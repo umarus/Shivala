@@ -56,6 +56,8 @@ Ce qu'il garantit :
 
 ## Portefeuille simulé (J2-M2)
 
+Entrée séparée du paquet depuis J2-M4 (demande de la relecture de la vague 1) : `import { createSimulatedWallet } from '@shivala/wallet-connector/simulated'`. L'entrée principale le réexporte encore, le temps que les tests de `tests/` et de `services/bets` changent d'import ; elle cessera de le faire ensuite, pour qu'un service ne puisse pas l'embarquer par mégarde.
+
 `src/simulated/` : `createSimulatedWallet({ keys, nowMs })` — serveur Fastify qui implémente le contrat `1.0.0-draft.2`. **Pour les tests et le développement uniquement : il refuse d'être créé si `NODE_ENV=production`.** Ses commandes de test sont des appels de fonction, jamais des routes HTTP.
 
 Ce qu'il fait comme un portefeuille :
