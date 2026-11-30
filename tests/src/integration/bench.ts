@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
-import { BetsService, RedisBetsBroadcaster, RedisBetsEventSink, RedisEngineEventReader, silentLogger } from '@shivala/bets';
+import { BetsService, RedisBetsBroadcaster, RedisBetsEventSink, RedisEngineEventReader } from '@shivala/bets';
 import type { BetsAlert, BetsServiceDependencies, BetsSettings } from '@shivala/bets';
 import { ManualClock, connectEngineRedis, createEngineRuntime } from '@shivala/engine';
 import type { Clock, EngineRuntime } from '@shivala/engine';
@@ -188,6 +188,8 @@ export interface Bench {
   readonly clock: ManualClock | null;
   readonly tap: Tap;
   readonly alerts: BetsAlert[];
+  /** Every line the engines and the bets services wrote to their journal, as JSON text. */
+  readonly logs: { readonly from: string; readonly seenAt: number; readonly text: string }[];
   readonly channel: string;
   /** The bets services alive, in start order. `bets` is the first one. */
   readonly nodes: BetsNode[];
@@ -308,6 +310,13 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
   const chain = fictitiousChain(options.chainLabel, options.chainLength ?? 2_048);
   const manualClock = (options.clock ?? 'MANUAL') === 'MANUAL' ? new ManualClock() : null;
   const alerts: BetsAlert[] = [];
+  const logs: Bench['logs'] = [];
+  const journal = (from: string) => {
+    const write = (level: string) => (event: string, context: Readonly<Record<string, unknown>>): void => {
+      logs.push({ from, seenAt: performance.now(), text: JSON.stringify({ level, event, ...context }) });
+    };
+    return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') };
+  };
   const nodes: BetsNode[] = [];
   let manualEngine = false;
   let closed = false;
@@ -325,6 +334,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     clock: manualClock,
     tap,
     alerts,
+    logs,
     channel,
     nodes,
     get bets(): BetsService {
@@ -346,6 +356,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         engineEpoch,
         seedChain: chain,
         publicSalt: PUBLIC_SALT,
+        logger: journal(`engine-${String(engineEpoch)}`),
         ...(clock === undefined ? {} : { clock }),
         tickIntervalMs: 2,
         readBlockMs: 50,
@@ -370,6 +381,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         wallet: walletClient,
         events: new RedisBetsEventSink(nodeRedis),
         alerts: { raise: (alert) => alerts.push(alert) },
+        logger: journal(nodeName),
         broadcaster: new RedisBetsBroadcaster(nodeRedis, { channel }),
         drainEngineEvents: async () => {
           await holder.reader?.drain();
@@ -386,7 +398,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         apply: (event) => service.applyEngineEvent(event),
         settings,
         alerts: { raise: (alert) => alerts.push(alert) },
-        logger: silentLogger,
+        logger: journal(`${nodeName}-reader`),
       });
       holder.reader = reader;
       await reader.ensureGroup();
