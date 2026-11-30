@@ -23,6 +23,41 @@ export const WALLET_TX_TYPES = ['DEBIT', 'CREDIT', 'ROLLBACK'] as const;
 export const walletTxTypeSchema = v.picklist(WALLET_TX_TYPES);
 export type WalletTxType = v.InferOutput<typeof walletTxTypeSchema>;
 
+// --- Status of a wallet movement (`wallet_tx.status`, D-070) ---
+
+/**
+ * Status of a `wallet_tx` row. Defined by Mariam with the schema (J2-M1), carried here so that
+ * the database, the bets service and the reconciliation share one list (D-070).
+ *
+ * - `PENDING`: no final answer yet. To send, or to replay with the same `txId`.
+ * - `SUCCEEDED`: the wallet answered `OK` to this `txId`.
+ * - `REFUSED`: the wallet answered `REFUSED` (a business refusal, HTTP 200). Final, never
+ *   replayed (D-062). A refused credit is a payout due by the customer service (D-066).
+ *   NEVER the status of a rejected request (`ERROR`) nor of an unknown outcome: a rejected debit
+ *   is `UNRESOLVED` (D-067), a rejected credit or rollback stays `PENDING` and is replayed.
+ * - `NOT_APPLICABLE`: nothing to move. Only a rollback whose debit the wallet declares it never
+ *   applied (`DEBIT_NOT_FOUND`, D-050), and only when that debit never had an `OK` outcome.
+ * - `UNRESOLVED`: a debit cancelled while its outcome was never known, or rejected (D-057,
+ *   D-067). Never sent again; on the watch list until the reconciliation settles it.
+ */
+export const WALLET_TX_STATUSES = ['PENDING', 'SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE', 'UNRESOLVED'] as const;
+export const walletTxStatusSchema = v.picklist(WALLET_TX_STATUSES);
+export type WalletTxStatus = v.InferOutput<typeof walletTxStatusSchema>;
+
+/** Statuses a `wallet_tx` row never leaves. `UNRESOLVED` leaves by the reconciliation only. */
+export const FINAL_WALLET_TX_STATUSES = [
+  'SUCCEEDED',
+  'REFUSED',
+  'NOT_APPLICABLE',
+] as const satisfies readonly WalletTxStatus[];
+
+/** Statuses each movement type may take (D-070): a credit is always due, only a debit is unresolved. */
+export const WALLET_TX_STATUSES_BY_TYPE = {
+  DEBIT: ['PENDING', 'SUCCEEDED', 'REFUSED', 'UNRESOLVED'],
+  CREDIT: ['PENDING', 'SUCCEEDED', 'REFUSED'],
+  ROLLBACK: ['PENDING', 'SUCCEEDED', 'REFUSED', 'NOT_APPLICABLE'],
+} as const satisfies Record<WalletTxType, readonly WalletTxStatus[]>;
+
 // --- How a cashout was decided (SPEC §8, GAME-RULES §3) ---
 
 /**

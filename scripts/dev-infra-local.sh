@@ -97,8 +97,9 @@ up() {
       as_pg "${PG_BIN}/initdb" -D "${PG_DATA}" -U postgres -E UTF8 --locale=C \
         --auth-local=trust --auth-host=scram-sha-256 >/dev/null
     fi
+    # track_commit_timestamp: required by the re-check of the notice period (D-072), as in production.
     as_pg "${PG_BIN}/pg_ctl" -D "${PG_DATA}" -l "${PG_LOG}" -w -t 30 \
-      -o "-p ${POSTGRES_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${PG_SOCKETS} -c fsync=off" \
+      -o "-p ${POSTGRES_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${PG_SOCKETS} -c fsync=off -c track_commit_timestamp=on" \
       start >/dev/null || die "PostgreSQL did not start; see ${PG_LOG}"
     echo "PostgreSQL started (port ${POSTGRES_PORT}, data in ${PG_DATA})."
   fi

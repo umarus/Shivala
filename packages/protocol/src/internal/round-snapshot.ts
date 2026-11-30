@@ -27,6 +27,16 @@ import {
  *
  * The snapshot is a convenience for display. The bets service does not rely on it: it follows
  * the durable engine events.
+ *
+ * `openedAtMs` (D-071): the engine's wall clock at the instant the round entered `BETTING`,
+ * computed once; the same number as in `engine.round_opened` and `round.betting`.
+ *
+ * Voided round (D-074): no fifth state and no extra variant. From `engine.round_voided` on, the
+ * engine writes the `SETTLED` variant with `voided: true`, BEFORE `bets.round_closed` and
+ * `engine.round_settled`: for a player the round is over and its seed is public. In that
+ * interval `settledAtMs` is the instant of the voiding; the engine rewrites the snapshot with
+ * the final instant at `engine.round_settled`. A reader must not take a voided `SETTLED`
+ * snapshot as proof that refunds are recorded: that fact is `bets.round_closed`.
  */
 
 const common = {

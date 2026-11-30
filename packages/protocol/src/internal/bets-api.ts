@@ -1,6 +1,12 @@
 import * as v from 'valibot';
 
-import { noticeBoundChangeSchema, noticeBoundLimitsSchema } from '../shared/draw-parameter-notice.js';
+import {
+  NOTICE_BOUND_PENDING_CHANGES_MAX,
+  NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY,
+  noticeBoundChangeSchema,
+  noticeBoundLimitsSchema,
+} from '../shared/draw-parameter-notice.js';
+import type { NoticeBoundChange } from '../shared/draw-parameter-notice.js';
 import { betStatusSchema, roundVoidReasonSchema } from '../shared/enums.js';
 import { betRejectionCodeSchema, cancelRejectionCodeSchema } from '../shared/error-codes.js';
 import { roundDrawParametersSchema } from '../shared/game-config.js';
@@ -139,6 +145,24 @@ export type PlayerStateRequest = v.InferOutput<typeof playerStateRequestSchema>;
 /** Number of rounds whose bets `playerState` returns: the latest recorded and the one before (D-068). */
 export const PLAYER_STATE_ROUNDS = 2;
 
+/** `true` when equal round identifiers are neighbours: no round comes back after another one. */
+function listsEachRoundOnce(roundIds: readonly string[]): boolean {
+  const closed = new Set<string>();
+  let current: string | undefined;
+  for (const roundId of roundIds) {
+    if (roundId !== current) {
+      if (closed.has(roundId)) {
+        return false;
+      }
+      if (current !== undefined) {
+        closed.add(current);
+      }
+      current = roundId;
+    }
+  }
+  return true;
+}
+
 export const playerStateResponseSchema = v.strictObject({
   playerId: playerIdSchema,
   /**
@@ -149,6 +173,19 @@ export const playerStateResponseSchema = v.strictObject({
    * itself crashed or been voided, the one before is still returned, so that a client that
    * reconnects between two rounds still learns that its cashout was confirmed. At most one
    * bet per round and slot. Empty when there is none.
+   *
+   * D-073: this route NEVER calls the wallet. `balance` below is the last balance a wallet
+   * answer gave the bets service for this player (the meaning D-062 gave to `bet.cashed`), or
+   * `null` when it holds none. A client may call `state.request` at every round: the cost of
+   * this route must not depend on the wallet.
+   *
+   * ORDER (D-077): the bets of the most recent round (highest chain index) come first, then the
+   * bets of the round before; inside a round, by increasing slot. A bet carries `roundId` and no
+   * chain index: this order is how the gateway knows which of the two rounds is the most recent
+   * when neither is the round of the public snapshot (engine one round ahead, or no snapshot).
+   * Its rule: `previousRoundBets` = the bets of the FIRST round of this list that is not the
+   * round of the snapshot. The schema can only refuse a list where two rounds are interleaved;
+   * the order itself is checked against the database (J2-S1).
    */
   bets: v.pipe(
     v.array(betViewSchema),
@@ -160,6 +197,10 @@ export const playerStateResponseSchema = v.strictObject({
     v.check(
       (bets) => new Set(bets.map((bet) => bet.roundId)).size <= PLAYER_STATE_ROUNDS,
       'bets of the two most recent rounds only (D-068)',
+    ),
+    v.check(
+      (bets) => listsEachRoundOnce(bets.map((bet) => bet.roundId)),
+      'the bets of a round are listed together, most recent round first (D-077)',
     ),
   ),
   balance: knownBalanceSchema,
@@ -183,7 +224,18 @@ export type RecentRoundsRequest = v.InferOutput<typeof recentRoundsRequestSchema
  */
 export const archivedRoundViewSchema = v.strictObject({
   roundId: roundIdSchema,
+  /**
+   * Rank of the round's seed in the chain (D-071, EC-47): two consecutive entries of the
+   * history differ by exactly 1 when no round is missing between them, voided rounds included.
+   */
+  chainIndex: chainIndexSchema,
   seedHash: seedHashSchema,
+  /**
+   * Instant the round was opened: `openedAtMs` of `engine.round_opened`, archived as is
+   * (`rounds.opened_at`, D-071). It is the instant the notice of a bound key is checked
+   * against (`mayRoundUseNoticeBoundChange`, EC-46 b).
+   */
+  openedAtMs: wallClockMsSchema,
   ...roundDrawParametersSchema.entries,
   /** Crash point in hundredths; for a voided round, the one it would have had. */
   crashPointCents: multiplierCentsSchema,
@@ -199,7 +251,18 @@ export type ArchivedRoundView = v.InferOutput<typeof archivedRoundViewSchema>;
  * has none to give before (SPEC §3). May be empty.
  */
 export const recentRoundsResponseSchema = v.strictObject({
-  rounds: v.pipe(v.array(archivedRoundViewSchema), v.maxLength(RECENT_ROUNDS_MAX)),
+  rounds: v.pipe(
+    v.array(archivedRoundViewSchema),
+    v.maxLength(RECENT_ROUNDS_MAX),
+    v.check(
+      (rounds) => new Set(rounds.map((round) => round.roundId)).size === rounds.length,
+      'recentRounds lists a round once (EC-47)',
+    ),
+    v.check(
+      (rounds) => rounds.every((round, index) => index === 0 || round.chainIndex < (rounds[index - 1]?.chainIndex ?? 0)),
+      'recentRounds lists rounds by strictly decreasing chainIndex (EC-47)',
+    ),
+  ),
 });
 export type RecentRoundsResponse = v.InferOutput<typeof recentRoundsResponseSchema>;
 
@@ -253,28 +316,79 @@ export type VoidedRoundsResponse = v.InferOutput<typeof voidedRoundsResponseSche
 
 // --- Announced changes of the keys bound by the notice (D-055, D-063) ---
 
-/** Most changes one `drawParameterSchedule` call returns: the pending ones, then the latest applied. */
+/** Most changes one `drawParameterSchedule` call returns: every pending one, then the latest in force (D-071). */
 export const DRAW_PARAMETER_SCHEDULE_MAX = 50;
 
 export const drawParameterScheduleRequestSchema = v.strictObject({});
 export type DrawParameterScheduleRequest = v.InferOutput<typeof drawParameterScheduleRequestSchema>;
 
+const isPendingAt = (asOfMs: number) => (change: NoticeBoundChange): boolean => change.effectiveAtMs > asOfMs;
+
 /**
  * What a player may consult about the keys bound by the notice: the values a round created
  * now would use (`current` for the two draw parameters, `currentLimits` for the three limits
- * bound since D-063), and the announced changes of any of the five keys, most recent
- * announcement first. A change whose `effectiveAtMs` is later than `asOfMs` is pending; it
- * cannot be closer than 24 h to its announcement (`noticeBoundChangeSchema`).
+ * bound since D-063), and the announced changes of any of the five keys. A change whose
+ * `effectiveAtMs` is later than `asOfMs` is pending; it cannot be closer than 24 h to its
+ * announcement (`noticeBoundChangeSchema`).
  *
- * Known limit (EC-46 (a), reworked when the J2-Y1 proposal is validated, J2-A2): the answer
- * is capped and the request has no cursor. Until then the bets service fills the list with
- * the pending changes first.
+ * Content (D-071, closes EC-46 a, c, d, e without a cursor):
+ * - EVERY pending change is listed. That is possible in one answer because a key never has more
+ *   than `NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY` pending changes (database rule);
+ * - then, for each bound key, its latest change already in force when it has one; then the
+ *   other changes in force, most recent `effectiveAtMs` first, up to the cap;
+ * - a change is announced at or before `asOfMs`: an answer cannot publish an announcement
+ *   dated in its own future;
+ * - a key has at most one change per `effectiveAtMs` (D-055, rule 6);
+ * - the value in force of a key is the value of its latest listed change in force;
+ * - the limits in force agree with each other: `maxBet` <= `maxPayoutPerBet` (D-063 rule 5,
+ *   D-077). `parameters.schedule` (protocol version 5) refuses anything else, so an answer that
+ *   broke the rule could not be relayed to a player.
+ *
+ * Older changes in force are not served: the rounds they applied to are not served either
+ * (`recentRounds` returns the latest `RECENT_ROUNDS_MAX`). To revisit with any public archive
+ * of older rounds.
  */
-export const drawParameterScheduleResponseSchema = v.strictObject({
-  /** Database clock when the answer was built. */
-  asOfMs: wallClockMsSchema,
-  current: roundDrawParametersSchema,
-  currentLimits: noticeBoundLimitsSchema,
-  changes: v.pipe(v.array(noticeBoundChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
-});
+export const drawParameterScheduleResponseSchema = v.pipe(
+  v.strictObject({
+    /** Database clock when the answer was built. */
+    asOfMs: wallClockMsSchema,
+    current: roundDrawParametersSchema,
+    currentLimits: noticeBoundLimitsSchema,
+    changes: v.pipe(v.array(noticeBoundChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
+  }),
+  v.check(
+    ({ currentLimits }) => currentLimits.maxBet <= currentLimits.maxPayoutPerBet,
+    'drawParameterSchedule: maxBet in force is at most maxPayoutPerBet in force (D-063 rule 5, D-077)',
+  ),
+  v.check(
+    ({ asOfMs, changes }) => changes.every((change) => change.announcedAtMs <= asOfMs),
+    'drawParameterSchedule: a change is announced at or before asOfMs (EC-46 c)',
+  ),
+  v.check(
+    ({ changes }) => new Set(changes.map((change) => `${change.key}:${String(change.effectiveAtMs)}`)).size === changes.length,
+    'drawParameterSchedule: at most one change of a key per effectiveAtMs (D-055 rule 6, EC-46 e)',
+  ),
+  v.check(({ asOfMs, changes }) => {
+    const pending = changes.filter(isPendingAt(asOfMs));
+    const perKey = new Map<string, number>();
+    for (const change of pending) {
+      perKey.set(change.key, (perKey.get(change.key) ?? 0) + 1);
+    }
+    return (
+      pending.length <= NOTICE_BOUND_PENDING_CHANGES_MAX &&
+      [...perKey.values()].every((count) => count <= NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY)
+    );
+  }, 'drawParameterSchedule: more pending changes of a key than the database allows (D-071, EC-46 a)'),
+  v.check(({ asOfMs, current, currentLimits, changes }) => {
+    const inForce: Readonly<Record<string, number>> = { ...current, ...currentLimits };
+    const latest = new Map<string, NoticeBoundChange>();
+    for (const change of changes) {
+      const known = latest.get(change.key);
+      if (!isPendingAt(asOfMs)(change) && (known === undefined || change.effectiveAtMs > known.effectiveAtMs)) {
+        latest.set(change.key, change);
+      }
+    }
+    return [...latest.values()].every((change) => inForce[change.key] === change.value);
+  }, 'drawParameterSchedule: the value in force of a key is the value of its latest change in force (EC-46 d)'),
+);
 export type DrawParameterScheduleResponse = v.InferOutput<typeof drawParameterScheduleResponseSchema>;
