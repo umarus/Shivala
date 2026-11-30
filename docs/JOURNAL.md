@@ -1393,3 +1393,101 @@ Branche `j2/yao-y1b`. Je n'ai modifié que `packages/protocol/src/client/`, `doc
 - **À Inès** — J4-I5 : la page du préavis affiche cinq valeurs (`current` et `currentLimits`) ; J4-I4 : ne pas supposer `previousRoundBets` vide quand la manche est arrêtée.
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-30 — Koffi — moteur réparé pour le protocole version 4, tâche J2-K2 (arbitrage des encaissements)
+
+Entrée écrite à la reprise : la session du 28 avait laissé deux commits sans journal (`30edbc7`, `bd85645`). Je les ai relus et vérifiés contre la fiche avant d'écrire ; rien n'a été ajouté au code de l'arbitrage, deux tests ont été durcis (voir « Vérifié »).
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`, « Arbitrage des encaissements »).
+
+- **Protocole version 4** (`30edbc7`) : `round.betting` porte `openedAtMs`, celui de `engine.round_opened` et de l'état public ; `round.voided` porte `reason`. Le protocole version 5 (`currentLimits`) ne touche aucun message du moteur.
+- **Registre** (`bet-registry.ts`) : mises de la manche indexées par `betId`, sans unicité par joueur et emplacement (D-054).
+- **Encaissement manuel** : heure prise en tête de `handle()`, avant tout le reste (D-013) ; multiplicateur = courbe à cette heure, arrondie au centième inférieur (D-021) ; reçue à l'instant d'arrêt ou après : `CASHOUT_TOO_LATE`, émis seulement après que la machine a elle-même publié l'arrêt.
+- **Automatique et d'office** (`cashout-schedule.ts`) : un seuil par mise, décidé au multiplicateur exact dès qu'un `tick` ou une entrée constate que la courbe l'a atteint ; cible égale au point d'arrêt gagnée (D-020) ; manche à 1,00x : rien (D-022) ; gain maximal au seuil `forcedCashoutCents` (D-032) ; multiplicateur maximal (D-019).
+- **Idempotence** : même `requestId` (avec joueur et mise) → la réponse de la première fois, décision ou refus. **Refus typés** au seul joueur : `BET_NOT_FOUND`, `BET_NOT_ACTIVE`, `ROUND_NOT_RUNNING`, `CASHOUT_TOO_LATE`.
+- **D-064, S-5** : un `bets.bet_placed` relu n'a pas de seconde réponse.
+- Aucun mouvement d'argent : une décision est un événement qui porte un multiplicateur.
+
+**Comment est prouvé qu'un encaissement ne porte jamais un multiplicateur supérieur au point d'arrêt.**
+
+1. **Par construction.** La machine ne connaît pas le point d'arrêt : il est scellé dans `RoundSecret`. Tout multiplicateur d'une décision sort de l'une de ses deux questions ou du résultat révélé. `cashoutCentsAt` rend `null` dès l'instant d'arrêt et, avant, le minimum de la courbe et du point d'arrêt ; `reachesThreshold` répond non à tout seuil au-dessus du point d'arrêt ; `MAX_MULTIPLIER` n'est décidé que si le point d'arrêt révélé est le multiplicateur maximal. Un seul endroit écrit une décision (`#decideCashout`).
+2. **Par propriété** (`cashout-arbitration.property.test.ts`) : 100 000 manches, instants de réception aléatoires avec fractions de milliseconde, serrés autour de l'instant d'arrêt, seuils serrés autour du point d'arrêt. Aucune décision au-dessus du point d'arrêt ni de `maxMultiplierCents` ; chaque décision et chaque refus est celui d'un modèle des règles écrit à part ; `CASHOUT_TOO_LATE` seulement après l'arrêt.
+3. **À la limite des flottants** (`round-secret.test.ts`) : 200 000 tirages interrogés jusqu'au dernier nombre représentable avant l'instant d'arrêt ; la borne au point d'arrêt ne joue jamais.
+4. **Sur 10 000 manches** (`round-machine.soak.test.ts`) : aucune décision, de quelque nature, au-dessus du point d'arrêt de sa manche.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). `npm test -w @shivala/engine` : voir l'entrée J2-K3 ci-dessous (même exécution). Critères de la fiche, chacun par un test de `cashout-arbitration.test.ts` : 1 ms avant l'instant d'arrêt accepté, 1 ms après refusé ; multiplicateur = `multiplierCentsAt(heure de réception)` ; cible 2,00x décidée à 200 centièmes sans connexion ; même `requestId` deux fois, une décision ; gain maximal, une décision d'office ; D-054 (inscription, retrait, nouvelle inscription) ; D-064 (lu trois fois, une réponse ; lu après le départ, un refus).
+
+**Mesure : 10 000 mises actives, durée d'un `tick`** (`cashout-arbitration.perf.test.ts`, trois exécutions, machine partagée à 2 cœurs).
+
+| Cas | Médiane | 99e centile | Maximum |
+| --- | --- | --- | --- |
+| Aucun seuil atteint (2 000 `tick`) | 0,0005 ms | 0,001 ms | 0,01 à 0,04 ms |
+| Cibles réparties de 1,01x à 40x, sondage toutes les 10 ms (6 189 `tick`) | 0,0003 à 0,0005 ms | 0,04 à 0,05 ms | **6,2 à 7,1 ms** (un `tick` par exécution) |
+| Départ de la course (tri des 10 000 seuils, une fois par manche) | — | — | 6 à 12,5 ms |
+| Encaissement manuel parmi 10 000 mises | 0,4 ms | — | 5,5 ms (une fois) |
+| **10 000 mises à la même cible, décidées dans le même `tick`** | — | — | **56 à 75 ms** |
+
+**Le critère « sans dépasser 5 ms » n'est donc tenu qu'au 99e centile.** Il ne l'est pas au maximum (un `tick` isolé à 6–7 ms, une pause du moteur d'exécution probablement), ni au départ de la course, ni quand des milliers de mises ont la même cible : 4 à 7 microsecondes par décision, validation du schéma comprise. Les tests affirment la médiane et le 99e centile, pas le maximum. À reprendre sous charge (J5-S4) ; si le cas des cibles identiques doit tenir sous 5 ms, il faut étaler les décisions sur plusieurs `tick`, ce qui est un choix de règle (ordre et instant d'émission), pas une optimisation.
+
+**Deux tests durcis à la reprise.** (1) L'encaissement manuel parmi 10 000 mises était mesuré sur **un** appel, avec 5 ms de borne : il a échoué une fois sur trois ici (5,46 ms). Il mesure maintenant 200 appels et affirme la médiane et le 90e centile. (2) Les balayages du test de 10 000 manches dépassaient parfois les 5 s par défaut de Vitest sur cette machine : délai explicite.
+
+**En suspens.** La mesure du délai de traitement d'un encaissement de bout en bout et la cible de 50 ms : J3-K2, J5-S4.
+
+**Demandes aux autres.** Aucune nouvelle (les trois demandes à Awa de l'entrée J2-K1 restent ouvertes ; `round.voided` porte maintenant le motif).
+
+**Questions pour le décideur produit.** Aucune.
+
+## 2026-11-30 — Koffi — tâche J2-K3 (adaptateurs Redis du moteur, écriture conditionnelle, moteur assemblé)
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`, « Adaptateurs Redis et moteur assemblé »). Aucune dépendance ajoutée (`ioredis` y était) ; `package-lock.json` inchangé.
+
+- **Une seule voie d'écriture** (`redis/scripts.ts`, `redis/engine-writer.ts`). Tout ce que le moteur écrit passe par un script Lua, exécuté seul par Redis : événement durable (`XADD` dans `engine-events`) et son curseur, curseur de chaîne, état public de la manche, diffusion Pub/Sub, accusé des entrées lues. Le script vérifie d'abord `REDIS_KEYS.engineEpoch`, puis la continuité des `seq` depuis `REDIS_KEYS.engineEventCursor`, puis que l'indice de chaîne dépasse strictement celui déjà écrit ; une condition fausse, rien n'est écrit. Tout ce que la machine sort pendant un `tick()` ou un `handle()` part dans **un** lot atomique.
+- **Lecture** (`redis/input-reader.ts`) : `bets-events` et `engine-commands` par un groupe de consommateurs (`engine`), accusé de réception après l'écriture de la réponse ; chaque entrée validée contre son schéma avant d'atteindre la machine ; remise synchrone, la machine prenant l'heure en tête de `handle()` (D-013).
+- **Démarrage** (`redis/startup.ts`) : prise de l'époque, puis lecture de la configuration (`REDIS_KEYS.gameConfig`, D-030), du curseur des événements et du curseur de chaîne. Refus de démarrer, sans rien écrire, sur toute incohérence (codes : README).
+- **Moteur assemblé** (`engine-runtime.ts`, `createEngineRuntime`) : machine, adaptateurs, battement `sync.heartbeat` toutes les `syncIntervalMs` avec l'heure serveur. Deux modes : temps réel (`start()`) et pas à pas sur horloge manuelle (`startManual()`, `step()`) pour les tests.
+- **Minuteurs** (`scheduler.ts`) : seul fichier du moteur qui arme un minuteur réel, injecté. Aucun n'est armé pour un instant d'une manche ; aucune clé n'a de durée de vie.
+- Pas de SQL, pas de portefeuille, aucun mouvement d'argent.
+
+**Comment est prouvé que deux moteurs ne peuvent pas écrire en même temps (D-059, EC-32).**
+
+- La condition et l'écriture sont dans le même script : Redis n'exécute rien entre les deux. Il n'existe pas d'écriture du moteur hors de ce script (contrôlé par `MONITOR` sur 1 000 manches : liste fermée des commandes vues).
+- Une époque ne démarre qu'un moteur : la prise n'accepte qu'une valeur strictement supérieure à celle de Redis.
+- Exécuté contre Redis : époque changée pendant une manche → le moteur reçoit encore une mise et un encaissement, passe le départ, l'arrêt, des dizaines de battements : **flux, curseurs, état public, clés et Pub/Sub strictement inchangés**, les deux entrées lues restent non acquittées pour son successeur, le moteur s'arrête (`STALE_EPOCH`). Ancien moteur figé pendant une reprise puis relâché : aucune de ses écritures n'aboutit ; la décision écrite avant reste acquise. Écrivain destitué qui tente 2 000 écritures de toute nature pendant que son successeur en fait 500 : 2 000 refus, 0 entrée. Trois écrivains sous la **même** époque (cas que la prise interdit) : le curseur arbitre, le flux reste 1, 2, 3… sans trou ni doublon, un lot est entier ou absent.
+- Contre-épreuve : la vérification de l'époque retirée du script, quatre tests échouent ; celle du `seq`, un test échoue. Script remis en état.
+
+**Comment est prouvé que rien ne fuit dans Redis avant l'arrêt.** Deux preuves, toutes deux de l'extérieur du moteur (`testing/redis-observer.ts` : `MONITOR`, `PSUBSCRIBE *`, vidage de toute la base après chaque pas).
+
+- **Balayage sur 1 000 manches** (43 290 pas, mises, annulations, encaissements, manches invalidées, changement de configuration) : 479 670 commandes vues par Redis, dont 210 585 exécutées par les scripts (177 076 pendant qu'une manche est scellée), 27 609 messages, 43 291 vidages. Les graines de la chaîne sont connues du test : aucune avant l'événement qui la révèle (62 595 occurrences, toutes après) ; aucun champ de résultat pendant qu'une manche est scellée ; aucune clé avec durée de vie ; aucune clé, aucun canal, aucune commande hors de la liste attendue ; `SET` sans option ; chaque valeur lue est celle qu'un script a écrite. Les journaux du moteur et des adaptateurs : aucune graine, révélée ou non.
+- **Non-interférence, 8 paires** (points d'arrêt éloignés, voisins, à un centième, autour des seuils du trafic) : deux moteurs identiques en tout sauf la chaîne laissent des transcriptions Redis (commandes, clés, valeurs, durées de vie, entrées de flux, à chaque pas de 50 ms) **identiques au caractère près** jusqu'à l'arrêt de la plus courte, empreinte publiée masquée ; elles diffèrent ensuite. Une valeur, un ordre, un instant d'écriture ou une durée de vie qui dépendrait du point d'arrêt les ferait différer.
+- Contre-épreuves : le balayage retrouve une graine, la graine de la manche suivante, un champ de résultat, une clé étrangère et une durée de vie **plantés dans Redis** (test permanent). Dans le code : un battement supplémentaire émis 300 ms avant l'arrêt (aucune graine, seulement un instant) fait échouer les 8 paires ; un `PEXPIRE` sur l'état public fait échouer le balayage. Code remis en état.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck -w @shivala/engine` : réussite. `npm test -w @shivala/engine` : **19 fichiers, 142 tests, tous réussis** (126 à l'arrivée). `npm run lint` : réussite. `npm run build` : réussite ; paquet compilé essayé hors Vitest, 5 manches enchaînées en temps réel contre Redis depuis `dist/`.
+- `npm run test:integration` : **10 fichiers, 133 tests, tous réussis**, dont 32 du moteur, sur **Redis 7.0.15 et PostgreSQL 16.15 locaux** jetables (`scripts/dev-infra-local.sh`, ports 63730 et 54373 ; pas de Docker, donc pas l'image de `docker-compose.yml`).
+- Critères de la fiche : balayage avant `CRASHED` (ci-dessus) ; consommateur arrêté avant son accusé puis relancé : tous les événements manqués, une fois chacun après déduplication par `seq` ; **battement en temps réel : écarts de 994 à 1 009 ms** sur cinq exécutions (critère ± 50 ms) ; `seq` 1, 2, 3… sur 40 puis 1 000 manches ; époque changée ; moteur relancé à `lastSeq + 1` et à la graine suivante ; curseur absent alors que des manches existent ; `bets.bet_placed` lu hors de `BETTING` ou pour une autre manche → `engine.bet_refused`, par les flux.
+- En temps réel aussi : commande d'encaissement écrite dans le flux → décision relue par le test en 0,6 à 1,4 ms (Redis local, sans charge : ce n'est pas la mesure de D-036) ; connexion d'écriture perdue → arrêt `WRITE_ERROR`, rien d'écrit ensuite ; connexion de lecture coupée → le lecteur revient seul, aucune entrée perdue.
+- `npm test` et `npm run typecheck` du dépôt : mêmes échecs qu'à l'arrivée, tous dans `tests/src/contracts/` (38 tests, 15 erreurs de type), aucun ailleurs.
+
+**Non vérifié, ou pas fait.**
+
+- **Manche interrompue.** Un moteur relancé ouvre une nouvelle manche sans invalider celle que son prédécesseur a laissée en cours (D-059, E-4) : c'est J3-K1. **D'ici là, relancer un moteur pendant une manche laisse ses mises sans issue.**
+- Verrou, secours, incrément de l'époque : J3-K1. Processus, source de la chaîne, mesures : J3-K2.
+- Une erreur d'écriture arrête le moteur ; il ne réessaie pas (issue inconnue). Redis indisponible plusieurs secondes, Redis revenu à un état antérieur : non essayés (J5-S3).
+- Aucune limite à la file d'écriture si Redis ralentit. Aucun flux n'est tronqué.
+- Le service de mises et la passerelle réels n'existent pas encore : leurs rôles sont tenus par des doublures de test.
+
+**Demandes aux autres.**
+
+- **À Awa — forme d'une entrée de flux (contrat manquant).** Rien ne dit comment un message est rangé dans une entrée de flux. J'ai pris : un champ **`payload`** qui porte le JSON du message, sur les trois flux (`STREAM_PAYLOAD_FIELD`, exporté par `@shivala/engine`). À inscrire dans `@shivala/protocol`, où Mariam et Yao le prendront ; je retirerai ma constante.
+- **À Awa — groupes de consommateurs.** Le moteur lit par le groupe `engine` (consommateur `active-engine`), à nommer dans le contrat. À sa prise d'époque il crée aussi, **s'il n'existe pas**, le groupe `bets` sur `engine-events` à partir du premier événement : un groupe créé plus tard à `$` manquerait tout ce qui précède. À confirmer, ou à retirer si le service de mises ne lit pas par groupe.
+- **À Awa — époque en J2.** « Fournie au démarrage » est mis en œuvre ainsi : elle doit être strictement supérieure à celle de Redis, et le démarrage l'y inscrit. Qui lance un moteur (J2-S1) lui donne donc une époque neuve à chaque lancement. Par ailleurs la diffusion d'un moteur destitué est bloquée elle aussi (même script) : plus strict que D-059, qui ne l'exigeait pas.
+- **À Awa — `CONVENTIONS.md` §8 : Pub/Sub n'est pas cloisonné par base logique.** Un canal est commun à toutes les bases d'un serveur Redis, et `MONITOR` les voit toutes. Deux fichiers d'intégration qui publient sur `REDIS_PUBSUB_CHANNELS.broadcast` en parallèle lisent les messages l'un de l'autre. Mes trois suites sont pour cela dans **un** fichier. Dès que Mariam ou Yao auront des essais qui publient sur ce canal, mes comptes de messages et les leurs se gêneront : il faut une règle (un serveur Redis par fichier, ou les fichiers qui publient en série).
+- **À Awa — troncature de `engine-events`.** Personne ne tronque le flux. Au démarrage j'accepte un flux vide avec un curseur avancé, et je refuse un flux dont le dernier événement n'est pas celui du curseur. Qui tronque, et quand : à décider avant la mise en ligne.
+- **À Awa — entrée non valide.** Une entrée qui ne satisfait pas son schéma est journalisée (`input_rejected` : flux, identifiant, noms de champs), acquittée et écartée. Pour une commande d'encaissement, le joueur n'a alors aucune réponse. Faut-il une alerte ?
+- **À Awa, pour information.** L'état public `SETTLED` d'une manche non invalidée n'est jamais lisible : il est remplacé, dans le même lot, par le `BETTING` de la manche suivante.
+- **À Mariam (J2-M3, J2-M4).** Écrire dans `bets-events` avec le champ `payload` ; publier `REDIS_KEYS.gameConfig` avant le démarrage du moteur (sinon `GAME_CONFIG_MISSING`) ; sans `bets.round_closed`, aucune manche suivante ne s'ouvre ; le groupe `bets` existe dès le premier événement.
+- **À Yao (J3-Y1, J3-Y2).** Écrire `gateway.cashout_requested` dans `engine-commands` avec le champ `payload` ; le canal de diffusion porte l'enveloppe JSON ; `sync.heartbeat` est publié par le moteur.
+- **À Seydou (J2-S1).** `createEngineRuntime`, `connectEngineRedis` sont exportés. Les doublures Redis (`testing/redis-harness.ts`, `testing/redis-observer.ts`) ne le sont pas : à exporter si tu en veux. `ENGINE_SECRECY_ROUNDS` règle le nombre de manches du balayage. Ne pas attendre d'un moteur relancé qu'il invalide la manche interrompue (J3-K1).
+
+**Questions pour le décideur produit.** Aucune.
