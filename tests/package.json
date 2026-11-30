@@ -17,9 +17,16 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@shivala/bets": "*",
+    "@shivala/engine": "*",
     "@shivala/fairness": "*",
     "@shivala/protocol": "*",
     "@shivala/wallet-connector": "*",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
     "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }
