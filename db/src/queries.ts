@@ -62,3 +62,60 @@ export const PENDING_WALLET_TX_SQL = `
     FROM wallet_tx
    WHERE status = 'PENDING'
    ORDER BY created_at, tx_id`;
+
+/**
+ * Bets that owe their `bets.bet_placed` event (D-064, S-4): marked "submitted", still PENDING,
+ * and not written to the stream since `$1` milliseconds (or never). Oldest mark first.
+ *
+ * `$1`: minimum age of the last emission, in ms (0: every bet that owes its event).
+ */
+export const BETS_OWING_SUBMISSION_SQL = `
+  SELECT id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, submitted_at, submission_last_sent_at
+    FROM bets
+   WHERE status = 'PENDING' AND submitted_at IS NOT NULL
+     AND (submission_last_sent_at IS NULL OR submission_last_sent_at <= clock_timestamp() - make_interval(secs => $1::double precision / 1000))
+   ORDER BY submitted_at, id`;
+
+/**
+ * State of the gains whose credit was refused, for Bet360 customer service (D-066): one row
+ * per refused credit, oldest refusal first, with its payment when one is recorded. Instants
+ * are integers of milliseconds; `payout_due_at_ms` is `refused_at_ms` + 24 h exactly.
+ * The shape `refusedCreditSchema` of `@shivala/protocol` is built from these columns.
+ *
+ * `$1`: `true` for the gains still owed only (the list of the report), `false` for all.
+ */
+export const REFUSED_CREDITS_SQL = `
+  SELECT r.tx_id, r.bet_id, r.round_id, r.player_id, r.amount, r.wallet_refusal_code,
+         (extract(epoch FROM r.refused_at) * 1000)::bigint AS refused_at_ms,
+         (extract(epoch FROM r.payout_due_at) * 1000)::bigint AS payout_due_at_ms,
+         CASE WHEN p.tx_id IS NULL THEN 'DUE' ELSE 'PAID' END AS status,
+         (extract(epoch FROM p.paid_at) * 1000)::bigint AS paid_at_ms,
+         p.payment_reference
+    FROM refused_credits r
+    LEFT JOIN refused_credit_payouts p ON p.tx_id = r.tx_id
+   WHERE NOT $1::boolean OR p.tx_id IS NULL
+   ORDER BY r.refused_at, r.tx_id`;
+
+/**
+ * Counts of the report of refused credits (D-066), on the database clock: gains still owed,
+ * owed past their deadline (alert `REFUSED_CREDIT_PAYOUT_OVERDUE`), and paid.
+ */
+export const REFUSED_CREDIT_TOTALS_SQL = `
+  SELECT (extract(epoch FROM date_trunc('milliseconds', now_at.t)) * 1000)::bigint AS as_of_ms,
+         count(r.tx_id) FILTER (WHERE p.tx_id IS NULL) AS due,
+         count(r.tx_id) FILTER (WHERE p.tx_id IS NULL AND date_trunc('milliseconds', now_at.t) > r.payout_due_at) AS overdue,
+         count(p.tx_id) AS paid
+    FROM (SELECT clock_timestamp() AS t) AS now_at
+    LEFT JOIN refused_credits r ON true
+    LEFT JOIN refused_credit_payouts p ON p.tx_id = r.tx_id
+   GROUP BY now_at.t`;
+
+/**
+ * Records the payment of a refused credit by customer service (D-066): an addition, traced in
+ * `audit_log` by the database. A second record for the same credit is refused.
+ *
+ * `$1`: `tx_id` of the refused credit. `$2`: who records. `$3`: reference of the payment at Bet360.
+ */
+export const RECORD_REFUSED_CREDIT_PAYOUT_SQL = `
+  INSERT INTO refused_credit_payouts (tx_id, paid_by, payment_reference) VALUES ($1, $2, $3)
+  RETURNING tx_id, (extract(epoch FROM paid_at) * 1000)::bigint AS paid_at_ms`;

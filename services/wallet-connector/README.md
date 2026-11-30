@@ -23,7 +23,7 @@ Dans `src/contract/`, exporté par la racine du paquet (`import { … } from '@s
 Règles à retenir pour qui utilise `WalletClient` :
 
 - `UNKNOWN` (délai dépassé, coupure, 5xx, réponse illisible) n'est **ni un succès ni un échec** : rejouer le même `txId` jusqu'à une issue connue.
-- `ERROR` (400, 401, 409) : rien n'a été fait ; c'est un défaut de notre côté, à alerter.
+- `ERROR` (400, 401, 409) : requête rejetée, défaut de notre côté, à alerter. **Un rejet ne prouve pas que rien n'a été fait** (D-067) : `REPLAYED_REQUEST` dit qu'une première copie de la requête a été reçue, `TX_ID_CONFLICT` que le `txId` est connu. Pour un débit, l'appelant le traite comme une issue inconnue (`ROLLBACK_DUTY_BY_DEBIT_OUTCOME`). Le code est recoupé avec le statut HTTP (EC-50 c) : un rejet qui se contredit (`REPLAYED_REQUEST` sous un `409`) est rendu `UNKNOWN` / `INVALID_RESPONSE`, cause `STATUS_CODE_MISMATCH`.
 - Les `txId` viennent de `deriveTxId` (`@shivala/protocol`) ; les schémas de requête refusent tout autre `txId`.
 - `rollback` : `txId` = `<betId>:rollback`, `originalTxId` = `<betId>:debit`, `playerId` (D-048).
 - Toute réponse passe par `readWalletResponse` : un champ inconnu est ignoré et son nom rendu dans `ignoredFields` (à journaliser et compter, jamais la valeur) ; une réponse `OK` dont le `txId` ou `originalTxId` diffère de la requête est une issue `UNKNOWN` ; `immediateAlert` vaut `true` pour une réponse `200` illisible à un appel d'argent (D-049).

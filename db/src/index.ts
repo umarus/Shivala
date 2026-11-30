@@ -21,13 +21,17 @@ export {
   readMigrationStatus,
 } from './migrator.js';
 
-// J2-M1: business schema (migrations 0002 to 0006), reference queries, development data set.
+// J2-M1: business schema (migrations 0002 to 0008), reference queries, development data set.
 export type { DevSeedOptions } from './dev-seed.js';
 export { DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, seedDevelopmentGameConfig } from './dev-seed.js';
 export {
+  BETS_OWING_SUBMISSION_SQL,
   DEBITS_TO_WATCH_SQL,
   PENDING_WALLET_TX_SQL,
   RECENT_ROUNDS_SQL,
+  RECORD_REFUSED_CREDIT_PAYOUT_SQL,
+  REFUSED_CREDIT_TOTALS_SQL,
+  REFUSED_CREDITS_SQL,
   ROUND_TOTALS_SQL,
   VOIDED_ROUNDS_SQL,
 } from './queries.js';
@@ -41,6 +45,7 @@ export {
   DB_DRAW_PARAMETER_NOTICE_HOURS,
   DB_ENGINE_EVENT_ANOMALIES,
   DB_NOTICE_BOUND_CONFIG_KEYS,
+  DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS,
   DB_ROUND_STATES,
   DB_ROUND_VOID_REASONS,
   DB_TABLE_NAMES,

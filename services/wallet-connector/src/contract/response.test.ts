@@ -63,6 +63,20 @@ describe.each(WALLET_CALL_NAMES)('readWalletResponse for %s', (name) => {
     }
   });
 
+  it('cross-checks the code of a rejection with its HTTP status: a contradiction is an unknown outcome (EC-50 c, D-067)', () => {
+    for (const code of WALLET_PROTOCOL_ERROR_CODES) {
+      for (const status of [400, 401, 409]) {
+        const reading = read(status, text({ outcome: 'ERROR', code }));
+        if (status === WALLET_PROTOCOL_ERROR_HTTP_STATUS[code]) {
+          expect(reading.result, `${code} under ${String(status)}`).toEqual({ outcome: 'ERROR', code });
+        } else {
+          expect(reading, `${code} under ${String(status)}`).toEqual(unreadable('STATUS_CODE_MISMATCH', false));
+          expect(isKnownOutcome(reading.result)).toBe(false);
+        }
+      }
+    }
+  });
+
   it('never reads an error status as a success or a refusal: unknown outcome, no immediate alert', () => {
     for (const status of [400, 401, 409]) {
       expect(read(status, text(examples.ok)), String(status)).toEqual(unreadable('SCHEMA_MISMATCH', false));
@@ -114,7 +128,7 @@ describe('readWalletResponse: immediate alert (D-049, point 4)', () => {
     expect(flagged).toEqual([...MONEY_CALLS]);
   });
 
-  it('lists three causes of an unreadable answer', () => {
-    expect(WALLET_INVALID_RESPONSE_CAUSES).toEqual(['NOT_JSON', 'SCHEMA_MISMATCH', 'ECHO_MISMATCH']);
+  it('lists four causes of an unreadable answer', () => {
+    expect(WALLET_INVALID_RESPONSE_CAUSES).toEqual(['NOT_JSON', 'SCHEMA_MISMATCH', 'ECHO_MISMATCH', 'STATUS_CODE_MISMATCH']);
   });
 });

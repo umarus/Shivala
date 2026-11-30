@@ -14,6 +14,7 @@ import {
   DB_DRAW_PARAMETER_NOTICE_HOURS,
   DB_ENGINE_EVENT_ANOMALIES,
   DB_NOTICE_BOUND_CONFIG_KEYS,
+  DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS,
   DB_ROUND_STATES,
   DB_ROUND_VOID_REASONS,
   DB_TABLE_NAMES,
@@ -61,6 +62,8 @@ describe('schema constants mirror the SQL of the migrations (J2-M1)', () => {
   it('writes one branch per allowed bet transition in bets_guard_update', async () => {
     const sql = await readMigrations();
     const body = /CREATE FUNCTION bets_guard_update\(\).*?\$\$ (.*?) \$\$/.exec(sql)?.[1] ?? '';
+    // 0007 adds a second guard next to this one; it never redefines the transitions.
+    expect(sql).not.toContain('CREATE OR REPLACE FUNCTION bets_guard_update');
     const branches = [...body.matchAll(/OLD\.status = '([A-Z]+)' AND NEW\.status = '([A-Z]+)' AND NEW\.status_trigger (?:= '([A-Z_]+)'|IN \(([^)]*)\))/g)];
     const written = branches.flatMap(([, from, to, single, several]) =>
       (single ?? several ?? '')
@@ -82,6 +85,21 @@ describe('schema constants mirror the SQL of the migrations (J2-M1)', () => {
     const sql = await readMigrations();
     expect(DB_DRAW_PARAMETER_NOTICE_HOURS).toBe(24);
     expect(sql).toContain(`effective_at >= announced_at + interval '${String(DB_DRAW_PARAMETER_NOTICE_HOURS)} hours'`);
+  });
+
+  it('binds the five keys of D-063 in the LAST definition of both notice functions (migration 0007)', async () => {
+    const sql = (await readMigrations()).replace(/\( /g, '(').replace(/ \)/g, ')');
+    for (const name of ['game_config_guard_insert', 'game_config_check_prompt_commit']) {
+      const definitions = [...sql.matchAll(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${name}\\(\\).*?\\$\\$ (.*?) \\$\\$`, 'g'))];
+      expect(definitions.at(-1)?.[1], name).toContain(`NEW.key IN ${sqlList(DB_NOTICE_BOUND_CONFIG_KEYS)}`);
+    }
+  });
+
+  it('writes the 24 h deadline of a refused credit as a constant of the schema (D-066)', async () => {
+    const sql = await readMigrations();
+    expect(DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS).toBe(24);
+    expect(sql).toContain(`refused_instant + interval '${String(DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS)} hours'`);
+    expect(sql).toContain(`payout_due_at = refused_at + interval '${String(DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS)} hours'`);
   });
 
   it('refuses UPDATE, DELETE and TRUNCATE on every append-only table, and DELETE and TRUNCATE on every table', async () => {
