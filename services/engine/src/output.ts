@@ -27,7 +27,7 @@ import type {
  * - `SNAPSHOT`: public state of the round (`REDIS_KEYS.roundSnapshot`), for `state.sync`.
  * - `BROADCAST`: a ready-made server -> client message (`REDIS_PUBSUB_CHANNELS.broadcast`).
  *
- * J2-K1 has no Redis: the adapters that carry these outputs are J2-K3.
+ * The Redis adapter that carries these outputs is `redis/engine-writer.ts` (J2-K3).
  */
 export type EngineOutput =
   | { readonly kind: 'CHAIN_CURSOR'; readonly cursor: ChainCursor }

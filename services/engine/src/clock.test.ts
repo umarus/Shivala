@@ -32,9 +32,14 @@ describe('engine clock (CONVENTIONS §5)', () => {
     expect(offenders).toEqual(['clock.ts']);
   });
 
-  it('uses no real timer anywhere in the engine sources: time is injected', () => {
-    const offenders = sourceFiles(SRC).filter((path) => /\bset(Timeout|Interval|Immediate)\b/.test(readFileSync(path, 'utf8')));
-    expect(offenders).toEqual([]);
+  it('arms real timers in scheduler.ts only: everywhere else time is injected', () => {
+    // Test code that waits for a real Redis (`*.suite.ts`, `testing/redis-*.ts`) is not engine logic.
+    const isRedisTestSupport = (path: string): boolean => path.endsWith('.suite.ts') || /[\\/]testing[\\/]redis-[a-z]+\.ts$/.test(path);
+    const offenders = sourceFiles(SRC)
+      .filter((path) => !isRedisTestSupport(path))
+      .filter((path) => /\bset(Timeout|Interval|Immediate)\b/.test(readFileSync(path, 'utf8')))
+      .map((path) => path.slice(SRC.length + 1));
+    expect(offenders).toEqual(['scheduler.ts']);
   });
 
   it('manual clock: moves only by hand, fractions included, and never backwards', () => {
