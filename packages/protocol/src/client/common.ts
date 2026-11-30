@@ -41,8 +41,12 @@ import {
  * `reason` in `round.voided`; `openedAtMs` in `round.betting` and in the round of `state.sync`;
  * `publicConfig` must be coherent; `state.sync` refuses impossible states (EC-38) and also
  * answers `state.request`; four WebSocket close codes next to 4001. See PROTOCOL.md §3.3.
+ *
+ * Version 5 (J2-Y1b, proposal): `currentLimits` in `parameters.schedule` (D-063: the notice
+ * binds five keys, and the values in force of the three limits are published). No other
+ * message changes. See PROTOCOL.md §3.4.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
