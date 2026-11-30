@@ -1,5 +1,5 @@
 /**
- * Names and enumerations of the database schema (migrations 0002 to 0007), for the services
+ * Names and enumerations of the database schema (migrations 0002 to 0008), for the services
  * that write to it. The SQL files are the source of truth; `schema.test.ts` checks that the
  * lists below are the ones written in the CHECK constraints.
  *

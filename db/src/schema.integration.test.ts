@@ -30,6 +30,7 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
       '0005_create-game-config-and-audit-log.sql',
       '0006_create-engine-event-ledger.sql',
       '0007_opening-decisions-of-milestone-2.sql',
+      '0008_engine-event-lookup-by-event-id.sql',
     ]);
     expect(await applyMigrations({ connectionString: db.connectionString })).toEqual([]);
     const status = await readMigrationStatus({ connectionString: db.connectionString });

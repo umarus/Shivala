@@ -21,7 +21,7 @@ export {
   readMigrationStatus,
 } from './migrator.js';
 
-// J2-M1: business schema (migrations 0002 to 0007), reference queries, development data set.
+// J2-M1: business schema (migrations 0002 to 0008), reference queries, development data set.
 export type { DevSeedOptions } from './dev-seed.js';
 export { DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, seedDevelopmentGameConfig } from './dev-seed.js';
 export {

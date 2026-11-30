@@ -12,6 +12,8 @@ Schéma et migrations PostgreSQL : `rounds`, `bets`, `wallet_tx`, `game_config`,
 | --- | --- | --- |
 | J1-M2 | Outil de migration, commandes, migration de contrôle | Fait |
 | J2-M1 | Tables métier de SPEC §7 et ce que les décisions de clôture y ajoutent (migrations `0002` à `0006`), requêtes de référence, jeu de données de développement | Fait |
+| J2-M1, ajout J2-A1 | Décisions d'ouverture du jalon 2 : préavis sur cinq clés (D-063), marque « soumise au moteur » (D-064), événements en conflit conservés (D-065), état des gains dont le crédit est refusé (D-066) — migration `0007` | Fait |
+| J2-M3 | Index de recherche d'un événement appliqué par son `eventId` — migration `0008` | Fait |
 | J2-M5 | Configuration du jeu et journal d'audit (lecture, recontrôle du préavis) | À faire |
 
 ## Schéma (J2-M1)
@@ -25,6 +27,8 @@ Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée 
 | `0004_create-wallet-tx.sql` | `wallet_tx`, `wallet_tx_history` | `tx_id` unique et égal à `<bet_id>:<type>` (D-034) ; montant > 0 et immuable ; cinq statuts ; un statut définitif ne change plus ; un débit `UNRESOLVED` n'est jamais rejoué (D-057) ; `attempts` ne diminue pas ; chaque changement tracé ; à la validation de la transaction, un mouvement concorde avec sa mise (débit et annulation = mise ; annulation seulement si `CANCELLED` ou `REFUNDED` ; crédit seulement si `CASHED`, égal au gain) |
 | `0005_create-game-config-and-audit-log.sql` | `game_config`, `audit_log` | Ajout seul : `UPDATE`, `DELETE` et `TRUNCATE` refusés ; `created_at` fixé par la base ; préavis de 24 heures pour `houseEdgeBps` et `maxMultiplierCents`, sauf première ligne de la clé (D-055) ; pas deux lignes d'une clé au même `valid_from` |
 | `0006_create-engine-event-ledger.sql` | `engine_event_cursor`, `engine_events_applied` | Une seule ligne de curseur ; elle n'avance que par l'insertion d'un événement appliqué, de `seq` = curseur + 1 et d'époque non inférieure (D-058, D-059) ; mémoire de chaque position (`seq`, `event_id`, époque), événement entier obligatoire pour une anomalie ou un gain en litige |
+| `0007_opening-decisions-of-milestone-2.sql` | `engine_event_conflicts`, `refused_credits`, `refused_credit_payouts` ; colonnes `bets.submitted_at`, `bets.submission_last_sent_at` | Préavis de 24 heures étendu aux **cinq** clés liées (D-063) ; marque « soumise au moteur » posée une fois, à l'horloge de la base, refusée après le départ ou l'invalidation de la manche et avant un débit réussi, réponse du moteur refusée sur une mise non marquée (D-064, S-1, S-3, S-6) ; événements écartés en `CONFLICT` gardés en entier, une ligne par (`seq`, époque, `eventId`) (D-065) ; état des gains dont le crédit est refusé, écrit par la base à l'instant du refus avec son échéance à 24 heures, et inscription du versement par ajout, tracée dans `audit_log` (D-066) |
+| `0008_engine-event-lookup-by-event-id.sql` | index sur `engine_events_applied (event_id)` | Rien de plus : permet au service de mises de retrouver, depuis n'importe quelle réplique, le refus d'annulation (`engine.cancel_refused`) d'une mise sans parcourir une table jamais purgée (J2-M3) |
 
 Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
 
@@ -135,4 +139,4 @@ C'est la même règle que pour les lignes d'argent (SPEC §7) : on ajoute, on ne
 - **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement puis reste ouverte le rendrait public plus tard que `created_at`. Un contrôle différé refuse la validation plus de 5 secondes après l'insertion, mais une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle du service de mises (J2-M5) est donc nécessaire ; l'instant réel de validation n'est lisible que si le serveur active `track_commit_timestamp`.
 - `ROUND_TOTALS_SQL` compte les lignes de `rounds` à chaque appel : à mesurer quand la table aura grossi (J3-M1).
 - `engine_events_applied` garde une ligne par événement du moteur, sans purge : volume à mesurer, partitionnement à prévoir avant la mise en ligne.
-- Le miroir des énumérations n'est comparé à `@shivala/protocol` par aucun test de `db/` (dépendance non autorisée) : contrôle à écrire dans `services/bets` (J2-M3).
+- Le miroir des énumérations n'est comparé à `@shivala/protocol` par aucun test de `db/` (dépendance non autorisée) : le contrôle est dans `services/bets/src/schema-mirror.test.ts` (J2-M3).
