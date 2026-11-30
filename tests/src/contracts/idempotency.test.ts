@@ -55,13 +55,22 @@ const requiresKey = (accepts: (candidate: unknown) => boolean, example: Json, fi
 };
 
 describe('client -> server: money requests', () => {
-  it('my reading of which client messages move money matches the catalogue (all three do)', () => {
+  it('my reading of which client messages move money matches the catalogue (three do, three only read)', () => {
     // bet.place -> debit; bet.cancel -> rollback; bet.cashout -> credit.
+    // J2-S1: the three requests added since (protocol 2 and 4) read and move nothing; none has
+    // a field for an amount, a bet or a transaction.
     expect(CLIENT_MESSAGE_CATALOG.map((descriptor) => [descriptor.type, descriptor.movesMoney])).toEqual([
       ['bet.place', true],
       ['bet.cancel', true],
       ['bet.cashout', true],
+      ['state.request', false],
+      ['parameters.request', false],
+      ['voided.request', false],
     ]);
+    for (const descriptor of CLIENT_MESSAGE_CATALOG.filter((candidate) => !candidate.movesMoney)) {
+      const names = Object.keys((descriptor.schema as { entries: Record<string, unknown> }).entries);
+      expect(names.filter((name) => /amount|bet|tx|slot|requestId/i.test(name)), descriptor.type).toEqual([]);
+    }
   });
 
   it.each(['bet.place', 'bet.cashout'] as const)('%s cannot be sent without a well-formed requestId', (type) => {

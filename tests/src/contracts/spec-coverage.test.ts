@@ -360,7 +360,11 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
   it('D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code', () => {
     expect([...OPERATIONAL_ALERT_CODES].sort()).toEqual(
       [
+        // J2-S1 — three codes added by D-064 and D-066 (a bet submitted and never answered; a
+        // gain whose credit the wallet refused for good, and its 24-hour deadline).
+        'BET_SUBMISSION_UNANSWERED',
         'CREDIT_PENDING_TOO_LONG',
+        'CREDIT_REFUSED_PAYOUT_DUE',
         'DEBIT_CANCELLED_UNRESOLVED',
         'DRAW_PARAMETER_NOTICE_VIOLATED',
         'ENGINE_DECISION_REJECTED',
@@ -368,6 +372,7 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
         'ENGINE_EVENT_GAP',
         'ENGINE_SEQUENCE_CONFLICT',
         'LATE_DEBIT_REPORTED',
+        'REFUSED_CREDIT_PAYOUT_OVERDUE',
         'REGISTERED_BET_COUNT_MISMATCH',
         'ROUND_VOIDED',
         'STALE_ENGINE_EPOCH',

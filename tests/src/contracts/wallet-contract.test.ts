@@ -388,13 +388,17 @@ describe('EC-31 — reading an answer: an OK that does not echo the request is n
     // cancel), and the player stays debited until the reconciliation.
     const refusal = readWalletResponse('debit', request, 200, JSON.stringify({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' }));
     expect(refusal.result).toEqual({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' });
-    // A rejected request is "nothing was done, no rollback" (D-050). REPLAYED_REQUEST says the
-    // opposite: this very request was already received once.
+    // A rejected request was "nothing was done, no rollback" (D-050). REPLAYED_REQUEST says the
+    // opposite: this very request was already received once. EC-50 (b), answered by D-067: the
+    // answer is still read as ERROR, and the bets service treats a rejected debit as an unknown
+    // outcome (rollback sent) — proven on the real service by the J2-S1 integration tests.
     const replayed = readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' }));
     expect(replayed.result).toEqual({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' });
     expect(isKnownOutcome(replayed.result)).toBe(true);
-    // The code of a rejected request is not checked against its HTTP status.
-    expect(readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('ERROR');
+    // EC-50 (c), closed by J2-M2: the code of a rejected request is checked against its HTTP
+    // status; a pair the contract does not list is an unreadable answer.
+    expect(readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('UNKNOWN');
+    expect(readWalletResponse('debit', request, 409, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('ERROR');
     // A session answer for another player is a success: nothing ties it to the token sent.
     const session = WALLET_API_EXAMPLES.sessionValidate;
     const other = readWalletResponse('sessionValidate', session.request, 200, JSON.stringify({ ...session.ok, playerId: 'someone-else' }));

@@ -41,7 +41,8 @@ export type SecrecyRule =
   | 'OPEN_ROUND_MISSTATED'
   /**
    * Two messages give different public parameters for the same round: fingerprint of the seed,
-   * house edge, maximum multiplier (D-039) or public configuration (D-046). They are fixed
+   * house edge, maximum multiplier (D-039), public configuration (D-046) or opening instant
+   * (`openedAtMs`, D-071, J2-S1). They are fixed
    * before betting opens; a value that moves is either a covert channel or a draw made with
    * something else than what was published (EC-34).
    */
@@ -94,6 +95,11 @@ interface PublicParameters {
   readonly maxMultiplierCents: number;
   /** Absent from `history.rounds`, which carries the draw parameters only. */
   readonly publicConfig?: Readonly<Record<string, number>>;
+  /**
+   * Protocol 4 (D-071): wall clock at which the round entered BETTING, computed once. Carried by
+   * the live messages and, since protocol 6, by the archived rounds; absent from `voided.rounds`.
+   */
+  readonly openedAtMs?: number;
 }
 
 /** Canonical text of the parameters of a round, so that two announcements can be compared. */
@@ -146,6 +152,7 @@ export function auditServerMessages(
   };
   /** Announcements without `publicConfig` (history) are compared on the draw parameters only. */
   const drawOnly = new Map<string, string>();
+  const openedAt = new Map<string, number>();
   const announce = (roundId: string, index: number, parameters: PublicParameters): void => {
     const facts = factsOf(roundId);
     facts.seedHash ??= parameters.seedHash;
@@ -161,6 +168,20 @@ export function auditServerMessages(
         detail: 'the fingerprint or the draw parameters of the round differ from an earlier message',
       });
       return;
+    }
+    if (parameters.openedAtMs !== undefined) {
+      const opened = openedAt.get(roundId);
+      if (opened === undefined) {
+        openedAt.set(roundId, parameters.openedAtMs);
+      } else if (opened !== parameters.openedAtMs) {
+        violations.push({
+          rule: 'ROUND_PARAMETERS_CHANGED',
+          roundId,
+          index,
+          detail: `openedAtMs of the round is ${String(parameters.openedAtMs)}; an earlier message said ${String(opened)}`,
+        });
+        return;
+      }
     }
     if (parameters.publicConfig !== undefined) {
       const full = parametersText(parameters, true);
@@ -181,8 +202,44 @@ export function auditServerMessages(
     factsOf(roundId).reveals.push({ index, seed, crashPoint, endsRound });
   };
 
+  /** What this client knew of the open round, in order: `null` when the last round was seen ending. */
+  const openTimeline: { atMs: number; roundId: string | null }[] = [];
+  const seenOpen = (atMs: number, roundId: string | null): void => {
+    if (openTimeline[openTimeline.length - 1]?.roundId !== roundId) {
+      openTimeline.push({ atMs, roundId });
+    }
+  };
+  /** Open rounds the client knew of at `atMs` or within the tolerance before; `null` when it knew nothing yet. */
+  const openRoundsBefore = (atMs: number): (string | null)[] | null => {
+    if (openTimeline.length === 0) {
+      return null;
+    }
+    const current = openTimeline[openTimeline.length - 1];
+    const recent = openTimeline.filter((entry) => entry.atMs >= atMs - options.toleranceMs).map((entry) => entry.roundId);
+    const before = [...openTimeline].reverse().find((entry) => entry.atMs < atMs - options.toleranceMs);
+    return [...(before === undefined ? [] : [before.roundId]), ...recent, ...(current === undefined ? [] : [current.roundId])];
+  };
+
   // Pass 1: collect the facts.
-  observed.forEach(({ message }, index) => {
+  observed.forEach(({ atMs, message }, index) => {
+    switch (message.type) {
+      case 'round.betting':
+      case 'round.started':
+        seenOpen(atMs, message.roundId);
+        break;
+      case 'round.crashed':
+      case 'round.voided':
+        seenOpen(atMs, null);
+        break;
+      case 'state.sync':
+        seenOpen(atMs, openRoundIdOf(message));
+        break;
+      case 'sync.heartbeat':
+        seenOpen(atMs, message.roundId !== null && (message.state === 'BETTING' || message.state === 'RUNNING') ? message.roundId : null);
+        break;
+      default:
+        break;
+    }
     switch (message.type) {
       case 'round.betting':
         announce(message.roundId, index, message);
@@ -241,6 +298,33 @@ export function auditServerMessages(
         }
         break;
       }
+      case 'voided.rounds': {
+        // Protocol 4: same guard and same nature as `history.rounds` (rounds that are over).
+        // It answers a request made at any time, not a `state.sync`: `openRoundId` is compared
+        // with the round this client has seen open, now or within the tolerance.
+        const recentlyOpen = openRoundsBefore(atMs);
+        if (recentlyOpen !== null && !recentlyOpen.includes(message.openRoundId)) {
+          violations.push({
+            rule: 'OPEN_ROUND_MISSTATED',
+            roundId: recentlyOpen[recentlyOpen.length - 1] ?? message.openRoundId ?? '',
+            index,
+            detail: `openRoundId is ${JSON.stringify(message.openRoundId)}; the client has seen ${JSON.stringify(recentlyOpen)} as the open round`,
+          });
+        }
+        for (const round of message.rounds) {
+          announce(round.roundId, index, round);
+          reveal(round.roundId, index, round.seed, round.crashPoint, false);
+        }
+        break;
+      }
+      case 'balance.updated':
+        // Protocol 4: the bet of a credit or of a rollback. `REFUNDED` exists only once the
+        // round was voided (a `CANCELLED` bet says nothing of its round).
+        roundOfBet.set(message.bet.betId, message.bet.roundId);
+        if (message.bet.status === 'REFUNDED') {
+          factsOf(message.bet.roundId).endedAt.push(index);
+        }
+        break;
       case 'sync.heartbeat':
         if (message.roundId !== null && (message.state === 'BETTING' || message.state === 'RUNNING')) {
           factsOf(message.roundId).openAt.push(index);
@@ -336,17 +420,29 @@ export function auditServerMessages(
     }
   }
 
-  observed.forEach(({ atMs, message }, index) => {
+  /** A cashout a message shows as decided: `bet.cashed`, `feed.cashout`, or the bet of `balance.updated`. */
+  const cashoutShownBy = (message: ServerMessage): { roundId: string; multiplier: number } | null => {
     if (message.type === 'bet.cashed' || message.type === 'feed.cashout') {
-      const startedAt = rounds.get(message.roundId)?.startedAt ?? null;
+      return { roundId: message.roundId, multiplier: message.multiplier };
+    }
+    if (message.type === 'balance.updated' && message.bet.multiplier !== null) {
+      return { roundId: message.bet.roundId, multiplier: message.bet.multiplier };
+    }
+    return null;
+  };
+
+  observed.forEach(({ atMs, message }, index) => {
+    const cashout = cashoutShownBy(message);
+    if (cashout !== null) {
+      const startedAt = rounds.get(cashout.roundId)?.startedAt ?? null;
       if (startedAt !== null) {
-        const reachedAtMs = startedAt + Math.log(message.multiplier / 100) / options.growthRatePerMs;
+        const reachedAtMs = startedAt + Math.log(cashout.multiplier / 100) / options.growthRatePerMs;
         if (atMs < reachedAtMs - options.toleranceMs) {
           violations.push({
             rule: 'CASHOUT_AHEAD_OF_CURVE',
-            roundId: message.roundId,
+            roundId: cashout.roundId,
             index,
-            detail: `cashout at ${String(message.multiplier)} seen ${String(Math.round(reachedAtMs - atMs))} ms before the curve reaches it: the round is known to go at least that far`,
+            detail: `cashout at ${String(cashout.multiplier)} seen ${String(Math.round(reachedAtMs - atMs))} ms before the curve reaches it: the round is known to go at least that far`,
           });
         }
       }

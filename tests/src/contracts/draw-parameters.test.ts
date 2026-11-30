@@ -80,7 +80,8 @@ describe('D-039: the draw parameters of a round are published as integers', () =
     expectIntegerParameters('history entry', (candidate) => validate(historyRoundSchema, candidate).ok, entry);
     // Protocol version 2: the message names the open round and refuses a round listed twice;
     // the second entry is therefore another round, with the parameters under test.
-    const second = { ...entry, roundId: 'r-000001' };
+    // Protocol 6: and lists them by strictly decreasing chainIndex.
+    const second = { ...entry, roundId: 'r-000001', chainIndex: entry.chainIndex - 1 };
     expectIntegerParameters(
       'history.rounds',
       (candidate) => parseServerMessage({ type: 'history.rounds', openRoundId: null, rounds: [entry, candidate] }).ok,
@@ -119,7 +120,9 @@ describe('D-039: the draw parameters of a round are published as integers', () =
       const names = walkSchema(descriptor.schema, descriptor.type).fieldNames;
       return names.includes('houseEdgeBps') || names.includes('maxMultiplierCents');
     }).map((descriptor) => descriptor.type);
-    expect(carriers.sort()).toEqual(['history.rounds', 'round.betting', 'state.sync']);
+    // J2-S1: `parameters.schedule` gives the two values in force (`current`), `voided.rounds`
+    // the two values of each voided round, under the same two names.
+    expect(carriers.sort()).toEqual(['history.rounds', 'parameters.schedule', 'round.betting', 'state.sync', 'voided.rounds']);
     // No message uses another spelling for the same thing.
     const lookalikes = SERVER_MESSAGE_CATALOG.flatMap((descriptor) => walkSchema(descriptor.schema, descriptor.type).fieldNames).filter(
       (name) => /edge|rtp|margin|maxMult/i.test(name) && name !== 'houseEdgeBps' && name !== 'maxMultiplierCents',
@@ -159,11 +162,11 @@ describe('D-039, consequence 2: "the published value is the one used for the dra
   it('NOT guaranteed by the contract: a round published with one edge and drawn with another passes every schema', () => {
     const publicConfig = SERVER_MESSAGE_EXAMPLES['round.betting'].publicConfig;
     const messages = [
-      { type: 'round.betting', roundId: 'r-1', seedHash: SEED_HASH, ...published, publicConfig, closesAt: 1_795_000_006_000 },
+      { type: 'round.betting', roundId: 'r-1', seedHash: SEED_HASH, ...published, publicConfig, openedAtMs: 1_795_000_000_000, closesAt: 1_795_000_006_000 },
       { type: 'round.started', roundId: 'r-1', startedAt: 1_795_000_006_000 },
       { type: 'round.crashed', roundId: 'r-1', crashPoint: otherCrash, seed: SEED },
       // The archive repeats the published parameters and the crash point drawn with others.
-      { type: 'history.rounds', openRoundId: null, rounds: [{ roundId: 'r-1', seedHash: SEED_HASH, ...published, crashPoint: otherCrash, seed: SEED, voided: false }] },
+      { type: 'history.rounds', openRoundId: null, rounds: [{ roundId: 'r-1', chainIndex: 1, openedAtMs: 1_795_000_000_000, seedHash: SEED_HASH, ...published, crashPoint: otherCrash, seed: SEED, voided: false }] },
     ];
     for (const message of messages) {
       expect(parseServerMessage(message).ok).toBe(true);
