@@ -14,6 +14,7 @@ Schéma et migrations PostgreSQL : `rounds`, `bets`, `wallet_tx`, `game_config`,
 | J2-M1 | Tables métier de SPEC §7 et ce que les décisions de clôture y ajoutent (migrations `0002` à `0006`), requêtes de référence, jeu de données de développement | Fait |
 | J2-M1, ajout J2-A1 | Décisions d'ouverture du jalon 2 : préavis sur cinq clés (D-063), marque « soumise au moteur » (D-064), événements en conflit conservés (D-065), état des gains dont le crédit est refusé (D-066) — migration `0007` | Fait |
 | J2-M3 | Index de recherche d'un événement appliqué par son `eventId` — migration `0008` | Fait |
+| J2-M4 | Garde « gain ≤ exposition » sur `bets` ; commentaire corrigé des statuts de `wallet_tx` (D-070) — migration `0009` | Fait |
 | J2-M5 | Configuration du jeu et journal d'audit (lecture, recontrôle du préavis) | À faire |
 
 ## Schéma (J2-M1)
@@ -29,12 +30,13 @@ Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée 
 | `0006_create-engine-event-ledger.sql` | `engine_event_cursor`, `engine_events_applied` | Une seule ligne de curseur ; elle n'avance que par l'insertion d'un événement appliqué, de `seq` = curseur + 1 et d'époque non inférieure (D-058, D-059) ; mémoire de chaque position (`seq`, `event_id`, époque), événement entier obligatoire pour une anomalie ou un gain en litige |
 | `0007_opening-decisions-of-milestone-2.sql` | `engine_event_conflicts`, `refused_credits`, `refused_credit_payouts` ; colonnes `bets.submitted_at`, `bets.submission_last_sent_at` | Préavis de 24 heures étendu aux **cinq** clés liées (D-063) ; marque « soumise au moteur » posée une fois, à l'horloge de la base, refusée après le départ ou l'invalidation de la manche et avant un débit réussi, réponse du moteur refusée sur une mise non marquée (D-064, S-1, S-3, S-6) ; événements écartés en `CONFLICT` gardés en entier, une ligne par (`seq`, époque, `eventId`) (D-065) ; état des gains dont le crédit est refusé, écrit par la base à l'instant du refus avec son échéance à 24 heures, et inscription du versement par ajout, tracée dans `audit_log` (D-066) |
 | `0008_engine-event-lookup-by-event-id.sql` | index sur `engine_events_applied (event_id)` | Rien de plus : permet au service de mises de retrouver, depuis n'importe quelle réplique, le refus d'annulation (`engine.cancel_refused`) d'une mise sans parcourir une table jamais purgée (J2-M3) |
+| `0009_payout-within-exposure.sql` | contrainte `bets_payout_within_exposure` ; commentaire de `wallet_tx.status` | Un gain ne dépasse jamais l'exposition comptée pour la mise dans le plafond de la manche (D-031, D-070) ; le commentaire dit ce que `REFUSED` veut dire depuis D-070 point 6, l'en-tête de `0004` ne se modifiant pas (J2-M4) |
 
 Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
 
 **Unités.** Les colonnes nommées par SPEC §7 gardent leur nom : `crash_point`, `auto_cashout` et `cashout_multiplier` sont des **centièmes entiers** (2,37x → 237) ; `amount`, `payout`, `exposure` sont des francs CFA entiers. Les colonnes ajoutées portent leur unité (`house_edge_bps`, `max_multiplier_cents`, `forced_cashout_cents`). Le pilote `pg` rend un `BIGINT` sous forme de chaîne : l'appelant valide et convertit.
 
-**Statuts de `wallet_tx`** (`WALLET_TX_STATUSES`) : `PENDING` (à envoyer ou à rejouer), `SUCCEEDED` (abouti), `REFUSED` (refus définitif ou requête rejetée ; plus rejoué, D-062), `NOT_APPLICABLE` (sans objet : annulation d'un débit que le portefeuille dit ne pas connaître, D-050), `UNRESOLVED` (débit annulé sans que son issue ait jamais été connue, D-057 ; liste à surveiller).
+**Statuts de `wallet_tx`** (`WALLET_TX_STATUSES`) : `PENDING` (à envoyer ou à rejouer), `SUCCEEDED` (abouti), `REFUSED` (réponse `REFUSED` du portefeuille, et elle seule ; définitif, plus rejoué : D-062, D-070 point 6 — une requête rejetée `ERROR` laisse un crédit ou une annulation `PENDING` et rend un débit `UNRESOLVED`), `NOT_APPLICABLE` (sans objet : annulation d'un débit que le portefeuille dit ne pas connaître, D-050), `UNRESOLVED` (débit annulé sans que son issue ait jamais été connue, D-057 ; liste à surveiller).
 
 **Plafond par manche (D-061).** Le service n'écrit pas le compteur : il insère la mise avec son exposition (D-031), et la base l'ajoute à `round_exposure`. Si le plafond serait dépassé, l'insertion échoue sur la contrainte `round_exposure_within_cap` et rien n'est enregistré : c'est le refus `ROUND_EXPOSURE_EXCEEDED`. Le compteur ne peut pas diverger des mises.
 
