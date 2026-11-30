@@ -8,6 +8,11 @@
       "@shivala/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./simulated": {
+      "@shivala/source": "./src/simulated/index.ts",
+      "types": "./dist/simulated/index.d.ts",
+      "default": "./dist/simulated/index.js"
     }
   },
   "scripts": {

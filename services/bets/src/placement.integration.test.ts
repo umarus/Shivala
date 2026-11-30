@@ -291,12 +291,23 @@ describe('bets service: placing a bet (J2-M3)', () => {
         ],
         balance: 98_000,
       });
-      expect(await h.service.playerState({ playerId: OTHER_PLAYER })).toEqual({ playerId: OTHER_PLAYER, bets: [], balance: 100_000 });
+      // D-073: no wallet answer was ever received for this player, so no balance is known.
+      expect(await h.service.playerState({ playerId: OTHER_PLAYER })).toEqual({ playerId: OTHER_PLAYER, bets: [], balance: null });
     });
 
-    it('returns a null balance when the wallet cannot be read: the game holds no balance (SPEC §6)', async () => {
+    it('D-073: never calls the wallet — the balance is the last one a wallet answer gave, or null', async () => {
+      const roundId = await h.engine.openRound();
+      await h.service.placeBet(h.placeRequest(roundId, { amount: 2_000 }));
+      const callsBefore = h.walletCalls.length;
+      const requestsBefore = h.wallet.receivedRequests().length;
       h.wallet.setUnavailable(true);
-      expect(await h.service.playerState({ playerId: TEST_PLAYER })).toEqual({ playerId: TEST_PLAYER, bets: [], balance: null });
+      // Wallet down: the answer is the same, and it costs no call.
+      for (let i = 0; i < 5; i += 1) expect(await h.service.playerState({ playerId: TEST_PLAYER })).toMatchObject({ playerId: TEST_PLAYER, balance: 98_000 });
+      expect(h.walletCalls).toHaveLength(callsBefore);
+      expect(h.wallet.receivedRequests()).toHaveLength(requestsBefore);
+      expect(h.walletCalls.filter((call) => call.call === 'balance')).toEqual([]);
+      // A replica that never talked to the wallet for this player knows no balance.
+      expect(await h.newService().playerState({ playerId: TEST_PLAYER })).toMatchObject({ balance: null });
     });
   });
 

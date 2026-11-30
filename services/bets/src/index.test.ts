@@ -1,7 +1,7 @@
 import { BETS_INTERNAL_API } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { BetsService, DEFAULT_BETS_SETTINGS, OutcomeUnknownError, VERSION, createBetsHttpServer } from './index.js';
+import { BetsService, DEFAULT_BETS_SETTINGS, OutcomeUnknownError, STREAM_PAYLOAD_FIELD, VERSION, createBetsHttpServer } from './index.js';
 
 describe('@shivala/bets', () => {
   it('exposes a version string', () => {
@@ -21,12 +21,22 @@ describe('@shivala/bets', () => {
     expect(DEFAULT_BETS_SETTINGS.debitAttemptBoundMs).toBeGreaterThan(1_500);
   });
 
-  it('registers the three routes of J2-M3 and leaves the three others to later tasks', async () => {
+  it('fixes the thresholds left to J2-M4: ENGINE_EVENT_GAP after 5 s (O-9), bets.round_closed written again every second (D-025)', () => {
+    expect(DEFAULT_BETS_SETTINGS.engineEventGapAlertMs).toBe(5_000);
+    expect(DEFAULT_BETS_SETTINGS.roundClosedResendAfterMs).toBe(1_000);
+    // `null`: the creditAlertAfterMs of the configuration the round ran with (game_config).
+    expect(DEFAULT_BETS_SETTINGS.creditAlertAfterMs).toBeNull();
+    expect(STREAM_PAYLOAD_FIELD).toBe('payload');
+  });
+
+  it('registers the routes of J2-M3 and J2-M4 and leaves drawParameterSchedule to J2-M5', async () => {
     const app = createBetsHttpServer({} as BetsService);
     await app.ready();
     const routes = app.printRoutes({ commonPrefix: false });
-    for (const route of [BETS_INTERNAL_API.placeBet, BETS_INTERNAL_API.cancelBet, BETS_INTERNAL_API.playerState]) expect(routes).toContain(route.path);
-    for (const route of [BETS_INTERNAL_API.recentRounds, BETS_INTERNAL_API.voidedRounds, BETS_INTERNAL_API.drawParameterSchedule]) expect(routes).not.toContain(route.path);
+    for (const route of [BETS_INTERNAL_API.placeBet, BETS_INTERNAL_API.cancelBet, BETS_INTERNAL_API.playerState, BETS_INTERNAL_API.recentRounds, BETS_INTERNAL_API.voidedRounds]) {
+      expect(routes).toContain(route.path);
+    }
+    expect(routes).not.toContain(BETS_INTERNAL_API.drawParameterSchedule.path);
     await app.close();
   });
 });
