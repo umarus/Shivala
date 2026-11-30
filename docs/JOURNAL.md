@@ -1796,3 +1796,11 @@ Branche `j2/mariam-m4`. Je n'ai modifié que `db/`, `services/wallet-connector/`
 - **À Seydou** — `EngineDouble` sait maintenant décider un encaissement, arrêter, invalider et clore une manche, et retenir ses événements pour les livrer dans le désordre ; `real-engine.integration.test.ts` montre comment lancer le vrai moteur à côté du vrai service. Rappel : `tests/` importe encore le portefeuille simulé de l'entrée principale du connecteur.
 
 **Questions pour le décideur produit.** Aucune nouvelle. Q-23 (par quel canal le service client reçoit l'alerte, consulte l'état et inscrit un versement) retient l'exposition de ce qui est fait ici ; R-8 (pseudo masqué) retient `feed.cashout`.
+
+## 2026-11-30 (soir) — Coordinateur : J2-M4 et J2-Y2 intégrées, première manche réelle
+
+- Intégrées sur `j2/integration` : J2-Y2 (Yao, protocole version 6) et J2-M4 (Mariam : encaissements, gains, file des crédits, clôture de manche).
+- **Premier essai réel moteur ↔ service de mises réussi** (Redis et PostgreSQL locaux, portefeuille simulé) : manche complète, manche à 1,00x, manches invalidées en `RUNNING` et en `BETTING` ; soldes vérifiés au franc près ; aucun désaccord entre les deux services.
+- **Décision du coordinateur, à inscrire par Awa** : une entrée de flux Redis porte un seul champ `payload` (JSON du message), dans les deux sens.
+- Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 189 réussis, 47 échecs, tous dans `tests/src/contracts/` (listes figées, réexamen de Seydou en attente) ; `npm run test:integration` : 275 réussis sur 275.
+- Reste pour clore J2 : J2-M5 ; réexamen des tests de contrat puis J2-S1 et J2-S2 (Seydou) ; relecture de J2-K2, J2-K3, J2-M3, J2-M4, J2-Y2 et clôture J2-A2 (Awa).
