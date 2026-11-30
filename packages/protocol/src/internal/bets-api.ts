@@ -145,6 +145,24 @@ export type PlayerStateRequest = v.InferOutput<typeof playerStateRequestSchema>;
 /** Number of rounds whose bets `playerState` returns: the latest recorded and the one before (D-068). */
 export const PLAYER_STATE_ROUNDS = 2;
 
+/** `true` when equal round identifiers are neighbours: no round comes back after another one. */
+function listsEachRoundOnce(roundIds: readonly string[]): boolean {
+  const closed = new Set<string>();
+  let current: string | undefined;
+  for (const roundId of roundIds) {
+    if (roundId !== current) {
+      if (closed.has(roundId)) {
+        return false;
+      }
+      if (current !== undefined) {
+        closed.add(current);
+      }
+      current = roundId;
+    }
+  }
+  return true;
+}
+
 export const playerStateResponseSchema = v.strictObject({
   playerId: playerIdSchema,
   /**
@@ -160,6 +178,14 @@ export const playerStateResponseSchema = v.strictObject({
    * answer gave the bets service for this player (the meaning D-062 gave to `bet.cashed`), or
    * `null` when it holds none. A client may call `state.request` at every round: the cost of
    * this route must not depend on the wallet.
+   *
+   * ORDER (D-077): the bets of the most recent round (highest chain index) come first, then the
+   * bets of the round before; inside a round, by increasing slot. A bet carries `roundId` and no
+   * chain index: this order is how the gateway knows which of the two rounds is the most recent
+   * when neither is the round of the public snapshot (engine one round ahead, or no snapshot).
+   * Its rule: `previousRoundBets` = the bets of the FIRST round of this list that is not the
+   * round of the snapshot. The schema can only refuse a list where two rounds are interleaved;
+   * the order itself is checked against the database (J2-S1).
    */
   bets: v.pipe(
     v.array(betViewSchema),
@@ -171,6 +197,10 @@ export const playerStateResponseSchema = v.strictObject({
     v.check(
       (bets) => new Set(bets.map((bet) => bet.roundId)).size <= PLAYER_STATE_ROUNDS,
       'bets of the two most recent rounds only (D-068)',
+    ),
+    v.check(
+      (bets) => listsEachRoundOnce(bets.map((bet) => bet.roundId)),
+      'the bets of a round are listed together, most recent round first (D-077)',
     ),
   ),
   balance: knownBalanceSchema,
@@ -309,7 +339,10 @@ const isPendingAt = (asOfMs: number) => (change: NoticeBoundChange): boolean => 
  * - a change is announced at or before `asOfMs`: an answer cannot publish an announcement
  *   dated in its own future;
  * - a key has at most one change per `effectiveAtMs` (D-055, rule 6);
- * - the value in force of a key is the value of its latest listed change in force.
+ * - the value in force of a key is the value of its latest listed change in force;
+ * - the limits in force agree with each other: `maxBet` <= `maxPayoutPerBet` (D-063 rule 5,
+ *   D-077). `parameters.schedule` (protocol version 5) refuses anything else, so an answer that
+ *   broke the rule could not be relayed to a player.
  *
  * Older changes in force are not served: the rounds they applied to are not served either
  * (`recentRounds` returns the latest `RECENT_ROUNDS_MAX`). To revisit with any public archive
@@ -323,6 +356,10 @@ export const drawParameterScheduleResponseSchema = v.pipe(
     currentLimits: noticeBoundLimitsSchema,
     changes: v.pipe(v.array(noticeBoundChangeSchema), v.maxLength(DRAW_PARAMETER_SCHEDULE_MAX)),
   }),
+  v.check(
+    ({ currentLimits }) => currentLimits.maxBet <= currentLimits.maxPayoutPerBet,
+    'drawParameterSchedule: maxBet in force is at most maxPayoutPerBet in force (D-063 rule 5, D-077)',
+  ),
   v.check(
     ({ asOfMs, changes }) => changes.every((change) => change.announcedAtMs <= asOfMs),
     'drawParameterSchedule: a change is announced at or before asOfMs (EC-46 c)',

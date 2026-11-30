@@ -6,17 +6,17 @@
 
 Source unique des types et des schémas de validation des messages, partagée par les services et par le client de jeu. Les contrats sont écrits ici **avant** tout code qui les utilise (`docs/TEAM.md`, « Les contrats d'abord »).
 
-## Vue d'ensemble (état au 2026-11-28, relecture de la vague 1 du jalon 2 : protocole version 4 validé, D-070 à D-076)
+## Vue d'ensemble (état au 2026-11-30, relecture de la vague 1 du jalon 2 : protocole version 5 validé, D-070 à D-077)
 
 Tout s'importe depuis la racine du paquet : `import { … } from '@shivala/protocol'`. Trois dossiers, trois responsables :
 
 | Dossier | Contenu | Tenu par | Qui l'utilise |
 | --- | --- | --- | --- |
-| `src/client/` | Messages client ↔ serveur (SPEC §5 et ajouts validés, D-044) : schémas, types, analyse d'une trame, catalogues, exemples. **Protocole version 4** (`PROTOCOL_VERSION`), validé par D-071 : la version 2 a ajouté `publicConfig` et `previousRoundBets`, la version 3 a retiré `requestId` de `bet.cancel` et de ses réponses, la version 4 ajoute `balance.updated`, `state.request`, `parameters.*`, `voided.*`, `openedAtMs`, `reason` et les codes de fermeture 4002 à 4005 (`docs/PROTOCOL.md` §3) | Yao | Passerelle, moteur et service de mises (qui publient des messages déjà formés), client de jeu |
+| `src/client/` | Messages client ↔ serveur (SPEC §5 et ajouts validés, D-044) : schémas, types, analyse d'une trame, catalogues, exemples. **Protocole version 5** (`PROTOCOL_VERSION`), validé par D-071 et D-077 : la version 2 a ajouté `publicConfig` et `previousRoundBets`, la version 3 a retiré `requestId` de `bet.cancel` et de ses réponses, la version 4 ajoute `balance.updated`, `state.request`, `parameters.*`, `voided.*`, `openedAtMs`, `reason` et les codes de fermeture 4002 à 4005, la version 5 ajoute `currentLimits` à `parameters.schedule` (`docs/PROTOCOL.md` §3) | Yao | Passerelle, moteur et service de mises (qui publient des messages déjà formés), client de jeu |
 | `src/shared/` | Types de base, énumérations, codes d'erreur, transitions, `txId`, clés de `game_config`, paramètres publiés d'une manche, préavis de 24 heures, alertes d'exploitation, gains dont le crédit est refusé, `validate` | Awa (D-016) | Tous |
 | `src/internal/` | Échanges entre services : événements durables (ceux du moteur portent leur époque et leur numéro d'ordre), règle d'ordre d'application et d'identité d'un événement, ordre des écritures d'une soumission de mise, commande d'encaissement, API interne des mises (six routes), état public de la manche, diffusion, noms Redis | Awa (D-016) | Moteur, service de mises, passerelle |
 
-Ce que le paquet garantit, par des tests exécutés par `npm test` (1 111 tests dans ce paquet à la relecture de la vague 1, dont un en échec connu : `parameters.schedule` attend `currentLimits`, correction en cours chez Yao) :
+Ce que le paquet garantit, par des tests exécutés par `npm test` (1 135 tests dans ce paquet au 2026-11-30, tous réussis) :
 
 - chaque message a un schéma strict, un type déduit du schéma et un exemple valide ; un champ inconnu ou manquant est refusé ;
 - aucun message qui peut partir avant l'arrêt d'une manche n'a de champ capable de porter le point d'arrêt ou la graine, ni côté client ni entre services (`secrecy.test.ts` dans `client/` et `internal/`) ;
@@ -26,6 +26,7 @@ Ce que le paquet garantit, par des tests exécutés par `npm test` (1 111 tests 
 - un changement de l'une des cinq clés soumises au préavis, annoncé moins de 24 heures avant son entrée en vigueur, ne valide pas (D-055, D-063) ;
 - une configuration publique de manche qui se contredit (`minBet` au-dessus de `maxBet`) ne valide pas (EC-48) ;
 - une page de `recentRounds` ne liste pas deux fois une manche et suit l'ordre décroissant de `chainIndex` ; une réponse de `drawParameterSchedule` ne peut ni dater une annonce après elle-même, ni porter deux changements d'une clé au même instant, ni contredire sa propre valeur en vigueur, ni porter plus de changements en attente que la base n'en admet (D-071, `internal/review-j2-wave1.test.ts`) ;
+- `playerState` ne peut pas entrelacer les mises de ses deux manches, et les limites en vigueur du calendrier ne peuvent pas se contredire (D-077, même fichier) ;
 - aucune source du paquet n'importe un module Node : il tourne dans le navigateur.
 
 Ce qu'il ne garantit pas encore : rien n'a circulé sur un vrai WebSocket ni sur un vrai Redis (les services arrivent au jalon 2), et le poids de Valibot dans le lot du navigateur n'est pas mesuré (J4-I1).
@@ -38,8 +39,8 @@ Section tenue par Yao. Référence lisible : [`docs/PROTOCOL.md`](../../docs/PRO
 
 | Fichier de `src/client/` | Contenu |
 | --- | --- |
-| `client-messages.ts` | Client → serveur : `bet.place`, `bet.cancel`, `bet.cashout` ; `clientMessageSchema`, `ClientMessage` |
-| `server-messages.ts` | Serveur → client : `round.*`, `feed.*`, `bet.*`, `state.sync`, `sync.heartbeat`, `error`, `session.replaced`, `history.rounds` ; `serverMessageSchema`, `ServerMessage` ; `WS_CLOSE_CODES`, `HISTORY_MAX_ROUNDS` |
+| `client-messages.ts` | Client → serveur : `bet.place`, `bet.cancel`, `bet.cashout` et, depuis la version 4, `state.request`, `parameters.request`, `voided.request` ; `clientMessageSchema`, `ClientMessage` |
+| `server-messages.ts` | Serveur → client : `round.*`, `feed.*`, `bet.*`, `state.sync`, `sync.heartbeat`, `error`, `session.replaced`, `history.rounds` et, depuis la version 4, `balance.updated`, `parameters.announced`, `parameters.schedule` (avec `currentLimits` depuis la version 5), `voided.rounds` ; `serverMessageSchema`, `ServerMessage` ; `WS_CLOSE_CODES`, `WS_CLOSE_CATALOG`, `HISTORY_MAX_ROUNDS` |
 | `common.ts` | `PROTOCOL_VERSION`, paramètres du tirage publiés (D-039 ; `houseEdgeBpsSchema` vient de `src/shared/`), `playerBetSchema`, `maskedNameSchema` |
 | `parse.ts` | `parseClientMessage`, `parseServerMessage` : valeur typée ou `ProtocolParseError`, sans exception |
 | `catalog.ts` | `CLIENT_MESSAGE_CATALOG`, `SERVER_MESSAGE_CATALOG` : chaque message, son schéma, son audience, s'il est dans SPEC §5 (`inSpec`), s'il peut porter le résultat d'une manche (`mayCarryOutcome`) |
@@ -53,7 +54,7 @@ Section tenue par Yao. Référence lisible : [`docs/PROTOCOL.md`](../../docs/PRO
 - **Documentation vérifiée.** `protocol-doc.test.ts` extrait tous les blocs JSON de `docs/PROTOCOL.md` et les valide contre les schémas.
 - **Navigateur.** `browser-safe.test.ts` vérifie qu'aucune source du paquet (hors tests) n'importe un module Node.
 - Ajouts hors SPEC §5 (`inSpec: false`) : **validés par Awa le 2026-11-28 (D-044)**. `inSpec` dit d'où vient un message, pas qu'il est provisoire.
-- Fait : `publicConfig` dans `round.betting` et `state.sync` (version 2, J1-CY1) ; `bet.cancel` et ses réponses sans `requestId` (version 3, J1-CY2). Version 4 (J2-Y1), validée par D-071 : solde et statuts d'un joueur resté connecté, changements annoncés et journal des manches invalidées côté client. Reste à faire par Yao : `currentLimits` dans `parameters.schedule`, `chainIndex` et `openedAtMs` dans `history.rounds`, `PROTOCOL.md` §5.12 à aligner sur D-068 et D-073.
+- Fait : `publicConfig` dans `round.betting` et `state.sync` (version 2, J1-CY1) ; `bet.cancel` et ses réponses sans `requestId` (version 3, J1-CY2). Version 4 (J2-Y1), validée par D-071 : solde et statuts d'un joueur resté connecté, changements annoncés et journal des manches invalidées côté client. Version 5 (J2-Y1b), validée par D-077 : `currentLimits` dans `parameters.schedule`, `previousRoundBets` selon D-068. Reste à faire par Yao (J2-Y2, version 6) : `chainIndex` et `openedAtMs` dans `history.rounds`, plafond des changements en attente aligné sur `NOTICE_BOUND_PENDING_CHANGES_MAX`, `parameters.announced` après validation de l'insertion, textes « proposition » retirés de `PROTOCOL.md`.
 
 ## Types transverses et contrats internes (J1-A1, Awa)
 
@@ -78,7 +79,7 @@ Bibliothèque de schémas : **Valibot 1.x** (D-018). Chaque type est déduit de 
 | | `event-order.ts` | Règle d'application des événements du moteur : **`resolveEngineEvent`** (règle complète : position, puis identité à une position déjà appliquée, D-065), `classifyEngineEvent` (position seulement : ne jamais acquitter sur sa seule réponse), `appliedEngineEventSchema`, `engineEventCursorSchema`, table `ENGINE_EVENT_BET_EFFECTS` (événement × état de la mise) ; soumission d'une mise : `BET_SUBMISSION_WRITE_ORDER`, `owesBetPlacedEvent` (D-064). Explication : `docs/ARCHITECTURE.md` §8.3 et §8.9 |
 | | `bets-events.ts` | Événements mises → moteur (`BetsEvent`) |
 | | `engine-commands.ts` | Commande passerelle → moteur (`gateway.cashout_requested`) |
-| | `bets-api.ts` | API HTTP interne passerelle → mises (`BETS_INTERNAL_API` : `placeBet`, `cancelBet`, `playerState`, `recentRounds`, `voidedRounds`, `drawParameterSchedule` ; requêtes, réponses, `BetView`, `ArchivedRoundView`, `VoidedRoundView`, `RECENT_ROUNDS_MAX`). `recentRounds` est la source de `history.rounds` (D-047) ; depuis D-071, `ArchivedRoundView` porte `chainIndex` et `openedAtMs`, et la réponse de `drawParameterSchedule` contient toujours tous les changements en attente (pas de curseur) ; `playerState` ne lit jamais le portefeuille (D-073) ; `voidedRounds` celle du journal public des manches invalidées (D-056) ; `drawParameterSchedule` celle des valeurs en vigueur et des changements annoncés des cinq clés soumises au préavis (D-055, D-063). `playerState` rend les mises des deux manches les plus récentes (`PLAYER_STATE_ROUNDS`, D-068) |
+| | `bets-api.ts` | API HTTP interne passerelle → mises (`BETS_INTERNAL_API` : `placeBet`, `cancelBet`, `playerState`, `recentRounds`, `voidedRounds`, `drawParameterSchedule` ; requêtes, réponses, `BetView`, `ArchivedRoundView`, `VoidedRoundView`, `RECENT_ROUNDS_MAX`). `recentRounds` est la source de `history.rounds` (D-047) ; depuis D-071, `ArchivedRoundView` porte `chainIndex` et `openedAtMs`, et la réponse de `drawParameterSchedule` contient toujours tous les changements en attente (pas de curseur) ; `playerState` ne lit jamais le portefeuille (D-073) ; `voidedRounds` celle du journal public des manches invalidées (D-056) ; `drawParameterSchedule` celle des valeurs en vigueur et des changements annoncés des cinq clés soumises au préavis (D-055, D-063). `playerState` rend les mises des deux manches les plus récentes (`PLAYER_STATE_ROUNDS`, D-068), **la plus récente d'abord** (D-077 : c'est l'ordre de la liste qui dit laquelle est la plus récente) |
 | | `round-snapshot.ts` | `PublicRoundSnapshot` (état public de la manche, avec ses paramètres de tirage et `publicConfig`), `ChainCursor`. `openedAtMs` : heure murale du moteur à l'entrée en `BETTING` (D-071). Manche invalidée : variante `SETTLED` avec `voided: true` dès l'invalidation (D-074) |
 | | `broadcast.ts` | Enveloppe de diffusion vers les passerelles (`broadcastEnvelopeSchema`) |
 | | `channels.ts` | Noms des flux, canaux et clés Redis, dont `engineEpoch` et `engineEventCursor` |
@@ -117,4 +118,4 @@ Suite : J1-CM1 (contrat `1.0.0-draft.2`, faite), fiche dans `docs/PLAN.md`.
 - Aucun import `node:*` dans `src/` : le paquet tourne dans le navigateur.
 - Contrats internes et messages client : objets stricts (champ inconnu refusé), pas de champ optionnel (`null` explicite).
 
-Tâches : `docs/PLAN.md` (J1-Y1, J1-A1, J1-CY1, J1-CY2 : faites ; J2-Y1 : en cours). Commandes : `npm test -w @shivala/protocol`.
+Tâches : `docs/PLAN.md` (J1-Y1, J1-A1, J1-CY1, J1-CY2, J2-Y1, J2-Y1b : faites ; J2-Y2 : à faire). Commandes : `npm test -w @shivala/protocol`.

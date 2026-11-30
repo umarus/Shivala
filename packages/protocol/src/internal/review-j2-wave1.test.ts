@@ -11,6 +11,7 @@ import {
   DRAW_PARAMETER_SCHEDULE_MAX,
   archivedRoundViewSchema,
   drawParameterScheduleResponseSchema,
+  playerStateResponseSchema,
   recentRoundsResponseSchema,
 } from './bets-api.js';
 import { engineCancelRefusedSchema, engineRoundOpenedSchema } from './engine-events.js';
@@ -18,7 +19,7 @@ import { ARCHIVED_ROUND_EXAMPLE, BETS_API_EXAMPLES, ENGINE_EVENT_EXAMPLES, ROUND
 import { publicRoundSnapshotSchema } from './round-snapshot.js';
 
 /**
- * Contracts revised at the review of the first wave of milestone 2 (D-070 to D-076), internal
+ * Contracts revised at the review of the first wave of milestone 2 (D-070 to D-077), internal
  * side: archived rounds (EC-46 b, EC-47), the schedule of the bound keys (EC-46 a, c, d, e),
  * and the two answers given to the engine (D-074).
  */
@@ -104,6 +105,37 @@ describe('the schedule of the bound keys can be checked from outside (D-071, EC-
     expect(accepts({ changes: [inForce('maxBet', 10, maxBet), inForce('maxBet', 20, maxBet + 1)] })).toBe(true);
     // A pending change does not bind the value in force.
     expect(accepts({ changes: [pending('maxBet', 0, maxBet + 1)] })).toBe(true);
+  });
+});
+
+describe('the limits in force of the schedule agree with each other (D-077)', () => {
+  it('refuses maxBet above maxPayoutPerBet, as parameters.schedule does', () => {
+    const example = BETS_API_EXAMPLES.drawParameterScheduleResponse;
+    const { currentLimits } = example;
+    const accepts = (limits: object): boolean =>
+      validate(drawParameterScheduleResponseSchema, { ...example, changes: [], currentLimits: { ...currentLimits, ...limits } }).ok;
+    expect(accepts({})).toBe(true);
+    expect(accepts({ maxBet: currentLimits.maxPayoutPerBet })).toBe(true);
+    expect(accepts({ maxBet: currentLimits.maxPayoutPerBet + 1 })).toBe(false);
+  });
+});
+
+describe('playerState lists the bets round by round, most recent round first (D-077)', () => {
+  const example = BETS_API_EXAMPLES.playerStateResponse;
+  const [first] = example.bets;
+  const bet = (roundId: string, slot: 1 | 2) => ({ ...first, betId: `b-${roundId}-${String(slot)}`, roundId, slot });
+  const accepts = (bets: readonly unknown[]): boolean => validate(playerStateResponseSchema, { ...example, bets }).ok;
+
+  it('accepts the bets of one round, then the bets of the other', () => {
+    expect(accepts([])).toBe(true);
+    expect(accepts([bet('r-42', 1)])).toBe(true);
+    expect(accepts([bet('r-42', 1), bet('r-42', 2), bet('r-41', 1), bet('r-41', 2)])).toBe(true);
+    expect(accepts([bet('r-42', 1), bet('r-41', 1)])).toBe(true);
+  });
+
+  it('refuses two rounds interleaved: the list would not say which round is the most recent', () => {
+    expect(accepts([bet('r-42', 1), bet('r-41', 1), bet('r-42', 2)])).toBe(false);
+    expect(accepts([bet('r-42', 1), bet('r-41', 1), bet('r-41', 2), bet('r-42', 2)])).toBe(false);
   });
 });
 
