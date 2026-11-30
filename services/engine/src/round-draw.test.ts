@@ -92,7 +92,7 @@ describe('drawRound (SPEC §4, D-039, EC-34)', () => {
 
   it('is the only place of the engine that computes a crash point or reads the draw parameters of a configuration (EC-34)', () => {
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter(
-      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.startsWith('testing'),
+      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.suite.ts') && !name.startsWith('testing'),
     );
     const using = (pattern: RegExp): string[] => files.filter((name) => pattern.test(readFileSync(join(SRC, name), 'utf8'))).sort();
     expect(using(/\bcomputeCrashPoint\s*\(|\bcrashPointFromDraw\b|\bdrawFromSeed\b/)).toEqual(['round-draw.ts']);

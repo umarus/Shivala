@@ -16,6 +16,8 @@ import type {
   BetsCancelRequested,
   BetsConfigPublished,
   BetsRoundClosed,
+  CashoutKind,
+  CashoutRejectionCode,
   EngineEvent,
   GameConfig,
   GameConfigSnapshot,
@@ -27,10 +29,13 @@ import type {
 } from '@shivala/protocol';
 
 import { BetRegistry } from './bet-registry.js';
+import type { RegisteredBet } from './bet-registry.js';
+import { buildCashoutSchedule } from './cashout-schedule.js';
+import type { ScheduledCashout } from './cashout-schedule.js';
 import type { Clock } from './clock.js';
 import { silentLogger } from './logger.js';
 import type { EngineLogger } from './logger.js';
-import { assertValidOutput } from './output.js';
+import { assertValidOutput, EngineInvariantError } from './output.js';
 import type { EngineInput, EngineOutput, OutputSink } from './output.js';
 import { drawRound } from './round-draw.js';
 import type { RoundIdSource } from './round-ids.js';
@@ -39,7 +44,7 @@ import { EngineStartupError } from './seed-source.js';
 import type { SeedSource } from './seed-source.js';
 
 /**
- * State machine of the rounds (PLAN J2-K1; SPEC §3, §4, §8).
+ * State machine of the rounds and arbiter of the cashouts (PLAN J2-K1, J2-K2; SPEC §3, §4, §8).
  *
  *     BETTING --(betting window elapsed)--> RUNNING --(crash instant)--> CRASHED
  *        |                                     |                           |
@@ -59,6 +64,23 @@ import type { SeedSource } from './seed-source.js';
  * Transitions happen at their exact instant on the monotonic clock, however late the tick
  * that notices them: the run starts `bettingDurationMs` after the opening, the crash instant
  * is `elapsedMsToReach(crashPoint)` after the start, and events carry those instants.
+ *
+ * CASHOUTS (D-013, ARCHITECTURE §8.4). The engine alone decides them, and it moves no money: a
+ * decision is an `engine.cashout_decided` event carrying a multiplier, nothing else.
+ *
+ * - Manual: the time that counts is the reception time, taken first thing in `handle()`. The
+ *   multiplier is the curve at that time, rounded down to the hundredth (D-021). A request
+ *   received at or after the crash instant is refused, `CASHOUT_TOO_LATE`, and that refusal is
+ *   only ever sent once the machine has itself emitted the crash.
+ * - Automatic and forced: each bet has one threshold (`cashout-schedule.ts`); the decision is
+ *   taken at the exact multiplier of the threshold, as soon as a tick or an input finds that
+ *   the curve has reached it, whoever is or is not connected. A threshold equal to the crash
+ *   point is won (D-020); in a round at 1.00x nothing is (D-022).
+ * - At the maximum multiplier every bet still active is cashed out (D-019).
+ * - One decision per bet. A request replayed with the same `requestId` gets the same answer.
+ *
+ * Every multiplier of a decision comes out of the sealed round (`RoundSecret.cashoutCentsAt`,
+ * `RoundSecret.reachesThreshold`) or of its revealed outcome: none can exceed the crash point.
  *
  * SECRECY (SPEC §3). The seed and the crash point are sealed in the round (`RoundSecret`) and
  * leave the machine through `engine.round_crashed`, `engine.round_voided` and what follows
@@ -115,9 +137,14 @@ export interface MachineStatus {
   readonly configVersion: number;
   readonly registeredBetCount: number;
   readonly haltCode: HaltCode | null;
-  /** Cashout requests received and left undecided: arbitration is J2-K2. */
-  readonly unarbitratedCashoutRequests: number;
 }
+
+/** What a cashout request was answered: decided, or refused with a code. */
+type CashoutAnswer = 'DECIDED' | CashoutRejectionCode;
+
+/** Answers kept per round for replayed inputs; beyond these bounds the oldest knowledge is dropped. */
+const MAX_REMEMBERED_CASHOUT_ANSWERS = 200_000;
+const MAX_REMEMBERED_FOREIGN_REFUSALS = 10_000;
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -148,7 +175,13 @@ export class RoundMachine {
   readonly #registry = new BetRegistry();
   /** `eventId` of the round-scoped inputs already answered in the current round. */
   readonly #answeredInputs = new Set<string>();
-  #unarbitratedCashoutRequests = 0;
+  /** `bets.bet_placed` of another round already refused (D-064, S-5: one answer per bet). */
+  readonly #foreignRefusals = new Set<string>();
+  /** Answer given to each cashout request of the current round, by player, bet and `requestId`. */
+  readonly #cashoutAnswers = new Map<string, CashoutAnswer>();
+  /** Thresholds of the bets of the run, in the order the curve reaches them, and the next one. */
+  #schedule: ScheduledCashout[] = [];
+  #scheduleNext = 0;
 
   // Present instant of the call in progress, on both clocks.
   #nowMs = Number.NEGATIVE_INFINITY;
@@ -268,7 +301,6 @@ export class RoundMachine {
       configVersion: this.#config.configVersion,
       registeredBetCount: this.#registry.activeCount,
       haltCode: this.#haltCode,
-      unarbitratedCashoutRequests: this.#unarbitratedCashoutRequests,
     };
   }
 
@@ -317,12 +349,16 @@ export class RoundMachine {
           if (round === null || now < this.#bettingClosesAt) return;
           this.#startRun(round);
           break;
-        case 'RUNNING':
-          // The only question ever asked about the outcome, with the real elapsed time.
-          // J2-K2 hooks in here, before the crash: thresholds (AUTO, MAX_PAYOUT) reached.
-          if (round === null || !round.hasCrashedBy(now - this.#runStartedAt)) return;
+        case 'RUNNING': {
+          if (round === null) return;
+          // Every question asked about the outcome is asked with the real elapsed time.
+          const elapsedMs = now - this.#runStartedAt;
+          // Thresholds first: a decision precedes the crash of its round in the stream.
+          this.#decideReachedThresholds(round, elapsedMs);
+          if (!round.hasCrashedBy(elapsedMs)) return;
           this.#crash(round);
           break;
+        }
         case 'CRASHED': {
           if (round === null || this.#closedAt === null) return;
           const due = this.#crashedAt + round.config.crashedDurationMs;
@@ -350,6 +386,9 @@ export class RoundMachine {
     this.#round = null;
     this.#registry.clear();
     this.#answeredInputs.clear();
+    this.#cashoutAnswers.clear();
+    this.#schedule = [];
+    this.#scheduleNext = 0;
     this.#closedAt = null;
 
     // The configuration of the round is frozen BEFORE the draw (ARCHITECTURE §8.6).
@@ -425,6 +464,9 @@ export class RoundMachine {
       houseEdgeBps: round.published.houseEdgeBps,
       maxMultiplierCents: round.published.maxMultiplierCents,
       publicConfig: round.published.publicConfig,
+      // Same value as `engine.round_opened.openedAtMs` and the public snapshot (PROTOCOL §5.1,
+      // version 4): the wall-clock instant the round was created, taken BEFORE its draw.
+      openedAtMs: round.openedAtMs,
       closesAt: round.closesAtMs,
     });
     this.#logger.info('round_opened', { roundId, chainIndex: round.chainIndex, configVersion: round.configVersion });
@@ -438,6 +480,9 @@ export class RoundMachine {
     round.markStarted(startedAtMs);
     this.#runStartedAt = at;
     this.#phase = 'RUNNING';
+    // Betting is closed: the bets of the run and their thresholds are known (public data).
+    this.#schedule = buildCashoutSchedule(this.#registry.activeBets(), round.config.growthRatePerMs);
+    this.#scheduleNext = 0;
 
     this.#emit({
       type: 'engine.round_started',
@@ -448,6 +493,53 @@ export class RoundMachine {
     this.#write({ kind: 'SNAPSHOT', snapshot: round.snapshot() });
     this.#broadcastAll({ type: 'round.started', roundId: round.roundId, startedAt: startedAtMs });
     this.#logger.info('round_started', { roundId: round.roundId, registeredBetCount });
+  }
+
+  /**
+   * Automatic and forced cashouts (SPEC §8, D-020, D-032): decides every threshold the curve
+   * has reached `elapsedMs` after the start, in the order it reached them, each at its exact
+   * multiplier. The sealed round says whether the run was still alive at that multiplier.
+   */
+  #decideReachedThresholds(round: Round, elapsedMs: number): void {
+    const schedule = this.#schedule;
+    let decided = 0;
+    while (this.#scheduleNext < schedule.length) {
+      const entry = schedule[this.#scheduleNext];
+      if (entry === undefined || entry.reachElapsedMs > elapsedMs) break;
+      this.#scheduleNext += 1;
+      if (this.#registry.statusOf(entry.bet.betId) !== 'ACTIVE') continue;
+      // `false` here means the round crashed below the threshold: the bet stays active and is lost.
+      if (!round.reachesThreshold(entry.multiplierCents, elapsedMs)) continue;
+      this.#decideCashout(round, entry.bet, entry.kind, entry.multiplierCents, entry.reachElapsedMs, null);
+      decided += 1;
+    }
+    if (decided > 0) {
+      this.#logger.info('threshold_cashouts_decided', { roundId: round.roundId, decided });
+    }
+  }
+
+  /** The single place a cashout decision is written: one per bet, never undone. */
+  #decideCashout(
+    round: Round,
+    bet: RegisteredBet,
+    kind: CashoutKind,
+    multiplierCents: number,
+    elapsedMs: number,
+    requestId: string | null,
+  ): void {
+    if (!this.#registry.markCashed(bet.betId)) {
+      throw new EngineInvariantError('engine.cashout_decided', ['bet not active']);
+    }
+    this.#emit({
+      type: 'engine.cashout_decided',
+      ...this.#header('engine.cashout_decided', round.roundId, bet.betId),
+      betId: bet.betId,
+      playerId: bet.playerId,
+      kind,
+      multiplierCents,
+      elapsedMs,
+      requestId,
+    });
   }
 
   #crash(round: Round): void {
@@ -463,17 +555,7 @@ export class RoundMachine {
     let forcedCashouts = 0;
     if (outcome.crashPointCents === maxMultiplierCents) {
       for (const bet of this.#registry.activeBets()) {
-        this.#registry.markCashed(bet.betId);
-        this.#emit({
-          type: 'engine.cashout_decided',
-          ...this.#header('engine.cashout_decided', round.roundId, bet.betId),
-          betId: bet.betId,
-          playerId: bet.playerId,
-          kind: 'MAX_MULTIPLIER',
-          multiplierCents: maxMultiplierCents,
-          elapsedMs: outcome.crashElapsedMs,
-          requestId: null,
-        });
+        this.#decideCashout(round, bet, 'MAX_MULTIPLIER', maxMultiplierCents, outcome.crashElapsedMs, null);
         forcedCashouts += 1;
       }
     }
@@ -520,6 +602,7 @@ export class RoundMachine {
     this.#broadcastAll({
       type: 'round.voided',
       roundId: round.roundId,
+      reason,
       voidedInState,
       crashPoint: outcome.crashPointCents,
       seed: outcome.seed,
@@ -556,6 +639,15 @@ export class RoundMachine {
   #onBetPlaced(input: BetsBetPlaced): void {
     const round = this.#liveRound();
     if (round === null || input.roundId !== round.roundId) {
+      // One answer per bet (D-064, S-5): a submission of another round read again is not refused twice.
+      if (this.#foreignRefusals.has(input.eventId)) {
+        this.#logger.info('duplicate_input_ignored', { roundId: input.roundId, eventId: input.eventId });
+        return;
+      }
+      if (this.#foreignRefusals.size >= MAX_REMEMBERED_FOREIGN_REFUSALS) {
+        this.#foreignRefusals.clear();
+      }
+      this.#foreignRefusals.add(input.eventId);
       this.#emit({
         type: 'engine.bet_refused',
         ...this.#header('engine.bet_refused', input.roundId, input.betId),
@@ -645,13 +737,80 @@ export class RoundMachine {
   }
 
   /**
-   * Cashout arbitration is J2-K2 (reception time, multiplier, refusal after the crash instant,
-   * idempotence). Until then a request is counted and left undecided: no decision and no
-   * refusal is emitted, so that nothing half-arbitrated can be mistaken for the rule.
+   * Manual cashout (D-013, SPEC §8). `handle()` took the reception time and brought the round
+   * up to it before this is called: every threshold reached by then is decided, and a round
+   * whose crash instant is reached has crashed, visibly.
+   *
+   * One answer per request: replayed with the same `requestId`, a request gets the answer it
+   * got the first time — no second decision, and the same refusal again.
    */
   #onCashoutRequested(input: GatewayCashoutRequested): void {
-    this.#unarbitratedCashoutRequests += 1;
-    this.#logger.warn('cashout_request_not_arbitrated', { betId: input.betId, requestId: input.requestId });
+    const key = `${input.playerId}\u0000${input.betId}\u0000${input.requestId}`;
+    const previous = this.#cashoutAnswers.get(key);
+    if (previous !== undefined) {
+      this.#logger.info('cashout_request_replayed', { betId: input.betId, requestId: input.requestId });
+      if (previous !== 'DECIDED') {
+        this.#rejectCashout(input, previous);
+      }
+      return;
+    }
+    const answer = this.#arbitrateCashout(input);
+    if (answer !== 'DECIDED') {
+      this.#rejectCashout(input, answer);
+    }
+    if (this.#cashoutAnswers.size < MAX_REMEMBERED_CASHOUT_ANSWERS) {
+      this.#cashoutAnswers.set(key, answer);
+    }
+  }
+
+  #arbitrateCashout(input: GatewayCashoutRequested): CashoutAnswer {
+    const round = this.#liveRound();
+    const bet = this.#registry.get(input.betId);
+    // Unknown bet and bet of another player are not distinguished, on purpose.
+    if (round === null || bet === undefined || bet.playerId !== input.playerId) {
+      return 'BET_NOT_FOUND';
+    }
+    if (this.#registry.statusOf(bet.betId) !== 'ACTIVE') {
+      return 'BET_NOT_ACTIVE';
+    }
+    switch (this.#phase) {
+      case 'BETTING':
+      case 'VOIDED':
+        return 'ROUND_NOT_RUNNING';
+      case 'CRASHED':
+        // The machine has emitted the crash already: this refusal announces nothing (PROTOCOL §6.3).
+        return 'CASHOUT_TOO_LATE';
+      case 'RUNNING': {
+        const elapsedMs = this.#nowMs - this.#runStartedAt;
+        const multiplierCents = round.cashoutCentsAt(elapsedMs);
+        if (multiplierCents === null) {
+          // `#advance` crashes the round as soon as its crash instant is reached.
+          throw new EngineInvariantError('cashout arbitration', ['round still RUNNING at its crash instant']);
+        }
+        this.#decideCashout(round, bet, 'MANUAL', multiplierCents, elapsedMs, input.requestId);
+        this.#logger.info('cashout_decided', { roundId: round.roundId, betId: bet.betId, requestId: input.requestId });
+        return 'DECIDED';
+      }
+      case 'IDLE':
+      case 'HALTED':
+        return 'BET_NOT_FOUND';
+      default: {
+        const unreachable: never = this.#phase;
+        throw new Error(`unknown machine phase: ${String(unreachable)}`);
+      }
+    }
+  }
+
+  /** A refusal goes to the player who asked, and to nobody else (D-053). */
+  #rejectCashout(input: GatewayCashoutRequested, code: CashoutRejectionCode): void {
+    this.#write({
+      kind: 'BROADCAST',
+      envelope: {
+        audience: { kind: 'PLAYER', playerId: input.playerId },
+        message: { type: 'bet.cashout_rejected', betId: input.betId, requestId: input.requestId, code },
+      },
+    });
+    this.#logger.info('cashout_refused', { betId: input.betId, requestId: input.requestId, code });
   }
 
   // -------------------------------------------------------------------------

@@ -24,6 +24,8 @@ import type { TranscriptEntry } from './testing/transcript.js';
 
 const ROUNDS = 10_000;
 const STEP_MS = 250;
+/** The scans of 10 000 rounds take several seconds on a small machine: not the default 5 s. */
+const SCAN_TIMEOUT_MS = 120_000;
 
 interface Run {
   readonly transcript: Transcript;
@@ -172,12 +174,13 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
       expect(four.map((snapshot) => snapshot.state)).toEqual(['BETTING', 'RUNNING', 'CRASHED', 'SETTLED']);
       expect(new Set(four.map((snapshot) => snapshot.roundId)).size).toBe(1);
     }
-    const broadcast = messages(result.transcript.entries);
+    // Messages to everyone; the refusals of cashout requests go to one player each (J2-K2).
+    const broadcast = messages(result.transcript.entries).filter((message) => message.type !== 'bet.cashout_rejected');
     expect(broadcast).toHaveLength(ROUNDS * 3 + 1);
     for (let round = 0; round < ROUNDS; round += 1) {
       expect(broadcast.slice(round * 3, round * 3 + 3).map((message) => message.type)).toEqual(['round.betting', 'round.started', 'round.crashed']);
     }
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('BETTING lasts 6 000 ms and CRASHED 3 000 ms, and the crash is at the instant given by the inverse of the curve', () => {
     const byRound = new Map<string, Partial<Record<EngineEvent['type'], EngineEvent>>>();
@@ -206,7 +209,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
       expect(crashed.emittedAtMs - crashed.crashedAtMs).toBeLessThanOrEqual(STEP_MS + 1);
     }
     expect(checked).toBe(ROUNDS);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('round.crashed carries the crash point and the seed, verified with the parameters of the round.betting of the same round (D-039, D-052, EC-34)', () => {
     const betting = new Map<string, Extract<ServerMessage, { type: 'round.betting' }>>();
@@ -236,7 +239,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
     expect(verified).toBe(ROUNDS);
     // The run crossed two changes of the draw parameters.
     expect([...parameters].sort()).toEqual(['100/1000000', '300/100000', '450/20000']);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('round.betting, the snapshots and engine.round_opened publish toPublicGameConfig of the configuration of the round, and nothing else (D-046)', () => {
     const configs = new Map<string, Extract<EngineEvent, { type: 'engine.round_opened' }>>();
@@ -258,7 +261,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
         opened?.seedHash,
       ]);
     }
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('events are numbered 1, 2, 3... without gap or duplicate, and chain indices follow one another (D-058, D-030)', () => {
     all.forEach((event, index) => {
@@ -277,7 +280,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
       const before = outputs[index - 1];
       expect(before?.kind === 'CHAIN_CURSOR' && before.cursor.roundId === output.event.roundId && before.cursor.chainIndex === output.event.chainIndex).toBe(true);
     });
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('every submission got exactly one answer, written before the start of its round when it is a registration (D-035)', () => {
     const answers = new Map<string, number>();
@@ -300,7 +303,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
     }
     expect(answers.size).toBeGreaterThan(100_000);
     expect([...answers.values()].every((count) => count === 1)).toBe(true);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('bets still active are cashed out at the maximum multiplier when a round reaches it, and never otherwise (D-019)', () => {
     const maxOf = new Map<string, number>();
@@ -308,8 +311,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
     let roundsAtMax = 0;
     for (const event of all) {
       if (event.type === 'engine.round_opened') maxOf.set(event.roundId, event.config.maxMultiplierCents);
-      if (event.type === 'engine.cashout_decided') {
-        expect(event.kind).toBe('MAX_MULTIPLIER');
+      if (event.type === 'engine.cashout_decided' && event.kind === 'MAX_MULTIPLIER') {
         expect(event.multiplierCents).toBe(maxOf.get(event.roundId));
         forced.set(event.roundId, (forced.get(event.roundId) ?? 0) + 1);
       }
@@ -324,7 +326,34 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
     expect(roundsAtMax).toBeGreaterThan(3);
     expect(forced.size).toBeGreaterThan(0);
     expect(forced.size).toBeLessThanOrEqual(roundsAtMax);
-  });
+  }, SCAN_TIMEOUT_MS);
+
+  it('no cashout decision carries a multiplier above the crash point of its round, whatever its kind (J2-K2, SPEC §8)', () => {
+    const decisions = new Map<string, Extract<EngineEvent, { type: 'engine.cashout_decided' }>[]>();
+    const kinds = new Map<string, number>();
+    let checked = 0;
+    for (const event of all) {
+      if (event.type === 'engine.cashout_decided') {
+        decisions.set(event.roundId, [...(decisions.get(event.roundId) ?? []), event]);
+        kinds.set(event.kind, (kinds.get(event.kind) ?? 0) + 1);
+      }
+      if (event.type === 'engine.round_crashed') {
+        for (const decision of decisions.get(event.roundId) ?? []) {
+          expect(decision.multiplierCents).toBeLessThanOrEqual(event.crashPointCents);
+          expect(decision.elapsedMs).toBeLessThanOrEqual(event.elapsedMs);
+          expect(decision.seq).toBeLessThan(event.seq);
+          checked += 1;
+        }
+        decisions.delete(event.roundId);
+      }
+    }
+    // Every decision was written before the crash of its round, and matched to it.
+    expect([...decisions.keys()]).toEqual([]);
+    // Few here: the traffic of this run asks for its cashouts during BETTING. The arbitration has
+    // its own tests (`cashout-arbitration.test.ts`, and 100 000 rounds in the property test).
+    expect(checked).toBeGreaterThan(50);
+    expect(kinds.get('MAX_PAYOUT') ?? 0).toBeGreaterThan(0);
+  }, SCAN_TIMEOUT_MS);
 
   it('SECRECY — neither the seed nor the crash point of a round appears anywhere before its reveal: outputs, logs, renderings of the machine (SPEC §3)', () => {
     const scan = scanTranscript(result.transcript.entries, result.seedIndex);
@@ -338,7 +367,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
     expect(result.probes).toBeGreaterThan(30_000);
     expect(scan.sealedEntries).toBeGreaterThan(150_000);
     expect(result.transcript.entries.length).toBeGreaterThan(400_000);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('SECRECY — the fingerprint of round N+1 never appears before the seed of round N is revealed (D-062)', () => {
     const entries = result.transcript.entries;
@@ -369,7 +398,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
       compared += 1;
     }
     expect(compared).toBe(ROUNDS - 1);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('SECRECY — no identifier made by the engine contains or derives from the seed, its fingerprint, the HMAC or the crash point (D-062, EC-26)', () => {
     const opened = all.filter((event) => event.type === 'engine.round_opened');
@@ -380,7 +409,7 @@ describe(`RoundMachine — ${String(ROUNDS)} simulated rounds (PLAN J2-K1, valid
       expect(event.roundId).toMatch(/^r-\d{6}$/);
       expect(event.eventId).toMatch(/^engine\.[a-z_]+:r-\d{6}(:b-\d+)?$/);
     }
-  });
+  }, SCAN_TIMEOUT_MS);
 });
 
 describe('RoundMachine — secrecy with rounds given up along the way and random identifiers', () => {

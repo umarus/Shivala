@@ -1,7 +1,6 @@
 import { elapsedMsToReach, verifyRound } from '@shivala/fairness';
 import {
   deriveEventId,
-  ENGINE_COMMAND_EXAMPLES,
   PROTOCOL_VERSION,
   ROUND_STATE_TRANSITIONS,
   TEST_GAME_CONFIG,
@@ -98,8 +97,12 @@ describe('RoundMachine — cycle of a round (SPEC §3)', () => {
       houseEdgeBps: 450,
       maxMultiplierCents: 25_000,
       publicConfig: toPublicGameConfig(roundConfig),
+      openedAtMs: opened?.openedAtMs,
       closesAt: opened?.closesAtMs,
     });
+    // Protocol version 4 (EC-46): one opening instant, the same in the three places it is published.
+    expect(opened?.openedAtMs).toBe(engine.clock.wallClockMs());
+    expect(snapshot?.openedAtMs).toBe(opened?.openedAtMs);
     expect(snapshot).toMatchObject({
       state: 'BETTING',
       houseEdgeBps: 450,
@@ -107,7 +110,7 @@ describe('RoundMachine — cycle of a round (SPEC §3)', () => {
       publicConfig: toPublicGameConfig(roundConfig),
       seedHash: opened?.seedHash,
     });
-    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(2);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(4);
   });
 
   it('BETTING lasts 6 000 ms on the monotonic clock with the default configuration', () => {
@@ -580,6 +583,7 @@ describe('RoundMachine — voided round (SPEC §8, D-037, D-056)', () => {
     expect(engine.output.messages.at(-1)).toEqual({
       type: 'round.voided',
       roundId: 'r-000001',
+      reason: 'ENGINE_ABORT',
       voidedInState: 'BETTING',
       crashPoint: crashPointOf(seed),
       seed,
@@ -747,19 +751,5 @@ describe('RoundMachine — it stops rather than guess (D-030)', () => {
     halted({ seedSource: { publicSalt: TEST_PUBLIC_SALT, next: () => ({ chainIndex: -1, seed: crashNow, seedHash: sha256Hex(crashNow) }) } }, 'SEED_SOURCE_INVALID');
     halted({ seedSource: scriptedSeedSource([crashNow]), roundIds: { next: () => 'round:with.forbidden chars' } }, 'ROUND_ID_INVALID');
     halted({ seedSource: { publicSalt: '', next: () => ({ chainIndex: 0, seed: crashNow, seedHash: sha256Hex(crashNow) }) } }, 'DRAW_REJECTED');
-  });
-});
-
-describe('RoundMachine — what J2-K1 does not do', () => {
-  it('a cashout request is counted and left undecided: no decision and no refusal before J2-K2', () => {
-    const engine = scripted([findSeed((cents) => cents > 1_000)]);
-    engine.machine.start();
-    engine.machine.handle(betPlaced('r-000001', 'b-1'));
-    tickAt(engine, BETTING_MS + 1_000);
-    const before = engine.output.outputs.length;
-    engine.machine.handle(ENGINE_COMMAND_EXAMPLES['gateway.cashout_requested']);
-    expect(engine.output.outputs).toHaveLength(before);
-    expect(engine.machine.status.unarbitratedCashoutRequests).toBe(1);
-    expect(engine.logger.lines.at(-1)?.event).toBe('cashout_request_not_arbitrated');
   });
 });

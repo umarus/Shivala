@@ -56,7 +56,7 @@ export function drawRound(
     return {
       ok: true,
       value: {
-        secret: new RoundSecret({ seed: roundSeed.seed, crashPointCents, crashElapsedMs }),
+        secret: new RoundSecret({ seed: roundSeed.seed, crashPointCents, crashElapsedMs }, growthRatePerMs),
         published: Object.freeze({
           seedHash: roundSeed.seedHash,
           houseEdgeBps,
