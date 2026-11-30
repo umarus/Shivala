@@ -1340,3 +1340,56 @@ Branche `j2/yao-y1`. Je n'ai modifié que `packages/protocol/src/client/`, `docs
 - **À Inès** — J4-I2, J4-I4 : `state.request` à `round.crashed` pour une mise « à confirmer » ; ne jamais additionner un gain à un solde ; conduite par code de fermeture (`WS_CLOSE_CATALOG`).
 
 **Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-28 (soir) — Coordinateur : mise en pause du projet
+
+Le décideur produit met le projet en pause jusqu'à la semaine suivante. État exact à la reprise :
+
+- **`main`** : jalons 0 et 1 fusionnés, vérifications vertes (1 585 tests).
+- **`j2/integration`** : vague 1 du jalon 2 intégrée (J2-A1, J2-K1, J2-M1, J2-M2, J2-Y1). **Ne compile pas en l'état** : `services/engine` n'envoie pas `openedAtMs` (`round.betting`) ni `reason` (`round.voided`), exigés par le protocole version 4 ; des tests à listes figées du testeur (`tests/src/contracts/`) attendent son réexamen.
+- **Vague 2, interrompue en cours.** Branches poussées, NON intégrées, NON relues :
+  - `j2/yao-y1b` : **terminée** (protocole version 5, `currentLimits`, D-068). À intégrer.
+  - `j2/koffi-k2-k3` : 2 commits (réparation du moteur pour le protocole 4, puis J2-K2 probablement ; J2-K3 non confirmée). Agent arrêté avant son rapport : **à vérifier avant d'intégrer**.
+  - `j2/mariam-m3` : 1 commit terminé + 1 commit « wip » (J2-M3 en cours, inachevée, non vérifiée).
+  - `j2/awa-review1` : 1 commit « wip » (relecture de la vague 1 et réponses aux demandes, inachevées).
+- **Reste à faire pour clore le jalon 2** : finir et intégrer la vague 2 ; J2-M4, J2-M5 ; réexamen des tests de contrat par Seydou ; J2-S1, J2-S2 ; J2-A2.
+- **Décisions produit en attente** : Q-19 (fréquence des changements de réglages), réponse de l'équipe portefeuille Bet360 à P-3 (`WALLET-API.md` `draft.2` remis au décideur), paramètres chiffrés, R-8, R-9, R-10, Q-5, Q-7, Q-13.
+- **Infrastructure** : aucune exécution sur Docker ni PostgreSQL 17 à ce jour (PostgreSQL 16 et Redis locaux seulement).
+## 2026-11-28 — Yao — tâche J2-Y1b (protocole version 5, proposition : cinq clés soumises au préavis, `currentLimits`, `previousRoundBets` selon D-068)
+
+Branche `j2/yao-y1b`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. Aucun message nouveau. **Proposition**, même circuit que la version 4.
+
+**Fait.**
+
+| Message | Changement | Champs |
+| --- | --- | --- |
+| `parameters.schedule` | **forme modifiée** | ajout de `currentLimits` (obligatoire) : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure` ; c'est `drawParameterScheduleResponseSchema.entries.currentLimits`, réutilisé tel quel |
+| `parameters.announced` | forme inchangée | `change.key` prend les cinq clés (schéma partagé, déjà réutilisé) |
+| `state.sync` | forme et contrôles inchangés | commentaire de `previousRoundBets` et `PROTOCOL.md` §5.12 réécrits d'après D-068 |
+
+- **`PROTOCOL_VERSION = 5`** : un champ obligatoire de plus dans `parameters.schedule` est un changement de forme (§3 : objets stricts). Détail : `PROTOCOL.md` §3.4.
+- **Deux contrôles de plus dans `parameters.schedule`.** La valeur en vigueur de chacune des **cinq** clés (`current` et `currentLimits` réunis, d'après `NOTICE_BOUND_GAME_CONFIG_KEYS`) est celle de son dernier changement de `applied` ; `maxBet` ≤ `maxPayoutPerBet` dans `currentLimits` (D-063, règle 5).
+- **Secret du point d'arrêt, examiné pour les nouveaux champs.** `currentLimits` et ses trois champs sont inscrits à la liste revue de `secrecy.test.ts` (le test qui échouait à l'intégration). Ce sont des montants de configuration, identiques pour toute manche créée à cet instant et annoncés 24 heures à l'avance ; `maxRoundExposure` est un plafond, pas l'exposition reçue ni la place restante ; aucun champ ne nomme une manche. Testé : champ planté (point d'arrêt, graine, identifiant de manche, exposition) refusé dans `currentLimits` et au premier niveau ; une valeur qui n'est pas un montant entier est refusée.
+- **D-068.** §5.12 dit maintenant que `previousRoundBets` reste rempli quand `round` est `CRASHED` ou `SETTLED`, avec un tableau des quatre cas de répartition. Le schéma n'imposait pas la vacuité : aucun contrôle retiré ; six états testés avec les mises de la manche d'avant.
+- **§6.13** : procédure de vérification en quatre étapes pour les cinq clés, tableau par clé, liste de ce qui reste invérifiable, bloc JSON régénéré depuis l'exemple.
+- Tests : `version-5.test.ts` (nouveau), `secrecy.test.ts`, `protocol-doc.test.ts`, `version-4.test.ts`, `messages.test.ts`.
+
+**Vérifié** (depuis la racine de ma copie, après `npm ci`). `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : 20 fichiers, 1 115 tests, tous réussis (à l'arrivée : 1 échec). `npm run lint` : réussite. `npm run build -w @shivala/protocol` : réussite. Je n'ai pas relancé `npm test` ni `npm run typecheck` du dépôt entier (échecs connus hors de mon périmètre).
+
+**Non vérifié.** Aucun service ne construit ces messages ; la répartition de D-068 par la passerelle est décrite, pas exécutée.
+
+**Ce qui reste invérifiable de l'extérieur pour le préavis** (`PROTOCOL.md` §6.13).
+
+- `maxRoundExposure` appliqué à une manche : publié avec aucune manche, et l'exposition ne se recalcule pas (`feed.bet` n'a pas les cibles automatiques). Pour cette clé le calendrier est une déclaration datée et cohérente, pas une preuve d'application.
+- L'application réelle de `maxBet` et `maxPayoutPerBet` : `publicConfig` est une aide à la saisie ; seul le joueur concerné en voit l'effet sur sa mise.
+- Une manche archivée (pas d'instant d'ouverture dans `history.rounds`) ; un changement inséré et appliqué sans témoin ; les changements appliqués anciens (pas de curseur) ; une réécriture du calendrier (rien n'est signé ni chaîné) ; la première valeur d'une clé.
+
+**Pour Seydou.** `tests/src/contracts/` : `PROTOCOL_VERSION` vaut 5 ; les listes figées de champs de `parameters.schedule` reçoivent `currentLimits`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure`.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire la version 5. (2) **Ordre des deux manches de `playerState`** : `betViewSchema` porte `roundId`, pas `chainIndex`. Quand aucune des deux manches rendues n'est `round` (moteur en avance d'une manche, ou `round` `null`), la passerelle ne peut pas savoir laquelle est « la plus récente » (D-068) d'après le contrat seul. Il faut `chainIndex` dans la vue d'une mise, ou les mises groupées par manche dans l'ordre. (3) `maxRoundExposure` : si le préavis de cette clé doit être vérifiable manche par manche, il faut le publier avec la manche (contraire à D-046 et à D-063 règle 4 : décision à prendre, pas un oubli). (4) `CHANGELOG.md` et README de `@shivala/protocol` : version 5.
+- **À Mariam** — J2-M5 : `drawParameterSchedule` rend un `currentLimits` cohérent (`maxBet` ≤ `maxPayoutPerBet`), sinon la passerelle ne peut pas émettre `parameters.schedule`.
+- **À Inès** — J4-I5 : la page du préavis affiche cinq valeurs (`current` et `currentLimits`) ; J4-I4 : ne pas supposer `previousRoundBets` vide quand la manche est arrêtée.
+
+**Questions pour le décideur produit.** Aucune nouvelle.

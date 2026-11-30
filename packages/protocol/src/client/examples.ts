@@ -246,13 +246,14 @@ export const SERVER_MESSAGE_EXAMPLES = {
     type: 'parameters.announced',
     change: { key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0, effectiveAtMs: T0 + DAY_MS },
   },
-  // One hour after the announcement above: it is pending. The house edge in force is the one of
-  // the latest applied change.
+  // One hour after the announcement above: it is pending. The house edge and the maximum stake in
+  // force are those of their latest applied change; the three other keys never changed.
   'parameters.schedule': {
     type: 'parameters.schedule',
     asOfMs: T0 + 3_600_000,
     noticeMs: DRAW_PARAMETER_NOTICE_MS,
     current: BETS_API_EXAMPLES.drawParameterScheduleResponse.current,
+    currentLimits: BETS_API_EXAMPLES.drawParameterScheduleResponse.currentLimits,
     pending: [{ key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0, effectiveAtMs: T0 + DAY_MS }],
     applied: [
       {
@@ -260,6 +261,12 @@ export const SERVER_MESSAGE_EXAMPLES = {
         value: BETS_API_EXAMPLES.drawParameterScheduleResponse.current.houseEdgeBps,
         announcedAtMs: T0 - 10 * DAY_MS,
         effectiveAtMs: T0 - 9 * DAY_MS,
+      },
+      {
+        key: 'maxBet',
+        value: BETS_API_EXAMPLES.drawParameterScheduleResponse.currentLimits.maxBet,
+        announcedAtMs: T0 - 30 * DAY_MS,
+        effectiveAtMs: T0 - 29 * DAY_MS,
       },
     ],
   },

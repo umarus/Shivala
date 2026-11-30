@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { NOTICE_BOUND_GAME_CONFIG_KEYS, NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS } from '../shared/draw-parameter-notice.js';
+import { ERROR_CODES } from '../shared/error-codes.js';
 import { CLIENT_MESSAGE_CATALOG, CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_CATALOG, SERVER_MESSAGE_TYPES } from './catalog.js';
 import { PROTOCOL_VERSION } from './common.js';
 import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
@@ -246,7 +248,7 @@ describe('docs/PROTOCOL.md', () => {
     expect(schedule).toContain('`openedAtMs`');
     expect(schedule).toContain('antidaté');
     expect(schedule).toContain('`pending` est complet');
-    expect(schedule).toContain('Ce que ces messages ne permettent pas encore');
+    expect(schedule).toContain("Ce qui reste invérifiable de l'extérieur");
     expect(schedule).toContain(String(SERVER_MESSAGE_EXAMPLES['parameters.schedule'].noticeMs));
   });
 
@@ -279,13 +281,57 @@ describe('docs/PROTOCOL.md', () => {
     const version3 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.2 '), DOCUMENT.indexOf('### 3.3 '));
     expect(version3).toContain('Retrait de `requestId`');
     expect(version3).toContain('`previousRoundBets`');
-    const version4 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.3 '), DOCUMENT.indexOf('## 4. '));
+    const version4 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.3 '), DOCUMENT.indexOf('### 3.4 '));
     for (const type of ['balance.updated', 'state.request', 'parameters.announced', 'parameters.schedule', 'voided.rounds']) {
       expect(version4, type).toContain('`' + type + '`');
     }
     expect(version4).toContain('`openedAtMs`');
     expect(version4).toContain('`reason`');
-    expect(version4).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+    expect(version4).toContain('`protocolVersion` vaut `4`');
+  });
+
+  it('lists the changes of version 5: currentLimits, five bound keys, previousRoundBets after D-068', () => {
+    const version5 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.4 '), DOCUMENT.indexOf('## 4. '));
+    expect(version5).toContain('`currentLimits`');
+    expect(version5).toContain('D-063');
+    expect(version5).toContain('D-068');
+    expect(version5).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+  });
+
+  it('names the five keys bound by the notice wherever it lists them, and currentLimits in §6.13 (D-063)', () => {
+    const betting = DOCUMENT.slice(DOCUMENT.indexOf('### 5.1 '), DOCUMENT.indexOf('### 5.2 '));
+    const announced = DOCUMENT.slice(DOCUMENT.indexOf('### 6.11 '), DOCUMENT.indexOf('### 6.12 '));
+    const schedule = DOCUMENT.slice(DOCUMENT.indexOf('### 6.13 '), DOCUMENT.indexOf('### 6.14 '));
+    for (const key of NOTICE_BOUND_GAME_CONFIG_KEYS) {
+      for (const section of [betting, announced, schedule]) expect(section, key).toContain('`' + key + '`');
+    }
+    expect(schedule).toMatch(/^\| `currentLimits` \|/m);
+    expect(schedule).toContain('D-063');
+    expect(Object.keys(SERVER_MESSAGE_EXAMPLES['parameters.schedule'].currentLimits).sort()).toEqual(
+      [...NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS].sort(),
+    );
+    expect(DOCUMENT).not.toContain('inscription par Awa en cours');
+  });
+
+  it('says what stays unverifiable from outside, maxRoundExposure first (D-063, EC-46)', () => {
+    const schedule = DOCUMENT.slice(DOCUMENT.indexOf('### 6.13 '), DOCUMENT.indexOf('### 6.14 '));
+    const unverifiable = schedule.slice(schedule.indexOf("Ce qui reste invérifiable de l'extérieur"));
+    expect(unverifiable).toContain('`maxRoundExposure`');
+    expect(unverifiable).toContain("publié avec aucune manche");
+    expect(unverifiable).toContain('`ROUND_EXPOSURE_EXCEEDED`');
+    expect(unverifiable).toContain('archivée');
+    expect(unverifiable).toContain('signé ni chaîné');
+    expect(ERROR_CODES).toContain('ROUND_EXPOSURE_EXCEEDED');
+    expect(ERROR_CODES).toContain('AMOUNT_ABOVE_MAX');
+  });
+
+  it('§5.12 follows D-068: previousRoundBets is still filled when round is CRASHED or SETTLED', () => {
+    const sync = DOCUMENT.slice(DOCUMENT.indexOf('### 5.12 '), DOCUMENT.indexOf('## 6. '));
+    expect(sync).toContain('D-068');
+    expect(sync).toContain('les deux manches les plus récentes');
+    expect(sync).toContain("La liste n'est donc pas vide quand `round` est `CRASHED` ou `SETTLED`");
+    expect(sync).not.toContain('dans la dernière manche terminée');
+    expect(sync).not.toContain("celle qui s'est terminée juste avant `round`");
   });
 
   it('states the constants of the code', () => {
