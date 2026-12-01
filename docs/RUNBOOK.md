@@ -126,7 +126,7 @@ Le service de mises ne garde aucun état de jeu en mémoire : la base fait foi.
 
 | Panne | Ce qui se passe au redémarrage | À contrôler |
 | --- | --- | --- |
-| Service de mises arrêté, puis relancé | `recover()` : réécrit les `bets.bet_placed` dus, reprend les débits des mises en attente d'une manche encore ouverte, rejoue les annulations et les crédits en attente (même `txId` : un mouvement au plus), réécrit `bets.round_closed` pour les manches qui l'attendent, republie la configuration | `SELECT count(*) FROM wallet_tx WHERE status = 'PENDING';` doit revenir à 0 |
+| Service de mises arrêté, puis relancé | `recover()` : réécrit les `bets.bet_placed` dus, reprend les débits des mises en attente d'une manche encore ouverte, rejoue les annulations et les crédits en attente (même `txId` : un mouvement au plus), réécrit `bets.round_closed` pour les manches qui l'attendent ; `config.start()` republie la configuration | `SELECT count(*) FROM wallet_tx WHERE status = 'PENDING';` doit revenir à 0 |
 | Redis vidé | La file des crédits est reconstruite depuis `wallet_tx` ; la configuration est republiée au démarrage du service de mises | Le moteur ne redémarre qu'après cette publication |
 | Portefeuille indisponible | Les mises sont refusées (`WALLET_UNAVAILABLE`) ; les crédits et annulations restent `PENDING` et sont rejoués sans limite de durée ; `CREDIT_PENDING_TOO_LONG` au-delà du seuil | Les gains sont dus et versés au retour du portefeuille, une fois |
 | PostgreSQL indisponible | Rien n'est accepté ; le moteur n'ouvre pas de manche tant que la clôture de la précédente n'est pas écrite | — |

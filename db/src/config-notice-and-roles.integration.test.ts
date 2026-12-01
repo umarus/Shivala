@@ -10,13 +10,17 @@ import { DATABASE_SESSION_FACTS_SQL, GAME_CONFIG_ROWS_SQL, RECORD_NOTICE_VERDICT
 import { DB_CONSTRAINTS, DB_NOTICE_BOUND_CONFIG_KEYS, DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY, DB_NOTICE_VERDICT_REASONS, DB_ROLES, DB_TABLE_NAMES } from './schema.js';
 import type { TestDatabase, TestLogin } from './test-database.js';
 import {
+  cashTestBet,
   createTestDatabase,
   createTestLogin,
   insertTestBet,
   insertTestRound,
+  insertTestWalletTx,
   readIntegrationDatabaseUrl,
   refusal,
+  setTestBetStatus,
   SQLSTATE,
+  startTestRound,
   submitTestBet,
 } from './test-database.js';
 
@@ -357,6 +361,32 @@ describe.skipIf(adminUrl === undefined)('roles of D-075: what each role can and 
       // The trace of its insertion names the login that made it.
       const { rows } = await db.pool.query<{ payload: Record<string, unknown> }>(`SELECT payload FROM audit_log WHERE action = 'game_config.inserted' AND actor = 'ops: ticket 7'`);
       expect(rows.map((row) => row.payload['sessionUser'])).toEqual([config.name]);
+    });
+  });
+
+  describe('a gain whose credit is refused, across the roles (D-066)', () => {
+    it('the service records the refusal (the state is fed by a trigger it could not write itself), the config role records the payment once', async () => {
+      await insertTestRound(bets.pool, { index: 3 });
+      await insertTestBet(bets.pool, { id: 'bet-won', roundId: 'r-3', amount: 1_000 });
+      await setTestBetStatus(bets.pool, 'bet-won', 'ACTIVE', 'ENGINE_REGISTERED');
+      await startTestRound(bets.pool, 'r-3');
+      await cashTestBet(bets.pool, 'bet-won', 150, 1_500);
+      await insertTestWalletTx(bets.pool, 'bet-won', 'CREDIT', 1_500);
+      await bets.pool.query(`UPDATE wallet_tx SET status = 'REFUSED', attempts = 1, wallet_code = 'DEBIT_NOT_FOUND' WHERE tx_id = 'bet-won:credit'`);
+      expect(await denied(bets.pool.query(`INSERT INTO refused_credits (tx_id, bet_id, round_id, player_id, amount, wallet_refusal_code, refused_at, payout_due_at) VALUES ('x:credit', 'x', 'r-3', 'p', 1, 'X', now(), now() + interval '24 hours')`))).toBe(SQLSTATE.insufficientPrivilege);
+
+      // The person who records payments sees what is owed, and nothing of the bets themselves.
+      const owed = await config.pool.query(`SELECT r.tx_id, r.amount::int AS amount FROM refused_credits r LEFT JOIN refused_credit_payouts p ON p.tx_id = r.tx_id WHERE p.tx_id IS NULL`);
+      expect(owed.rows).toEqual([{ tx_id: 'bet-won:credit', amount: 1_500 }]);
+      await config.pool.query(`INSERT INTO refused_credit_payouts (tx_id, paid_by, payment_reference) VALUES ('bet-won:credit', 'customer service: test', 'REF-TEST-0001')`);
+      // REPLAY: the same payment recorded again is refused; nothing else changed.
+      expect(await refusal(config.pool.query(`INSERT INTO refused_credit_payouts (tx_id, paid_by, payment_reference) VALUES ('bet-won:credit', 'customer service: test', 'REF-TEST-0002')`))).toMatchObject({
+        constraint: DB_CONSTRAINTS.refusedCreditPayout,
+      });
+      expect(await denied(config.pool.query(`UPDATE refused_credit_payouts SET payment_reference = 'x'`))).toBe(SQLSTATE.insufficientPrivilege);
+      const trace = await db.pool.query(`SELECT actor FROM audit_log WHERE action = 'refused_credit.payout_recorded'`);
+      expect(trace.rows).toEqual([{ actor: 'customer service: test' }]);
+      expect((await db.pool.query(`SELECT status, payout::int AS payout FROM bets WHERE id = 'bet-won'`)).rows).toEqual([{ status: 'CASHED', payout: 1_500 }]);
     });
   });
 
