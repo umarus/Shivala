@@ -2109,3 +2109,10 @@ Rien de ce qui précède ne remplace la relecture par un développeur humain ava
 ### Questions pour le décideur produit
 
 Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; recommandation au §8, point 7). Complétées dans l'index en tête du journal : Q-5, Q-23, Q-25, les paramètres (pic de joueurs), la ligne « Portefeuille » (P-3 chiffré). Aucune décision produit n'a été prise ici.
+
+## 2026-12-01 — Coordinateur : clôture du jalon 2, fusion dans `main`
+
+- Intégrée : la relecture de clôture J2-A2 d'Awa (décisions D-078 à D-089, note de jalon 2). Avis d'Awa et de Seydou : clore, sous réserves.
+- Intervention du coordinateur dans `tests/` (à confirmer par Seydou en J3-S1) : l'essai `it.fails` « EC-41 (6) » (`documents.test.ts`) réussissait depuis la mise à jour du changelog et du README ; passé en `it`, corps inchangé.
+- Vérifié par le coordinateur sur l'assemblage final : `typecheck`, `lint`, `build` réussis ; `npm test` : 2 291 réussis, 5 échecs attendus ; `npm run test:integration` : 346 réussis, 4 échecs attendus (une exécution, PostgreSQL 16 et Redis locaux).
+- `j2/integration` est fusionnée dans `main`. « Clos » ne veut pas dire « prêt » : voir la note de jalon d'Awa et `docs/TEST-REPORT.md` §12 pour ce qui bloque la mise en ligne (EC-52, EC-21, exécution sous Docker / PostgreSQL 17, relecture humaine du code d'argent).

@@ -144,7 +144,7 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(section).toMatch(/nouveau `requestId`/);
   });
 
-  it.fails('EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are: protocol version 3, wallet contract draft.2', () => {
+  it('EC-41 (6) CLOSED (J2-A2) — CHANGELOG.md and the README of @shivala/protocol describe the contracts as they are: current protocol version', () => {
     const changelog = readRootFile('CHANGELOG.md');
     const readme = readRootFile('packages/protocol/README.md');
     expect(changelog).toContain(`protocole version ${String(PROTOCOL_VERSION)}`);
