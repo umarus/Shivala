@@ -35,13 +35,15 @@ import type { ScheduledCashout } from './cashout-schedule.js';
 import type { Clock } from './clock.js';
 import { silentLogger } from './logger.js';
 import type { EngineLogger } from './logger.js';
+import { isSealed } from './interrupted-round.js';
+import type { InterruptedRound } from './interrupted-round.js';
 import { assertValidOutput, EngineInvariantError } from './output.js';
 import type { EngineInput, EngineOutput, OutputSink } from './output.js';
 import { drawRound } from './round-draw.js';
 import type { RoundIdSource } from './round-ids.js';
 import { Round } from './round.js';
 import { EngineStartupError } from './seed-source.js';
-import type { SeedSource } from './seed-source.js';
+import type { RoundSeed, SeedSource } from './seed-source.js';
 
 /**
  * State machine of the rounds and arbiter of the cashouts (PLAN J2-K1, J2-K2; SPEC §3, §4, §8).
@@ -88,6 +90,26 @@ import type { SeedSource } from './seed-source.js';
  * wake-up", no planned duration. Whoever drives it must poll `tick()` at a pace that does not
  * depend on the round. The next round is created only after the current one has revealed its
  * seed (D-062).
+ *
+ * TAKEOVER (J3-K1; SPEC §8 "Pannes"; D-037, D-059 E-4, D-086 point 3). A machine built with
+ * `interruptedRound` does not open a round when it starts: it first deals with the round its
+ * predecessor left unfinished.
+ *
+ * - Left in `BETTING` or `RUNNING`: the FIRST event of this machine voids it (`ENGINE_FAILOVER`,
+ *   `voidedInState` = the state left), which reveals its seed; then it waits for
+ *   `bets.round_closed`, settles it, and opens the next round at the next chain index.
+ * - Left in `CRASHED`: the result stands; the machine waits for `bets.round_closed` (and for
+ *   what is left of `crashedDurationMs`) and settles it.
+ * - Left voided and not settled: the machine waits for `bets.round_closed` and settles it.
+ *
+ * The machine knows nothing of the bets of that round (they were in the memory of the stopped
+ * engine): a bet or a cancellation read for it is refused `BETTING_CLOSED`, a cashout request
+ * `BET_NOT_FOUND`. A cashout decision WRITTEN before the stop stands; one that was only in
+ * memory never existed. The money follows from the events, in the bets service.
+ *
+ * The seed revealed by the takeover is the seed of the interrupted round and of no other: it
+ * is the one seed drawn before `start()`, at the chain index of the opening event of that
+ * round, and the fingerprint published at that opening must be its own.
  */
 
 export interface RoundMachineDeps {
@@ -107,6 +129,12 @@ export interface RoundMachineOptions {
   readonly lastEventSeq: number;
   /** Game configuration known at start-up (D-030). Without a valid one the engine does not start. */
   readonly initialConfig: GameConfigSnapshot;
+  /**
+   * The round the previous engine left unfinished (J3-K1, D-086 point 3): `start()` takes it
+   * over instead of opening a round. When it was left in `BETTING` or `RUNNING`, the seed
+   * source must hand out the seed of THAT round first (`nextIndex` = its chain index).
+   */
+  readonly interruptedRound?: InterruptedRound | null;
 }
 
 /** Why the machine stopped creating rounds. A halt happens between two rounds only. */
@@ -179,6 +207,8 @@ export class RoundMachine {
   readonly #foreignRefusals = new Set<string>();
   /** Answer given to each cashout request of the current round, by player, bet and `requestId`. */
   readonly #cashoutAnswers = new Map<string, CashoutAnswer>();
+  /** The round to take over at `start()`, rebuilt and sealed at construction; `null` otherwise. */
+  #takeover: { readonly left: InterruptedRound['left']; readonly round: Round; readonly crashedAtMs: number } | null = null;
   /** Thresholds of the bets of the run, in the order the curve reaches them, and the next one. */
   #schedule: ScheduledCashout[] = [];
   #scheduleNext = 0;
@@ -217,19 +247,31 @@ export class RoundMachine {
     this.#seq = cursor.value.lastSeq;
     this.#config = deepFreeze(structuredClone(config.value));
     this.#chainWatermark = config.value.chainWatermark;
+    if (options.interruptedRound !== undefined && options.interruptedRound !== null) {
+      this.#takeover = this.#rebuild(options.interruptedRound);
+    }
   }
 
   // -------------------------------------------------------------------------
   // Public API
   // -------------------------------------------------------------------------
 
-  /** Opens the first round. Returns `false` when the machine was already started. */
+  /**
+   * Takes over the round the previous engine left unfinished, if there is one; otherwise opens
+   * the first round. Returns `false` when the machine was already started.
+   */
   start(): boolean {
     if (this.#phase !== 'IDLE') {
       return false;
     }
     this.#readClocks();
-    this.#openRound(this.#nowMs);
+    const takeover = this.#takeover;
+    this.#takeover = null;
+    if (takeover === null) {
+      this.#openRound(this.#nowMs);
+    } else {
+      this.#takeOver(takeover);
+    }
     return true;
   }
 
@@ -278,7 +320,7 @@ export class RoundMachine {
    * only; once a round has crashed its result stands. Returns whether a round was voided.
    *
    * This is a call of the engine process itself, not a command: no message can void a round
-   * (D-056). The takeover of an interrupted round by a standby (`ENGINE_FAILOVER`) is J3-K1.
+   * (D-056). The round an engine left unfinished is voided by its successor (`ENGINE_FAILOVER`).
    */
   abortRound(): boolean {
     this.#readClocks();
@@ -470,6 +512,110 @@ export class RoundMachine {
       closesAt: round.closesAtMs,
     });
     this.#logger.info('round_opened', { roundId, chainIndex: round.chainIndex, configVersion: round.configVersion });
+  }
+
+  /**
+   * Rebuilds the round the previous engine left unfinished, from the public facts of its
+   * events. Runs at construction: an engine whose chain or salt is not the one that round was
+   * drawn with does not start. Throws `EngineStartupError`; no message quotes a seed.
+   */
+  #rebuild(interrupted: InterruptedRound): { readonly left: InterruptedRound['left']; readonly round: Round; readonly crashedAtMs: number } {
+    const { opened } = interrupted;
+    let roundSeed: RoundSeed;
+    if (isSealed(interrupted)) {
+      // The one seed taken before `start()`: the seed of the interrupted round, still secret.
+      const next = this.#seedSource.next();
+      if (next === null || next.chainIndex !== opened.chainIndex || next.seedHash !== opened.seedHash) {
+        throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the seed source does not hand out the seed of the interrupted round');
+      }
+      roundSeed = next;
+    } else {
+      // Already revealed by the stopped engine: public.
+      const seed = interrupted.left === 'CRASHED' ? interrupted.crashed.seed : interrupted.voided.seed;
+      roundSeed = { chainIndex: opened.chainIndex, seedHash: opened.seedHash, seed };
+    }
+    // The same draw as at the opening, with the configuration frozen for that round.
+    const draw = drawRound(opened.config, roundSeed, this.#seedSource.publicSalt, this.#hash);
+    if (!draw.ok) {
+      throw new EngineStartupError(`INTERRUPTED_ROUND_${draw.error}`, 'the interrupted round cannot be drawn again from its seed');
+    }
+    const round = new Round(
+      {
+        roundId: opened.roundId,
+        chainIndex: opened.chainIndex,
+        configVersion: opened.configVersion,
+        config: deepFreeze(structuredClone(opened.config)),
+        published: draw.value.published,
+        openedAtMs: opened.openedAtMs,
+        closesAtMs: opened.closesAtMs,
+      },
+      draw.value.secret,
+    );
+    let crashedAtMs = 0;
+    switch (interrupted.left) {
+      case 'BETTING':
+        break;
+      case 'RUNNING':
+        round.markStarted(interrupted.startedAtMs);
+        break;
+      case 'CRASHED': {
+        round.markStarted(interrupted.startedAtMs);
+        crashedAtMs = interrupted.crashed.crashedAtMs;
+        const outcome = round.markCrashed(() => crashedAtMs);
+        if (outcome.crashPointCents !== interrupted.crashed.crashPointCents) {
+          throw new EngineStartupError('INTERRUPTED_ROUND_OUTCOME_MISMATCH', 'the crash point written for the interrupted round is not the one of its seed under this salt');
+        }
+        break;
+      }
+      case 'VOIDED': {
+        if (interrupted.startedAtMs !== null) {
+          round.markStarted(interrupted.startedAtMs);
+        }
+        const outcome = round.markVoided(interrupted.voided.voidedAtMs);
+        if (outcome.crashPointCents !== interrupted.voided.crashPointCents) {
+          throw new EngineStartupError('INTERRUPTED_ROUND_OUTCOME_MISMATCH', 'the crash point written for the interrupted round is not the one of its seed under this salt');
+        }
+        break;
+      }
+      default: {
+        const unreachable: never = interrupted;
+        throw new Error(`unknown interrupted round: ${String(unreachable)}`);
+      }
+    }
+    return { left: interrupted.left, round, crashedAtMs };
+  }
+
+  /**
+   * First act of an engine that takes over (D-059 E-4, D-086 point 3). A round left in
+   * `BETTING` or `RUNNING` is voided here and now: this is the first event of this engine.
+   * A round whose outcome is already written is left as it is and waits for its settlement.
+   */
+  #takeOver(takeover: { readonly left: InterruptedRound['left']; readonly round: Round; readonly crashedAtMs: number }): void {
+    const { left, round } = takeover;
+    this.#round = round;
+    this.#lastChainIndex = round.chainIndex;
+    this.#closedAt = null;
+    this.#logger.warn('round_taken_over', { roundId: round.roundId, chainIndex: round.chainIndex, left });
+    switch (left) {
+      case 'BETTING':
+      case 'RUNNING':
+        this.#phase = left;
+        this.#voidRound('ENGINE_FAILOVER');
+        break;
+      case 'CRASHED':
+        this.#phase = 'CRASHED';
+        // What is left of `crashedDurationMs`, counted from the crash on the wall clock: the
+        // monotonic clock of the stopped engine is gone. Never in the future.
+        this.#crashedAt = this.#nowMs - Math.max(0, this.#wallNowMs - takeover.crashedAtMs);
+        break;
+      case 'VOIDED':
+        this.#phase = 'VOIDED';
+        break;
+      default: {
+        const unreachable: never = left;
+        throw new Error(`unknown state of an interrupted round: ${String(unreachable)}`);
+      }
+    }
   }
 
   /** Betting closes at an instant of the engine's clock and waits for nobody (D-035). */

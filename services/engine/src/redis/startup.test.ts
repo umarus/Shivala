@@ -11,7 +11,7 @@ const eventCursor = (engineEpoch: number, lastSeq: number): string => JSON.strin
 const chainCursor = (chainIndex: number): string => JSON.stringify({ chainIndex, roundId: 'r-1', updatedAtMs: 1 });
 const lastEvent = (seq: number): string => JSON.stringify({ ...ENGINE_EVENT_EXAMPLES['engine.round_settled'], seq });
 
-const EMPTY: RawStartupState = { gameConfig: config(), eventCursor: null, chainCursor: null, eventStreamLength: 0, lastEventPayload: null };
+const EMPTY: RawStartupState = { gameConfig: config(), eventCursor: null, chainCursor: null, eventStreamLength: 0, lastEventPayload: null, roundSnapshot: null, lastRoundTail: [] };
 
 function codeOf(engineEpoch: number, raw: RawStartupState): string {
   try {
@@ -25,7 +25,7 @@ function codeOf(engineEpoch: number, raw: RawStartupState): string {
 
 describe('start-up position of the engine (PLAN J2-K3; D-030, D-058, D-059)', () => {
   it('nothing in Redis but a configuration: a new chain and a new stream', () => {
-    expect(resolveStartupPosition(1, EMPTY)).toEqual({ engineEpoch: 1, lastEventSeq: 0, nextChainIndex: 0, initialConfig: configSnapshot() });
+    expect(resolveStartupPosition(1, EMPTY)).toEqual({ engineEpoch: 1, lastEventSeq: 0, nextChainIndex: 0, initialConfig: configSnapshot(), interruptedRound: null });
   });
 
   it('a restarted engine continues at lastSeq + 1 and at the seed after the chain cursor', () => {
