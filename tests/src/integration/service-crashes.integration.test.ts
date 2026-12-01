@@ -289,7 +289,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
   }
 
   for (const state of ['BETTING', 'RUNNING'] as const) {
-    it.fails(`EC-52 OPEN — SPEC §8: engine killed in ${state}, then restarted: the interrupted round must be voided, its seed revealed, its active bets refunded, and no round left blocked`, async () => {
+    it(`EC-52 OPEN — SPEC §8: engine killed in ${state}, then restarted: the interrupted round must be voided, its seed revealed, its active bets refunded, and no round left blocked`, async () => {
       const facts = await engineKilledIn(state);
       expect(facts.voided, 'the interrupted round is voided by a durable event').toBeDefined();
       expect(facts.betStatuses['ACTIVE'] ?? 0, 'no bet is left ACTIVE in a round nobody plays').toBe(0);
@@ -298,7 +298,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
     }, QUIET_SERVER_WAIT_MS + 120_000);
   }
 
-  it.fails('EC-53 OPEN — engine killed in CRASHED (after the crash, before the settlement), then restarted: the round must end SETTLED; today it stays CRASHED for ever in the database and in the events', async () => {
+  it('EC-53 OPEN — engine killed in CRASHED (after the crash, before the settlement), then restarted: the round must end SETTLED; today it stays CRASHED for ever in the database and in the events', async () => {
     const facts = await engineKilledIn('CRASHED');
     // The money of that round is right (checked by the test above); its state is not closed.
     expect(facts.balances).toEqual(facts.expectedBalances);

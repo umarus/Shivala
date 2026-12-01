@@ -2175,3 +2175,10 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 - **Yao (J3-Y1).** Pendant une bascule (2 à 4 s), les demandes d'encaissement restent en file et reçoivent un refus `BET_NOT_FOUND` après l'invalidation ; le délai de 2 000 ms de D-080 (`SERVICE_UNAVAILABLE`) se déclenchera donc avant. Le joueur est remboursé par l'invalidation ; à savoir pour l'affichage.
 
 **Questions pour le décideur produit.** Aucune nouvelle. Rappel, sans numéro nouveau : le seuil d'alerte sur la proportion de manches invalidées (D-056 règle 5) est la seule parade aux risques (a) et (b) ci-dessus.
+
+## 2026-12-01 — Coordination : intégration de J3-CK1 et J3-K1 (Koffi)
+
+- Branche `j3/koffi-k1` fusionnée dans `j3/integration`. Seuls `services/engine/` et le journal sont touchés.
+- Vérifié après fusion, sur PostgreSQL 16 et Redis locaux : `typecheck`, `lint`, `build` réussis ; `npm test` 2 324 réussis, 5 échecs attendus ; `npm run test:integration` deux fois de suite, 361 réussis et 1 échec attendu en passe parallèle, 16/16 en seconde passe.
+- Les trois essais du testeur « EC-52 OPEN » (`BETTING`, `RUNNING`) et « EC-53 OPEN » de `tests/src/integration/service-crashes.integration.test.ts` réussissent tels qu'écrits. Je les ai passés de `it.fails` à `it`, corps inchangé. **À confirmer par Seydou** (J3-S1), avec EC-50 a, EC-54, EC-41 (6).
+- À reprendre : clé `shivala:engine:active-lock` à porter dans `REDIS_KEYS` avec les droits du seul compte moteur (Awa, J3-A0) ; secours à prouver sur des processus réellement tués (J3-K2) ; alerte `ROUND_LEFT_OPEN` non vérifiée ; encaissement relu pendant une reprise qui reçoit `BET_NOT_FOUND` (sans effet sur l'argent, à examiner par Seydou) ; essai sensible au temps de `services/bets/src/event-order.integration.test.ts` (Mariam), tombé une fois sur dix chez Koffi.
