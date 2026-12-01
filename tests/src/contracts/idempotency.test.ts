@@ -121,7 +121,8 @@ describe('client -> server: money requests', () => {
     }
   });
 
-  it.todo('EC-28 — J2-S1: bet.cancel replayed after success answers ACCEPTED with the same bet and sends no second rollback; replayed after a refusal, it reflects the state of the bet');
+  // DONE by execution (J2-S1): tests/src/integration/idempotency.integration.test.ts and play.ts (replayed cancellation).
+  // Was the todo: "EC-28 — J2-S1: bet.cancel replayed after success answers ACCEPTED with the same bet and sends no second rollback; replayed after a refusal, it reflect…"
 
   it('a client message can never name a player: the identity comes from the session only', () => {
     for (const descriptor of CLIENT_MESSAGE_CATALOG) {

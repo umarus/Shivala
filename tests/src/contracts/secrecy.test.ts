@@ -507,7 +507,8 @@ describe('server -> client messages that can leave before the end of the round',
     expect(accepting).toHaveLength(strings.length - strings.filter((leaf) => leaf.name === 'player').length);
   });
 
-  it.todo('EC-26 — J2-S1: on a real engine, no identifier and no string of any message equals or contains the seed of a round still open (rule SEED_SEEN_BEFORE_REVEAL of secrecy-monitor.ts), and the next round is not announced before the reveal');
+  // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts.
+  // Was the todo: "EC-26 — J2-S1: on a real engine, no identifier and no string of any message equals or contains the seed of a round still open (rule SEED_SEEN_BEFORE_R…"
 
   it('the public configuration published with a round is the four reviewed keys and refuses every other key of the configuration', () => {
     const base = SERVER_MESSAGE_EXAMPLES['round.betting'];
@@ -1120,5 +1121,6 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it.todo('J2-S1 / J3-S2 — on a real Redis, a scan of every key and stream entry during BETTING and RUNNING finds neither the seed nor the crash point of the round in progress, in the reviewed keys or in any other');
+  // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts for the engine and the bets service; the gateway is J3-S2.
+  // Was the todo: "J2-S1 / J3-S2 — on a real Redis, a scan of every key and stream entry during BETTING and RUNNING finds neither the seed nor the crash point of the rou…"
 });

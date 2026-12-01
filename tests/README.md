@@ -48,3 +48,20 @@ Dans `src/contracts/`. Les paquets sont importés par leur nom public (`@shivala
 Les choix d'encodage et d'arithmétique de l'oracle, et les écarts trouvés, sont dans `docs/TEST-REPORT.md` §2 et §4.
 
 Seydou signale les écarts, il ne corrige pas le code des autres. Tâches : `docs/PLAN.md` (J*-S*). Commandes : `npm test -w @shivala/tests`.
+
+## Ce qui existe (J2-S1) : vérification par l'exécution
+
+Dans `src/integration/`, exécutés par `npm run test:integration` (PostgreSQL et Redis requis). Le vrai moteur et le vrai service de mises, sans doublure ; rien n'est repris des essais ni des bancs des développeurs. Résultats et volumes : `docs/TEST-REPORT.md` §9.
+
+| Fichier | Rôle |
+| --- | --- |
+| `bench.ts` | Banc : moteur réel (horloge manuelle ou réelle), un ou plusieurs services de mises réels, portefeuille simulé, observation de tout ce qui sort (flux, diffusion, journaux) |
+| `play.ts`, `verify.ts` | Jeu aléatoire et comptabilité indépendante du testeur ; comparaison au franc près avec la base et le portefeuille |
+| `money-conservation.integration.test.ts` | Conservation de l'argent (`SHIVALA_S1_ROUNDS`, `SHIVALA_S1_SEED`) |
+| `idempotency.integration.test.ts` | Rejeux en parallèle sur trois instances, événements relivrés, plafond par manche sous concurrence |
+| `wallet-faults.integration.test.ts` | Pannes du portefeuille (`SHIVALA_S1_FAULT_ROUNDS`), EC-21, EC-31, EC-50 |
+| `secrecy.integration.test.ts` | Secret du point d'arrêt à l'exécution et canal temporel (`SHIVALA_S1_SECRECY_ROUNDS`) |
+| `service-process.ts`, `processes.ts`, `service-crashes.integration.test.ts` | Services en processus réels, tués (`SIGKILL`) ou figés (`SIGSTOP`) ; deux moteurs ; EC-52, EC-53 |
+| `event-order.integration.test.ts` | Événements du moteur livrés dans le désordre à deux instances (`SHIVALA_S1_ORDER_ROUNDS`) |
+| `opening-race.integration.test.ts` | EC-54 |
+

@@ -257,5 +257,6 @@ describe('D-039, consequence 2: "the published value is the one used for the dra
 
   it.todo('EC-20 — J4-S1: the public verification page writes "vérifiée" on the verdict VERIFIED only, and always compares with the published crash point');
 
-  it.todo('EC-34 — J2-S1: the engine draws with `engine.round_opened.config` and publishes the same two integers in round.betting, the snapshot and the archive (run-time test, engine not written yet)');
+  // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts and play.ts (every round re-verified with its own opening).
+  // Was the todo: "EC-34 — J2-S1: the engine draws with `engine.round_opened.config` and publishes the same two integers in round.betting, the snapshot and the archive (…"
 });

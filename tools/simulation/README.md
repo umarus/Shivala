@@ -40,4 +40,13 @@ Mesure, pour des cibles d'encaissement automatique fixes (1,01x ; 2x ; 10x ; 100
 - Exécution directe du TypeScript par Node (≥ 22.15) : `ts-loader.mjs` fait correspondre les imports `.js` aux fichiers `.ts` ; aucune dépendance ajoutée.
 - Le code de sortie vaut 0 quand la simulation se termine (1 si `--cross-check` trouve un désaccord, 2 si les arguments sont invalides) ; le verdict (« expected in CI ») se lit dans la sortie.
 
+## RTP à travers le moteur (J2-S2)
+
+```
+npm run simulate:engine -w @shivala/simulation -- --rounds 1000000
+npm run simulate:engine -w @shivala/simulation -- --rounds 1000000 --caps off
+```
+
+Fait jouer la vraie machine à états de `@shivala/engine` sur horloge simulée, avec dix stratégies fixes (cibles automatiques, joueur qui n'encaisse jamais, encaissements manuels), et compare chaque décision du moteur à la simulation directe faite avec l'oracle de `@shivala/tests`. Code de sortie 1 au premier désaccord. Options : `--rounds`, `--caps on|off`, `--chain-label`, `--json`. Résultats : `docs/TEST-REPORT.md` §10.
+
 Tâches : `docs/PLAN.md` (J1-S3, J2-S2, J5-S1, J5-S4). Commandes : `npm test -w @shivala/simulation`, `npm run simulate -w @shivala/simulation`.
