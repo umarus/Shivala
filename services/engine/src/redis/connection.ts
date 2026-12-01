@@ -11,10 +11,14 @@ export const ENGINE_CONNECTION_NAME = 'shivala-engine';
  * - a command is not retried silently across reconnections either.
  *
  * Resolves once the connection is ready; rejects if Redis does not answer.
+ *
+ * `connectionName` replaces the default name: an engine started by a test carries a name of
+ * its own (D-088, rule 2), so that nothing that lists or cuts connections by name (`CLIENT
+ * LIST`, `CLIENT KILL`) can take it for another engine of the same server.
  */
-export async function connectEngineRedis(url: string): Promise<Redis> {
+export async function connectEngineRedis(url: string, options: { readonly connectionName?: string } = {}): Promise<Redis> {
   const redis = new Redis(url, {
-    connectionName: ENGINE_CONNECTION_NAME,
+    connectionName: options.connectionName ?? ENGINE_CONNECTION_NAME,
     lazyConnect: true,
     autoResendUnfulfilledCommands: false,
     maxRetriesPerRequest: 0,

@@ -307,9 +307,11 @@ describe('RoundMachine — the public surface offers no way to question the outc
   it('the package exports neither the round object, nor its secret, nor the draw', async () => {
     const api = await import('./index.js');
     expect(Object.keys(api).sort()).toEqual([
+      'ENGINE_ACTIVE_LOCK_KEY',
       'ENGINE_CONNECTION_NAME',
       'ENGINE_CONSUMER_GROUP',
       'ENGINE_CONSUMER_NAME',
+      'EngineCandidate',
       'EngineInvariantError',
       'EngineRuntime',
       'EngineStartupError',
@@ -323,6 +325,7 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'assertValidOutput',
       'connectEngineRedis',
       'createChainSeedSource',
+      'createEngineCandidate',
       'createEngineRuntime',
       'createRandomRoundIdSource',
       'createSequentialRoundIdSource',

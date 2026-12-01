@@ -8,8 +8,7 @@ import { createEngineRuntime } from '../engine-runtime.js';
 import type { EngineRuntime } from '../engine-runtime.js';
 import { betPlaced, configSnapshot, crashPointOf, TEST_PUBLIC_SALT, testChain } from '../testing/fixtures.js';
 import { MemoryLogger } from '../testing/memory.js';
-import { BetsStandIn, connectTestRedis, publishGameConfig, readEngineEvents, testRedisUrl, writeBetsEvent, writeEngineCommand } from '../testing/redis-harness.js';
-import { connectEngineRedis } from './connection.js';
+import { BetsStandIn, connectTestEngineRedis, connectTestRedis, createTestEngineIdentity, publishGameConfig, readEngineEvents, writeBetsEvent, writeEngineCommand } from '../testing/redis-harness.js';
 import { ENGINE_CONSUMER_GROUP } from './scripts.js';
 
 /**
@@ -20,6 +19,9 @@ import { ENGINE_CONSUMER_GROUP } from './scripts.js';
 
 const FAST = { bettingDurationMs: 400, crashedDurationMs: 300, growthRatePerMs: 0.002 } as const;
 const broadcastSchema = broadcastEnvelopeSchema(serverMessageSchema);
+
+/** Connection name of the engines of this suite (D-088); the real broadcast channel: the suite runs alone. */
+const IDENTITY = createTestEngineIdentity();
 
 let admin: Redis;
 const opened: Redis[] = [];
@@ -53,7 +55,7 @@ async function startRealEngine(
   chain: SeedChain,
   engineEpoch = 1,
 ): Promise<{ runtime: EngineRuntime; logger: MemoryLogger; startedAtMs: number; redis: Redis }> {
-  const redis = await connectEngineRedis(testRedisUrl());
+  const redis = await connectTestEngineRedis(IDENTITY, { privateChannel: false });
   opened.push(redis);
   const logger = new MemoryLogger();
   const runtime = await createEngineRuntime({ redis, engineEpoch, seedChain: chain, publicSalt: TEST_PUBLIC_SALT, logger });
@@ -205,9 +207,10 @@ describe('engine on Redis — real time, lost connections (PLAN J2-K3)', () => {
     await until(() => bets.applied.some((event) => event.type === 'engine.round_opened'), 2_000);
     const roundId = bets.applied.find((event) => event.type === 'engine.round_opened')?.roundId ?? '';
 
-    // Cut every connection of the engine that is waiting in a blocking read.
+    // Cut the connection of THIS engine that is waiting in a blocking read: found under the
+    // connection name of the test, cut by its identifier, never by a name (D-088, rule 2).
     const clients = String(await admin.client('LIST')).split('\n');
-    const blocked = clients.filter((line) => /\sname=shivala-engine\s/.test(line) && /\scmd=xreadgroup\s/.test(line));
+    const blocked = clients.filter((line) => line.includes(` name=${IDENTITY.connectionName} `) && /\scmd=xreadgroup\s/.test(line));
     expect(blocked).toHaveLength(1);
     const id = /(?:^|\s)id=(\d+)/.exec(blocked[0] ?? '')?.[1] ?? '';
     await admin.client('KILL', 'ID', id);

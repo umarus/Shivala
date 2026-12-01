@@ -1,13 +1,13 @@
 /**
- * Integration tests of the engine against a real Redis (PLAN J2-K3; `npm run test:integration`,
- * CONVENTIONS §8).
+ * Integration tests of the engine against a real Redis, PARALLEL pass (PLAN J2-K3, J3-CK1;
+ * `npm run test:integration`, CONVENTIONS §8, D-088).
  *
- * ONE test file on purpose. The logical database of a file isolates its keys and streams, but
- * NOT Pub/Sub: a channel is shared by every database of a Redis server, and `MONITOR` reports
- * every database. Test files run in parallel; three files of the engine publishing on
- * `REDIS_PUBSUB_CHANNELS.broadcast` at the same time would read each other's messages. The
- * suites below are therefore registered in this single file and run one after the other.
+ * This file runs beside the integration files of the other workspaces, on the same Redis
+ * server. Its keys and streams are those of its own logical database. What a logical database
+ * does not isolate is kept apart by `createTestEngineIdentity()`: every engine started here
+ * carries a connection name of its own and publishes on a broadcast channel of its own.
+ * Nothing here observes or acts on the whole server: the suites that do (`MONITOR`,
+ * `PSUBSCRIBE *`, `CLIENT KILL`, real-time measurements) are in
+ * `engine-redis.exclusive.integration.test.ts`, which runs alone in the second pass.
  */
 import './engine-redis.adapters.suite.js';
-import './engine-redis.secrecy.suite.js';
-import './engine-redis.realtime.suite.js';

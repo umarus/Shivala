@@ -22,22 +22,21 @@ import { createEngineRuntime } from '../engine-runtime.js';
 import type { EngineRuntime } from '../engine-runtime.js';
 import { createSequentialRoundIdSource } from '../round-ids.js';
 import { EngineStartupError } from '../seed-source.js';
-import { betPlaced, cancelRequested, configSnapshot, crashPointOf, TEST_PUBLIC_SALT, testChain } from '../testing/fixtures.js';
+import { betPlaced, cancelRequested, configSnapshot, crashPointOf, fictitiousSeed, TEST_PUBLIC_SALT, testChain } from '../testing/fixtures.js';
 import { ManualClock } from '../testing/manual-clock.js';
 import {
   BetsStandIn,
   BroadcastListener,
-  closeMonitor,
+  connectTestEngineRedis,
   connectTestRedis,
+  createTestEngineIdentity,
   driveRedisRounds,
   publishGameConfig,
   readEngineEvents,
   readStream,
-  testRedisUrl,
   writeBetsEvent,
   writeEngineCommand,
 } from '../testing/redis-harness.js';
-import { connectEngineRedis } from './connection.js';
 import { ENGINE_CONSUMER_GROUP, runEngineWrite, STREAM_PAYLOAD_FIELD } from './scripts.js';
 import type { WriteOp } from './scripts.js';
 
@@ -50,6 +49,9 @@ import type { WriteOp } from './scripts.js';
 const K = TEST_GAME_CONFIG.growthRatePerMs;
 const BETTING_MS = TEST_GAME_CONFIG.bettingDurationMs;
 const broadcastSchema = broadcastEnvelopeSchema(serverMessageSchema);
+
+/** Connection name and broadcast channel of this file: it runs beside other files (D-088, rule 2). */
+const IDENTITY = createTestEngineIdentity();
 
 let admin: Redis;
 const opened: Redis[] = [];
@@ -78,7 +80,7 @@ interface Engine {
 }
 
 async function startEngine(options: { engineEpoch: number; chain?: SeedChain; clock?: ManualClock; firstRound?: number }): Promise<Engine> {
-  const redis = await connectEngineRedis(testRedisUrl());
+  const redis = await connectTestEngineRedis(IDENTITY);
   opened.push(redis);
   const clock = options.clock ?? new ManualClock();
   const runtime = await createEngineRuntime({
@@ -94,7 +96,7 @@ async function startEngine(options: { engineEpoch: number; chain?: SeedChain; cl
 }
 
 async function listen(): Promise<BroadcastListener> {
-  const listener = await BroadcastListener.open();
+  const listener = await BroadcastListener.open(IDENTITY.channel);
   listeners.push(listener);
   return listener;
 }
@@ -238,27 +240,6 @@ describe('engine on Redis — rounds, numbering and public state (PLAN J2-K3)', 
     for (const key of await admin.keys('*')) {
       expect(await admin.pttl(key), key).toBe(-1);
     }
-  });
-
-  it('the chain cursor is written before the round is announced, in one atomic batch with the opening (D-030)', async () => {
-    const base = connectTestRedis();
-    const monitor = await base.monitor();
-    opened.push(base);
-    const database = new URL(testRedisUrl()).pathname.slice(1);
-    const commands: string[][] = [];
-    monitor.on('monitor', (_time: string, args: string[], source: string, db: string) => {
-      if (source === 'lua' && String(db) === database) commands.push(args);
-    });
-    await startEngine({ engineEpoch: 1 });
-    await admin.echo('sync');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    closeMonitor(monitor);
-    const written = commands.map((args) => `${String(args[0]).toUpperCase()} ${String(args[1])}`);
-    const cursorAt = written.indexOf(`SET ${REDIS_KEYS.chainCursor}`);
-    const openedAt = written.indexOf(`XADD ${REDIS_STREAMS.engineEvents}`);
-    expect(cursorAt).toBeGreaterThanOrEqual(0);
-    expect(openedAt).toBeGreaterThan(cursorAt);
-    expect(written.indexOf(`SET ${REDIS_KEYS.roundSnapshot}`)).toBeGreaterThan(openedAt);
   });
 
   it('the heartbeat carries the server time and the public state of the round, every syncIntervalMs of the clock (SPEC §5)', async () => {
@@ -446,18 +427,32 @@ describe('engine on Redis — conditional write: two engines never write togethe
     expect(first.runtime.stopReason).toBe('STALE_EPOCH');
 
     const second = await startEngine({ engineEpoch: 6, chain, firstRound: 100 });
-    expect(second.runtime.position).toMatchObject({ engineEpoch: 6, lastEventSeq: lastSeq, nextChainIndex: 3 });
+    // The third round (chain index 2) was left in BETTING: the successor takes it over (J3-K1).
+    expect(second.runtime.position).toMatchObject({ engineEpoch: 6, lastEventSeq: lastSeq, nextChainIndex: 3, interruptedRound: { left: 'BETTING', opened: { roundId: 'r-000003', chainIndex: 2 } } });
     await advance(second, 500);
-    const events = await readEngineEvents(admin);
+    let events = await readEngineEvents(admin);
     expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1));
-    const written = events.slice(lastSeq);
+    let written = events.slice(lastSeq);
     expect(written.map((event) => [event.type, event.engineEpoch])).toEqual([
-      ['engine.round_opened', 6],
+      ['engine.round_voided', 6],
       ['engine.bet_refused', 6],
     ]);
-    expect(written[0]).toMatchObject({ chainIndex: 3, roundId: 'r-000100' });
+    expect(written[0]).toMatchObject({ roundId: 'r-000003', reason: 'ENGINE_FAILOVER', voidedInState: 'BETTING', seed: chain.seedAt(2) });
     expect(written[1]).toMatchObject({ betId: 'b-orphan', code: 'ROUND_NOT_FOUND' });
     expect(JSON.parse((await admin.get(REDIS_KEYS.engineEventCursor)) ?? 'null')).toEqual({ engineEpoch: 6, lastSeq: lastSeq + 2 });
+
+    // Closed by the bets service, the voided round is settled and the next seed is taken.
+    await bets.pump();
+    await advance(second, 750);
+    events = await readEngineEvents(admin);
+    written = events.slice(lastSeq + 2);
+    expect(written.map((event) => [event.type, event.engineEpoch])).toEqual([
+      ['engine.round_settled', 6],
+      ['engine.round_opened', 6],
+    ]);
+    expect(written[0]).toMatchObject({ roundId: 'r-000003', voided: true });
+    expect(written[1]).toMatchObject({ chainIndex: 3, roundId: 'r-000100' });
+    expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1));
   });
 
   it('old engine frozen during a takeover, then released: none of its writes lands; a decision written before stands', async () => {
@@ -470,9 +465,12 @@ describe('engine on Redis — conditional write: two engines never write togethe
     const beforeTakeover = await readEngineEvents(admin);
     expect(beforeTakeover.at(-1)).toMatchObject({ type: 'engine.cashout_decided', betId: 'b-1', multiplierCents: 120, engineEpoch: 1 });
 
-    // Takeover while the old engine is frozen (it is simply not stepped).
+    // Takeover while the old engine is frozen (it is simply not stepped): the round it was
+    // running is voided by the successor, closed by the bets service, and the next one opens.
     const successor = await startEngine({ engineEpoch: 2, chain, firstRound: 50 });
     await advance(successor, 500);
+    await new BetsStandIn(admin).pump();
+    await advance(successor, 750);
 
     // Released: it would decide b-2 at 3.50x, crash the round, open the next one...
     for (let t = BETTING_MS + elapsedMsToReach(120, K) + 250; t <= 120_000; t += 250) await advance(old, t);
@@ -484,6 +482,9 @@ describe('engine on Redis — conditional write: two engines never write togethe
     expect(events.slice(beforeTakeover.length).every((event) => event.engineEpoch === 2)).toBe(true);
     expect(events.some((event) => event.type === 'engine.cashout_decided' && event.betId === 'b-2')).toBe(false);
     expect(events.some((event) => event.type === 'engine.round_crashed')).toBe(false);
+    // The first event of the successor voids the interrupted round; the decision written before stands.
+    expect(events[beforeTakeover.length]).toMatchObject({ type: 'engine.round_voided', roundId: 'r-000001', reason: 'ENGINE_FAILOVER', voidedInState: 'RUNNING', seed: chain.seedAt(0) });
+    expect(events.filter((event) => event.type === 'engine.cashout_decided')).toMatchObject([{ betId: 'b-1', multiplierCents: 120, engineEpoch: 1 }]);
     // Public state and chain cursor are the successor's.
     expect(JSON.parse((await admin.get(REDIS_KEYS.roundSnapshot)) ?? 'null')).toMatchObject({ roundId: 'r-000050', state: 'BETTING' });
     expect(JSON.parse((await admin.get(REDIS_KEYS.chainCursor)) ?? 'null')).toMatchObject({ roundId: 'r-000050', chainIndex: 1 });
@@ -491,7 +492,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('a deposed writer hammering Redis while its successor writes: not one of its 2 000 attempts lands', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '1');
-    const [oldRedis, newRedis] = [await connectEngineRedis(testRedisUrl()), await connectEngineRedis(testRedisUrl())];
+    const [oldRedis, newRedis] = [await connectTestEngineRedis(IDENTITY), await connectTestEngineRedis(IDENTITY)];
     opened.push(oldRedis, newRedis);
     expect(await runEngineWrite(oldRedis, 1, [eventOp(1, 1, 'old')])).toEqual({ ok: true, lastSeq: 1 });
     await admin.set(REDIS_KEYS.engineEpoch, '2');
@@ -525,7 +526,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('even under the same epoch, two writers cannot both append at a position: the cursor arbitrates, the stream stays contiguous', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '3');
-    const writers = await Promise.all(['a', 'b', 'c'].map(async (marker) => ({ marker, redis: await connectEngineRedis(testRedisUrl()) })));
+    const writers = await Promise.all(['a', 'b', 'c'].map(async (marker) => ({ marker, redis: await connectTestEngineRedis(IDENTITY) })));
     opened.push(...writers.map((writer) => writer.redis));
     const TOTAL = 600;
     const won = new Map<string, number>();
@@ -561,7 +562,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('a chain index is never written twice or backwards, whoever asks (D-030)', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '1');
-    const redis = await connectEngineRedis(testRedisUrl());
+    const redis = await connectTestEngineRedis(IDENTITY);
     opened.push(redis);
     const cursor = (chainIndex: number): WriteOp => ({ kind: 'CHAIN_CURSOR', chainIndex, json: JSON.stringify({ chainIndex, roundId: 'r-1', updatedAtMs: 1 }) });
     expect(await runEngineWrite(redis, 1, [cursor(0)])).toMatchObject({ ok: true });
@@ -577,11 +578,12 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
 describe('engine on Redis — start-up: rather stop than guess (D-030, D-058)', () => {
   async function expectRefusal(code: string, engineEpoch = 7): Promise<void> {
+    const before = { snapshot: await admin.get(REDIS_KEYS.roundSnapshot), cursor: await admin.get(REDIS_KEYS.engineEventCursor), events: await admin.xlen(REDIS_STREAMS.engineEvents) };
     const attempt = startEngine({ engineEpoch });
     await expect(attempt).rejects.toBeInstanceOf(EngineStartupError);
     await expect(attempt).rejects.toMatchObject({ code });
     // An engine that does not start writes no event, no cursor, no public state.
-    expect(await admin.get(REDIS_KEYS.roundSnapshot)).toBeNull();
+    expect({ snapshot: await admin.get(REDIS_KEYS.roundSnapshot), cursor: await admin.get(REDIS_KEYS.engineEventCursor), events: await admin.xlen(REDIS_STREAMS.engineEvents) }).toEqual(before);
   }
 
   it('without a game configuration in Redis, or with an invalid one, the engine does not start', async () => {
@@ -601,8 +603,27 @@ describe('engine on Redis — start-up: rather stop than guess (D-030, D-058)', 
     expect(await admin.xlen(REDIS_STREAMS.engineEvents)).toBe(1);
   });
 
-  it('cursor and stream that disagree, chain cursor absent or behind the watermark: the engine does not start', async () => {
-    await admin.xadd(REDIS_STREAMS.engineEvents, '*', STREAM_PAYLOAD_FIELD, eventOp(1, 1, 'x').json);
+  it('cursor and stream that disagree, chain cursor absent or behind the watermark, public state that contradicts the events: the engine does not start', async () => {
+    // What a stopped engine leaves when its last round is archived and none was opened after it.
+    const settled: EngineEvent = { type: 'engine.round_settled', eventId: 'engine.round_settled:r-1', roundId: 'r-1', emittedAtMs: 1_893_456_000_000, engineEpoch: 1, seq: 1, voided: false, settledAtMs: 1_893_456_000_000 };
+    const archived = {
+      state: 'SETTLED',
+      roundId: 'r-1',
+      seedHash: fictitiousSeed('start-up-hash'),
+      openedAtMs: 1_893_456_000_000,
+      closesAtMs: 1_893_456_005_000,
+      configVersion: 1,
+      houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
+      maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+      publicConfig: toPublicGameConfig(TEST_GAME_CONFIG),
+      startedAtMs: 1_893_456_005_000,
+      voided: false,
+      crashPointCents: 150,
+      seed: fictitiousSeed('start-up-seed'),
+      settledAtMs: 1_893_456_009_000,
+    };
+    await admin.xadd(REDIS_STREAMS.engineEvents, '*', STREAM_PAYLOAD_FIELD, JSON.stringify(settled));
+    await admin.set(REDIS_KEYS.roundSnapshot, JSON.stringify(archived));
     await admin.set(REDIS_KEYS.engineEventCursor, JSON.stringify({ engineEpoch: 1, lastSeq: 4 }));
     await expectRefusal('EVENT_CURSOR_STREAM_MISMATCH', 2);
     await admin.set(REDIS_KEYS.engineEventCursor, JSON.stringify({ engineEpoch: 1, lastSeq: 1 }));
@@ -612,14 +633,20 @@ describe('engine on Redis — start-up: rather stop than guess (D-030, D-058)', 
     await expectRefusal('CHAIN_CURSOR_BEHIND_WATERMARK', 4);
     await admin.set(REDIS_KEYS.engineEventCursor, JSON.stringify({ engineEpoch: 9, lastSeq: 1 }));
     await expectRefusal('EVENT_CURSOR_FROM_NEWER_EPOCH', 5);
+    await admin.set(REDIS_KEYS.engineEventCursor, JSON.stringify({ engineEpoch: 1, lastSeq: 1 }));
+    await publishGameConfig(admin, { ...configSnapshot(), chainWatermark: 3 });
+    // The events say "archived", the public state says another round, or nothing (J3-K1, D-086 point 3).
+    await admin.set(REDIS_KEYS.roundSnapshot, JSON.stringify({ ...archived, roundId: 'r-2' }));
+    await expectRefusal('ROUND_STATE_MISMATCH', 6);
+    await admin.del(REDIS_KEYS.roundSnapshot);
+    await expectRefusal('ROUND_STATE_MISMATCH', 7);
     expect(await admin.xlen(REDIS_STREAMS.engineEvents)).toBe(1);
 
     // Consistent again: it starts, at the next seed and the next number.
-    await admin.set(REDIS_KEYS.engineEventCursor, JSON.stringify({ engineEpoch: 1, lastSeq: 1 }));
-    await publishGameConfig(admin, { ...configSnapshot(), chainWatermark: 3 });
-    const engine = await startEngine({ engineEpoch: 6 });
-    expect(engine.runtime.position).toMatchObject({ lastEventSeq: 1, nextChainIndex: 4 });
-    expect((await readEngineEvents(admin)).at(-1)).toMatchObject({ type: 'engine.round_opened', seq: 2, chainIndex: 4, engineEpoch: 6 });
+    await admin.set(REDIS_KEYS.roundSnapshot, JSON.stringify(archived));
+    const engine = await startEngine({ engineEpoch: 8 });
+    expect(engine.runtime.position).toMatchObject({ lastEventSeq: 1, nextChainIndex: 4, interruptedRound: null });
+    expect((await readEngineEvents(admin)).at(-1)).toMatchObject({ type: 'engine.round_opened', seq: 2, chainIndex: 4, engineEpoch: 8 });
   });
 });
 

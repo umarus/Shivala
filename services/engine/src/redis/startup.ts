@@ -8,10 +8,12 @@ import {
   REDIS_STREAMS,
   validate,
 } from '@shivala/protocol';
-import type { GameConfigSnapshot } from '@shivala/protocol';
+import type { ChainCursor, GameConfigSnapshot } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
+import type { InterruptedRound } from '../interrupted-round.js';
 import { EngineStartupError } from '../seed-source.js';
+import { readLastRoundTail, resolveInterruptedRound } from './recovery.js';
 import { claimEngineEpoch, STREAM_PAYLOAD_FIELD } from './scripts.js';
 
 /**
@@ -32,6 +34,10 @@ export interface RawStartupState {
   readonly eventStreamLength: number;
   /** Payload of the last entry of `REDIS_STREAMS.engineEvents`, or `null` when it is empty. */
   readonly lastEventPayload: string | null;
+  /** Content of `REDIS_KEYS.roundSnapshot`, or `null`. */
+  readonly roundSnapshot: string | null;
+  /** End of `REDIS_STREAMS.engineEvents`, most recent first: what `readLastRoundTail` returns. */
+  readonly lastRoundTail: readonly string[];
 }
 
 export interface StartupPosition {
@@ -41,6 +47,12 @@ export interface StartupPosition {
   /** Index of the next seed to use: the chain cursor plus one, or 0 for a chain never used. */
   readonly nextChainIndex: number;
   readonly initialConfig: GameConfigSnapshot;
+  /**
+   * The round the previous engine left unfinished, which this engine takes over before it
+   * opens a round of its own (J3-K1, D-086 point 3); `null` when no round is in progress.
+   * Public facts only.
+   */
+  readonly interruptedRound: InterruptedRound | null;
 }
 
 function parseJson(raw: string): unknown {
@@ -93,6 +105,7 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
 
   // Position in the chain (D-030): an index is never used twice.
   let nextChainIndex = 0;
+  let chainCursor: ChainCursor | null = null;
   if (raw.chainCursor === null) {
     if (watermark !== null || lastEventSeq > 0) {
       throw new EngineStartupError('CHAIN_CURSOR_MISSING', 'rounds exist but the chain cursor is absent');
@@ -106,9 +119,14 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
       throw new EngineStartupError('CHAIN_CURSOR_BEHIND_WATERMARK', 'the chain cursor is below the highest chain index the bets service recorded');
     }
     nextChainIndex = cursor.value.chainIndex + 1;
+    chainCursor = cursor.value;
   }
 
-  return { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value };
+  // The round the previous engine left unfinished (J3-K1): read from its events, and checked
+  // against the public state and the chain cursor it wrote in the same batches.
+  const interruptedRound = resolveInterruptedRound(raw.lastRoundTail, raw.roundSnapshot, chainCursor);
+
+  return { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value, interruptedRound };
 }
 
 function lastPayloadOf(reply: unknown): string | null {
@@ -126,9 +144,34 @@ function lastPayloadOf(reply: unknown): string | null {
 }
 
 /**
- * Takes the epoch, then reads the position. The order matters: once the epoch is taken, no
- * engine of a lower epoch can write any more, so what is read next cannot move underneath.
+ * Reads the position of an engine whose epoch is ALREADY the one Redis holds: taken just
+ * before by `claimEngineEpoch` (epoch supplied) or with the active lock (`active-lock.ts`).
+ * The order matters: once the epoch is taken, no engine of a lower epoch can write any more,
+ * so what is read here cannot move underneath — the round found unfinished is interrupted for
+ * good, and nobody else can be playing it.
  */
+export async function readStartupPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
+  const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry, roundSnapshot, lastRoundTail] = await Promise.all([
+    redis.get(REDIS_KEYS.gameConfig),
+    redis.get(REDIS_KEYS.engineEventCursor),
+    redis.get(REDIS_KEYS.chainCursor),
+    redis.xlen(REDIS_STREAMS.engineEvents),
+    redis.xrevrange(REDIS_STREAMS.engineEvents, '+', '-', 'COUNT', 1),
+    redis.get(REDIS_KEYS.roundSnapshot),
+    readLastRoundTail(redis),
+  ]);
+  return resolveStartupPosition(engineEpoch, {
+    gameConfig,
+    eventCursor,
+    chainCursor,
+    eventStreamLength,
+    lastEventPayload: lastPayloadOf(lastEntry),
+    roundSnapshot,
+    lastRoundTail,
+  });
+}
+
+/** Takes the supplied epoch (it must be strictly above the one Redis holds), then reads the position. */
 export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
   if (!validate(engineEpochSchema, engineEpoch).ok) {
     throw new EngineStartupError('INVALID_ENGINE_EPOCH', 'engineEpoch must be an integer >= 1');
@@ -137,18 +180,5 @@ export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number
   if (claim !== 'OK') {
     throw new EngineStartupError(claim, 'the epoch of an engine that starts must be above the epoch Redis holds (D-059)');
   }
-  const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry] = await Promise.all([
-    redis.get(REDIS_KEYS.gameConfig),
-    redis.get(REDIS_KEYS.engineEventCursor),
-    redis.get(REDIS_KEYS.chainCursor),
-    redis.xlen(REDIS_STREAMS.engineEvents),
-    redis.xrevrange(REDIS_STREAMS.engineEvents, '+', '-', 'COUNT', 1),
-  ]);
-  return resolveStartupPosition(engineEpoch, {
-    gameConfig,
-    eventCursor,
-    chainCursor,
-    eventStreamLength,
-    lastEventPayload: lastPayloadOf(lastEntry),
-  });
+  return readStartupPosition(redis, engineEpoch);
 }

@@ -41,8 +41,8 @@ const DEFAULT_MAX_BATCH_OPS = 1_000;
  * condition of the epoch (`ENGINE_WRITE_SCRIPT`).
  *
  * - Everything the machine lets out during one `tick()` or one `handle()` leaves in one batch
- *   (unless it exceeds `maxBatchOps`): the durable event, the public state and the broadcast
- *   of a transition are written together or not at all.
+ *   (unless it exceeds `maxBatchOps`); even then the durable event, the public state and the
+ *   broadcast of a transition are written together or not at all (`cutOf`).
  * - The acknowledgement of an input is queued after the outputs that answer it: an input is
  *   never acknowledged before its answer is written.
  * - The first refusal or error is final: the queue is dropped and nothing more is sent.
@@ -50,6 +50,27 @@ const DEFAULT_MAX_BATCH_OPS = 1_000;
  * The writer adds nothing to what the machine gives it, sets no expiry, and keeps no timer: it
  * sends when there is something to send.
  */
+/**
+ * Where a queue longer than `maxBatchOps` is cut. A transition of a round leaves the machine
+ * as one group — `[CHAIN_CURSOR] EVENT SNAPSHOT [BROADCAST]` — and is never cut in two: the
+ * chain cursor goes with the opening it belongs to, and the public state (with its
+ * announcement) with the event it follows. The engine that takes over after a stop reads the
+ * events and the public state and relies on their saying the same thing (J3-K1, D-086 point 3).
+ */
+export function cutOf(queue: readonly WriteOp[], maxBatchOps: number): number {
+  let cut = Math.min(queue.length, Math.max(1, maxBatchOps));
+  while (cut < queue.length) {
+    const before = queue[cut - 1];
+    const after = queue[cut];
+    const inGroup = before?.kind === 'CHAIN_CURSOR' || after?.kind === 'SNAPSHOT' || (before?.kind === 'SNAPSHOT' && after?.kind === 'BROADCAST');
+    if (!inGroup) {
+      break;
+    }
+    cut += 1;
+  }
+  return cut;
+}
+
 export class RedisEngineWriter implements OutputSink {
   readonly #redis: Redis;
   readonly #engineEpoch: number;
@@ -116,7 +137,7 @@ export class RedisEngineWriter implements OutputSink {
     await Promise.resolve();
     try {
       while (this.#queue.length > 0 && this.#failure === null) {
-        const batch = this.#queue.splice(0, this.#maxBatchOps);
+        const batch = this.#queue.splice(0, cutOf(this.#queue, this.#maxBatchOps));
         const result = await runEngineWrite(this.#redis, this.#engineEpoch, batch);
         if (!result.ok) {
           this.#fail(result.rejection);

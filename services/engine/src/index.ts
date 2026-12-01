@@ -33,9 +33,14 @@ export { RoundMachine } from './round-machine.js';
 // Redis adapters and assembled engine (J2-K3).
 export type { EngineRuntimeOptions, RuntimeStopReason } from './engine-runtime.js';
 export { createEngineRuntime, EngineRuntime } from './engine-runtime.js';
+// Active engine and standby (J3-K1).
+export type { CandidateRole, CandidateStopReason, EngineCandidateOptions } from './engine-candidate.js';
+export { createEngineCandidate, EngineCandidate } from './engine-candidate.js';
+export { ENGINE_ACTIVE_LOCK_KEY } from './redis/active-lock.js';
 export { connectEngineRedis, ENGINE_CONNECTION_NAME } from './redis/connection.js';
 export type { WriterFailure } from './redis/engine-writer.js';
 export type { StartupPosition } from './redis/startup.js';
+export type { InterruptedRound } from './interrupted-round.js';
 export { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, STREAM_PAYLOAD_FIELD } from './redis/scripts.js';
 
 // Test support: deterministic doubles for tests and simulations (J2-S1, J2-S2). No real time.

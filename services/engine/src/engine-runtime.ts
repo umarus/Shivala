@@ -15,11 +15,12 @@ import { takeEpochAndReadPosition } from './redis/startup.js';
 import type { StartupPosition } from './redis/startup.js';
 import { createRandomRoundIdSource } from './round-ids.js';
 import type { RoundIdSource } from './round-ids.js';
+import { isSealed } from './interrupted-round.js';
 import { RoundMachine } from './round-machine.js';
 import { createSystemScheduler } from './scheduler.js';
 import type { Scheduler } from './scheduler.js';
 import type { MachineStatus } from './round-machine.js';
-import { createChainSeedSource } from './seed-source.js';
+import { createChainSeedSource, EngineStartupError } from './seed-source.js';
 
 /**
  * The engine assembled (PLAN J2-K3): the round state machine, its Redis adapters and the
@@ -110,15 +111,34 @@ export class EngineRuntime {
       logger: this.#logger,
       onFailure: (failure) => this.#halt(failure),
     });
+    const interrupted = position.interruptedRound;
+    // A round left in BETTING or RUNNING is voided by this engine, which reveals its seed: the
+    // source hands that seed out first, then continues with the next index. A round whose
+    // seed is already public needs none: its seed must be the one of this chain.
+    let nextIndex = position.nextChainIndex;
+    if (interrupted !== null) {
+      const { chainIndex } = interrupted.opened;
+      if (chainIndex >= options.seedChain.length) {
+        throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the interrupted round is beyond the end of this seed chain');
+      }
+      if (isSealed(interrupted)) {
+        nextIndex = chainIndex;
+      } else {
+        const revealed = interrupted.left === 'CRASHED' ? interrupted.crashed.seed : interrupted.voided.seed;
+        if (options.seedChain.seedAt(chainIndex) !== revealed) {
+          throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the seed revealed for the interrupted round is not the one of this seed chain');
+        }
+      }
+    }
     this.#machine = new RoundMachine(
       {
         clock: this.#clock,
-        seedSource: createChainSeedSource(options.seedChain, { publicSalt: options.publicSalt, nextIndex: position.nextChainIndex }),
+        seedSource: createChainSeedSource(options.seedChain, { publicSalt: options.publicSalt, nextIndex }),
         roundIds: options.roundIds ?? createRandomRoundIdSource(),
         output: this.#writer,
         logger: this.#logger,
       },
-      { engineEpoch: position.engineEpoch, lastEventSeq: position.lastEventSeq, initialConfig: position.initialConfig },
+      { engineEpoch: position.engineEpoch, lastEventSeq: position.lastEventSeq, initialConfig: position.initialConfig, interruptedRound: interrupted },
     );
   }
 
@@ -148,7 +168,8 @@ export class EngineRuntime {
   }
 
   /**
-   * Opens the first round and starts the real-time loops: the polling of the machine every
+   * Takes over the round the previous engine left unfinished (J3-K1), or opens the first round,
+   * and starts the real-time loops: the polling of the machine every
    * `tickIntervalMs`, and the blocking read of the inputs on a dedicated connection.
    */
   async start(): Promise<void> {
@@ -164,7 +185,7 @@ export class EngineRuntime {
   }
 
   /**
-   * Opens the first round WITHOUT any timer or blocking read: the caller drives the runtime
+   * Takes over the interrupted round, or opens the first round, WITHOUT any timer or blocking read: the caller drives the runtime
    * with `step()`. For tests and simulations on a manual clock.
    */
   async startManual(): Promise<void> {
@@ -235,6 +256,7 @@ export class EngineRuntime {
       lastEventSeq: this.#position.lastEventSeq,
       nextChainIndex: this.#position.nextChainIndex,
       configVersion: this.#position.initialConfig.configVersion,
+      takenOver: this.#position.interruptedRound?.left ?? null,
     });
   }
 
