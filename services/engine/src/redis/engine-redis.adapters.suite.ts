@@ -27,17 +27,16 @@ import { ManualClock } from '../testing/manual-clock.js';
 import {
   BetsStandIn,
   BroadcastListener,
-  closeMonitor,
+  connectTestEngineRedis,
   connectTestRedis,
+  createTestEngineIdentity,
   driveRedisRounds,
   publishGameConfig,
   readEngineEvents,
   readStream,
-  testRedisUrl,
   writeBetsEvent,
   writeEngineCommand,
 } from '../testing/redis-harness.js';
-import { connectEngineRedis } from './connection.js';
 import { ENGINE_CONSUMER_GROUP, runEngineWrite, STREAM_PAYLOAD_FIELD } from './scripts.js';
 import type { WriteOp } from './scripts.js';
 
@@ -50,6 +49,9 @@ import type { WriteOp } from './scripts.js';
 const K = TEST_GAME_CONFIG.growthRatePerMs;
 const BETTING_MS = TEST_GAME_CONFIG.bettingDurationMs;
 const broadcastSchema = broadcastEnvelopeSchema(serverMessageSchema);
+
+/** Connection name and broadcast channel of this file: it runs beside other files (D-088, rule 2). */
+const IDENTITY = createTestEngineIdentity();
 
 let admin: Redis;
 const opened: Redis[] = [];
@@ -78,7 +80,7 @@ interface Engine {
 }
 
 async function startEngine(options: { engineEpoch: number; chain?: SeedChain; clock?: ManualClock; firstRound?: number }): Promise<Engine> {
-  const redis = await connectEngineRedis(testRedisUrl());
+  const redis = await connectTestEngineRedis(IDENTITY);
   opened.push(redis);
   const clock = options.clock ?? new ManualClock();
   const runtime = await createEngineRuntime({
@@ -94,7 +96,7 @@ async function startEngine(options: { engineEpoch: number; chain?: SeedChain; cl
 }
 
 async function listen(): Promise<BroadcastListener> {
-  const listener = await BroadcastListener.open();
+  const listener = await BroadcastListener.open(IDENTITY.channel);
   listeners.push(listener);
   return listener;
 }
@@ -238,27 +240,6 @@ describe('engine on Redis — rounds, numbering and public state (PLAN J2-K3)', 
     for (const key of await admin.keys('*')) {
       expect(await admin.pttl(key), key).toBe(-1);
     }
-  });
-
-  it('the chain cursor is written before the round is announced, in one atomic batch with the opening (D-030)', async () => {
-    const base = connectTestRedis();
-    const monitor = await base.monitor();
-    opened.push(base);
-    const database = new URL(testRedisUrl()).pathname.slice(1);
-    const commands: string[][] = [];
-    monitor.on('monitor', (_time: string, args: string[], source: string, db: string) => {
-      if (source === 'lua' && String(db) === database) commands.push(args);
-    });
-    await startEngine({ engineEpoch: 1 });
-    await admin.echo('sync');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    closeMonitor(monitor);
-    const written = commands.map((args) => `${String(args[0]).toUpperCase()} ${String(args[1])}`);
-    const cursorAt = written.indexOf(`SET ${REDIS_KEYS.chainCursor}`);
-    const openedAt = written.indexOf(`XADD ${REDIS_STREAMS.engineEvents}`);
-    expect(cursorAt).toBeGreaterThanOrEqual(0);
-    expect(openedAt).toBeGreaterThan(cursorAt);
-    expect(written.indexOf(`SET ${REDIS_KEYS.roundSnapshot}`)).toBeGreaterThan(openedAt);
   });
 
   it('the heartbeat carries the server time and the public state of the round, every syncIntervalMs of the clock (SPEC §5)', async () => {
@@ -491,7 +472,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('a deposed writer hammering Redis while its successor writes: not one of its 2 000 attempts lands', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '1');
-    const [oldRedis, newRedis] = [await connectEngineRedis(testRedisUrl()), await connectEngineRedis(testRedisUrl())];
+    const [oldRedis, newRedis] = [await connectTestEngineRedis(IDENTITY), await connectTestEngineRedis(IDENTITY)];
     opened.push(oldRedis, newRedis);
     expect(await runEngineWrite(oldRedis, 1, [eventOp(1, 1, 'old')])).toEqual({ ok: true, lastSeq: 1 });
     await admin.set(REDIS_KEYS.engineEpoch, '2');
@@ -525,7 +506,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('even under the same epoch, two writers cannot both append at a position: the cursor arbitrates, the stream stays contiguous', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '3');
-    const writers = await Promise.all(['a', 'b', 'c'].map(async (marker) => ({ marker, redis: await connectEngineRedis(testRedisUrl()) })));
+    const writers = await Promise.all(['a', 'b', 'c'].map(async (marker) => ({ marker, redis: await connectTestEngineRedis(IDENTITY) })));
     opened.push(...writers.map((writer) => writer.redis));
     const TOTAL = 600;
     const won = new Map<string, number>();
@@ -561,7 +542,7 @@ describe('engine on Redis — conditional write: two engines never write togethe
 
   it('a chain index is never written twice or backwards, whoever asks (D-030)', async () => {
     await admin.set(REDIS_KEYS.engineEpoch, '1');
-    const redis = await connectEngineRedis(testRedisUrl());
+    const redis = await connectTestEngineRedis(IDENTITY);
     opened.push(redis);
     const cursor = (chainIndex: number): WriteOp => ({ kind: 'CHAIN_CURSOR', chainIndex, json: JSON.stringify({ chainIndex, roundId: 'r-1', updatedAtMs: 1 }) });
     expect(await runEngineWrite(redis, 1, [cursor(0)])).toMatchObject({ ok: true });

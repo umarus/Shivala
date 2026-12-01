@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { REDIS_KEYS, REDIS_STREAMS } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
-import { ENGINE_CONNECTION_NAME } from '../redis/connection.js';
 import { closeMonitor, connectTestRedis, testRedisUrl } from './redis-harness.js';
 
 /**
@@ -112,13 +111,13 @@ export class RedisObserver {
     this.#entryCount.clear();
   }
 
-  /** Addresses of the connections the engine opened (they carry its connection name). */
-  async engineSources(): Promise<Set<string>> {
+  /** Addresses of the connections the engine of the test opened (they carry `connectionName`). */
+  async engineSources(connectionName: string): Promise<Set<string>> {
     const list = String(await this.#admin.client('LIST'));
     return new Set(
       list
         .split('\n')
-        .filter((line) => new RegExp(`(?:^|\\s)name=${ENGINE_CONNECTION_NAME}(?:\\s|$)`).test(line))
+        .filter((line) => new RegExp(`(?:^|\\s)name=${connectionName}(?:\\s|$)`).test(line))
         .map(addressOf),
     );
   }

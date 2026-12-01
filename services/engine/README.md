@@ -141,11 +141,15 @@ Le message d'une entrée de flux est le JSON du champ **`payload`** (`STREAM_PAY
 
 `npm test -w @shivala/engine` (sans Redis) : `redis/scripts.test.ts`, `redis/input-reader.test.ts`, `redis/startup.test.ts`.
 
-`npm run test:integration` (Redis réel ; `REDIS_URL`, `CONVENTIONS.md` §8) : un seul fichier, `redis/engine-redis.integration.test.ts`, qui enchaîne trois suites. Un seul fichier parce que **Pub/Sub et `MONITOR` ne sont pas cloisonnés par base logique** : trois fichiers en parallèle liraient les messages les uns des autres.
+`npm run test:integration` (Redis réel ; `REDIS_URL`, `CONVENTIONS.md` §8), **deux fichiers, deux passes** (J3-CK1, D-088, EC-55) :
+
+- `redis/engine-redis.integration.test.ts`, **passe parallèle**, à côté des fichiers des autres espaces de travail : la suite `adapters`. La base logique du fichier isole ses clés et ses flux ; ce qu'elle n'isole pas l'est par `createTestEngineIdentity()` (`testing/redis-harness.ts`) : chaque moteur d'essai porte **un nom de connexion propre** et publie sur **un canal de diffusion propre** (le seul argument qui nomme le canal est remplacé en route ; les scripts du moteur restent les vrais).
+- `redis/engine-redis.exclusive.integration.test.ts`, **seconde passe, seul sur le serveur** : les suites `monitor`, `secrecy` (`MONITOR`, `PSUBSCRIBE *` : elles voient toutes les bases logiques) et `realtime` (`CLIENT LIST` puis `CLIENT KILL ID` — une connexion n'est coupée que par son identifiant, trouvée sous le nom de l'essai — et durées réelles à ± 50 ms).
 
 | Suite | Ce qu'elle prouve |
 | --- | --- |
 | `engine-redis.adapters.suite.ts` | `seq` 1, 2, 3… sans trou ni doublon sur une suite de manches ; curseurs et état public ; mises et encaissements par les flux ; refus au seul joueur concerné ; entrée non valide écartée ; consommateur arrêté puis relancé ; **époque changée : aucune écriture de l'ancien moteur n'aboutit, rien n'apparaît nulle part** ; ancien moteur figé pendant une reprise puis relâché ; 2 000 tentatives d'un écrivain destitué pendant que son successeur écrit ; trois écrivains sous la même époque ; refus de démarrer |
+| `engine-redis.monitor.suite.ts` | Curseur de chaîne écrit avant l'annonce de la manche, dans le même lot atomique (vu par `MONITOR`) |
 | `engine-redis.secrecy.suite.ts` | **Balayage** de tout ce que Redis voit et contient pendant 1 000 manches (`MONITOR`, `PSUBSCRIBE *`, vidage de la base après chaque pas) : aucune graine avant l'événement qui la révèle, aucun champ de résultat pendant qu'une manche est scellée, aucune durée de vie, aucune clé ni commande inattendue. **Non-interférence** : deux moteurs qui ne diffèrent que par la graine laissent dans Redis des transcriptions identiques au caractère près, pas à pas, jusqu'à l'arrêt de la plus courte. Le balayage est essayé contre des fuites plantées |
 | `engine-redis.realtime.suite.ts` | En temps réel (horloge système, minuteur, lecture bloquante) : battement à 1 000 ms ± 50 ms ; manches enchaînées ; commande d'encaissement lue et décidée ; moteur destitué qui s'arrête seul |
 

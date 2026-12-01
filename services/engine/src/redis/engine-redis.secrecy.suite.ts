@@ -10,10 +10,9 @@ import { createSequentialRoundIdSource } from '../round-ids.js';
 import { betPlaced, cancelRequested, configSnapshot, crashPointOf, TEST_PUBLIC_SALT, testChain } from '../testing/fixtures.js';
 import { ManualClock } from '../testing/manual-clock.js';
 import { MemoryLogger } from '../testing/memory.js';
-import { BetsStandIn, connectTestRedis, driveRedisRounds, publishGameConfig, testRedisUrl, writeBetsEvent, writeEngineCommand } from '../testing/redis-harness.js';
+import { BetsStandIn, connectTestEngineRedis, connectTestRedis, createTestEngineIdentity, driveRedisRounds, publishGameConfig, writeBetsEvent, writeEngineCommand } from '../testing/redis-harness.js';
 import { KNOWN_REDIS_NAMES, RedisObserver } from '../testing/redis-observer.js';
 import type { Capture } from '../testing/redis-observer.js';
-import { connectEngineRedis } from './connection.js';
 import { runEngineWrite, STREAM_PAYLOAD_FIELD } from './scripts.js';
 
 /**
@@ -209,6 +208,12 @@ class LeakDetector {
   }
 }
 
+/**
+ * Connection name of the engines of this suite (D-088). The broadcast channel is the REAL one:
+ * the suite runs alone on the server, and it checks the channel the scripts publish on.
+ */
+const IDENTITY = createTestEngineIdentity();
+
 let admin: Redis;
 let observer: RedisObserver;
 const opened: Redis[] = [];
@@ -229,7 +234,7 @@ afterEach(async () => {
 });
 
 async function startEngine(chain: SeedChain, clock: ManualClock, engineEpoch = 1): Promise<{ runtime: EngineRuntime; redis: Redis; logger: MemoryLogger }> {
-  const redis = await connectEngineRedis(testRedisUrl());
+  const redis = await connectTestEngineRedis(IDENTITY, { privateChannel: false });
   opened.push(redis);
   const logger = new MemoryLogger();
   const runtime = await createEngineRuntime({
@@ -252,7 +257,7 @@ describe(`engine on Redis — nothing of the outcome before the crash (SPEC §3,
     const clock = new ManualClock();
     const bets = new BetsStandIn(admin);
     const { runtime, logger } = await startEngine(chain, clock);
-    const detector = new LeakDetector(seeds, await observer.engineSources());
+    const detector = new LeakDetector(seeds, await observer.engineSources(IDENTITY.connectionName));
     detector.check(await observer.capture());
 
     let steps = 0;
@@ -337,7 +342,7 @@ describe(`engine on Redis — nothing of the outcome before the crash (SPEC §3,
     const seeds = Array.from(chain.seeds(), (entry) => entry.seed);
     const clock = new ManualClock();
     const { runtime, redis } = await startEngine(chain, clock);
-    const detector = new LeakDetector(seeds, await observer.engineSources());
+    const detector = new LeakDetector(seeds, await observer.engineSources(IDENTITY.connectionName));
     clock.advance(1_000);
     await runtime.step();
     detector.check(await observer.capture());
@@ -436,7 +441,7 @@ async function observedRun(chain: SeedChain, untilMs: number): Promise<{ steps: 
   await observer.capture();
   const clock = new ManualClock();
   const { runtime, redis } = await startEngine(chain, clock);
-  const engineSources = await observer.engineSources();
+  const engineSources = await observer.engineSources(IDENTITY.connectionName);
   const seedHash = chain.seedHashAt(0);
   const steps: string[] = [];
   let commands = 0;
