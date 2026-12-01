@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import type { BetsEvent, BroadcastAudience, EngineEvent, PlaceBetRequest, ServerMessage } from '@shivala/protocol';
 import type { SimulatedWallet, SimulatedWalletSettings, WalletCallName, WalletClient } from '@shivala/wallet-connector';
 import { HttpWalletClient, createSimulatedWallet, createWalletCallRecorder } from '@shivala/wallet-connector';
+import { Redis } from 'ioredis';
 import pg from 'pg';
 
 import type { BetsAlert, BetsEventSink, BetsSettings } from '../ports.js';
@@ -283,6 +284,21 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
       });
     },
   };
+}
+
+/**
+ * The Redis connection handed to a REAL engine run by a test of this package: the settings of
+ * `connectEngineRedis` of `@shivala/engine` (a command whose reply was lost is never sent
+ * again, no silent retry: D-059) under ANOTHER connection name. `CLIENT LIST` and `CLIENT KILL`
+ * see every logical database of the server: a test of the engine package cuts "the" blocked
+ * connection named `shivala-engine`, and the bench of the tester waits while one exists (EC-55).
+ * An engine of our tests must be neither.
+ */
+export async function connectTestEngineRedis(url: string): Promise<Redis> {
+  const redis = new Redis(url, { connectionName: 'bets-it-engine', lazyConnect: true, autoResendUnfulfilledCommands: false, maxRetriesPerRequest: 0 });
+  redis.on('error', () => undefined);
+  await redis.connect();
+  return redis;
 }
 
 /** Polls `read` until `accept` holds; fails with the last value after `timeoutMs`. Real time: integration tests only. */

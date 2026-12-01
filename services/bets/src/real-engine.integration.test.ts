@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { EngineRuntime } from '@shivala/engine';
-import { ENGINE_CONSUMER_GROUP, ManualClock, STREAM_PAYLOAD_FIELD as ENGINE_STREAM_PAYLOAD_FIELD, connectEngineRedis, createEngineRuntime } from '@shivala/engine';
+import { ENGINE_CONSUMER_GROUP, ManualClock, STREAM_PAYLOAD_FIELD as ENGINE_STREAM_PAYLOAD_FIELD, createEngineRuntime } from '@shivala/engine';
 import type { SeedChain } from '@shivala/fairness';
 import { buildSeedChain, computeCrashPoint, elapsedMsToReach } from '@shivala/fairness';
 import { nodeHashProvider } from '@shivala/fairness/node';
@@ -16,7 +16,7 @@ import { silentLogger } from './ports.js';
 import { RedisBetsBroadcaster } from './publications.js';
 import { RedisBetsEventSink, STREAM_PAYLOAD_FIELD } from './redis-events.js';
 import type { BetsHarness } from './testing/harness.js';
-import { TEST_SETTINGS, eventually, pause, readBet, readWalletTx, startBetsHarness } from './testing/harness.js';
+import { TEST_SETTINGS, connectTestEngineRedis, eventually, pause, readBet, readWalletTx, startBetsHarness } from './testing/harness.js';
 
 // FIRST REAL RUN engine <-> bets (PLAN J2-M4, mission of 2026-11-30). The REAL engine of
 // J2-K1/K2/K3 (`createEngineRuntime` of `@shivala/engine`: state machine, cashout arbitration,
@@ -99,7 +99,7 @@ describe('FIRST REAL RUN — the real engine and the real bets service through R
       broadcast.push(JSON.parse(raw) as (typeof broadcast)[number]);
     });
     await subscriber.subscribe(channel);
-    engineRedis = await connectEngineRedis(url);
+    engineRedis = await connectTestEngineRedis(url);
     runtime = null;
 
     // What J2-M5 will do: the configuration is in Redis before the engine starts (D-030).

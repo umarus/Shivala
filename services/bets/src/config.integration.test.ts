@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { seedDevelopmentGameConfig } from '@shivala/db';
 import type { EngineRuntime } from '@shivala/engine';
-import { ManualClock, connectEngineRedis, createEngineRuntime } from '@shivala/engine';
+import { ManualClock, createEngineRuntime } from '@shivala/engine';
 import { buildSeedChain } from '@shivala/fairness';
 import { nodeHashProvider } from '@shivala/fairness/node';
 import type { BetsEvent, GameConfigSnapshot, ServerMessage } from '@shivala/protocol';
@@ -21,7 +21,7 @@ import { silentLogger } from './ports.js';
 import { RedisBetsBroadcaster } from './publications.js';
 import { RedisBetsEventSink, readBetsEventStream } from './redis-events.js';
 import type { BetsHarness } from './testing/harness.js';
-import { TEST_SETTINGS, pause, startBetsHarness } from './testing/harness.js';
+import { TEST_SETTINGS, connectTestEngineRedis, pause, startBetsHarness } from './testing/harness.js';
 
 // Integration (CONVENTIONS §8) — PLAN J2-M5: the game configuration on a real PostgreSQL
 // (commit timestamps tracked) and a real Redis, with the service connected as a login that is
@@ -507,7 +507,7 @@ describe('game configuration: reading, notice, publication to the engine (J2-M5)
       const sink = new RedisBetsEventSink(redis);
       const config = newConfig({ events: sink, broadcaster: new RedisBetsBroadcaster(redis, { channel }) });
       // The engine cannot start before the bets service published the configuration (D-030).
-      engineRedis = await connectEngineRedis(requireRedisUrl());
+      engineRedis = await connectTestEngineRedis(requireRedisUrl());
       const origin = Buffer.from(nodeHashProvider.sha256(new TextEncoder().encode('shivala-bets-test:config'))).toString('hex');
       const chain = buildSeedChain(origin, 16, { hash: nodeHashProvider });
       const clock = new ManualClock();
