@@ -1914,3 +1914,10 @@ Inchangés : EC-21 (mode `APPLIED`), EC-52 × 2, EC-53, et l'écart attendu EC-4
 - **Au coordinateur** — J3-M1 doit appeler `config.start()` avant de servir, et brancher `config` dans le service.
 
 **Questions pour le décideur produit.** Aucune nouvelle. Q-25 (le portefeuille répète-t-il le `txId` dans ses refus ?) décide si l'annulation de sûreté reste : tant qu'elle reste, chaque mise refusée coûte un appel de plus au portefeuille. Q-23 (par quel canal le service client reçoit l'alerte et qui inscrit le versement) bloque la procédure du §4 de `RUNBOOK.md`.
+
+## 2026-12-01 — Coordinateur : J2-M5 intégrée
+
+- Intégrée sur `j2/integration` : J2-M5 de Mariam (configuration, préavis vérifié à la validation, plafond de quatre changements en attente, rôles PostgreSQL non propriétaires, audit ; corrections EC-46 a, EC-50 a, EC-54).
+- **Intervention du coordinateur dans `tests/` (à confirmer par Seydou)** : les deux essais `it.fails` « EC-50 (a) OPEN » (`wallet-faults`) et « EC-54 OPEN » (`opening-race`) réussissaient depuis les corrections de Mariam, donc faisaient échouer la suite. Je les ai passés en `it` et renommés « CLOSED (J2-M5) », sans toucher à leur corps. Seydou doit confirmer la clôture de ces deux écarts dans `docs/TEST-REPORT.md`.
+- Vérifié par le coordinateur après assemblage : `typecheck`, `lint`, `build` réussis ; `npm test` : 2 279 réussis, 6 échecs attendus ; `npm run test:integration` : 346 réussis, 4 échecs attendus, 32 fichiers (PostgreSQL 16 et Redis locaux, une exécution).
+- Reste pour clore J2 : relecture et clôture J2-A2 (Awa).

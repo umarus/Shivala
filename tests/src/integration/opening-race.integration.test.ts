@@ -71,7 +71,7 @@ describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () =
     expect(balance).toBeGreaterThanOrEqual(1_000_000 - staked);
   }, QUIET_SERVER_WAIT_MS + 60_000);
 
-  it.fails('EC-54 OPEN — a bet placed as soon as `round.betting` is received should never be refused ROUND_NOT_FOUND', async () => {
+  it('EC-54 CLOSED (J2-M5) — a bet placed as soon as `round.betting` is received is never refused ROUND_NOT_FOUND', async () => {
     const { first } = await fastBets();
     expect(first.filter((answer) => answer === 'ROUND_NOT_FOUND')).toEqual([]);
   }, QUIET_SERVER_WAIT_MS + 60_000);

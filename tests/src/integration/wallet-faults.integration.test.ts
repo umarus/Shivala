@@ -204,7 +204,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(96_000);
   }, QUIET_SERVER_WAIT_MS + 30_000);
 
-  it.fails('EC-50 (a) OPEN (D-076) — a REFUSAL crossed with an OK: the player whose debit WAS applied reads the refusal of the other, the bet is refused, no rollback is sent and the stake stays debited', async () => {
+  it('EC-50 (a) CLOSED (J2-M5, safety rollback) — a REFUSAL crossed with an OK: the player whose debit WAS applied reads the refusal of the other, the bet is refused, and the stake comes back', async () => {
     // ALICE has 100 000, BRUNO has 50: the debit of BRUNO is refused (INSUFFICIENT_FUNDS), the
     // debit of ALICE is applied, and the wallet (or a device in front of it) crosses the answers.
     const { b, roundId } = await open({ config: CONFIG, players: { [ALICE]: 100_000, [BRUNO]: 50 }, chainLabel: 'ec50-a', walletTimeoutsMs: TIMEOUTS, betsSettings: SETTINGS });
