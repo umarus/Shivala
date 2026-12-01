@@ -251,9 +251,11 @@ describe('latest finished rounds, source of history.rounds (D-047)', () => {
     expect(validate(recentRoundsRequestSchema, { limit: RECENT_ROUNDS_MAX + 1 }).ok).toBe(false);
     expect(validate(recentRoundsRequestSchema, { limit: 2.5 }).ok).toBe(false);
     expect(validate(recentRoundsResponseSchema, { rounds: [] }).ok).toBe(true);
-    const full = Array.from({ length: RECENT_ROUNDS_MAX }, () => round);
-    expect(validate(recentRoundsResponseSchema, { rounds: full }).ok).toBe(true);
-    expect(validate(recentRoundsResponseSchema, { rounds: [...full, round] }).ok).toBe(false);
+    // Distinct rounds, most recent first (D-071): a page never lists a round twice.
+    const page = (length: number) =>
+      Array.from({ length }, (_, index) => ({ ...round, roundId: `r-${String(index)}`, chainIndex: 1_000 - index }));
+    expect(validate(recentRoundsResponseSchema, { rounds: page(RECENT_ROUNDS_MAX) }).ok).toBe(true);
+    expect(validate(recentRoundsResponseSchema, { rounds: page(RECENT_ROUNDS_MAX + 1) }).ok).toBe(false);
   });
 
   it('every round carries its own draw parameters, its seed and its crash point (D-039)', () => {

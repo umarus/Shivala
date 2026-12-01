@@ -360,7 +360,11 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
   it('D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code', () => {
     expect([...OPERATIONAL_ALERT_CODES].sort()).toEqual(
       [
+        // J2-S1 — three codes added by D-064 and D-066 (a bet submitted and never answered; a
+        // gain whose credit the wallet refused for good, and its 24-hour deadline).
+        'BET_SUBMISSION_UNANSWERED',
         'CREDIT_PENDING_TOO_LONG',
+        'CREDIT_REFUSED_PAYOUT_DUE',
         'DEBIT_CANCELLED_UNRESOLVED',
         'DRAW_PARAMETER_NOTICE_VIOLATED',
         'ENGINE_DECISION_REJECTED',
@@ -368,6 +372,7 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
         'ENGINE_EVENT_GAP',
         'ENGINE_SEQUENCE_CONFLICT',
         'LATE_DEBIT_REPORTED',
+        'REFUSED_CREDIT_PAYOUT_OVERDUE',
         'REGISTERED_BET_COUNT_MISMATCH',
         'ROUND_VOIDED',
         'STALE_ENGINE_EPOCH',
@@ -387,10 +392,13 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
  */
 describe('gaps decided on paper, to be proven on running services', () => {
   it.todo('EC-12 — still open: no decision R-10 on the event that fixes the public salt, nor on the dated proof that the first fingerprint was published before it');
-  it.todo('EC-22 — J2-S1: the bets service of J2-M4 applies the engine events by `seq` (O-1 to O-9), replicas included; the model of event-order.test.ts is replayed on the real service');
+  // DONE by execution (J2-S1): tests/src/integration/event-order.integration.test.ts.
+  // Was the todo: "EC-22 — J2-S1: the bets service of J2-M4 applies the engine events by `seq` (O-1 to O-9), replicas included; the model of event-order.test.ts is repla…"
   it.todo('EC-27 — J2-Y1 then J3-S1: a player who stayed connected and missed bet.cashed learns the result of its bet without reconnecting; after a reconnection, previousRoundBets is fed by playerState');
   it.todo('EC-30 — J2-S1: a cashout decision that fails one of the five cross-checks of D-060 moves no money and raises ENGINE_DECISION_REJECTED; J3-S2: a foreign write in a stream and an unauthenticated call to the internal API are refused');
-  it.todo('EC-39 — J2-S1: a credit refused for good is not replayed, its wallet_tx row says so, WALLET_MOVEMENT_REFUSED is raised; who pays the player is question Q-20');
-  it.todo('EC-40 — J2-S1: N simultaneous bets at the edge of maxRoundExposure, on several replicas: the total never exceeds the cap (D-061)');
+  // DONE by execution (J2-S1): tests/src/integration/wallet-faults.integration.test.ts (credit refused for good); who pays is still Q-20/Q-23.
+  // Was the todo: "EC-39 — J2-S1: a credit refused for good is not replayed, its wallet_tx row says so, WALLET_MOVEMENT_REFUSED is raised; who pays the player is questio…"
+  // DONE by execution (J2-S1): tests/src/integration/idempotency.integration.test.ts (cap of a round under concurrency).
+  // Was the todo: "EC-40 — J2-S1: N simultaneous bets at the edge of maxRoundExposure, on several replicas: the total never exceeds the cap (D-061)"
   it.todo('EC-41 (5) — SPEC §7 still describes a `rounds` table without the draw parameters, the voiding marker, the reason and the chain index (J2-M1 for the table; the reference in SPEC is question Q-18)');
 });

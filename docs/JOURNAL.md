@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du jalon 1 (entrée « Awa — J1-A3 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans l'entrée J1-A3.**
+Tenu par Awa. **Mis à jour le 2026-12-01 à la clôture du jalon 2 (entrée « Awa — J2-A2 », en bas du journal) : une question nouvelle, Q-26 ; compléments à Q-5, Q-23, Q-25, aux paramètres et à la ligne « Portefeuille ». Aucune question n'a reçu de réponse depuis le 2026-11-28 au soir. La recommandation de l'équipe pour chaque question ouverte est reprise, à jour, dans la note de jalon 2 de cette entrée.** État précédent : mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon 2 (entrée « Awa — relecture de la vague 1 de J2 », en bas du journal) : une question nouvelle, Q-25 ; compléments à Q-5, Q-19 et Q-24.** État précédent, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
 
 **Numérotation.** Deux entrées écrites en parallèle ont employé le numéro Q-16 : Awa (J1-A2) pour les renvois à ajouter dans `SPEC.md`, Seydou (J1-S2) pour les manches invalidées. Le décideur a répondu sous la numérotation de Seydou. Dans cet index, **Q-16 = manches invalidées** (close), **Q-17 = emplacement après un refus** (close), et la question des renvois dans `SPEC.md` devient **Q-18**. Les entrées d'origine ne sont pas réécrites.
 
@@ -47,24 +47,30 @@ Tenu par Awa. État au 2026-11-28 au soir, après les décisions de clôture du 
 | Q-15 | **Décision du 2026-11-28 au soir.** `WALLET-API.md` est transmis ce jour à l'équipe du portefeuille Bet360. Ses réponses, P-3 en tête, sont attendues d'elle (ligne « Portefeuille » ci-dessous) | D-057 |
 | Q-16 (Seydou) | **Décision du 2026-11-28 au soir.** Les manches invalidées sont inscrites dans un journal public consultable par les joueurs (manche, motif, graine révélée) | D-056 |
 | Q-17 | **Décision du 2026-11-28 au soir.** Une mise refusée ou annulée ne garde pas son emplacement ; le joueur peut remiser aussitôt dans le même emplacement de la même manche, tant que les mises sont ouvertes | D-054 |
+| Q-20 | **Décision du 2026-11-28 au soir.** Un gain dont le crédit est refusé par le portefeuille est versé par le service client de Bet360 sous 24 heures ; le système produit pour lui une alerte immédiate et un état consultable de ces gains en attente | D-066 |
+| Q-21 (Seydou, EC-45) | **Décision du 2026-11-28 au soir.** Le préavis de 24 heures s'étend à `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` : à tout réglage qui permettrait d'obtenir le même effet qu'un changement de marge ou de multiplicateur maximal | D-063 |
 
 **Ouvertes.**
 
 | N° | Sujet | Bloque | Détail |
 | --- | --- | --- | --- |
-| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
+| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test. **Complément (clôture du jalon 2, D-086) :** le **pic de joueurs** est le premier à donner — il décide si le moteur doit étaler ses encaissements automatiques (jusqu'à 75 ms de retard mesurés pour une demande manuelle quand 10 000 mises ont la même cible) | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
 | R-8 | Pseudo masqué du flux public : format et source | J3-M1 | `GAME-RULES.md` §6.3 |
 | R-9 | Contenu des « limites » de `session/validate` | Mise en ligne | `GAME-RULES.md` §6.3 |
 | R-10 | Sel public : quel événement, annoncé par qui et quand. **Complément (EC-12) :** quelle preuve datée que la première empreinte de la chaîne a été publiée avant que le sel soit connu ? *Proposition de l'équipe : publier l'empreinte initiale et désigner à l'avance un bloc Bitcoin futur par sa hauteur, sur un support public daté que Bet360 ne peut pas modifier après coup ; le sel est l'empreinte de ce bloc, en hexadécimal minuscule (forme : D-041).* Le choix du support et du délai revient au décideur | Mise en ligne | `GAME-RULES.md` §6.3 ; `TEST-REPORT.md` EC-12 |
 | Q-3 | Documentation du portefeuille réel et interlocuteur technique | Mise en ligne | Entrée du jalon 0 |
-| Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand | J5-A1 | Entrée du jalon 0 |
+| Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand. **Complément (relecture de la vague 1) :** qui détient le compte d'administration de PostgreSQL et le rôle propriétaire des tables (D-075) — ce sont eux qui peuvent retirer les garde-fous ; la liste « à faire vérifier par un humain avant mise en ligne » est tenue dans le journal. **Complément (clôture du jalon 2) :** la liste à jour, avec les fichiers à lire en priorité, est dans l'entrée « Awa — J2-A2 » ; s'y ajoute un besoin daté : **une personne et une machine qui a Docker**, pour exécuter une fois la suite d'intégration sur PostgreSQL 17 — critère que l'équipe ne peut pas tenir seule et qui bloque la clôture du jalon 3 (D-089) | J5-A1 | Entrée du jalon 0 ; entrée « Awa — relecture de la vague 1 de J2 » |
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
 | Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
 | Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement (= P-4 de `WALLET-API.md`) | J3-Y1 | Entrée du jalon 0 |
-| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). À confirmer par le décideur : la version transmise (`1.0.0-draft.1` ou `draft.2`) | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
+| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). **Version : la `1.0.0-draft.2` a été remise au décideur pour transmission à cette équipe** (D-069) ; elle compte quatorze questions (P-13 et P-14 ajoutées). **Complément (clôture du jalon 2) :** le défaut que P-3 doit écarter est maintenant chiffré par un essai du testeur (EC-21) : si le portefeuille applique un débit arrivé après son annulation, le joueur perd sa mise (5 000 F dans l'essai) pour une mise qui n'existe pas, et le jeu ne le voit pas. **Aucune réponse reçue à ce jour** | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
 | Q-18 (posée sous le numéro Q-16 dans l'entrée J1-A2) | `SPEC.md` n'est modifié par aucun agent. Des renvois y manquent : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048) ; **et, depuis le 2026-11-28 au soir :** §7 → unicité de l'emplacement parmi les mises non annulées (D-054), colonnes ajoutées à `rounds` (D-037, D-039, D-056) ; §3 → exception de la décision `MAX_MULTIPLIER` (D-062) ; §1 → `bet.cancel` sans `requestId` (D-062). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrées J1-A2 et J1-A3 |
-| Q-19 | Faut-il limiter la **fréquence** des changements de marge ou de multiplicateur maximal ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis* | Mise en ligne | Entrée J1-A3 ; D-055 |
-| Q-20 | Qui, chez Bet360, verse un gain dont le **crédit a été refusé** pour de bon par le portefeuille, et sous quel délai ? Le gain est dû, le jeu ne peut pas le verser seul (D-062). *Recommandation : le service client de Bet360, par une opération manuelle dans le portefeuille référencée par l'identifiant de la mise, sous 24 heures ; à écrire dans `RUNBOOK.md`* | Mise en ligne | Entrée J1-A3 ; D-062 ; `WALLET-API.md` P-12 |
+| Q-19 | **Toujours ouverte : le décideur ne l'a pas tranchée le 2026-11-28 au soir.** Faut-il limiter la **fréquence** des changements des paramètres soumis au préavis (cinq clés depuis D-063) ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis*. **Complément (D-071) :** l'équipe a plafonné à quatre le nombre de changements annoncés et pas encore en vigueur par paramètre, pour que le calendrier publié soit toujours complet ; ce plafond ne limite pas la fréquence et ne répond pas à la question | Mise en ligne | Entrée J1-A3 ; D-055 |
+| Q-22 | Le principe de D-063 (« tout réglage qui permettrait d'obtenir le même effet ») couvre-t-il aussi `minBet` (le relever jusqu'à `maxBet` écarte les joueurs), `bettingDurationMs` (réduite à presque rien, personne ne mise) et `slotsPerPlayer` ? L'équipe n'a lié que les trois clés nommées. *Recommandation : oui pour `minBet` et `bettingDurationMs` ; `slotsPerPlayer` ne se change pas en exploitation* | Mise en ligne | Entrée J2-A1 ; D-063 |
+| Q-23 | Gain dont le crédit est refusé (D-066) : par quel **canal** le service client reçoit-il l'alerte et consulte-t-il l'état ; **qui inscrit** le versement une fois fait ; le **joueur** est-il prévenu, et par qui ? *Recommandation : un canal déjà suivi par le service client et une adresse de secours ; inscription par le responsable du service client, par la procédure de `RUNBOOK.md` ; message au joueur par le service client*. **Complément (clôture du jalon 2) :** le comportement du jeu est vérifié par le testeur (crédit refusé jamais rejoué, alertes, état des gains dus) et la procédure est écrite (`RUNBOOK.md` §4) ; il ne manque que cette réponse pour qu'elle atteigne quelqu'un | Mise en ligne | Entrée J2-A1 ; D-066 |
+| Q-24 | Faut-il une **preuve du préavis opposable à l'opérateur lui-même** (annonce signée, chaînée, ou horodatée par un tiers) ? Aujourd'hui l'instant d'annonce est attesté par la base de l'opérateur (EC-46). **Complément (D-071, D-077) :** le plafond par manche est soumis au préavis mais n'est publié avec aucune manche, et un joueur ne peut pas vérifier qu'il est appliqué ; le rendre vérifiable demanderait de publier l'exposition reçue par chaque manche. *Recommandation : ne pas la publier (elle renseignerait sur les mises des autres joueurs) et le dire dans les règles, ce qui est fait.* *Recommandation : la traiter avec R-10, même mécanisme d'horodatage public* | Mise en ligne | Entrée J2-A1 ; D-069 |
+| Q-25 | **Demande complémentaire à transmettre à l'équipe du portefeuille Bet360** (D-076, EC-50 a) : que chaque refus et chaque rejet répètent le `txId` de la requête, et que chaque réponse `OK` répète le montant. Sans cela, un refus renvoyé à la mauvaise mise laisserait un joueur débité d'une mise refusée jusqu'au rapprochement quotidien. *Recommandation : la transmettre maintenant, avec les questions déjà remises, sans attendre la version `draft.3` du contrat ; à défaut d'accord, le jeu enverra une annulation de sûreté après chaque débit refusé (un appel de plus par refus)*. **Complément (clôture du jalon 2, D-081) :** l'annulation de sûreté est **en place** depuis le 2026-12-01 ; le joueur de l'essai du testeur (6 000 F) retrouve son solde. Elle répare sans détecter. À ajouter à la demande : que la réponse à une annulation dise si un mouvement a réellement été annulé. La sûreté n'est retirée que sur une réponse écrite de l'équipe du portefeuille | Mise en ligne | Entrée « Awa — relecture de la vague 1 de J2 » ; D-076 |
+| Q-26 | **Que dit-on du taux de retour aux joueurs ?** Le jeu rend 97 % à une mise à cible automatique (mesuré). Un encaissement **manuel** rend un peu moins — 96,52 % mesuré à 2,00x — parce qu'une demande n'est acceptée que si la manche va strictement au-delà et que le multiplicateur est arrondi à l'inférieur (règles de la spécification, pas un défaut). Le texte montré aux joueurs peut-il dire « 97 % » sans précision ? *Recommandation : écrire « 97 % pour une mise à encaissement automatique ; un encaissement manuel rend en moyenne légèrement moins », et faire valider la phrase par le responsable conformité de Bet360* | Mise en ligne (texte des règles) | Entrée « Awa — J2-A2 » ; `TEST-REPORT.md` §10 ; `GAME-RULES.md` §6.2 |
 
 ---
 
@@ -1087,3 +1093,1026 @@ Branche `j1/seydou-cs1`, où sont intégrés J1-A3, J1-CY1, J1-CY2, J1-CM1 et J1
 
 - **Q-21** — Le préavis de 24 heures doit-il couvrir aussi le gain maximal par mise (`maxPayoutPerBet`), le plafond par manche (`maxRoundExposure`) et la mise maximale (`maxBet`) ? Aujourd'hui ces trois valeurs changent d'une manche à l'autre sans préavis, et les baisser pour une manche choisie produit l'effet d'une baisse du multiplicateur maximal, que le préavis interdit (EC-45). Le plafond par manche n'est publié nulle part. *Recommandation : oui pour les trois ; à défaut, publier le plafond par manche avec chaque manche et tracer publiquement chaque changement.*
 - **Rappel, déjà posé** — la version de `WALLET-API.md` que l'équipe portefeuille a en main (Q-15), et la réponse à P-3 : c'est le seul point qui bloque la mise en ligne sans dépendre de nous.
+
+## 2026-11-28 — Awa — J2-A1 (commande de tests d'intégration) et réponses aux réserves du testeur à l'ouverture du jalon 2
+
+Branche `j2/awa-a1`, partie de `main` (jalon 1 fusionné). Mariam (J2-M1, J2-M2), Koffi (J2-K1) et Yao (J2-Y1) travaillent en parallèle : je n'ai lu ni modifié leurs copies. Je n'ai touché ni `tests/`, ni `TEST-REPORT.md`, ni `PROTOCOL.md`, ni `WALLET-API.md`, ni `src/client/`.
+
+**Fait.**
+
+- **Trois décisions du décideur produit (Oumarou Sabaly), 2026-11-28 au soir, inscrites.** D-063 : le préavis de 24 heures s'étend à `maxPayoutPerBet`, `maxBet` et `maxRoundExposure` (Q-21, EC-45) ; **Q-19, la fréquence des changements, n'est pas décidée et reste ouverte**. D-066 : un gain dont le crédit est refusé est versé par le service client de Bet360 sous 24 heures ; alerte immédiate et état consultable (Q-20, EC-39). D-069 : c'est la version `1.0.0-draft.2` de `WALLET-API.md` qui a été remise au décideur pour transmission à l'équipe portefeuille.
+- **Réponses aux réserves 1 à 5 du testeur** (`TEST-REPORT.md` §8.3), chacune par une décision et, quand il le fallait, par le contrat et son test.
+
+| Réserve | Réponse | Décision | Contrat |
+| --- | --- | --- | --- |
+| 1 — EC-44 | **La marque « soumise » en base d'abord, `bets.bet_placed` ensuite**, et l'événement est réémis au démarrage puis périodiquement tant que le moteur n'a pas répondu (règles S-1 à S-7). O-7 est reformulé : après le départ, plus aucune mise n'est *marquée* ; l'événement d'une mise déjà marquée peut encore partir, et le moteur la refuse. `engine.bet_registered` sur une mise non marquée reste une anomalie | D-064 | `BET_SUBMISSION_WRITE_ORDER`, `owesBetPlacedEvent`, alerte `BET_SUBMISSION_UNANSWERED` |
+| 2 — EC-43 | **Nouvelle fonction `resolveEngineEvent`** : à une position déjà appliquée, doublon seulement si même `eventId` et même époque que l'enregistrement de la position ; sinon, ou sans enregistrement, `CONFLICT`. **Le service garde toutes les positions, sans purge.** `classifyEngineEvent` reste la règle de position (signature inchangée) | D-065 | `resolveEngineEvent`, `appliedEngineEventSchema` |
+| 3 — EC-50 (b) | Un débit rejeté (`ERROR`, tous codes) se traite **comme une issue inconnue** : refus `INTERNAL_ERROR`, plus aucun débit, annulation envoyée et rejouée. **La ligne de D-050 est corrigée** | D-067 | `DEBIT_OUTCOMES`, `ROLLBACK_DUTY_BY_DEBIT_OUTCOME`, `debitOutcomeRequiresRollback` |
+| 4 — EC-41 (6) | `CHANGELOG.md` et le README de `@shivala/protocol` décrivent le protocole version 3 et le contrat `draft.2` ; plus aucun « changement annoncé, pas encore fait » | D-069 | — |
+| 5 — ambiguïtés de Yao | (1) réponses à `bet.cancel` sans `requestId` : **confirmé**. (2) « dernière manche terminée » : remplacé par **les deux manches les plus récentes enregistrées, quel que soit leur état** ; `previousRoundBets` n'est donc plus vide quand `round` est lui-même arrêté. (3) contrôles ajoutés à `state.sync` : **conservés** | D-068 | `PLAYER_STATE_ROUNDS`, contrôle de `playerStateResponseSchema` |
+
+- **Réponses à EC-46 à EC-51** (D-069) : EC-48 **fermé** dans le contrat (`publicGameConfigSchema` refuse une configuration publique qui se contredit) ; EC-41 (7) **fermé** (commentaires des deux alertes) ; EC-46 et EC-47 **attribués**, avec une révision groupée de `drawParameterSchedule` et de l'historique à la validation de J2-Y1 ; EC-49 **accepté pour J2**, à fermer par la proposition J2-Y1 ; EC-51 **attribué à Koffi**. Le reste de EC-50 est attribué dans D-067.
+- **J2-A1.** `npm run test:integration` : `vitest.integration.config.ts`, `scripts/integration/` (contrôle de l'infrastructure, préparation par fichier, trois fichiers de tests de contrôle), `scripts/dev-infra-local.sh` et les commandes `npm run dev:infra:local` / `dev:infra:local:down`. Convention écrite : `CONVENTIONS.md` §8. `npm test` exclut `*.integration.test.ts`.
+- **Documents.** `DECISIONS.md` (D-063 à D-069, ligne de D-050), `ARCHITECTURE.md` (§5.6, §5.9, §8.1, §8.2, §8.3 avec le tableau S-1 à S-7, §8.7, §8.9), `GAME-RULES.md`, `CONVENTIONS.md` §8, `PLAN.md` (état des tâches de J1 et J2, quinze fiches complétées par « Ajout J2-A1 », §1.5, §9, §10), `README.md`, `CHANGELOG.md`, README de `@shivala/protocol`, index des questions ci-dessus.
+
+**Ce qui a changé dans les contrats — liste exacte, pour Seydou, Mariam, Koffi et Yao.**
+
+| Où | Ajout ou changement |
+| --- | --- |
+| `shared/draw-parameter-notice.ts` | **`NOTICE_BOUND_GAME_CONFIG_KEYS` : cinq clés** au lieu de deux (`houseEdgeBps`, `maxMultiplierCents`, `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`). Nouveaux : `DRAW_PARAMETER_GAME_CONFIG_KEYS`, `NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS`, `noticeBoundChangeSchema`, `noticeBoundLimitsSchema`. `drawParameterChangeSchema` devient un alias de `noticeBoundChangeSchema` et accepte les cinq clés |
+| `internal/bets-api.ts` | `drawParameterScheduleResponseSchema` : **nouveau champ obligatoire `currentLimits`** (`maxPayoutPerBet`, `maxBet`, `maxRoundExposure`) ; `changes` accepte les cinq clés. `playerStateResponseSchema` : un contrôle de plus (mises de deux manches au plus), `PLAYER_STATE_ROUNDS` ; commentaire réécrit (deux manches les plus récentes) |
+| `internal/event-order.ts` | Nouveaux : `resolveEngineEvent`, `appliedEngineEventSchema`, `BET_SUBMISSION_WRITE_ORDER`, `owesBetPlacedEvent`. **Inchangés : `classifyEngineEvent` (signature et résultats), `ENGINE_EVENT_DISPOSITIONS`, `ENGINE_EVENT_BET_EFFECTS`** |
+| `shared/transitions.ts` | Nouveaux : `DEBIT_OUTCOMES`, `ROLLBACK_DUTY_BY_DEBIT_OUTCOME`, `debitOutcomeRequiresRollback`. La table des transitions ne change pas ; le sens de `DEBIT_UNRESOLVED_AT_CLOSE` est élargi au débit rejeté |
+| `shared/refused-credit.ts` (nouveau) | `REFUSED_CREDIT_PAYOUT_DEADLINE_MS`, `refusedCreditPayoutDueAtMs`, `REFUSED_CREDIT_PAYOUT_STATUSES`, `refusedCreditPayoutStatusSchema`, `refusedCreditSchema`, `refusedCreditsReportSchema`, `isRefusedCreditPayoutOverdue`, `REFUSED_CREDIT_EXAMPLE`. Aucun champ ne peut porter une graine ou un point d'arrêt (mon affirmation ; à contrôler) |
+| `shared/alerts.ts` | **Trois codes de plus, quinze en tout** : `CREDIT_REFUSED_PAYOUT_DUE` (immédiate), `REFUSED_CREDIT_PAYOUT_OVERDUE` (seuil), `BET_SUBMISSION_UNANSWERED` (seuil). Commentaires de `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` corrigés |
+| `shared/game-config.ts` | `publicGameConfigSchema` : deux contrôles de cohérence (`minBet ≤ maxBet ≤ maxPayoutPerBet`). Il sert `publicConfig` de `round.betting`, `state.sync` et `PublicRoundSnapshot` : **mêmes champs, mais une valeur incohérente ne valide plus** |
+| `shared/error-codes.ts` | Commentaire de `BET_NOT_ACTIVE` seulement |
+| `internal/examples.ts` | `currentLimits` dans `BETS_API_EXAMPLES.drawParameterScheduleResponse` |
+| Inchangés | Les événements `engine.*` et `bets.*`, la commande d'encaissement, `PublicRoundSnapshot` (champs), les clés Redis, les routes, les codes d'erreur, **tous les fichiers de `src/client/`** : protocole version 3 |
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite, aucun avertissement. `npm run build` : réussite.
+- `npm run test:integration`, contre un PostgreSQL **16.15** et un Redis **7.0.15** locaux lancés par `scripts/dev-infra-local.sh` (ports 55410 et 63710, dossier temporaire) : **3 fichiers, 10 tests, tous réussis**. Aussi exécuté avec un seul processus (`--no-file-parallelism`) : même résultat, donc l'isolation tient quand deux fichiers se suivent dans le même processus. Après l'exécution : aucune base `shivala_it_*` restante.
+- Sans infrastructure : arrêt avant le premier test, code de sortie 1, message qui nomme le service et l'adresse (essayé : PostgreSQL sur un port fermé, Redis sur un port fermé, variables absentes et pas de `.env`).
+- `npm test` : 59 fichiers, 1 656 tests : **1 613 réussis, 6 en échec, 9 écarts attendus, 28 à faire**. Aucun test d'intégration n'y est exécuté (`vitest list` : 0). `@shivala/protocol` seul : 18 fichiers, 892 tests, tous réussis.
+- **Les six échecs sont tous dans `tests/src/contracts/`, tous causés par mes changements ; je n'ai modifié aucun de ces tests.**
+
+| Fichier | Test | Pourquoi il échoue |
+| --- | --- | --- |
+| `closing-decisions.test.ts` | « the notice is a constant of the code — 24 hours — and binds the two draw parameters, and only them » | Liste figée à deux clés ; elle en a cinq (D-063) |
+| `closing-decisions.test.ts` | `it.fails` « EC-45 — every key that caps what a bet or a round can pay should be bound by the notice… » | L'écart est fermé : le test attendu en échec réussit |
+| `documents.test.ts` | `it.fails` « EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are… » | L'écart est fermé |
+| `secrecy.test.ts` | `it.fails` « EC-48 — the public configuration of a round should be refused when it contradicts itself… » | L'écart est fermé |
+| `secrecy.test.ts` | « the chain cursor, the event cursor, the configuration snapshot and the routes that carry no outcome have no field for it » | Liste figée des champs de `drawParameterSchedule` ; quatre noms de plus (`currentLimits`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure`) |
+| `spec-coverage.test.ts` | « D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code » | Liste figée à douze codes ; il y en a quinze |
+
+**Non vérifié.**
+
+- **Rien n'a tourné sur les images de `docker-compose.yml`** : pas de démon Docker ici. `npm run dev:infra` n'a pas été exécuté ; le critère de J1-M2 est prouvé sur PostgreSQL 16, pas 17. Je l'ai sorti des conditions de J2-M1 et mis dans celles de la clôture du jalon (J2-A2).
+- `scripts/dev-infra-local.sh` n'a été essayé que sous Linux, en `root` (PostgreSQL lancé sous l'utilisateur `postgres`), avec des ports choisis ; ni sous un compte ordinaire, ni sous macOS, ni avec les ports par défaut.
+- D-064, D-065 et D-067 sont prouvées sur des **contrats et des modèles** (`event-resolution.test.ts`, `decisions-j2-opening.test.ts`), pas sur un service : il n'en existe pas. En particulier, « une manche ne reste jamais bloquée » repose sur la réémission (S-4) et sur la réponse unique du moteur (S-5), toutes deux à écrire.
+- Je n'ai pas contrôlé que le schéma de J2-M1, en cours chez Mariam, porte déjà la marque « soumise », la mémoire par position et les cinq clés du déclencheur.
+
+**En suspens.**
+
+- Révision des contrats `drawParameterSchedule` et `archivedRoundViewSchema` (EC-46 a, b, d, e ; EC-47) : reportée à la validation de J2-Y1, pour ne changer ces contrats qu'une fois.
+- Constantes `VERSION` des paquets et étiquette `0.1.0` : non posées (chaque constante est dans le dossier de son propriétaire) ; à faire à la clôture de J2.
+- Seuils laissés à Mariam : `resubmitAfterMs` (proposé 2 000 ms), seuil de `BET_SUBMISSION_UNANSWERED` (proposé 30 s), seuil de `ENGINE_EVENT_GAP`.
+
+**Demandes aux autres.**
+
+- **À Mariam.** *J2-M1 / J2-M2 (en cours)* : lire les « Ajout J2-A1 » de tes deux fiches — déclencheur du préavis sur les cinq clés de `NOTICE_BOUND_GAME_CONFIG_KEYS` ; marque « soumise » horodatée sur la mise ; une ligne par position appliquée (`seq`, époque, `eventId`), jamais purgée ; instant d'ouverture d'une manche ; simulateur capable de rejouer une requête et de croiser deux réponses. Ce qui n'entre pas dans ta remise passe dans une migration de la tâche suivante : dis-le dans ton entrée. *J2-M3* : D-064 (S-1 à S-7) et D-067 ; tes tests d'intégration lisent `DATABASE_URL` et `REDIS_URL`, déjà isolés par fichier (`CONVENTIONS.md` §8). *J2-M4* : appliquer par `resolveEngineEvent`, jamais par `classifyEngineEvent` seule ; D-066 (état des gains à verser, deux alertes, alerte de retard, inscription du versement), avec sa migration.
+- **À Koffi.** J2-K2, J2-K3 : un `bets.bet_placed` peut arriver plusieurs fois pour une mise (S-5) : une seule réponse ; hors de `BETTING` ou pour une autre manche : `engine.bet_refused`. EC-51 sur `verify-round`, avant J4-I5.
+- **À Yao (J2-Y1, en cours).** D-068 : corriger `PROTOCOL.md` §5.12 et le commentaire de `previousRoundBets` (deux manches les plus récentes ; plus de « vide quand `round` est terminé ») ; la répartition par la passerelle est écrite dans D-068. Ta proposition couvre les cinq clés soumises au préavis (`currentLimits`), et, si tu le juges utile, `chainIndex` et l'instant d'ouverture dans `history.rounds`, la forme du `requestId`, une borne haute pour `growthRatePerMs`. **Attention :** `publicConfig` refuse désormais `minBet > maxBet` et `maxBet > maxPayoutPerBet` ; tes exemples actuels passent.
+- **À Seydou.** Les six tests listés ci-dessus sont à réexaminer. L'`it.fails` EC-43 vise `classifyEngineEvent` seule : il reste « en échec attendu » par construction ; la réponse à contrôler est `resolveEngineEvent` (D-065). Les `it.todo` EC-44 et EC-50 gardent leur tâche (J2-S1). Je ne conteste aucun écart.
+- **À Inès (J4-I4).** Une mise envoyée et absente de `state.sync` se traite comme refusée ou jamais reçue : rejouer le même `requestId` (remarque de Yao, retenue dans D-068).
+
+**Questions pour le décideur produit.**
+
+- **Q-19 (rappel, non décidée).** Limiter la fréquence des changements des paramètres soumis au préavis. Recommandation inchangée : au plus un changement par paramètre et par période de sept jours, imposé par la machine.
+- **Q-22.** Votre décision vise « tout réglage qui permettrait d'obtenir le même effet ». Nous avons lié les trois clés que vous avez nommées. Deux autres réglages ont un effet voisin : relever la **mise minimale** jusqu'à la mise maximale, et réduire la **durée des mises** à presque rien, écartent aussi les joueurs d'une manche choisie. Faut-il les soumettre au préavis ? *Recommandation : oui pour les deux.*
+- **Q-23.** Gain dont le crédit est refusé : par quel canal le service client de Bet360 reçoit-il l'alerte et consulte-t-il la liste des gains à verser ; qui inscrit le versement une fois fait ; le joueur est-il prévenu ? Sans canal convenu, le délai de 24 heures ne peut pas être tenu. *Recommandation dans l'index.*
+- **Q-24.** Aujourd'hui, la date d'annonce d'un changement est attestée par notre propre base. Voulez-vous une preuve qu'un tiers puisse vérifier (même mécanisme que pour le sel public, R-10) ?
+- **Pour information.** Conséquence de D-063 : la mise maximale, le gain maximal par mise et le plafond par manche ne peuvent plus être changés en moins de 24 heures. Pour réduire le risque plus vite, l'exploitation ne pourra que suspendre le jeu.
+
+## 2026-11-28 — Koffi — tâche J2-K1 (machine à états de la manche)
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`).
+
+- **`RoundMachine`** : cycle `BETTING → RUNNING → CRASHED → SETTLED`, logique pure et déterministe. Injectés : `Clock` (monotone pour la course, heure murale pour les seuls horodatages), `SeedSource` (graine suivante, sel public), `RoundIdSource` (identifiants indépendants de la chaîne, D-062), `OutputSink` (toutes les sorties en une suite ordonnée : curseur de chaîne, événement durable, état public, diffusion), `EngineLogger`. Entrées par `handle()` : heure de réception prise en premier (D-013). Aucun accès Redis, base ou réseau ; aucun minuteur réel ; aucun mouvement d'argent.
+- Tirage à la création de la manche par **une seule fonction**, `drawRound` (EC-34) : elle lit `houseEdgeBps` et `maxMultiplierCents` dans la configuration de la manche, tire avec, et rend ces mêmes valeurs à publier avec `toPublicGameConfig(config)` (D-039, D-046). Instant d'arrêt par `elapsedMsToReach`.
+- Événements conformes à `@shivala/protocol`, validés avant émission (`engineEventSchema`, `serverMessageSchema`, `publicRoundSnapshotSchema`, `chainCursorSchema`), avec `engineEpoch` et `seq` continu (D-058, D-059). Fermeture des mises (D-035), encaissement d'office au multiplicateur maximal avant l'arrêt dans le flux (D-019), manche invalidée (`abortRound()`, motif `ENGINE_ABORT` : D-037, D-056), attente de `bets.round_closed` et des 3 s avant `SETTLED` (D-025), configuration figée par manche (D-030), sel refusé au chargement s'il ne satisfait pas `publicSaltSchema` (D-041).
+- Secret : résultat scellé dans `RoundSecret` ; la machine n'expose aucune échéance de la course ni l'objet manche ; `Round`, `RoundSecret`, `drawRound` ne sont pas exportés.
+- Dépendances ajoutées à `@shivala/engine` : `@shivala/protocol` et `@shivala/fairness` (autorisées par `ARCHITECTURE.md` §5.8 ; `package-lock.json` modifié mécaniquement, deux lignes).
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussis. `npm test` : **68 fichiers, 1 671 réussis, 0 en échec, 12 écarts attendus, 28 à faire** (1 585 réussis à l'arrivée ; 86 ajoutés, tous dans `services/engine/`).
+- Critères de la fiche J2-K1, chacun par un test : états dans l'ordre sur 10 000 manches simulées ; `BETTING` 6 000 ms et `CRASHED` 3 000 ms ; `JSON.stringify` et `util.inspect` de l'objet manche sans point d'arrêt ni graine avant `CRASHED` ; aucun événement antérieur à `CRASHED` ne les porte ; `round.crashed` vérifié par `verifyRound` avec les paramètres du `round.betting` de la même manche (`VERIFIED`, 10 000 sur 10 000, à travers deux changements de marge et de plafond) ; `publicConfig` égal à `toPublicGameConfig` ; aucun `Date.now()` hors `clock.ts` ; aucune empreinte de la manche N+1 avant la graine de la manche N.
+- Secret, deux preuves. (1) Balayage de tout ce qui sort de la machine sur 10 000 manches : 470 798 entrées (sorties, journaux, 41 673 rendus `JSON.stringify` / `util.inspect` de la machine), dont 363 772 pendant qu'une manche est scellée : 0 graine avant sa révélation, 0 champ de résultat. Idem sur 1 500 manches dont plusieurs centaines invalidées. (2) Non-interférence : 120 paires de machines identiques en tout sauf la graine, sorties identiques au caractère près jusqu'à l'arrêt de la plus courte. Les deux tests ont été essayés contre une fuite introduite exprès (un bit déduit de l'instant d'arrêt dans un journal ; la graine dans un journal) : chacun échoue, puis le code a été remis en état.
+- Paquet compilé essayé hors Vitest : 20 manches enchaînées depuis `dist/`.
+
+**Non vérifié, ou pas fait.**
+
+- **Contrôle par `auditServerMessages` de `@shivala/tests` (validation ajoutée J1-A3).** Il ne peut pas être un test du moteur : `services/engine` n'a pas le droit de dépendre de `tests/` (`ARCHITECTURE.md` §5.8). Je l'ai exécuté **une fois, à la main, sans le versionner** : diffusion de 2 000 manches dont 469 invalidées, tolérance 0, **0 violation**. Le test permanent revient à `tests/` (J2-S1). L'oracle parcourt tous les messages pour chaque manche : sur 10 000 manches il faut le découper.
+- Rien n'a tourné sur Redis : l'écriture conditionnelle, le curseur et le battement sont J2-K3.
+- Mesure de la boucle d'événements et de la cible de 50 ms : J2-K2 et J3-K2.
+
+**En suspens.**
+
+- **J2-K2 n'est pas faite, et la machine seule est incomplète pour l'argent** : une demande d'encaissement est comptée et laissée sans décision ni refus ; `autoCashoutCents` et `forcedCashoutCents` sont enregistrés mais pas appliqués. Conséquence tant que J2-K2 manque : une mise avec cible qui court jusqu'au multiplicateur maximal serait encaissée au maximum, pas à sa cible. À ne brancher sur rien avant J2-K2.
+- Redélivrance d'une entrée : la machine ignore un `eventId` déjà répondu **dans la manche en cours**. Une mise d'une manche passée relue après coup reçoit `engine.bet_refused` / `ROUND_NOT_FOUND` ; la protection contre une relecture après redémarrage est le curseur de lecture de J2-K3.
+- Bascule (`ENGINE_FAILOVER`) : J3-K1. `abortRound()` ne couvre que le motif `ENGINE_ABORT`.
+
+**Demandes aux autres.**
+
+- **À Awa — état public d'une manche invalidée (contrat `PublicRoundSnapshot`).** Entre `engine.round_voided` et `bets.round_closed`, aucune variante ne décrit « invalidée, clôture attendue ». J'écris la variante `SETTLED` avec `voided: true` **dès l'invalidation** (`settledAtMs` = instant de l'invalidation), puis une seconde fois à `engine.round_settled`. L'autre choix laissait un état `RUNNING` périmé à un joueur qui se connecte. À confirmer, ou à remplacer par une variante dédiée.
+- **À Awa — refus d'une entrée visant une autre manche.** `engine.bet_refused` porte `ROUND_NOT_FOUND` avec le `roundId` de la demande ; pour `bets.cancel_requested`, la liste des codes n'a pas `ROUND_NOT_FOUND` : je réponds `BETTING_CLOSED`. À confirmer.
+- **À Awa — `round.voided` (client) ne porte pas le motif**, que D-056 demande d'ajouter (J2-Y1) : le moteur le publiera dès que le schéma l'aura.
+- **À Seydou (J2-S1, J2-S2).** `@shivala/engine` exporte `RoundMachine`, `ManualClock`, `MemoryOutput`, `MemoryLogger`, `RoundCloser`, `driveRounds`, `createChainSeedSource`, `createSequentialRoundIdSource`. Le contrôle `auditServerMessages` sur la diffusion du moteur est à écrire dans `tests/` (voir ci-dessus).
+- **À Mariam.** `engine.round_started.registeredBetCount` compte les mises inscrites et non retirées à l'instant du départ. Le moteur ne passe à `SETTLED` que sur un `bets.round_closed` dont `roundId` et `voided` correspondent à la manche qu'il attend ; tout autre est ignoré et journalisé.
+
+**Questions pour le décideur produit.** Aucune.
+---
+
+## 2026-11-28 — Mariam — tâches J2-M1 (schéma de base) et J2-M2 (connecteur portefeuille, portefeuille simulé)
+
+Branche `j2/mariam-m1-m2`. Je n'ai modifié que `db/`, `services/wallet-connector/` et cette entrée. `docs/WALLET-API.md` n'est pas touché (contrat transmis : toute modification passe par une nouvelle version). Je n'ai fait ni J2-M3 ni J2-M4.
+
+**Fait — J2-M1** (détail : `db/README.md`, et les commentaires de chaque migration).
+
+- Migrations `0002` à `0006` : `rounds`, `round_exposure`, `bets`, `bet_status_history`, `wallet_tx`, `wallet_tx_history`, `game_config`, `audit_log`, `engine_event_cursor`, `engine_events_applied`.
+- **D-054** : index unique partiel (`round_id`, `player_id`, `slot`) sur les lignes non `CANCELLED` ; `request_id` et `tx_id` uniques, inchangés.
+- **D-039, D-037, D-056, D-047** : `rounds` archive `house_edge_bps`, `max_multiplier_cents` (égaux à ceux de `config`, immuables), `chain_index`, le marqueur `voided` avec motif, état et date ; `seed` et `crash_point` nuls tant que la manche n'est ni arrêtée ni invalidée, et la graine révélée est contrôlée contre l'empreinte ; index partiels pour `recentRounds` et `voidedRounds`.
+- **D-055** : `created_at` fixé par la base ; déclencheur du préavis de 24 heures pour `houseEdgeBps` et `maxMultiplierCents`, première ligne de la clé exemptée ; (`key`, `valid_from`) unique.
+- **D-058, D-059** : une ligne de curseur, qui n'avance que par l'insertion de l'événement appliqué (`seq` = curseur + 1, époque non inférieure) ; mémoire de chaque position avec `event_id` (EC-43), événement entier pour une anomalie ou un gain en litige.
+- **D-061** : compteur d'exposition par manche, plafonné par un `CHECK`.
+- **D-027, D-057, D-062** : identité et montants immuables, statuts limités aux transitions du protocole, chaque changement tracé par déclencheur ; `wallet_tx.status` a cinq valeurs, dont `UNRESOLVED` (issue jamais connue) et `NOT_APPLICABLE` (sans objet) ; requête de la liste des débits à surveiller.
+- Jeu de données de développement (`npm run seed:dev -w @shivala/db`, valeurs de test nommées comme telles, refus si `NODE_ENV=production`) ; requêtes de référence exportées.
+
+**Fait — J2-M2** (détail : `services/wallet-connector/README.md`).
+
+- `HttpWalletClient` : requête validée puis signée, délai sur chaque appel, toute réponse lue par `readWalletResponse` (EC-31), `UNKNOWN` sur délai dépassé, coupure, 5xx ou réponse illisible, connexion détruite avant de rendre la main (W-2), compte rendu de chaque appel (durée, noms des champs ignorés, alerte immédiate).
+- Portefeuille simulé Fastify : contrat `1.0.0-draft.2` complet, D-051 avec ses deux réglages, mémoire des nonces de 90 s, et les pannes demandées — latence, réponse perdue avant ou après effet, erreur HTTP, indisponibilité, **débit retenu puis délivré après l'annulation**, **requête rejouée octet pour octet**, **requête livrée deux fois**, **deux réponses croisées**, champ en plus, champ manquant, `txId` faux, corps illisible. Refuse `NODE_ENV=production`.
+
+**Choix que j'ai faits et qu'Awa doit relire** (changement de contrat : schéma de base).
+
+1. **D-061 par déclencheur.** Le service n'écrit pas le compteur : il insère la mise avec son exposition, la base l'ajoute et refuse l'insertion si le plafond serait dépassé (contrainte `round_exposure_within_cap`) ; le passage à `CANCELLED` la retire. Même garantie que la « mise à jour conditionnelle » de la décision, sans divergence possible entre le compteur et les mises. Le refus arrive sous forme d'erreur de contrainte, que le service traduit en `ROUND_EXPOSURE_EXCEEDED`.
+2. **Noms de colonnes de SPEC §7 gardés** (`crash_point`, `auto_cashout`, `cashout_multiplier`), en centièmes entiers ; les colonnes ajoutées portent leur unité.
+3. **Colonnes ajoutées hors SPEC §7** : `rounds.config` et `config_version` (configuration de la manche, D-030), `opened_at`, `closes_at`, `settled_at` ; `bets.forced_cashout_cents` (D-060), `bets.exposure` (D-031), `bets.status_trigger` (cause du dernier changement : D-062 distingue une annulation du joueur des autres) ; `wallet_tx.wallet_code`.
+4. **Un mouvement concorde avec sa mise, contrôlé à la validation de la transaction** : crédit seulement si la mise est `CASHED` et pour son gain exact ; annulation seulement si `CANCELLED` ou `REFUNDED`.
+5. **Totaux du journal des manches invalidées** : « manches enregistrées » = manches dont l'issue est enregistrée (arrêtées ou invalidées), manche en cours exclue.
+6. **Statuts de `wallet_tx`** : `PENDING`, `SUCCEEDED`, `REFUSED`, `NOT_APPLICABLE`, `UNRESOLVED`. Un statut définitif ne change plus ; un `UNRESOLVED` n'est jamais rejoué et ne se règle que par le rapprochement.
+7. **Requête non conforme côté client** : l'appel est rejeté par une exception (`WalletRequestError`), rien ne part. Ce n'est pas une des quatre issues.
+
+**Vérifié** (exécuté le 2026-11-28 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : **63 fichiers réussis, 6 ignorés ; 1 673 tests réussis, 0 en échec, 12 écarts attendus, 91 ignorés, 28 à faire** (1 585 à l'arrivée ; +17 dans `db/`, +71 dans `services/wallet-connector/`). Les 91 ignorés sont mes tests d'intégration, sans `DATABASE_URL`.
+- **Contre un vrai PostgreSQL : 16.15 local**, port 55420, dossier temporaire, arrêté et supprimé ensuite (pas de Docker dans mon environnement). `DATABASE_URL=… npx vitest run db/src/` : **11 fichiers, 139 tests réussis, dont les 91 d'intégration**. Chaque fichier crée sa base, applique les sept migrations, la supprime. Y tournent tous les critères de la fiche J2-M1 et de son ajout J1-A3 : migrations sur base vide ; seconde mise sur le même emplacement refusée ; `request_id` et `tx_id` en double refusés ; `UPDATE`, `DELETE`, `TRUNCATE` refusés sur `game_config` et `audit_log` ; montant nul ou négatif refusé ; manche sans graine révélée absente de l'historique ; mise `CANCELLED` puis nouvelle ligne acceptée, seconde ligne non `CANCELLED` refusée, une seule de quatre insertions simultanées sur un emplacement libéré ; changement à 23 h 59 min 59 s refusé, à 24 h accepté (limite exacte prouvée sur la fonction du préavis, à la microseconde), première ligne sans préavis, `created_at` de l'appelant ignoré ; deux incréments simultanés au bord du plafond : un seul passe ; 50 mises simultanées : total jamais dépassé.
+- À la main sur une base à part : `migrate`, `migrate:status` (7 appliquées), `seed:dev` (16 lignes, puis 0 au rejeu), `seed:dev` avec `NODE_ENV=production` (refus, code 1).
+- Connecteur : les onze critères de la fiche J2-M2 et les deux de son ajout J1-A3 ont chacun leur test, vrai client contre portefeuille simulé sur un port éphémère. Trois exécutions de suite sans échec.
+
+**Non vérifié.**
+
+- **PostgreSQL 17** (`postgres:17-alpine`) et `npm run test:integration` : la commande n'existe pas encore (J2-A1). Le critère resté ouvert de J1-M2 le reste.
+- Le client en **HTTPS** : seul `http://` vers le portefeuille simulé a tourné. Aucun TLS, aucun portefeuille réel.
+- Le miroir des énumérations de `db/src/schema.ts` est contrôlé contre le SQL, pas contre `@shivala/protocol` (dépendance `db` → `protocol` non autorisée par `ARCHITECTURE.md` §5.8). Même chose pour les valeurs du jeu de données face à `TEST_GAME_CONFIG`.
+- Rien n'a tourné avec Redis ; aucun service n'écrit encore dans ces tables.
+
+**Constats.**
+
+- **La configuration Vitest racine n'exclut pas `*.integration.test.ts`** (le motif `**/*.test.ts` les prend). Mes six fichiers s'ignorent d'eux-mêmes sans `DATABASE_URL` (`describe.skipIf`). Si la variable est définie pendant `npm test`, ils tournent.
+- **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement et reste ouverte le rendrait public plus tard que `created_at`. J'ai ajouté un contrôle différé (validation refusée plus de 5 s après l'insertion) ; une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle de J2-M5 ne peut lire l'instant réel de validation que si le serveur active `track_commit_timestamp`.
+- **Les garde-fous sont des déclencheurs** : le propriétaire des tables peut les désactiver. Les services doivent se connecter avec un rôle non propriétaire ; ces rôles n'existent pas.
+- **EC-50 (a) montré** : deux débits dont les réponses sont croisées, l'un appliqué, l'autre refusé — le débit appliqué lit `REFUSED / INSUFFICIENT_FUNDS`. Rien dans le contrat ne permet au client de le voir. **EC-50 (b) montré** : requête livrée deux fois, débit appliqué, l'appelant lit `ERROR / REPLAYED_REQUEST`.
+- **La fenêtre d'horodatage borne le débit tardif.** Un débit retenu et délivré plus de 30 s après sa signature est rejeté `REQUEST_EXPIRED` par le simulateur, y compris en mode « débit tardif appliqué ». Si le portefeuille réel vérifie l'horodatage à la réception, c'est une borne à faire confirmer avec P-3.
+
+**En suspens.**
+
+- `bets` n'a pas de marqueur « soumise au moteur » (`PENDING` soumise ou non, D-058) : il dépend de la réponse à EC-44. Il viendra par une nouvelle migration en J2-M3.
+- Journal, alerte `WALLET_MOVEMENT_REFUSED` et mesures à brancher sur `WalletClientObserver` : J2-M3, J2-M4, J3-M1.
+- `engine_events_applied` garde une ligne par événement, sans purge ; `ROUND_TOTALS_SQL` compte la table à chaque appel : à mesurer.
+- `WALLET-API.md` à la prochaine version : demande de repli de D-057 dans P-3, EC-37, et la borne d'horodatage ci-dessus.
+
+**Demandes aux autres.**
+
+- **À Awa (J2-A1)** — exclure `**/*.integration.test.ts` de `npm test`. Mes tests d'intégration lisent `DATABASE_URL` et créent chacun leur base (`createTestDatabase` de `db/src/test-database.ts`, non exporté) : le rôle doit pouvoir créer des bases. Dis-moi si ta commande isole autrement.
+- **À Awa** — relire les sept choix ci-dessus ; entrée `CHANGELOG.md` pour le schéma. Porter `WALLET_TX_STATUSES` dans `@shivala/protocol` (je l'ai défini dans `@shivala/db` faute de type partagé). Trancher : autoriser `db` → `protocol` pour les tests, ou laisser le contrôle du miroir à `services/bets`.
+- **À Awa** — D-055 : faut-il exiger `track_commit_timestamp` sur le serveur, pour que J2-M5 mesure le préavis depuis la validation réelle ? Et les rôles PostgreSQL des services (J3-A1).
+- **À Awa** — EC-50 (b) : j'attends la ligne corrigée de D-050 avant J2-M3. Le simulateur sait produire le cas (`DUPLICATE_DELIVERY`).
+- **À Seydou** — les `it.todo` que ces deux tâches rendent écrivables : D-054 et D-055 de `closing-decisions.test.ts` (index et déclencheur), EC-31, EC-21 et EC-50 de `wallet-contract.test.ts` (client et simulateur), EC-41 (5) de `spec-coverage.test.ts`. Je n'en ai fermé aucun moi-même. Le test `OPEN GAP EC-50 (a)` de `connector.failures.test.ts` fixe un comportement fautif connu : il est à retourner quand les refus reprendront le `txId`.
+- **À Koffi** — rien. Le curseur en base attend `seq` contigu depuis 1 et une époque ≥ 1, comme le contrat.
+## 2026-11-28 — Yao — tâche J2-Y1 (protocole version 4, proposition : joueur resté connecté, préavis, journal des manches invalidées, codes de fermeture)
+
+Branche `j2/yao-y1`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. **Tout ce qui suit est une proposition** : elle entre dans le protocole après la relecture d'Awa, consignée dans `DECISIONS.md` (fiche J2-Y1).
+
+**Fait.** `PROTOCOL_VERSION = 4` ; détail message par message : `PROTOCOL.md` §3.3.
+
+| Message | Sens | Champs |
+| --- | --- | --- |
+| `balance.updated` (nouveau) | service de mises → joueur, diffusion | `type`, `balance` (jamais `null`), `cause` (`CREDIT` ou `ROLLBACK`), `bet` (forme d'une mise de `state.sync`) |
+| `state.request` (nouveau) | client → serveur | `type` ; réponse : `state.sync` |
+| `parameters.announced` (nouveau) | service de mises → tous, diffusion | `type`, `change` = `drawParameterChangeSchema` tel quel (`key`, `value`, `announcedAtMs`, `effectiveAtMs`) |
+| `parameters.request` (nouveau) | client → serveur | `type` |
+| `parameters.schedule` (nouveau) | passerelle → joueur | `type`, `asOfMs`, `noticeMs` (littéral 86 400 000), `current` (schéma de la source), `pending`, `applied` |
+| `voided.request` (nouveau) | client → serveur | `type`, `limit`, `beforeChainIndex` (champs de `voidedRoundsRequestSchema`) |
+| `voided.rounds` (nouveau) | passerelle → joueur | `type`, `openRoundId`, `beforeChainIndex`, `rounds` (entrée de `voidedRoundViewSchema`, `crashPointCents` renommé `crashPoint`), `totals` |
+| `round.voided` | modifié | ajout de `reason` |
+| `round.betting`, `round` de `state.sync` (quatre formes) | modifiés | ajout de `openedAtMs` ; `publicConfig` refusé s'il se contredit |
+| `state.sync` | modifié | mêmes champs de premier niveau ; nouvelles règles ci-dessous ; envoyé aussi en réponse à `state.request` |
+| `WS_CLOSE_CODES` | étendu | 4002 `unauthenticated`, 4003 `rateLimited`, 4004 `slowConsumer`, 4005 `protocolMismatch` ; `WS_CLOSE_CATALOG` (dernier message, conduite du client) |
+
+- **Joueur resté connecté (réserve 1 de D-044, EC-27, EC-42).** `balance.updated` porte le solde rendu par le portefeuille dans sa réponse à `credit` ou `rollback` : aucun appel supplémentaire. Le schéma lie la cause au statut de la mise, d'après `BET_STATUS_TRANSITIONS` (`CREDIT` → `CASHED` ; `ROLLBACK` → `REFUNDED` ou `CANCELLED`) : il ne peut pas porter une mise `LOST`. Pour le résultat personnel à `round.crashed`, le client envoie `state.request` au lieu de se reconnecter (§5.3).
+- **`state.sync` sans état impossible (EC-38, D-062).** Refusés par le schéma : mise de `bets` d'une autre manche que `round` ; statut que l'état de `round` n'admet pas (`betStatusesAllowedIn` : `LOST` ou `REFUNDED` en `BETTING` et `RUNNING`, `REFUNDED` hors manche invalidée, `LOST` dans une manche invalidée) ; `previousRoundBets` sur deux manches ou sur `round` ; même mise deux fois ; mise sans manche. Un statut **en retard** (`PENDING`, `ACTIVE`) reste admis partout : règle de lecture pour la passerelle, `playerState` d'abord, état de la manche ensuite, et relecture si le message n'est pas valide (§5.12).
+- **Préavis (D-055, EC-46).** Les deux messages réutilisent `drawParameterChangeSchema` et le `current` de `drawParameterScheduleResponseSchema` : ils portent tout paramètre que `src/shared/` soumet au préavis, sans changement de mon côté quand la liste s'allonge (décision produit du soir : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`). Ce que le schéma de `parameters.schedule` impose : `noticeMs` constant ; annonce au plus tard à `asOfMs` (EC-46 c) ; `applied` en vigueur ; un seul changement par paramètre et par instant (EC-46 e) ; `current` égal au dernier changement appliqué (EC-46 d) ; `pending` complet, une page pleine de changements en attente étant refusée (EC-46 a). `openedAtMs` dans la manche répond à EC-46 b pour une manche observée en direct. Procédure de vérification par un tiers : §6.13.
+- **Journal des manches invalidées (D-056, EC-47).** Garde `openRoundId` reprise de `history.rounds` ; une entrée n'existe pas sans motif, état et instant ; refusés aussi : doublon, ordre autre que `chainIndex` strictement décroissant, entrée hors du curseur, plus d'entrées que `totals.roundsVoided`.
+- **EC-48** (première moitié) : `minBet` ≤ `maxBet` ≤ `maxPayoutPerBet` dans `publicConfig` côté client.
+- Tests : `version-4.test.ts` (nouveau), `secrecy.test.ts`, `messages.test.ts`, `protocol-doc.test.ts`.
+
+**Secret du point d'arrêt, relu pour chaque ajout.** `balance.updated`, `parameters.announced`, `parameters.schedule` peuvent partir en cours de manche : objets stricts, liste de champs revue à toute profondeur, aucun nom ni champ pour un point d'arrêt ou une graine (testé avec cinq champs plantés, y compris dans `bet`, `change` et `current`). `voided.rounds` porte des graines : classé avec `history.rounds`, refusé s'il liste la manche qu'il nomme en cours. `state.sync` ne peut plus dire qu'une manche est finie avant son état.
+
+**Vérifié** (exécuté depuis la racine de ma copie, après `npm ci`).
+
+- `npm test -w` du paquet : 17 fichiers, 1 063 tests, tous réussis. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : 58 fichiers, 1 827 tests : 1 755 réussis, **34 en échec, tous dans `tests/src/contracts/`**, aucun ailleurs.
+- `npm run typecheck` : **échec dans `tests/src/contracts/` seulement** (15 erreurs : 14 dans `secrecy-monitor.test.ts`, messages construits sans `openedAtMs` ; 1 dans `secrecy.test.ts`, classement qui n'a pas les quatre nouveaux messages serveur). Tous les autres espaces de travail passent.
+
+**Pour Seydou — tests de `tests/src/contracts/` que mes changements font échouer** (je n'y ai pas touché).
+
+| Fichier | Tests | Cause |
+| --- | --- | --- |
+| `secrecy-monitor.test.ts` | 17 (tout ce qui rejoue une séquence) | `round.betting` et `round` de `state.sync` construits sans `openedAtMs` |
+| `secrecy.test.ts` | 11 | classement et drapeau `mayCarryOutcome` : quatre messages serveur nouveaux ; « only four messages » : `voided.rounds` est le cinquième ; listes figées de champs, de champs numériques, de chaînes et d'identifiants (`openedAtMs`, `reason`, et les champs des nouveaux messages) ; **`it.fails` EC-38 et EC-48 qui passent** (signal de clôture) ; « EC-38, the facts » : mise d'une autre manche dans `bets`, mise de la manche en cours dans `previousRoundBets`, même mise deux fois sont refusées |
+| `closing-decisions.test.ts` | 2 | `previousRoundBets` avec une mise de `round` (refusé) ; liste des messages client (trois `*.request` ajoutés) |
+| `draw-parameters.test.ts` | 2 | messages qui portent les paramètres du tirage : `voided.rounds`, `parameters.*` en plus ; manche construite sans `openedAtMs` |
+| `documents.test.ts` | 1 | `PROTOCOL_VERSION` attendu à 3 |
+| `idempotency.test.ts` | 1 | « all three move money » : trois demandes de lecture, `movesMoney: false`, sans `requestId` |
+
+**Non vérifié.** Rien n'a circulé sur un vrai WebSocket ; aucun service ne construit ces messages. La règle de lecture de `state.sync` et le calcul de `openRoundId` de `voided.rounds` sont décrits, pas exécutés.
+
+**En suspens.** `CHANGELOG.md` et `packages/protocol/README.md` (version 4) : hors de mon périmètre. L'exemple de `parameters.schedule` (§6.13 et `examples.ts`) suit le `current` de l'exemple interne ; quand la liste des paramètres soumis au préavis s'allonge, le bloc JSON du §6.13 est à régénérer (le test du document le signalera).
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire et valider la proposition. (2) `archivedRoundViewSchema` : `openedAtMs` et `chainIndex`, pour contrôler le préavis sur une manche archivée et l'absence de trou entre historique et journal (EC-46 b, EC-47). (3) `drawParameterSchedule` : un curseur ou un compte des changements en attente (EC-46 a ; aujourd'hui la complétude se déduit de l'ordre « en attente d'abord ») et l'accès aux changements appliqués anciens. (4) `maxRoundExposure` est soumis au préavis mais n'est publié avec aucune manche : sans lui dans `publicConfig`, le préavis de cette clé ne se vérifie pas manche par manche. (5) `playerState` : garantir qu'il ne lit pas le portefeuille quand il sert `state.request`. (6) `ARCHITECTURE.md` §8.8 : auteurs des nouveaux messages (`PROTOCOL.md` §7.1). (7) EC-49 (forme d'un `requestId`) et borne de `growthRatePerMs` : schémas partagés, non traités. (8) Si `drawParameterChangeSchema` ou `NOTICE_BOUND_GAME_CONFIG_KEYS` changent de nom, mes imports sont à suivre.
+- **À Mariam** — J2-M4, J2-M5 : publier `balance.updated` à chaque réponse `OK` d'un `credit` ou d'un `rollback`, `parameters.announced` à chaque insertion d'une clé soumise au préavis.
+- **À Koffi** — J2-K1, J2-K3 : `round.betting` porte `openedAtMs` (celui de `engine.round_opened`), `round.voided` porte `reason`.
+- **À Inès** — J4-I2, J4-I4 : `state.request` à `round.crashed` pour une mise « à confirmer » ; ne jamais additionner un gain à un solde ; conduite par code de fermeture (`WS_CLOSE_CATALOG`).
+
+**Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-28 (soir) — Coordinateur : mise en pause du projet
+
+Le décideur produit met le projet en pause jusqu'à la semaine suivante. État exact à la reprise :
+
+- **`main`** : jalons 0 et 1 fusionnés, vérifications vertes (1 585 tests).
+- **`j2/integration`** : vague 1 du jalon 2 intégrée (J2-A1, J2-K1, J2-M1, J2-M2, J2-Y1). **Ne compile pas en l'état** : `services/engine` n'envoie pas `openedAtMs` (`round.betting`) ni `reason` (`round.voided`), exigés par le protocole version 4 ; des tests à listes figées du testeur (`tests/src/contracts/`) attendent son réexamen.
+- **Vague 2, interrompue en cours.** Branches poussées, NON intégrées, NON relues :
+  - `j2/yao-y1b` : **terminée** (protocole version 5, `currentLimits`, D-068). À intégrer.
+  - `j2/koffi-k2-k3` : 2 commits (réparation du moteur pour le protocole 4, puis J2-K2 probablement ; J2-K3 non confirmée). Agent arrêté avant son rapport : **à vérifier avant d'intégrer**.
+  - `j2/mariam-m3` : 1 commit terminé + 1 commit « wip » (J2-M3 en cours, inachevée, non vérifiée).
+  - `j2/awa-review1` : 1 commit « wip » (relecture de la vague 1 et réponses aux demandes, inachevées).
+- **Reste à faire pour clore le jalon 2** : finir et intégrer la vague 2 ; J2-M4, J2-M5 ; réexamen des tests de contrat par Seydou ; J2-S1, J2-S2 ; J2-A2.
+- **Décisions produit en attente** : Q-19 (fréquence des changements de réglages), réponse de l'équipe portefeuille Bet360 à P-3 (`WALLET-API.md` `draft.2` remis au décideur), paramètres chiffrés, R-8, R-9, R-10, Q-5, Q-7, Q-13.
+- **Infrastructure** : aucune exécution sur Docker ni PostgreSQL 17 à ce jour (PostgreSQL 16 et Redis locaux seulement).
+## 2026-11-28 — Yao — tâche J2-Y1b (protocole version 5, proposition : cinq clés soumises au préavis, `currentLimits`, `previousRoundBets` selon D-068)
+
+Branche `j2/yao-y1b`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. Aucun message nouveau. **Proposition**, même circuit que la version 4.
+
+**Fait.**
+
+| Message | Changement | Champs |
+| --- | --- | --- |
+| `parameters.schedule` | **forme modifiée** | ajout de `currentLimits` (obligatoire) : `maxPayoutPerBet`, `maxBet`, `maxRoundExposure` ; c'est `drawParameterScheduleResponseSchema.entries.currentLimits`, réutilisé tel quel |
+| `parameters.announced` | forme inchangée | `change.key` prend les cinq clés (schéma partagé, déjà réutilisé) |
+| `state.sync` | forme et contrôles inchangés | commentaire de `previousRoundBets` et `PROTOCOL.md` §5.12 réécrits d'après D-068 |
+
+- **`PROTOCOL_VERSION = 5`** : un champ obligatoire de plus dans `parameters.schedule` est un changement de forme (§3 : objets stricts). Détail : `PROTOCOL.md` §3.4.
+- **Deux contrôles de plus dans `parameters.schedule`.** La valeur en vigueur de chacune des **cinq** clés (`current` et `currentLimits` réunis, d'après `NOTICE_BOUND_GAME_CONFIG_KEYS`) est celle de son dernier changement de `applied` ; `maxBet` ≤ `maxPayoutPerBet` dans `currentLimits` (D-063, règle 5).
+- **Secret du point d'arrêt, examiné pour les nouveaux champs.** `currentLimits` et ses trois champs sont inscrits à la liste revue de `secrecy.test.ts` (le test qui échouait à l'intégration). Ce sont des montants de configuration, identiques pour toute manche créée à cet instant et annoncés 24 heures à l'avance ; `maxRoundExposure` est un plafond, pas l'exposition reçue ni la place restante ; aucun champ ne nomme une manche. Testé : champ planté (point d'arrêt, graine, identifiant de manche, exposition) refusé dans `currentLimits` et au premier niveau ; une valeur qui n'est pas un montant entier est refusée.
+- **D-068.** §5.12 dit maintenant que `previousRoundBets` reste rempli quand `round` est `CRASHED` ou `SETTLED`, avec un tableau des quatre cas de répartition. Le schéma n'imposait pas la vacuité : aucun contrôle retiré ; six états testés avec les mises de la manche d'avant.
+- **§6.13** : procédure de vérification en quatre étapes pour les cinq clés, tableau par clé, liste de ce qui reste invérifiable, bloc JSON régénéré depuis l'exemple.
+- Tests : `version-5.test.ts` (nouveau), `secrecy.test.ts`, `protocol-doc.test.ts`, `version-4.test.ts`, `messages.test.ts`.
+
+**Vérifié** (depuis la racine de ma copie, après `npm ci`). `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : 20 fichiers, 1 115 tests, tous réussis (à l'arrivée : 1 échec). `npm run lint` : réussite. `npm run build -w @shivala/protocol` : réussite. Je n'ai pas relancé `npm test` ni `npm run typecheck` du dépôt entier (échecs connus hors de mon périmètre).
+
+**Non vérifié.** Aucun service ne construit ces messages ; la répartition de D-068 par la passerelle est décrite, pas exécutée.
+
+**Ce qui reste invérifiable de l'extérieur pour le préavis** (`PROTOCOL.md` §6.13).
+
+- `maxRoundExposure` appliqué à une manche : publié avec aucune manche, et l'exposition ne se recalcule pas (`feed.bet` n'a pas les cibles automatiques). Pour cette clé le calendrier est une déclaration datée et cohérente, pas une preuve d'application.
+- L'application réelle de `maxBet` et `maxPayoutPerBet` : `publicConfig` est une aide à la saisie ; seul le joueur concerné en voit l'effet sur sa mise.
+- Une manche archivée (pas d'instant d'ouverture dans `history.rounds`) ; un changement inséré et appliqué sans témoin ; les changements appliqués anciens (pas de curseur) ; une réécriture du calendrier (rien n'est signé ni chaîné) ; la première valeur d'une clé.
+
+**Pour Seydou.** `tests/src/contracts/` : `PROTOCOL_VERSION` vaut 5 ; les listes figées de champs de `parameters.schedule` reçoivent `currentLimits`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure`.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire la version 5. (2) **Ordre des deux manches de `playerState`** : `betViewSchema` porte `roundId`, pas `chainIndex`. Quand aucune des deux manches rendues n'est `round` (moteur en avance d'une manche, ou `round` `null`), la passerelle ne peut pas savoir laquelle est « la plus récente » (D-068) d'après le contrat seul. Il faut `chainIndex` dans la vue d'une mise, ou les mises groupées par manche dans l'ordre. (3) `maxRoundExposure` : si le préavis de cette clé doit être vérifiable manche par manche, il faut le publier avec la manche (contraire à D-046 et à D-063 règle 4 : décision à prendre, pas un oubli). (4) `CHANGELOG.md` et README de `@shivala/protocol` : version 5.
+- **À Mariam** — J2-M5 : `drawParameterSchedule` rend un `currentLimits` cohérent (`maxBet` ≤ `maxPayoutPerBet`), sinon la passerelle ne peut pas émettre `parameters.schedule`.
+- **À Inès** — J4-I5 : la page du préavis affiche cinq valeurs (`current` et `currentLimits`) ; J4-I4 : ne pas supposer `previousRoundBets` vide quand la manche est arrêtée.
+
+**Questions pour le décideur produit.** Aucune nouvelle.
+
+## 2026-11-30 — Awa — relecture de la vague 1 de J2 (reprise après la pause) et réponses aux demandes
+
+Branche `j2/awa-review1`. Documentation, contrats (`packages/protocol/src/shared/`, `src/internal/`) et configuration racine seulement ; aucun code d'un autre développeur n'est modifié. Les entrées et décisions qui renvoient à « Awa — relecture de la vague 1 de J2 » désignent celle-ci.
+
+**Reprise du travail interrompu.** Le commit « wip » du 2026-11-28 (18 fichiers) contenait les décisions D-070 à D-076, les contrats et leurs tests, les mises à jour des documents, mais **pas cette entrée** : ni verdicts détaillés, ni liste pour Seydou, ni liste pour une relecture humaine. Il était écrit pour le protocole version 4. Ce que j'en ai fait :
+
+- **Relu et gardé**, après contrôle contre le code livré (`services/engine/src/round-machine.ts`, `db/migrations/0002` à `0006`, `db/src/schema.ts`, `services/wallet-connector/src/`) : D-070 à D-076, les contrats et leurs deux fichiers de test, les ajouts aux fiches de `PLAN.md`. Chaque fait cité par ces décisions a été retrouvé dans le code (calcul de `openedAtMs` par `#wallAt`, état changé avant l'écriture des sorties, déclencheur du préavis sur deux clés seulement, contrôle différé de 5 secondes, absence d'unicité sur `event_id`, portefeuille simulé et doublures du moteur exportés par l'entrée principale de leur paquet, commentaire de `REFUSED` dans la migration `0004`).
+- **Terminé :** cette entrée ; `PLAN.md` (état réel au 2026-11-30, fiche J2-Y2) ; l'index des questions.
+- **Mis à jour pour la version 5** (intégrée depuis) : verdict de Yao, `CHANGELOG.md`, README du paquet, `ARCHITECTURE.md` ; nouvelle décision **D-077**.
+- **Retiré ou corrigé :** les phrases qui annonçaient comme « en cours » ce qui est livré (`currentLimits`, §5.12) ; le compte de tests du README (un test en échec qui ne l'est plus) ; l'état « ne compile pas » ramené à sa cause restante (le moteur).
+
+### 1. Verdicts
+
+| Livrable | Verdict | Ce que j'ai contrôlé | Corrections attendues, et de qui |
+| --- | --- | --- | --- |
+| **J2-K1** — machine à états (Koffi) | **Accepté avec réserves** | Lecture de `round-machine.ts` : ordre des sorties (curseur de chaîne, événement durable, état public, diffusion), `openedAtMs` calculé une fois, invalidation, refus des entrées visant une autre manche. Sur la branche d'intégration : **37 tests du moteur en échec et 2 erreurs de compilation** ; les deux erreurs sont `round.betting` sans `openedAtMs` et `round.voided` sans `reason` ; je n'ai pas examiné les 37 tests un par un | Koffi : faire intégrer sa réparation ; doublures sous `@shivala/engine/testing` ; règles « une écriture qui échoue arrête le moteur » et « le durable d'abord » (fiche J2-K3). **La machine ne se branche sur rien avant J2-K2 intégrée** |
+| **J2-M1** — schéma de base (Mariam) | **Accepté avec réserves** | Lecture des migrations ; suite d'intégration réexécutée (101 tests, PostgreSQL 16.15) | Mariam : préavis imposé par la base sur **cinq** clés (deux aujourd'hui) et plafond de quatre changements en attente par clé ; marque « soumise » ; garde « gain ≤ exposition » ; commentaire de `REFUSED` ; rôles non propriétaires (J2-M5). **Tant que la base n'impose le préavis que sur deux clés, D-063 n'est tenu que par le contrat** |
+| **J2-M2** — connecteur et portefeuille simulé (Mariam) | **Accepté avec réserves** | Lecture de l'entrée du paquet, du test `OPEN GAP EC-50 (a)` | Mariam : portefeuille simulé sous une entrée séparée (`@shivala/wallet-connector/simulated`). Hors de sa main : aucun essai en HTTPS ; EC-50 (a) et réponses non authentifiées, conditions de mise en ligne (D-076, D-067) |
+| **J2-Y1 et J2-Y1b** — protocole versions 4 et 5 (Yao) | **Accepté avec réserves** : les deux versions sont validées (D-071, D-077) | Lecture du schéma, des exemples, de `version-5.test.ts`, de `PROTOCOL.md` §3, §5.12, §6.13, §7.1, §8 ; 1 135 tests du paquet réussis | Yao, tâche **J2-Y2** : `history.rounds` avec `chainIndex` et `openedAtMs` (version 6) ; plafond de `pending` ; `parameters.announced` après validation de l'insertion ; « proposition » retiré ; §8 à jour |
+
+Aucun livrable n'est renvoyé. **Je n'ai relu ni J2-K2 ni J2-M3** : elles ne sont pas sur la branche d'intégration.
+
+### 2. Réponses aux demandes
+
+| Qui | Demande | Réponse | Où |
+| --- | --- | --- | --- |
+| Yao | Valider les versions 4 et 5 | Validées | D-071, D-077 |
+| Yao | `archivedRoundViewSchema` : `openedAtMs`, `chainIndex` | Ajoutés, obligatoires ; page sans doublon, `chainIndex` strictement décroissant | D-071 point 3 |
+| Yao | Curseur de `drawParameterSchedule` | **Pas de curseur** : quatre changements en attente au plus par clé, imposé par la base ; une réponse les contient donc toujours tous | D-071 point 4 |
+| Yao | `maxRoundExposure` soumis au préavis, publié nulle part avec une manche | Reste hors de `publicConfig` : un joueur ne pourrait pas vérifier son application. Contrôle interne (`rounds.config`). Dit dans `GAME-RULES.md` ; posé au décideur avec Q-24 | D-071 point 5, D-077 point 3 |
+| Yao | `playerState` et le portefeuille | Ne l'appelle jamais ; `balance` = dernier solde rendu par une réponse du portefeuille, ou `null` | D-073 |
+| Yao | Définition de `openedAtMs` | **Heure murale du moteur, à l'instant de son horloge monotone où la manche entre en `BETTING`**, calculée une fois, archivée telle quelle ; jamais l'horloge de la base ni l'heure de lecture de l'événement. Marge de 5 secondes entre les deux horloges pour le préavis | D-071 points 2 et 6 |
+| Yao | `chainIndex` absent des mises de `playerState` | **L'ordre de la liste le porte** : manche la plus récente d'abord. `betViewSchema` inchangé | D-077 point 2 |
+| Yao | EC-49, borne de `growthRatePerMs` | Reportés à J2-A2 | D-071 point 7 |
+| Koffi | État public d'une manche invalidée avant `bets.round_closed` | Son choix est confirmé : variante `SETTLED` avec `voided: true` dès l'invalidation, réécrite à `engine.round_settled` | D-074 point 1 |
+| Koffi | Code de refus d'une annulation visant une autre manche | `BETTING_CLOSED`, confirmé ; pas de `ROUND_NOT_FOUND` dans cette liste | D-074 point 2 |
+| Koffi | Dépendance du moteur vers l'outil d'audit du testeur | Refusée : le contrôle permanent est un test de `tests/` (J2-S1) | D-074 point 3 |
+| Mariam | Exclure `*.integration.test.ts` de `npm test` | **Déjà fait** dans `vitest.config.ts` (J2-A1), revérifié aujourd'hui avec `DATABASE_URL` défini : 80 fichiers exécutés, aucun d'intégration | D-070 |
+| Mariam | `WALLET_TX_STATUSES` dans `@shivala/protocol` | Fait, avec les statuts par type de mouvement. `REFUSED` = réponse `REFUSED` du portefeuille, et elle seule | D-070 point 6 |
+| Mariam | D-061 par déclencheur et contrainte | Accepté, forme de référence ; la transaction d'une mise ne contient ni appel au portefeuille ni attente | D-070 point 1 |
+| Mariam | D-055 et l'instant de validation | `track_commit_timestamp = on` exigé ; recontrôle par le service, **verdict rendu une fois et enregistré** (ajout du 2026-11-30) ; `announcedAtMs` garde son sens | D-072 |
+| Mariam | Rôles PostgreSQL non propriétaires | Quatre rôles de groupe par migration, comptes au déploiement | D-075 |
+| Mariam | EC-50 (a) | Règle inchangée en J2 ; demande à l'équipe portefeuille ; condition de mise en ligne | D-076, Q-25 |
+| Mariam | `db` → `protocol` pour le miroir | Non : le test du miroir est dans `services/bets` | D-070 |
+| Mariam | EC-50 (b), ligne de D-050 | Déjà corrigée par D-067 (J2-A1) | D-067 |
+
+### 3. Contrats modifiés
+
+Changements de forme ou de validation (◆ = une valeur valide avant peut ne plus l'être) :
+
+- ◆ `archivedRoundViewSchema` : `chainIndex` et `openedAtMs` obligatoires ; `recentRoundsResponseSchema` : pas de doublon, ordre strictement décroissant.
+- ◆ `drawParameterScheduleResponseSchema` : cinq contrôles (annonce ≤ `asOfMs` ; une clé, un instant d'effet ; valeur en vigueur = dernier changement en vigueur ; plafond des changements en attente ; `maxBet` ≤ `maxPayoutPerBet`).
+- ◆ `playerStateResponseSchema` : deux manches entrelacées refusées ; ordre « manche la plus récente d'abord » par contrat.
+- Ajouts sans incidence sur l'existant : `WALLET_TX_STATUSES` et ses dérivés ; constantes et fonctions du préavis (`NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY`, `NOTICE_PUBLICATION_GUARD_MS`, `mayRoundUseNoticeBoundChange`, `isAnnouncementCommittedPromptly`…).
+- Inchangés : `betViewSchema`, les requêtes des six routes, tous les événements `engine.*` et `bets.*`, les codes, `publicGameConfigSchema`.
+
+**Qui doit reprendre quoi.** Koffi : rien. Mariam (J2-M3) : rien si l'état d'un joueur n'y est pas encore écrit ; sinon, le trier par `chain_index` décroissant puis par emplacement. Les routes `recentRounds` et `drawParameterSchedule` ne sont pas encore codées (J3-M1, J2-M5). Yao : J2-Y2.
+
+### 4. Pour Seydou — tests de `tests/src/contracts/` (je n'y ai pas touché)
+
+42 tests y échouent au 2026-11-30, et la compilation de cet espace donne 15 erreurs. 38 échouaient avant cette relecture (décisions d'ouverture, versions 4 et 5 : listes de Yao dans ses deux entrées). **Les quatre que cette relecture ajoute :**
+
+| Fichier | Test | Cause |
+| --- | --- | --- |
+| `closing-decisions.test.ts` | « EC-46 — a finished round should carry … the instant it was opened » | Écart attendu (`it.fails`) qui passe : `archivedRoundViewSchema` porte `openedAtMs` |
+| `closing-decisions.test.ts` | « FACTS — what the contract cannot see: the announcement instant … » | Le schéma refuse maintenant une annonce datée après `asOfMs` (ligne 209 du test), une valeur en vigueur sans lien avec ses changements et deux changements d'une clé au même instant |
+| `secrecy.test.ts` | « FACT — neither route can show, by its schema, that the round in progress is absent … » | Le test cherche un champ dont le nom contient `open`, `current` ou `inProgress` : `openedAtMs` répond au motif. Ce champ date une manche archivée, il ne nomme pas la manche en cours : le motif est à resserrer, le constat du test reste vrai |
+| `secrecy.test.ts` | « the two routes that carry outcomes have exactly the reviewed fields » | Liste figée des champs : `chainIndex`, `openedAtMs` |
+
+Deux écarts attendus du même fichier restent « en échec attendu » alors que la décision y répond autrement que le test ne le demande ; à réexaminer aussi : **EC-46 (a)**, ligne 233 (le calendrier n'a toujours ni curseur ni plus de cinquante entrées : la réponse est le plafond de quatre changements en attente par clé, D-071 point 4) et **EC-47**, ligne 360 (`chainIndex` est dans `archivedRoundViewSchema` ; il manque encore dans `history.rounds`, J2-Y2).
+
+À examiner pour le secret : `openedAtMs` et `chainIndex` d'une manche **archivée** ne sortent que par `recentRounds`, qui ne sert que des manches dont l'issue est publique.
+
+### 5. Vérifié (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`)
+
+- `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : **22 fichiers, 1 135 tests, tous réussis** (1 132 à la reprise ; 3 ajoutés). `npm run lint` : réussite.
+- `npm test` (dépôt entier) : 80 fichiers, 2 073 tests : 1 949 réussis, **79 en échec — 37 dans `services/engine/`, 42 dans `tests/src/contracts/`, aucun ailleurs**. `npm run typecheck` (dépôt entier) : échec, 17 erreurs (15 dans `tests/`, 2 dans `services/engine/src/round-machine.ts`).
+- Comparaison avec la branche d'intégration sans mes changements (copie de travail temporaire, supprimée ensuite) : 38 tests de contrat en échec avant, 42 après ; les quatre de plus sont ceux du tableau.
+- `npm run dev:infra:local` puis `SHOW track_commit_timestamp` : `on` (PostgreSQL 16.15 local) ; `npm run test:integration` : **9 fichiers, 101 tests réussis** ; infrastructure arrêtée et supprimée.
+
+**Non vérifié.**
+
+- `docker-compose.yml` (ligne `command` ajoutée pour `track_commit_timestamp`) : **jamais exécuté**, pas de Docker ici. PostgreSQL 17 : jamais essayé.
+- Aucune des règles écrites pour les services (marge de 5 secondes, recontrôle par l'instant de validation, rôles, ordre de `playerState`) n'est exécutée par du code : ce sont des contrats et des fiches.
+- La réparation du moteur et J2-K2 (branche de Koffi), J2-M3 (branche de Mariam) : non lues.
+- `pg_xact_commit_timestamp(xmin)` comme source de l'instant de validation (D-072) : essayé une fois à la main (transaction gardée ouverte 1,2 s → écart lu de 1,204 s ; encore lisible après `VACUUM (FREEZE)` de la table). **La purge de ces horodatages par PostgreSQL avec les anciennes transactions n'a pas été reproduite** : j'ai ajouté à D-072 la règle qui en protège (verdict rendu une fois et enregistré) d'après le comportement connu du serveur, pas d'après un essai. À prouver en J2-M5.
+
+### 6. À faire vérifier par un humain avant mise en ligne
+
+Liste tenue ici jusqu'à J5-A1 ; elle complète Q-5. Aucun de ces points ne peut être clos par un agent.
+
+1. **Chemin de l'argent** — relecture humaine du code de `services/bets` (débit, crédit, annulation, file des crédits, clôture) et de `services/wallet-connector` ; en particulier : passage à `CASHED` et ligne de crédit dans la même transaction ; aucune transaction de mise qui contienne un appel au portefeuille.
+2. **Schéma de base** — relecture des migrations `0002` à `0006` et suivantes par quelqu'un qui connaît PostgreSQL : déclencheurs, contraintes différées, fonctions `SECURITY DEFINER` à venir, verrou du compteur d'exposition sous charge.
+3. **Qui détient quoi en production** — le compte d'administration de PostgreSQL et le rôle `shivala_owner` peuvent retirer tous les garde-fous (D-075) ; `track_commit_timestamp` activé et surveillé, et durée de conservation des horodatages de validation comprise par l'exploitant (D-072).
+4. **Horloges** — écart entre l'horloge du moteur et celle de la base inférieur à 5 secondes, mesuré et alerté (D-071) ; sans cela le préavis peut être violé de quelques secondes sans que personne le voie.
+5. **Portefeuille réel** — HTTPS jamais essayé ; réponses non authentifiées (D-067) ; P-3 (débit annulé puis appliqué) ; EC-50 (a), refus sans `txId` (D-076, Q-25) ; fenêtre d'horodatage de 30 secondes à faire confirmer.
+6. **Secret du point d'arrêt** — relecture humaine de `services/engine` (objet manche scellé, journaux, état public) et test d'intrusion sur la passerelle (Q-5).
+7. **Préavis** — la base ne l'impose encore que sur deux clés sur cinq ; l'instant d'annonce n'est attesté que par la base de l'opérateur (Q-24) ; le plafond par manche n'est pas vérifiable par un joueur.
+8. **Infrastructure** — rien n'a tourné sous Docker ni sur PostgreSQL 17 ; `docker-compose.yml` est à essayer tel quel sur une machine qui a Docker.
+9. **Tests du testeur** — 42 tests de contrat en échec tant que Seydou ne les a pas réexaminés : jusque-là, `npm test` rouge ne distingue pas une régression d'une liste figée.
+10. **Conformité** — le texte des règles montré aux joueurs (`GAME-RULES.md`) : préavis, manches invalidées, limite dite sur le plafond par manche ; à faire relire par le responsable conformité de Bet360.
+
+### 7. Demandes aux autres
+
+- **À Koffi** — faire intégrer la réparation du moteur (`openedAtMs`, `reason`) : c'est ce qui empêche la branche d'intégration de compiler. J2-K3 : ajouts de la fiche (écriture qui échoue, durable d'abord, entrée `@shivala/engine/testing`). Rien à reprendre à cause des contrats.
+- **À Mariam** — J2-M3 : ordre de l'état d'un joueur (D-077) ; migration (cinq clés, plafond de quatre, marque « soumise », « gain ≤ exposition ») ; test du miroir dans `services/bets` ; commentaire de `REFUSED`. J2-M5 : D-072, D-075, `currentLimits` cohérent. Portefeuille simulé sous une entrée séparée.
+- **À Yao** — J2-Y2 (fiche). `SCHEDULE_MAX_PENDING_CHANGES` (49) et le plafond interne (20) ne se contredisent pas, mais le client doit dire le vrai plafond.
+- **À Seydou** — tableau du §4 ; fiches J2-S1 et J2-S2 ajustées.
+- **Au coordinateur** — intégrer dans l'ordre : réparation du moteur, puis J2-K2 **après vérification** (agent arrêté avant son rapport), puis J2-M3. J2-A2 relira J2-K2 et J2-M3.
+
+### Questions pour le décideur produit
+
+Aucune décision produit n'a été prise ici. Nouvelles ou complétées (index en tête du journal) :
+
+- **Q-25 (nouvelle) — à transmettre à l'équipe du portefeuille Bet360 :** que chaque refus et chaque rejet répètent le `txId` de la requête, et chaque réponse `OK` le montant. *Recommandation : transmettre maintenant ; à défaut d'accord, le jeu enverra une annulation de sûreté après chaque débit refusé.*
+- **Q-24 (complétée) — plafond par manche :** soumis au préavis, mais un joueur ne peut pas vérifier qu'il est appliqué. *Recommandation : ne pas publier l'exposition des manches ; garder la limite écrite dans les règles ; traiter la preuve opposable avec R-10.*
+- **Q-19 (toujours ouverte) — fréquence des changements.** Le plafond de quatre changements en attente n'y répond pas. *Recommandation inchangée : un changement par paramètre et par sept jours.*
+- **Q-5 (complétée) — relecture humaine :** la liste du §6 dit quoi faire relire ; il manque qui et quand.
+## 2026-11-30 — Koffi — moteur réparé pour le protocole version 4, tâche J2-K2 (arbitrage des encaissements)
+
+Entrée écrite à la reprise : la session du 28 avait laissé deux commits sans journal (`30edbc7`, `bd85645`). Je les ai relus et vérifiés contre la fiche avant d'écrire ; rien n'a été ajouté au code de l'arbitrage, deux tests ont été durcis (voir « Vérifié »).
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`, « Arbitrage des encaissements »).
+
+- **Protocole version 4** (`30edbc7`) : `round.betting` porte `openedAtMs`, celui de `engine.round_opened` et de l'état public ; `round.voided` porte `reason`. Le protocole version 5 (`currentLimits`) ne touche aucun message du moteur.
+- **Registre** (`bet-registry.ts`) : mises de la manche indexées par `betId`, sans unicité par joueur et emplacement (D-054).
+- **Encaissement manuel** : heure prise en tête de `handle()`, avant tout le reste (D-013) ; multiplicateur = courbe à cette heure, arrondie au centième inférieur (D-021) ; reçue à l'instant d'arrêt ou après : `CASHOUT_TOO_LATE`, émis seulement après que la machine a elle-même publié l'arrêt.
+- **Automatique et d'office** (`cashout-schedule.ts`) : un seuil par mise, décidé au multiplicateur exact dès qu'un `tick` ou une entrée constate que la courbe l'a atteint ; cible égale au point d'arrêt gagnée (D-020) ; manche à 1,00x : rien (D-022) ; gain maximal au seuil `forcedCashoutCents` (D-032) ; multiplicateur maximal (D-019).
+- **Idempotence** : même `requestId` (avec joueur et mise) → la réponse de la première fois, décision ou refus. **Refus typés** au seul joueur : `BET_NOT_FOUND`, `BET_NOT_ACTIVE`, `ROUND_NOT_RUNNING`, `CASHOUT_TOO_LATE`.
+- **D-064, S-5** : un `bets.bet_placed` relu n'a pas de seconde réponse.
+- Aucun mouvement d'argent : une décision est un événement qui porte un multiplicateur.
+
+**Comment est prouvé qu'un encaissement ne porte jamais un multiplicateur supérieur au point d'arrêt.**
+
+1. **Par construction.** La machine ne connaît pas le point d'arrêt : il est scellé dans `RoundSecret`. Tout multiplicateur d'une décision sort de l'une de ses deux questions ou du résultat révélé. `cashoutCentsAt` rend `null` dès l'instant d'arrêt et, avant, le minimum de la courbe et du point d'arrêt ; `reachesThreshold` répond non à tout seuil au-dessus du point d'arrêt ; `MAX_MULTIPLIER` n'est décidé que si le point d'arrêt révélé est le multiplicateur maximal. Un seul endroit écrit une décision (`#decideCashout`).
+2. **Par propriété** (`cashout-arbitration.property.test.ts`) : 100 000 manches, instants de réception aléatoires avec fractions de milliseconde, serrés autour de l'instant d'arrêt, seuils serrés autour du point d'arrêt. Aucune décision au-dessus du point d'arrêt ni de `maxMultiplierCents` ; chaque décision et chaque refus est celui d'un modèle des règles écrit à part ; `CASHOUT_TOO_LATE` seulement après l'arrêt.
+3. **À la limite des flottants** (`round-secret.test.ts`) : 200 000 tirages interrogés jusqu'au dernier nombre représentable avant l'instant d'arrêt ; la borne au point d'arrêt ne joue jamais.
+4. **Sur 10 000 manches** (`round-machine.soak.test.ts`) : aucune décision, de quelque nature, au-dessus du point d'arrêt de sa manche.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). `npm test -w @shivala/engine` : voir l'entrée J2-K3 ci-dessous (même exécution). Critères de la fiche, chacun par un test de `cashout-arbitration.test.ts` : 1 ms avant l'instant d'arrêt accepté, 1 ms après refusé ; multiplicateur = `multiplierCentsAt(heure de réception)` ; cible 2,00x décidée à 200 centièmes sans connexion ; même `requestId` deux fois, une décision ; gain maximal, une décision d'office ; D-054 (inscription, retrait, nouvelle inscription) ; D-064 (lu trois fois, une réponse ; lu après le départ, un refus).
+
+**Mesure : 10 000 mises actives, durée d'un `tick`** (`cashout-arbitration.perf.test.ts`, trois exécutions, machine partagée à 2 cœurs).
+
+| Cas | Médiane | 99e centile | Maximum |
+| --- | --- | --- | --- |
+| Aucun seuil atteint (2 000 `tick`) | 0,0005 ms | 0,001 ms | 0,01 à 0,04 ms |
+| Cibles réparties de 1,01x à 40x, sondage toutes les 10 ms (6 189 `tick`) | 0,0003 à 0,0005 ms | 0,04 à 0,05 ms | **6,2 à 7,1 ms** (un `tick` par exécution) |
+| Départ de la course (tri des 10 000 seuils, une fois par manche) | — | — | 6 à 12,5 ms |
+| Encaissement manuel parmi 10 000 mises | 0,4 ms | — | 5,5 ms (une fois) |
+| **10 000 mises à la même cible, décidées dans le même `tick`** | — | — | **56 à 75 ms** |
+
+**Le critère « sans dépasser 5 ms » n'est donc tenu qu'au 99e centile.** Il ne l'est pas au maximum (un `tick` isolé à 6–7 ms, une pause du moteur d'exécution probablement), ni au départ de la course, ni quand des milliers de mises ont la même cible : 4 à 7 microsecondes par décision, validation du schéma comprise. Les tests affirment la médiane et le 99e centile, pas le maximum. À reprendre sous charge (J5-S4) ; si le cas des cibles identiques doit tenir sous 5 ms, il faut étaler les décisions sur plusieurs `tick`, ce qui est un choix de règle (ordre et instant d'émission), pas une optimisation.
+
+**Deux tests durcis à la reprise.** (1) L'encaissement manuel parmi 10 000 mises était mesuré sur **un** appel, avec 5 ms de borne : il a échoué une fois sur trois ici (5,46 ms). Il mesure maintenant 200 appels et affirme la médiane et le 90e centile. (2) Les balayages du test de 10 000 manches dépassaient parfois les 5 s par défaut de Vitest sur cette machine : délai explicite.
+
+**En suspens.** La mesure du délai de traitement d'un encaissement de bout en bout et la cible de 50 ms : J3-K2, J5-S4.
+
+**Demandes aux autres.** Aucune nouvelle (les trois demandes à Awa de l'entrée J2-K1 restent ouvertes ; `round.voided` porte maintenant le motif).
+
+**Questions pour le décideur produit.** Aucune.
+
+## 2026-11-30 — Koffi — tâche J2-K3 (adaptateurs Redis du moteur, écriture conditionnelle, moteur assemblé)
+
+**Fait.** Dans `services/engine/` uniquement (détail : `services/engine/README.md`, « Adaptateurs Redis et moteur assemblé »). Aucune dépendance ajoutée (`ioredis` y était) ; `package-lock.json` inchangé.
+
+- **Une seule voie d'écriture** (`redis/scripts.ts`, `redis/engine-writer.ts`). Tout ce que le moteur écrit passe par un script Lua, exécuté seul par Redis : événement durable (`XADD` dans `engine-events`) et son curseur, curseur de chaîne, état public de la manche, diffusion Pub/Sub, accusé des entrées lues. Le script vérifie d'abord `REDIS_KEYS.engineEpoch`, puis la continuité des `seq` depuis `REDIS_KEYS.engineEventCursor`, puis que l'indice de chaîne dépasse strictement celui déjà écrit ; une condition fausse, rien n'est écrit. Tout ce que la machine sort pendant un `tick()` ou un `handle()` part dans **un** lot atomique.
+- **Lecture** (`redis/input-reader.ts`) : `bets-events` et `engine-commands` par un groupe de consommateurs (`engine`), accusé de réception après l'écriture de la réponse ; chaque entrée validée contre son schéma avant d'atteindre la machine ; remise synchrone, la machine prenant l'heure en tête de `handle()` (D-013).
+- **Démarrage** (`redis/startup.ts`) : prise de l'époque, puis lecture de la configuration (`REDIS_KEYS.gameConfig`, D-030), du curseur des événements et du curseur de chaîne. Refus de démarrer, sans rien écrire, sur toute incohérence (codes : README).
+- **Moteur assemblé** (`engine-runtime.ts`, `createEngineRuntime`) : machine, adaptateurs, battement `sync.heartbeat` toutes les `syncIntervalMs` avec l'heure serveur. Deux modes : temps réel (`start()`) et pas à pas sur horloge manuelle (`startManual()`, `step()`) pour les tests.
+- **Minuteurs** (`scheduler.ts`) : seul fichier du moteur qui arme un minuteur réel, injecté. Aucun n'est armé pour un instant d'une manche ; aucune clé n'a de durée de vie.
+- Pas de SQL, pas de portefeuille, aucun mouvement d'argent.
+
+**Comment est prouvé que deux moteurs ne peuvent pas écrire en même temps (D-059, EC-32).**
+
+- La condition et l'écriture sont dans le même script : Redis n'exécute rien entre les deux. Il n'existe pas d'écriture du moteur hors de ce script (contrôlé par `MONITOR` sur 1 000 manches : liste fermée des commandes vues).
+- Une époque ne démarre qu'un moteur : la prise n'accepte qu'une valeur strictement supérieure à celle de Redis.
+- Exécuté contre Redis : époque changée pendant une manche → le moteur reçoit encore une mise et un encaissement, passe le départ, l'arrêt, des dizaines de battements : **flux, curseurs, état public, clés et Pub/Sub strictement inchangés**, les deux entrées lues restent non acquittées pour son successeur, le moteur s'arrête (`STALE_EPOCH`). Ancien moteur figé pendant une reprise puis relâché : aucune de ses écritures n'aboutit ; la décision écrite avant reste acquise. Écrivain destitué qui tente 2 000 écritures de toute nature pendant que son successeur en fait 500 : 2 000 refus, 0 entrée. Trois écrivains sous la **même** époque (cas que la prise interdit) : le curseur arbitre, le flux reste 1, 2, 3… sans trou ni doublon, un lot est entier ou absent.
+- Contre-épreuve : la vérification de l'époque retirée du script, quatre tests échouent ; celle du `seq`, un test échoue. Script remis en état.
+
+**Comment est prouvé que rien ne fuit dans Redis avant l'arrêt.** Deux preuves, toutes deux de l'extérieur du moteur (`testing/redis-observer.ts` : `MONITOR`, `PSUBSCRIBE *`, vidage de toute la base après chaque pas).
+
+- **Balayage sur 1 000 manches** (43 290 pas, mises, annulations, encaissements, manches invalidées, changement de configuration) : 479 670 commandes vues par Redis, dont 210 585 exécutées par les scripts (177 076 pendant qu'une manche est scellée), 27 609 messages, 43 291 vidages. Les graines de la chaîne sont connues du test : aucune avant l'événement qui la révèle (62 595 occurrences, toutes après) ; aucun champ de résultat pendant qu'une manche est scellée ; aucune clé avec durée de vie ; aucune clé, aucun canal, aucune commande hors de la liste attendue ; `SET` sans option ; chaque valeur lue est celle qu'un script a écrite. Les journaux du moteur et des adaptateurs : aucune graine, révélée ou non.
+- **Non-interférence, 8 paires** (points d'arrêt éloignés, voisins, à un centième, autour des seuils du trafic) : deux moteurs identiques en tout sauf la chaîne laissent des transcriptions Redis (commandes, clés, valeurs, durées de vie, entrées de flux, à chaque pas de 50 ms) **identiques au caractère près** jusqu'à l'arrêt de la plus courte, empreinte publiée masquée ; elles diffèrent ensuite. Une valeur, un ordre, un instant d'écriture ou une durée de vie qui dépendrait du point d'arrêt les ferait différer.
+- Contre-épreuves : le balayage retrouve une graine, la graine de la manche suivante, un champ de résultat, une clé étrangère et une durée de vie **plantés dans Redis** (test permanent). Dans le code : un battement supplémentaire émis 300 ms avant l'arrêt (aucune graine, seulement un instant) fait échouer les 8 paires ; un `PEXPIRE` sur l'état public fait échouer le balayage. Code remis en état.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`).
+
+- `npm run typecheck -w @shivala/engine` : réussite. `npm test -w @shivala/engine` : **19 fichiers, 142 tests, tous réussis** (126 à l'arrivée). `npm run lint` : réussite. `npm run build` : réussite ; paquet compilé essayé hors Vitest, 5 manches enchaînées en temps réel contre Redis depuis `dist/`.
+- `npm run test:integration` : **10 fichiers, 133 tests, tous réussis**, dont 32 du moteur, sur **Redis 7.0.15 et PostgreSQL 16.15 locaux** jetables (`scripts/dev-infra-local.sh`, ports 63730 et 54373 ; pas de Docker, donc pas l'image de `docker-compose.yml`).
+- Critères de la fiche : balayage avant `CRASHED` (ci-dessus) ; consommateur arrêté avant son accusé puis relancé : tous les événements manqués, une fois chacun après déduplication par `seq` ; **battement en temps réel : écarts de 994 à 1 009 ms** sur cinq exécutions (critère ± 50 ms) ; `seq` 1, 2, 3… sur 40 puis 1 000 manches ; époque changée ; moteur relancé à `lastSeq + 1` et à la graine suivante ; curseur absent alors que des manches existent ; `bets.bet_placed` lu hors de `BETTING` ou pour une autre manche → `engine.bet_refused`, par les flux.
+- En temps réel aussi : commande d'encaissement écrite dans le flux → décision relue par le test en 0,6 à 1,4 ms (Redis local, sans charge : ce n'est pas la mesure de D-036) ; connexion d'écriture perdue → arrêt `WRITE_ERROR`, rien d'écrit ensuite ; connexion de lecture coupée → le lecteur revient seul, aucune entrée perdue.
+- `npm test` et `npm run typecheck` du dépôt : mêmes échecs qu'à l'arrivée, tous dans `tests/src/contracts/` (38 tests, 15 erreurs de type), aucun ailleurs.
+
+**Non vérifié, ou pas fait.**
+
+- **Manche interrompue.** Un moteur relancé ouvre une nouvelle manche sans invalider celle que son prédécesseur a laissée en cours (D-059, E-4) : c'est J3-K1. **D'ici là, relancer un moteur pendant une manche laisse ses mises sans issue.**
+- Verrou, secours, incrément de l'époque : J3-K1. Processus, source de la chaîne, mesures : J3-K2.
+- Une erreur d'écriture arrête le moteur ; il ne réessaie pas (issue inconnue). Redis indisponible plusieurs secondes, Redis revenu à un état antérieur : non essayés (J5-S3).
+- Aucune limite à la file d'écriture si Redis ralentit. Aucun flux n'est tronqué.
+- Le service de mises et la passerelle réels n'existent pas encore : leurs rôles sont tenus par des doublures de test.
+
+**Demandes aux autres.**
+
+- **À Awa — forme d'une entrée de flux (contrat manquant).** Rien ne dit comment un message est rangé dans une entrée de flux. J'ai pris : un champ **`payload`** qui porte le JSON du message, sur les trois flux (`STREAM_PAYLOAD_FIELD`, exporté par `@shivala/engine`). À inscrire dans `@shivala/protocol`, où Mariam et Yao le prendront ; je retirerai ma constante.
+- **À Awa — groupes de consommateurs.** Le moteur lit par le groupe `engine` (consommateur `active-engine`), à nommer dans le contrat. À sa prise d'époque il crée aussi, **s'il n'existe pas**, le groupe `bets` sur `engine-events` à partir du premier événement : un groupe créé plus tard à `$` manquerait tout ce qui précède. À confirmer, ou à retirer si le service de mises ne lit pas par groupe.
+- **À Awa — époque en J2.** « Fournie au démarrage » est mis en œuvre ainsi : elle doit être strictement supérieure à celle de Redis, et le démarrage l'y inscrit. Qui lance un moteur (J2-S1) lui donne donc une époque neuve à chaque lancement. Par ailleurs la diffusion d'un moteur destitué est bloquée elle aussi (même script) : plus strict que D-059, qui ne l'exigeait pas.
+- **À Awa — `CONVENTIONS.md` §8 : Pub/Sub n'est pas cloisonné par base logique.** Un canal est commun à toutes les bases d'un serveur Redis, et `MONITOR` les voit toutes. Deux fichiers d'intégration qui publient sur `REDIS_PUBSUB_CHANNELS.broadcast` en parallèle lisent les messages l'un de l'autre. Mes trois suites sont pour cela dans **un** fichier. Dès que Mariam ou Yao auront des essais qui publient sur ce canal, mes comptes de messages et les leurs se gêneront : il faut une règle (un serveur Redis par fichier, ou les fichiers qui publient en série).
+- **À Awa — troncature de `engine-events`.** Personne ne tronque le flux. Au démarrage j'accepte un flux vide avec un curseur avancé, et je refuse un flux dont le dernier événement n'est pas celui du curseur. Qui tronque, et quand : à décider avant la mise en ligne.
+- **À Awa — entrée non valide.** Une entrée qui ne satisfait pas son schéma est journalisée (`input_rejected` : flux, identifiant, noms de champs), acquittée et écartée. Pour une commande d'encaissement, le joueur n'a alors aucune réponse. Faut-il une alerte ?
+- **À Awa, pour information.** L'état public `SETTLED` d'une manche non invalidée n'est jamais lisible : il est remplacé, dans le même lot, par le `BETTING` de la manche suivante.
+- **À Mariam (J2-M3, J2-M4).** Écrire dans `bets-events` avec le champ `payload` ; publier `REDIS_KEYS.gameConfig` avant le démarrage du moteur (sinon `GAME_CONFIG_MISSING`) ; sans `bets.round_closed`, aucune manche suivante ne s'ouvre ; le groupe `bets` existe dès le premier événement.
+- **À Yao (J3-Y1, J3-Y2).** Écrire `gateway.cashout_requested` dans `engine-commands` avec le champ `payload` ; le canal de diffusion porte l'enveloppe JSON ; `sync.heartbeat` est publié par le moteur.
+- **À Seydou (J2-S1).** `createEngineRuntime`, `connectEngineRedis` sont exportés. Les doublures Redis (`testing/redis-harness.ts`, `testing/redis-observer.ts`) ne le sont pas : à exporter si tu en veux. `ENGINE_SECRECY_ROUNDS` règle le nombre de manches du balayage. Ne pas attendre d'un moteur relancé qu'il invalide la manche interrompue (J3-K1).
+
+**Questions pour le décideur produit.** Aucune.
+## 2026-11-30 — Mariam — tâches J2-M1 et J2-M2 (« Ajout J2-A1 »), J2-M3 (placement et annulation des mises)
+
+Branche `j2/mariam-m3`. Session reprise après l'interruption du 2026-11-28. Je n'ai modifié que `db/`, `services/wallet-connector/`, `services/bets/` et cette entrée. Je n'ai fait ni J2-M4 ni J2-M5.
+
+**Ce que j'ai trouvé à la reprise.** Un commit terminé (migration `0007`, compléments du connecteur) : relu et rejoué, il tient (typage, 268 tests unitaires et 126 tests d'intégration des trois dossiers à l'arrivée). Un commit « wip » de sept fichiers dans `services/bets/src/` : requêtes SQL, table de D-050, application des événements du moteur, envoi des annulations, ports, calculs. **Il n'avait ni logique de placement, ni API HTTP, ni doublure du moteur, ni aucun test, et rien n'y avait jamais été exécuté.** Je l'ai gardé comme base après relecture, et j'y ai repris : la règle W-2 de l'envoi des annulations (elle se fiait à « ce processus a fini ses tentatives », faux dès qu'une autre réplique en a lancé une : elle compare maintenant le nombre de tentatives comptées en base à celles de ce processus), la sélection des mises à réémettre (une mise marquée à l'instant était réécrite par la boucle de fond en même temps que par sa propre demande), et une fonction morte.
+
+**Fait — (1) « Ajout J2-A1 » de J2-M1 et J2-M2.** Tout est dans le commit du 2026-11-28, vérifié aujourd'hui : préavis sur les cinq clés de D-063 (refus à 23 h 59 min 59 s et acceptation à 24 h, **pour chacune des cinq clés**, `maxBet` compris) ; marque « soumise au moteur » posée une fois, à l'horloge de la base, refusée après le départ ou l'invalidation et avant un débit réussi (D-064) ; une ligne par position appliquée, deux lignes de même `seq` refusées, événements en conflit conservés (D-065) ; état des gains dont le crédit est refusé, échéance à 24 heures, inscription du versement (D-066) ; `rounds.opened_at` existait déjà (D-069). Connecteur : code d'un `ERROR` recoupé avec son statut HTTP (EC-50 c) ; débit appliqué puis rejeté `REPLAYED_REQUEST` → issue `ERROR`, annulation qui rétablit le solde une seule fois. Ajouté aujourd'hui : `db/README.md` décrit `0007`, et **migration `0008`** (un index sur `engine_events_applied (event_id)`, voir plus bas).
+
+**Fait — (2) J2-M3** (détail : `services/bets/README.md`).
+
+- `BetsService` (`service.ts`) : `placeBet`, `cancelBet`, `playerState`, `applyEngineEvent`, `recover`, boucle de fond. La réponse à une demande est la valeur de retour ; rien n'est publié vers un joueur (D-053).
+- API HTTP interne (`http.ts`, Fastify) : les trois routes de la tâche, corps et réponses validés par les schémas de `@shivala/protocol` ; `200` pour une réponse, refus attendu compris ; `400` corps non conforme ; `503` issue pas encore connue (la passerelle rejoue le même `requestId`) ; `500` sans aucun détail interne. Les trois autres routes de `BETS_INTERNAL_API` répondent `404` (J2-M5, J3-M1).
+- Validation sur la configuration **de la manche** (D-030) ; emplacement, `requestId` et plafond arbitrés par la base seule (D-054, D-062, D-061).
+- Débit avant acceptation ; chaque tentative comptée avant son envoi sous le verrou partagé de la manche (W-1) ; refus immédiat à la fermeture (W-3) ; annulation après la fin locale du débit (W-2), rejouée jusqu'à une réponse définitive (W-4), tracée, alertée, débit sur la liste à surveiller (W-5) ; `ERROR` traité comme une issue inconnue (D-067). Table de données : `wallet-outcomes.ts`, un test par ligne.
+- Soumission en deux écritures dans l'ordre de D-064 : marque en base (S-1), puis `bets.bet_placed` (S-2) ; réémission au démarrage et toutes les `resubmitAfterMs` (S-4) ; alerte `BET_SUBMISSION_UNANSWERED` (S-7).
+- Événements du moteur du placement appliqués dans l'ordre de `seq`, par `resolveEngineEvent` et la table des effets (`engine.round_opened`, `bet_registered`, `bet_refused`, `bet_unregistered`, `cancel_refused`, `round_started`).
+- `RedisBetsEventSink` : écriture de `bets-events` dans le flux Redis. Doublure du moteur en mémoire (`EngineDouble`, exportée pour J2-M4 et J2-S1).
+
+**Choix que j'ai faits et qu'Awa doit relire.**
+
+1. **Seuils de D-064, fixés ici : `resubmitAfterMs` = 2 000 ms, seuil de `BET_SUBMISSION_UNANSWERED` = 30 000 ms** (valeurs proposées par la décision, non mesurées). À consigner dans `ARCHITECTURE.md` §8.9, que je ne modifie pas.
+2. **Réponse à un rejeu.** Elle est reconstruite depuis la base (statut, cause, statut et code du débit), jamais mémorisée à part. Un refus prononcé **avant** tout enregistrement (validation, emplacement pris, plafond, `BETTING_CLOSED`) n'est donc pas mémorisé : le même `requestId` rejoué est réévalué, et peut être accepté. « Même demande, même réponse » vaut dès qu'une mise est enregistrée.
+3. **Emplacement que la manche n'offre pas** (`slot` 2 quand `slotsPerPlayer` vaut 1) : `SLOT_TAKEN`, faute de code propre.
+4. **Annulation d'une mise encore `PENDING`** : `BET_NOT_ACTIVE` ; `bets.cancel_requested` n'est écrit que pour une mise `ACTIVE` (§8.2).
+5. **Refus d'annulation.** Le service ne le mémorise pas : il lit l'événement `engine.cancel_refused` appliqué pour la mise, par son `eventId`, depuis n'importe quelle réplique. D'où la migration `0008` (index), sans quoi la recherche parcourt une table jamais purgée.
+6. **Débit qui répond `OK` après la fermeture.** La mise est déjà refusée et l'annulation enregistrée ; le débit **reste `UNRESOLVED`** (seul le rapprochement le règle, W-5) et la réponse tardive laisse une ligne `audit_log` (`debit.answer_after_refusal`).
+7. **Garde d'admission** (`betIntakeGuardMs`) : appliquée à la validation et aux **rejeux** d'un débit, pas à la première tentative d'une mise déjà enregistrée.
+8. **Alerte locale `WALLET_DEBIT_ANOMALY`** (débit refusé `PLAYER_NOT_FOUND`, réponse de débit illisible) : D-050 demande une alerte et ne nomme aucun code d'`OPERATIONAL_ALERTS`.
+9. **Forme d'une entrée du flux `bets-events`** : un champ `event` qui porte l'événement en JSON. Le contrat nomme le flux, pas ses champs.
+10. **Événements de fin de manche** (`cashout_decided`, `round_crashed`, `round_voided`, `round_settled`) : le service **s'arrête** devant eux (ni appliqués, ni acquittés, ni sautés) jusqu'à J2-M4.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). PostgreSQL **16.15** et Redis **7.0.15** locaux, jetables (ports 55420 et 63720), arrêtés et supprimés ensuite. Pas de Docker : rien n'a tourné sur PostgreSQL 17.
+
+- `npm run lint` : réussite. `npm run build` : `db`, `wallet-connector` et `bets` compilent ; **`@shivala/engine` échoue** (état connu de `j2/integration`). `npm run typecheck` : aucune erreur dans mes trois dossiers ; erreurs restantes dans `services/engine` et `tests/` (connues).
+- `npm test` : **mes trois dossiers, 21 fichiers, 333 tests réussis, 0 en échec** (268 à l'arrivée). Dans le dépôt entier : 75 échecs, tous dans `services/engine` (3 fichiers) et `tests/src/contracts/` (8 fichiers), aucun chez moi.
+- `npm run test:integration` : **15 fichiers, 186 tests réussis, 0 en échec** (126 à l'arrivée ; +60 dans `services/bets`). Dix exécutions de suite sans échec, après correction de six de mes essais qui dépendaient de la charge de la machine (délais trop courts, assertion faite avant la fin d'une écriture).
+- Les essais d'intégration de `services/bets` font tourner le **service réel sur PostgreSQL**, le **vrai client signé contre le portefeuille simulé en HTTP**, et, pour `submission.integration.test.ts`, le **flux Redis réel** ; le moteur est la doublure. Chaque essai a sa base, clonée de celle du fichier.
+- Cas d'argent, chacun avec son essai : même `requestId` deux fois, puis quatre fois **en parallèle sur deux instances** → une mise, un débit ; deux mises concurrentes sur un emplacement → une seule, l'autre jamais débitée ; délai dépassé du débit → rejeu du même `txId`, un mouvement ; réponse perdue après effet → un mouvement ; portefeuille muet jusqu'à la fermeture → refus immédiat, aucun débit ensuite, annulation partie **après** la fin de la tentative ; **P-3**, débit retenu puis délivré après son annulation → `DEBIT_ROLLED_BACK`, aucun mouvement ; débit appliqué mais répondu après la fermeture → remboursé une fois ; `ERROR` / `REPLAYED_REQUEST` après effet → annulation, solde rétabli, alerte ; `ERROR` / `TX_ID_CONFLICT` ; `REFUSED` (trois codes) → aucune annulation ; annulation rejouée → aucun second mouvement ; réponse d'annulation perdue, rejetée, `DEBIT_NOT_FOUND` (deux lectures), `DEBIT_ALREADY_CREDITED` ; les cinq cas de D-054 ; 50 placements simultanés au bord du plafond sur deux instances → 20 acceptés, total exact ; arrêt entre la marque et l'événement puis reprise, mises ouvertes (la mise joue) et mises fermées (refusée par le moteur doublé, remboursée) ; arrêt juste après le débit, avant toute écriture → un seul débit ; annulation en toute fin de fenêtre, lue par le moteur après la fermeture (refusée, la mise joue) et avant (annulée, remboursée une fois).
+- **Les essais ont été éprouvés par mutation** : événement écrit avant la marque, annulation qui n'attend pas le débit, `ERROR` sans annulation, classement par position seule, reprise sans réémission — chacune fait échouer les essais qui la visent.
+
+**Non vérifié.**
+
+- PostgreSQL 17 ; TLS ; un portefeuille réel ; la charge. Les seuils et les délais sont des valeurs de départ.
+- **W-1 entre le comptage d'une tentative et son départ sur le réseau** : la tentative est comptée sous le verrou, envoyée juste après. Si le départ de la manche est appliqué dans cet intervalle, la requête part quelques millisecondes après. L'annulation attend alors la fin de cette tentative (W-2) : sur une autre réplique, par la marge `debitAttemptBoundMs` (délai d'un appel + 500 ms), pas par une preuve.
+- Un arrêt **brutal** du processus : les essais d'arrêt simulent la panne par un flux ou un client qui échoue, puis un service neuf sur la même base ; aucun processus n'est tué.
+- Aucun lecteur du flux `engine-events` n'existe : `applyEngineEvent` est appelé par la doublure.
+
+**En suspens.**
+
+- J2-M4 : événements de fin de manche, gains, crédits, clôture ; choix du mode de lecture du flux et seuil de `ENGINE_EVENT_GAP`.
+- `feed.bet` : le service signale la mise devenue `ACTIVE` (`BetActivationListener`), il ne publie pas le message, qui exige le pseudo masqué (R-8, J3-M1).
+- Processus, journal, mesures, authentification interne (D-060) : J3-M1.
+- Mesure du nombre de mises annulées par joueur et par manche (D-054) : J3-M1.
+
+**Demandes aux autres.**
+
+- **À Awa** — relire les dix choix ci-dessus. En particulier : (1) consigner les deux seuils dans `ARCHITECTURE.md` §8.9 ; (3) faut-il un code propre pour un emplacement non offert ? (8) ajouter une alerte pour un débit refusé `PLAYER_NOT_FOUND` ou illisible à `OPERATIONAL_ALERTS`, ou me dire lequel des codes existants employer ; (9) fixer dans le contrat la forme d'une entrée des trois flux Redis. Entrée `CHANGELOG.md` pour les migrations `0007` et `0008`.
+- **À Awa** — `owesBetPlacedEvent` dit qu'une mise marquée doit son événement « à chaque `resubmitAfterMs` » : je compte l'écart depuis la **marque** tant que l'événement n'a jamais été écrit, pour ne pas doubler l'écriture de la demande en cours. Dis-moi si tu lis la règle autrement.
+- **À Koffi** (J2-K3) — le lecteur de `bets-events` : un champ `event` en JSON par entrée (`BETS_EVENT_STREAM_FIELD`, `readBetsEventStream`). `bets.bet_placed` peut arriver plusieurs fois pour une mise (S-4) ; `bets.cancel_requested` aussi (double clic du joueur) : une réponse à chaque lecture me convient, je n'en applique qu'une.
+- **À Seydou** — `EngineDouble` et le banc `services/bets/src/testing/harness.ts` (non exporté) sont là pour J2-S1. Les `it.todo` que cette tâche rend écrivables : EC-44 (service arrêté entre les deux écritures : je n'ai couvert que le point « après la marque » ; le point « avant la marque » est l'essai « arrêt juste après le débit »), D-054 côté service, EC-21, EC-50 (b), le test de concurrence de D-061. Je n'en ai fermé aucun moi-même.
+
+**Questions pour le décideur produit.** Aucune nouvelle. R-8 (pseudo masqué) retient la publication de `feed.bet`.
+
+## 2026-11-30 — Coordinateur : vague 2 du jalon 2 intégrée
+
+- Intégrées sur `j2/integration` : J2-Y1b (Yao, protocole version 5), réparation du moteur + J2-K2 + J2-K3 (Koffi), ajouts J2-A1 + J2-M3 (Mariam), relecture de la vague 1 et décisions D-070 à D-077 (Awa).
+- Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 123 réussis, 44 échecs, **tous** dans `tests/src/contracts/` (listes figées du testeur, à réexaminer par Seydou ; 15 erreurs de type au même endroit) ; `npm run test:integration` : 218 réussis sur 218 (PostgreSQL 16 et Redis locaux).
+- **Désaccord à trancher par Awa avant J2-M4** : forme d'une entrée des flux Redis — Koffi écrit un champ `payload`, Mariam lit un champ `event`. Les deux services ne se sont encore jamais parlé.
+- Reste pour clore J2 : J2-M4, J2-M5, J2-Y2, réexamen des tests de contrat (Seydou), J2-S1, J2-S2, J2-A2. Relecture de J2-K2, J2-K3 et J2-M3 par Awa non faite.
+
+## 2026-11-30 — Yao — tâche J2-Y2 (protocole version 6 : `history.rounds` vérifiable, plafond de `pending`, textes validés)
+
+Branche `j2/yao-y2`. Je n'ai modifié que `packages/protocol/src/client/`, `docs/PROTOCOL.md` et cette entrée. Aucun message nouveau, aucune décision nouvelle : la version 6 réalise D-071 et D-077 (point 5).
+
+**Fait.**
+
+| Message | Changement | Détail |
+| --- | --- | --- |
+| `history.rounds` | **forme modifiée** | chaque manche porte en plus `chainIndex` et `openedAtMs` (obligatoires) ; `historyRoundSchema` est construit sur `archivedRoundViewSchema` (`crashPointCents` renommé `crashPoint`, tout le reste repris tel quel) ; **contrôle ajouté** : `chainIndex` strictement décroissant (un trou n'est pas refusé, il se lit) |
+| `parameters.schedule` | forme inchangée, **contrôle resserré** | `pending` : 20 au plus (`NOTICE_BOUND_PENDING_CHANGES_MAX`) et 4 au plus par clé (`NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY`) ; **`SCHEDULE_MAX_PENDING_CHANGES` (49) retiré des exports** |
+| `parameters.announced` | forme inchangée | décrit comme émis **après la validation** de l'insertion (D-072) : commentaire du schéma, `PROTOCOL.md` §6.11 et §7.1 |
+| `state.sync` | forme et contrôles inchangés | règle de D-077 point 2 écrite et exécutable : nouvelle fonction `splitPlayerStateBets(bets, roundId)` (la passerelle s'en servira en J3-Y2) |
+
+- **`PROTOCOL_VERSION = 6`.** Les exemples (`SERVER_MESSAGE_EXAMPLES['history.rounds']`, `protocolVersion` des `state.sync`) et les blocs JSON de `PROTOCOL.md` suivent.
+- **`PROTOCOL.md`.** « Proposition » retiré partout (un test le refuse désormais) ; §3.5 (version 6) ; §2.2 et §5.1 : définition unique de `openedAtMs` (D-071 point 2) ; §2.4 et §6.8 : `chainIndex`, `openedAtMs`, ordre, trous ; §5.12 : règle de répartition de D-077 (tableau de six cas, conséquence assumée) et solde selon D-073 ; §6.13 : plafond de `pending`, étape 4 sur une manche archivée, liste de l'invérifiable refaite ; §7.1 ; §8 à jour (décidé / reste ouvert).
+
+**Secret du point d'arrêt — `chainIndex` et `openedAtMs` d'une manche archivée** (raisonnement complet : `PROTOCOL.md` §2.4 ; tests : `version-6.test.ts`, sur une petite chaîne SHA-256 réelle).
+
+- **L'indice d'une manche archivée n'est pas une information sur la graine suivante.** La chaîne est jouée vers les antécédents (`graine[i] = SHA-256(graine[i+1])`) : une graine révélée ne donne que des graines antérieures. L'indice dit laquelle des graines a servi, pas ce qu'elle vaut, et n'entre pas dans le tirage. Il ne révèle que le **rang** de la manche en cours (dernier rang + 1) : un compteur, que `voided.rounds` publiait déjà. La graine de la dernière manche archivée **est** le `seedHash` de la manche en cours, déjà public.
+- **`openedAtMs`** est le nombre déjà publié par le `round.betting` de la manche ; il ne date que des manches finies.
+- Testé : ni la graine de la manche en cours ni une graine à venir n'est dans le message ; hacher tout ce qui est listé n'y mène pas ; la manche en cours est refusée quel que soit le rang ou l'instant qu'on lui donne ; une entrée refuse tout champ nommant une autre manche (`nextSeed`, `nextChainIndex`, `nextOpenedAtMs`…) ; **aucun message pouvant partir avant la fin d'une manche ne porte de `chainIndex`**, et `round.betting` comme les formes `BETTING` et `RUNNING` de `state.sync` le refusent.
+- **Limite, dite au §2.4 :** le schéma refuse la manche en cours par son identifiant ; il ne peut pas refuser une manche « à venir » d'après son rang, puisque le rang de la manche en cours n'est publié par aucun message. Contrôle laissé au client, sans confiance dans le serveur (§6.8, règle 4) : aucune entrée ne porte le `seedHash` de la manche en cours ni un `seedHash` dont le SHA-256 est le sien.
+
+**Réserves d'Awa sur J2-Y1 / J2-Y1b (D-070, D-071 point 1, D-077 point 5).** Levées, toutes dans mon périmètre : `chainIndex` et `openedAtMs` dans `history.rounds` avec l'ordre ; plafond de `pending` ; `parameters.announced` après validation ; « proposition » retiré ; §8 ; §6.13 ; §5.1 et §2.2 ; §5.12 (D-077, D-073) ; §7.1. Restantes : aucune dans mon périmètre. Hors périmètre, donc non faites : README de `@shivala/protocol`, `CHANGELOG.md`, `ARCHITECTURE.md` (demandes ci-dessous).
+
+**Vérifié** (depuis la racine de ma copie, après `npm ci`). `npm run typecheck -w @shivala/protocol` : réussite. `npm test -w @shivala/protocol` : 23 fichiers, 1 174 tests, tous réussis (à l'arrivée : 22 fichiers, 1 135). `npm run lint` : réussite. `npm run build` : réussite. `npm run typecheck -w @shivala/engine` : réussite ; `npm test -w @shivala/engine` : 19 fichiers, 142 tests, tous réussis — **le moteur n'émet aucun des messages modifiés**, rien à reprendre chez Koffi.
+
+**Non vérifié.** Aucun service ne construit encore `history.rounds` ni `parameters.schedule` (routes `recentRounds` et `drawParameterSchedule` non codées : J3-M1, J2-M5) ; `splitPlayerStateBets` n'est exécutée que par ses tests. Je n'ai pas lancé `npm test` du dépôt entier.
+
+**Pour Seydou — `tests/src/contracts/` (je n'y ai pas touché).** 47 tests y échouent après ce changement, 44 avant sur ma copie. Champs et exports à reprendre dans les listes figées et les jeux d'essai :
+
+- `history.rounds`, chaque manche : **ajout de `chainIndex`, `openedAtMs`** ; ordre `chainIndex` strictement décroissant exigé. Aucun champ retiré ni renommé.
+- `PROTOCOL_VERSION` vaut **6**.
+- Export **retiré** : `SCHEDULE_MAX_PENDING_CHANGES` (importé par `draw-parameters.test.ts` et `closing-decisions.test.ts`) ; `pending` : 20 au plus, 4 par clé. Export **ajouté** : `splitPlayerStateBets`.
+- Tests que ce changement fait échouer : `closing-decisions.test.ts` « EC-47 — "no round is missing" … an archived round has none » (écart attendu qui passe : l'historique porte `chainIndex`) ; `draw-parameters.test.ts` « history.rounds, every entry » ; `secrecy-monitor.test.ts` « the running round listed in history.rounds: the schema now refuses it … » ; `secrecy.test.ts` « EC-25 — history.rounds … must name that round and is refused when it lists it » (les trois : manches d'essai sans les deux champs). `documents.test.ts` « EC-41 (6) » redevient un écart attendu : README et `CHANGELOG.md` disent encore la version 5.
+- EC-46 (a) et EC-47 de `closing-decisions.test.ts` (signalés par Awa) : la réponse est maintenant aussi dans les messages client.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) relire la version 6 et la consigner (aucun choix nouveau ; un ajout hors fiche : la fonction `splitPlayerStateBets`). (2) README de `@shivala/protocol` (cite `SCHEDULE_MAX_PENDING_CHANGES` et la version 5), `CHANGELOG.md`, `ARCHITECTURE.md` §8 (« Reste à venir, version 6 ») : hors de mon périmètre. (3) Si le rang de la manche en cours devait un jour être publié (`chainIndex` dans `round.betting`), le schéma pourrait refuser dans `history.rounds` toute manche de rang supérieur ou égal ; aujourd'hui ce contrôle est au client. À décider seulement si le contrôle côté client ne suffit pas.
+- **À Mariam** — J3-M1 : `recentRounds` rend `openedAtMs` tel qu'archivé et l'ordre décroissant, sinon la passerelle ne peut pas émettre `history.rounds`. J2-M5 : `parameters.announced` part après la validation de l'insertion et après le recontrôle de D-072, jamais depuis la transaction.
+- **À Inès** — J4-I5 : la page de vérification peut contrôler le préavis d'une manche de l'historique (`openedAtMs`) pour `houseEdgeBps` et `maxMultiplierCents`, lire les trous (`chainIndex`) et comparer `seedHash` et `seed` de deux voisines ; règle 4 du §6.8 à appliquer à la réception de `history.rounds`.
+
+**Questions pour le décideur produit.** Aucune nouvelle (Q-24 et R-10 restent ouvertes : preuve opposable du préavis).
+## 2026-11-30 — Mariam — tâche J2-M4 (encaissements, gains, file des crédits, clôture de manche) et premier essai réel moteur ↔ mises
+
+Branche `j2/mariam-m4`. Je n'ai modifié que `db/`, `services/wallet-connector/`, `services/bets/`, `package-lock.json` (deux lignes : dépendances de test) et cette entrée. Je n'ai pas fait J2-M5. La session a été coupée une fois ; le travail a été repris tel quel et vérifié de nouveau en entier avant d'écrire ceci.
+
+**Fait — (1) forme des flux et contrat de `playerState`.**
+
+- **Un champ `payload`** qui porte le message en JSON, dans les deux sens : ce que j'écris dans `bets-events`, ce que je lis dans `engine-events` (`STREAM_PAYLOAD_FIELD` de `services/bets/src/redis-events.ts`, même valeur que celle du moteur ; un test compare les deux constantes). `BETS_EVENT_STREAM_FIELD` reste exporté, avec cette valeur.
+- **`playerState`** : l'ordre « manche la plus récente d'abord, puis emplacement » était déjà celui de la requête ; **il ne lit plus le portefeuille** (D-073) — `balance` est le dernier solde qu'une réponse du portefeuille a donné à cette réplique, ou `null`. Essai : portefeuille coupé, cinq appels, aucune requête reçue par le portefeuille. `recentRounds` rend `chainIndex` et `openedAtMs` (D-071).
+
+**Fait — (2) J2-M4** (détail : `services/bets/README.md`, « Ce que J2-M4 livre »).
+
+- Les dix événements du moteur sont appliqués dans l'ordre de `seq`, par `resolveEngineEvent`, une ligne par position, aucune purge. Le service ne s'arrête plus devant la fin de manche.
+- **Gain calculé en un seul endroit** (`payout.ts`, `cashoutPayout`) : `min(floor(amount × multiplierCents / 100), maxPayoutPerBet)`, en entiers. Recoupement de D-060 (`crossCheckCashoutDecision`) avant toute écriture ; décision rejetée → aucun mouvement, événement gardé en entier, alerte `ENGINE_DECISION_REJECTED`.
+- Mise `CASHED` et ligne de crédit **dans la transaction qui avance le curseur** (D-070). Crédit envoyé ensuite, compté avant l'envoi, rejoué avec le même `txId` jusqu'à une réponse définitive ; table de données `CREDIT_ANSWER_RULES`.
+- **File des crédits.** `wallet_tx` est la file persistante. Deux relanceurs derrière un même port : `BullCreditDispatcher` (BullMQ, D-007 : un travail par crédit, identifiant `credit_<betId>` parce que BullMQ refuse « : ») et `LocalCreditDispatcher` (en processus, par défaut : il ne demande que la base). Les deux se reconstruisent depuis `wallet_tx` (`rebuildCreditQueue`, appelé au démarrage et par la boucle de fond).
+- Crédit refusé (D-062, D-066) : plus rejoué, deux alertes au premier refus, état des gains à verser (`refusedCreditsReport`), alerte de retard, inscription du versement par ajout, aucun second crédit.
+- Arrêt : mises actives `LOST`, archive de `crash_point` et de `seed`. Invalidation : mises en attente ou actives `REFUNDED` et annulées, encaissements confirmés conservés, alerte `ROUND_VOIDED`, ligne `audit_log`. `bets.round_closed` écrit quand plus aucune mise de la manche n'est `PENDING`, réécrit jusqu'à `engine.round_settled`.
+- `engine.round_opened` : recoupement des cinq clés liées avec `game_config` à `openedAtMs` (D-071) ; valeur en avance → `DRAW_PARAMETER_NOTICE_VIOLATED`, la manche n'est pas arrêtée.
+- Publications validées par `parseServerMessage` : `bet.cashed`, `balance.updated` (à chaque `OK` d'un crédit ou d'une annulation), `feed.cashout` seulement si un pseudo masqué est fourni (R-8).
+- Routes HTTP `recentRounds` et `voidedRounds`. Lecteur du flux (`RedisEngineEventReader`).
+- **Migration `0009`** : contrainte « gain ≤ exposition » sur `bets` (demandée par la relecture de la vague 1, jamais posée) et commentaire corrigé des statuts de `wallet_tx`. Aucune autre migration n'était nécessaire : l'état des gains refusés, les conflits et la mémoire des positions venaient avec `0007`.
+- Portefeuille simulé sous l'entrée `@shivala/wallet-connector/simulated` (demande d'Awa). L'entrée principale le réexporte encore : `tests/` l'importe de là et je n'y touche pas.
+
+**Choix que j'ai faits et qu'Awa doit relire.**
+
+1. **Mode de lecture du flux (D-058).** Toutes les répliques sont consommatrices du **même groupe `bets`**, chacune sous son nom ; l'accusé de réception ne décide de rien, le curseur en base seul. Événement en avance ou en conflit : jamais acquitté, relu à chaque tour. Entrées d'une réplique muette reprises par `XAUTOCLAIM` après `engineEventClaimIdleMs`. À consigner dans `ARCHITECTURE.md` §8.9.
+2. **Seuils fixés ici** (non mesurés) : `ENGINE_EVENT_GAP` après **5 000 ms** ; `bets.round_closed` réécrit toutes les **1 000 ms** ; reprise d'une entrée après **5 000 ms** ; pause entre deux essais d'un crédit de 200 ms à 30 s. `creditAlertAfterMs` : je propose de garder la valeur de `game_config` de la manche (180 000 ms dans les valeurs de test), sans seconde source.
+3. **Manche invalidée, en base.** `engine.round_voided` pose le marqueur d'invalidation et révèle la graine ; l'état ne devient `SETTLED` qu'à `engine.round_settled`. Entre les deux, la ligne est « invalidée, en `BETTING` ou `RUNNING` » : aucune mise n'y est acceptée.
+4. **Recoupement de D-060**, lu à la lettre : je n'ai pas ajouté de contrôle « multiplicateur ≤ seuil d'office » pour `AUTO` et `MAX_MULTIPLIER`, que la décision ne demande que pour `MANUAL` ; le plafond du gain et la contrainte de la base restent le dernier rempart.
+5. **Un arrêt dont la graine ne correspond pas à l'empreinte publiée**, ou dont le point d'arrêt dépasse le maximum, est refusé par la base : je l'enregistre comme anomalie (événement gardé, alerte), la manche reste `RUNNING` et ne se clôt pas. Une personne doit décider ; rien ne le dit encore dans `RUNBOOK.md`.
+6. **Alertes levées une fois par processus** (crédit en attente trop longtemps, gain en retard, réponse illisible, trou dans le flux) : une autre réplique ou un redémarrage les relève. Celles d'un refus et d'une requête rejetée sont arbitrées par la base, donc uniques.
+7. **Avance de l'horloge pour l'essai des 24 heures** : `reportOverdueRefusedCredits(clockAdvanceMs)` accepte un décalage, qui n'existe que pour les essais ; la base, elle, n'est jamais avancée.
+8. **Point d'arrêt d'un test dans le code** : `beforeEngineEventStep`, appelé dans la transaction d'application, sert à simuler un arrêt entre deux écritures. Jamais renseigné hors des essais.
+
+**Premier essai réel moteur ↔ mises** (`services/bets/src/real-engine.integration.test.ts`). Le vrai moteur (`createEngineRuntime`, machine, arbitrage, adaptateurs Redis, non modifié) et le vrai service, qui ne se parlent que par Redis, avec PostgreSQL et le portefeuille simulé en HTTP. L'essai tient les deux rôles qui n'existent pas encore : la passerelle (il écrit `gateway.cashout_requested`) et J2-M5 (il publie `REDIS_KEYS.gameConfig` avant le démarrage du moteur).
+
+- **Horloge manuelle, quatre manches** : manche complète (encaissement manuel à 2,00x, automatique à 1,50x, une mise perdue, une demande trop tardive refusée par le moteur) ; manche à 1,00x (trois mises perdues, cible de 1,01x comprise) ; manche invalidée en `RUNNING` (encaissement confirmé conservé, deux mises remboursées) ; manche invalidée en `BETTING`. **Soldes finaux des trois joueurs vérifiés au franc près**, portefeuille et `wallet_tx` comparés ligne à ligne, aucun gain au-dessus de `amount × point d'arrêt`, archive égale à la chaîne de graines.
+- **Temps réel, trois manches** avec des durées raccourcies (mises 1,2 s, pause 150 ms, 2,00x en 231 ms), les deux services laissés à leurs boucles : soldes au franc près, calculés d'avance d'après les points d'arrêt de la chaîne.
+- **Aucun désaccord trouvé** entre les deux services : noms des flux, groupes (`engine` et `bets`), création du groupe `bets` par le moteur à partir du premier événement, champ `payload`, ordre et numérotation, accusés (aucune entrée en attente dans aucun des trois flux à la fin), clôture attendue par le moteur. Tous les messages diffusés par les deux services sont valides pour le client.
+- **Deux faits à connaître.** (a) Sans `REDIS_KEYS.gameConfig`, le moteur ne démarre pas : c'est J2-M5, pas encore fait. (b) Le moteur ignore un `bets.round_closed` qu'il n'attend pas ; mon service le réécrit donc jusqu'à `engine.round_settled`, ce qui couvre aussi un moteur relancé.
+- **Isolement des essais.** La diffusion Redis est commune à toutes les bases logiques d'un serveur (remarque de Koffi). Pour ne pas fausser les comptes de messages de ses essais, la connexion remise au moteur remplace, dans les arguments du script, le nom du canal de diffusion par un canal propre à l'essai ; rien d'autre de ce que le moteur envoie n'est touché. J'ai d'abord essayé un préfixe de clés : il ne convient pas, le moteur compare le nom du flux rendu par Redis à sa constante et n'aurait plus rien lu.
+
+**Vérifié** (exécuté le 2026-11-30 depuis la racine de ma copie, après `npm ci`). PostgreSQL **16.15** et Redis **7.0.15** locaux, jetables (ports 55420 et 63720), arrêtés et supprimés ensuite. Pas de Docker : rien n'a tourné sur PostgreSQL 17.
+
+- `npm run lint` : réussite. `npm run build` : réussite, dix espaces. `npm run typecheck` : aucune erreur dans mes trois dossiers ; les erreurs restantes sont dans `tests/` (connues).
+- `npm test` : **mes trois dossiers sans échec** ; dans le dépôt entier, 44 échecs, tous dans `tests/src/contracts/` (les mêmes qu'à l'arrivée).
+- `npm run test:integration` : **22 fichiers, 275 tests, tous réussis** (218 à l'arrivée), suite entière en parallèle avec les essais du moteur de Koffi.
+- **Cas d'argent, chacun avec son essai contre le portefeuille simulé** : décision livrée deux fois, puis dix fois sur deux instances → un crédit ; seconde décision sur une mise déjà encaissée → anomalie, aucun second crédit ; arrêt livré avant la décision → `CASHED`, un crédit ; départ livré avant l'inscription → `ACTIVE`, aucune annulation ; mêmes événements à deux instances dans des ordres différents avec doublons → un effet chacun ; événement étranger à une position appliquée (il portait une décision d'encaissement) → aucun effet, conservé, une alerte, positions suivantes appliquées ; époque destituée → aucun effet, alerte ; crédit en délai dépassé puis réussi ; réponse du crédit perdue après effet ; dix échecs puis succès (`attempts` = 11, avec l'aiguilleur local et avec BullMQ) ; portefeuille coupé toute la manche (la manche se clôt, les gains arrivent ensuite) ; file BullMQ vidée de force → plus aucune relance, puis reconstruite ; champ inconnu dans la réponse ; requête rejetée et réponse illisible ; crédit refusé (deux codes) et son état jusqu'au versement ; arrêt entre la mise `CASHED` et sa ligne de crédit → ni l'une ni l'autre, curseur intact ; arrêt après l'enregistrement du gain et avant l'appel → repris, versé une fois ; deux instances envoient le même crédit ; invalidation en `RUNNING` avec encaissement confirmé et mises actives ; invalidation en `BETTING` (mise active, mise soumise sans réponse, débit sans issue) ; remboursement dont la réponse est perdue ; encaissement d'office au gain maximal (exactement le plafond) et au multiplicateur maximal ; propriété sur 200 000 cas et manche de huit mises : aucun gain au-dessus de `amount × multiplicateur`, du plafond ni de l'exposition.
+- **Épreuve par mutation**, cinq essais, code remis en état : recoupement retiré (6 échecs), crédit refusé rejoué (2), clôture malgré une mise en attente (1), ligne de crédit non écrite (20), événement en avance appliqué (3).
+
+**Non vérifié.**
+
+- PostgreSQL 17, TLS, un portefeuille réel, la charge. Aucun des seuils n'est mesuré.
+- **Aucun processus n'a été tué** : les arrêts sont simulés (exception dans la transaction, service arrêté proprement puis service neuf sur la même base).
+- **Bascule du moteur** (J3-K1) : un moteur d'une époque supérieure n'a été joué que par la doublure, jamais par deux vrais moteurs.
+- Plusieurs répliques du lecteur ont été essayées dans un même processus (deux lecteurs, deux services, une base), pas dans deux processus.
+- La file BullMQ avec plusieurs répliques actives en même temps ; la politique `noeviction` de Redis (D-007) n'est vérifiée par rien.
+- La purge par Redis d'une entrée encore en attente dans le groupe (le flux n'est jamais tronqué aujourd'hui).
+
+**En suspens.**
+
+- J2-M5 (configuration, publication vers le moteur, recontrôle du préavis, rôles).
+- Le processus qui assemble lecteur, file, diffusion et API (J3-M1) ; l'accès du service client à l'état des gains à verser ; `feed.bet` et `feed.cashout` (R-8).
+- Retirer le portefeuille simulé de l'entrée principale du connecteur, quand `tests/` importera la nouvelle entrée.
+
+**Demandes aux autres.**
+
+- **À Awa** — inscrire dans `@shivala/protocol` le champ `payload` et le nom du groupe `engine` (je lis aujourd'hui les constantes de `@shivala/engine` dans mes essais seulement) ; consigner dans `ARCHITECTURE.md` §8.9 le mode de lecture et les seuils (choix 1 et 2) ; relire les choix 3 à 8 ; dire quoi faire d'un arrêt que la base refuse (choix 5) ; règle de `CONVENTIONS.md` §8 pour les essais qui diffusent (un canal par essai, ou un serveur Redis par fichier) ; entrée `CHANGELOG.md` pour la migration `0009`. `OPERATIONAL_ALERTS` n'a toujours pas de code pour un débit refusé `PLAYER_NOT_FOUND` (demande de J2-M3, encore ouverte).
+- **À Koffi** — rien à changer. Pour information : le lecteur du moteur compare le nom du flux rendu par Redis à sa constante, donc une connexion à préfixe de clés ne lui fait rien lire, sans erreur ni journal ; et `ENGINE_CONSUMER_GROUP` me serait utile dans le contrat plutôt que dans ton paquet.
+- **À Seydou** — `EngineDouble` sait maintenant décider un encaissement, arrêter, invalider et clore une manche, et retenir ses événements pour les livrer dans le désordre ; `real-engine.integration.test.ts` montre comment lancer le vrai moteur à côté du vrai service. Rappel : `tests/` importe encore le portefeuille simulé de l'entrée principale du connecteur.
+
+**Questions pour le décideur produit.** Aucune nouvelle. Q-23 (par quel canal le service client reçoit l'alerte, consulte l'état et inscrit un versement) retient l'exposition de ce qui est fait ici ; R-8 (pseudo masqué) retient `feed.cashout`.
+
+## 2026-11-30 (soir) — Coordinateur : J2-M4 et J2-Y2 intégrées, première manche réelle
+
+- Intégrées sur `j2/integration` : J2-Y2 (Yao, protocole version 6) et J2-M4 (Mariam : encaissements, gains, file des crédits, clôture de manche).
+- **Premier essai réel moteur ↔ service de mises réussi** (Redis et PostgreSQL locaux, portefeuille simulé) : manche complète, manche à 1,00x, manches invalidées en `RUNNING` et en `BETTING` ; soldes vérifiés au franc près ; aucun désaccord entre les deux services.
+- **Décision du coordinateur, à inscrire par Awa** : une entrée de flux Redis porte un seul champ `payload` (JSON du message), dans les deux sens.
+- Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 189 réussis, 47 échecs, tous dans `tests/src/contracts/` (listes figées, réexamen de Seydou en attente) ; `npm run test:integration` : 275 réussis sur 275.
+- Reste pour clore J2 : J2-M5 ; réexamen des tests de contrat puis J2-S1 et J2-S2 (Seydou) ; relecture de J2-K2, J2-K3, J2-M3, J2-M4, J2-Y2 et clôture J2-A2 (Awa).
+
+## 2026-11-30 — Seydou — réexamen des contrats (versions 4 à 6), tâches J2-S1 et J2-S2
+
+Branche `j2/seydou-s1`. Je n'ai modifié que `tests/`, `tools/simulation/`, `docs/TEST-REPORT.md`, `package-lock.json` (dépendances de `tests/` et de `tools/simulation/` vers les services) et cette entrée. Aucun code d'un service n'est touché. La session a été coupée une fois ; le travail a été repris et revérifié.
+
+**Fait.**
+
+1. **Contrats réexaminés** (`tests/src/contracts/`) : chaque champ, message, route et clé ajouté par les versions 4, 5 et 6 et par D-063 à D-077 a été examiné pour ce qu'il peut révéler avant d'entrer dans mes listes (`openedAtMs`, `chainIndex`, `currentLimits`, `parameters.*`, `voided.rounds`, `balance.updated`, `previousRoundBets`). L'oracle d'exécution lit maintenant `voided.rounds`, `balance.updated` et `openedAtMs`. Clos par les contrats : EC-38, EC-45, EC-46 (b), EC-47 (a), EC-48, EC-50 (c). Les 47 échecs et les erreurs de type ont disparu sans masquer d'écart.
+2. **J2-S1** : neuf fichiers d'essais d'intégration à moi dans `tests/src/integration/`, sur le vrai moteur et le vrai service de mises (lettres a à g de la mission : toutes faites). Résultats, volumes et limites : `TEST-REPORT.md` §9.
+3. **J2-S2** : `npm run simulate:engine -w @shivala/simulation`, 2 × 1 000 000 de manches sur la machine réelle du moteur : `TEST-REPORT.md` §10.
+4. **`TEST-REPORT.md`** : §1 mis à jour, §9 à §12 nouveaux.
+
+**Avis sur la clôture du jalon 2 : oui, sous réserves** (`TEST-REPORT.md` §12).
+
+**Défauts trouvés** (détail et reproduction : `TEST-REPORT.md` §11).
+
+- **EC-52 (Koffi, J3-K1 ; Awa pour la note de jalon)** — moteur réellement tué en `BETTING` ou `RUNNING`, puis relancé : la manche interrompue n'est jamais invalidée, sa graine jamais révélée, ses mises restent `ACTIVE` et débitées (30 000 F et 25 000 F dans l'essai). SPEC §8 « Pannes » n'est tenu au jalon 2 que pour l'abandon décidé par un moteur vivant.
+- **EC-21 (décideur produit, équipe portefeuille)** — toujours ouvert, chiffré : 5 000 F débités pour une mise qui n'existe pas quand le portefeuille applique un débit arrivé après son annulation.
+- **EC-50 (a) (Awa, Mariam, équipe portefeuille)** — toujours ouvert, chiffré : refus croisé, 6 000 F restent débités sans annulation.
+- **EC-53 (Koffi, Mariam)** — moteur tué en `CRASHED` : manche jamais `SETTLED`.
+- **EC-54 (Awa, Mariam, Yao)** — mise refusée `ROUND_NOT_FOUND` dans l'instant qui suit `round.betting`, 12 fois sur 12.
+- **EC-55 (Koffi, Mariam, Awa)** — `npm run test:integration` instable : deux essais du paquet moteur agissent sur tout le serveur Redis (`CLIENT KILL`, `MONITOR`) ; essais sensibles au temps chez Mariam.
+
+**Vérifié** (exécuté le 2026-11-30 et le 2026-12-01 depuis la racine de ma copie, après `npm ci` ; PostgreSQL 16.15 et Redis 7.0.15 par `npm run dev:infra:local`, arrêtés ensuite).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussite.
+- `npm test` : 94 fichiers, 2 246 réussis, 6 échecs attendus (écarts ouverts), 16 à faire.
+- `npm run test:integration` : **29 fichiers, 294 réussis, 6 échecs attendus** (EC-21, EC-50 a, EC-52 × 2, EC-53, EC-54), deux exécutions complètes de suite, environ 190 s chacune. **Pour y arriver, mon banc attend que le serveur Redis soit calme** (aucune connexion en `MONITOR`, aucun moteur du paquet moteur) avant de démarrer, et s'immobilise sur horloge manuelle tant qu'il ne l'est pas : sans cela, `services/engine/src/redis/engine-redis.integration.test.ts` échouait à presque chaque exécution dès que mes fichiers tournaient en même temps (sept exécutions sur huit), et il échouait encore une fois avec `--maxWorkers=2`. C'est un contournement dans mes essais, pas une correction : EC-55 reste ouvert. Sans mes fichiers, la suite des développeurs a échoué sur 1 essai sur 275 deux fois sur deux sur cette machine (2 processeurs), un essai différent à chaque fois.
+
+**Non vérifié.** Rôle `shivala_bets` (absent), préavis au niveau de la base et du service, J2-M5 (non livré), décisions falsifiées dans le flux (EC-30), événement étranger (EC-43), EC-44 aux deux points exacts, file BullMQ, ordre de `playerState`, HTTPS, PostgreSQL 17, Docker, charge, les 10 millions de manches de SPEC §9. Liste complète : `TEST-REPORT.md` §9.3.
+
+**Demandes aux autres.**
+
+- **À Koffi** — J3-K1 : rendre verts tels quels les essais `EC-52 OPEN` et `EC-53 OPEN` de `tests/src/integration/service-crashes.integration.test.ts`. Isoler les essais qui utilisent `MONITOR` et `CLIENT KILL` (EC-55).
+- **À Mariam** — J2-M5 : plafond de quatre changements en attente par clé imposé par la base (EC-46 a) ; rôles. J3-M1 : créer le groupe de lecture avant `recover()` ; alerte quand une manche s'ouvre alors qu'une autre n'est pas close (EC-52).
+- **À Awa** — note de jalon : dire que J2 ne couvre pas la panne du moteur ; règle pour EC-54 ; règle de `CONVENTIONS.md` §8 pour les essais qui agissent sur tout le serveur Redis ; dire dans `GAME-RULES.md` qu'un encaissement manuel rend un peu moins de 97 % (`TEST-REPORT.md` §10).
+- **À Yao** — J3-Y1 : rejouer ou retarder une mise refusée `ROUND_NOT_FOUND` juste après `round.betting` (EC-54).
+
+**Questions pour le décideur produit.** Aucune nouvelle. EC-21 (réponse de l'équipe portefeuille à P-3) et EC-50 (a) (Q-25) sont maintenant chiffrés par un essai : chacun fait perdre sa mise à un joueur sans que le jeu le voie.
+
+## 2026-12-01 — Coordinateur : vérification indépendante du jalon 2 intégrée
+
+- Intégrée sur `j2/integration` : J2-S1 et J2-S2 de Seydou (`docs/TEST-REPORT.md` §9 à §12). Avis du testeur sur la clôture du jalon 2 : **oui, sous réserves**.
+- Vérifié après assemblage : `typecheck`, `lint`, `build` réussis ; `npm test` vert (écarts ouverts marqués comme attendus). `npm run test:integration` non relancé par le coordinateur sur cet assemblage (résultat du testeur : 294 réussis, 6 échecs attendus, deux exécutions de suite ; suite instable sur petite machine, EC-55).
+- Reste pour clore J2 : J2-M5 (Mariam ; préavis, rôles PostgreSQL, plafond de quatre changements en attente EC-46 a) ; relecture de J2-K2, J2-K3, J2-M3, J2-M4, J2-Y2 et clôture J2-A2 (Awa), dont l'inscription du champ `payload` et la note de jalon qui doit dire qu'une panne réelle du moteur n'est PAS encore remboursée (EC-52, prévu en J3-K1).
+- Défauts d'argent ouverts, reproduits par le testeur : EC-52 (moteur tué puis relancé : manche jamais invalidée), EC-21 (débit appliqué après son annulation ; dépend de la réponse de l'équipe portefeuille à P-3), EC-50 a (refus croisé : débit non annulé).
+
+## 2026-12-01 — Mariam — tâche J2-M5 (configuration du jeu, préavis, rôles de base, journal d'audit) ; EC-50 (a), EC-54, EC-55 pour ma part
+
+Branche `j2/mariam-m5`. Modifiés : `db/`, `services/bets/`, `services/wallet-connector/README.md`, `docs/RUNBOOK.md` (créé, ma part seulement), cette entrée. Rien dans `services/engine`, `packages/protocol` ni `tests/`.
+
+**Fait.**
+
+1. **Migration `0010`** (nouvelle ; aucune migration intégrée n'est modifiée). Plafond de **quatre changements en attente par clé liée**, imposé par le déclencheur d'insertion sous le verrou de la clé (contrainte `game_config_pending_changes_cap`, EC-46 a) ; `valid_from` ramené à la milliseconde avant le contrôle du préavis ; **ligne `audit_log` écrite par la base à chaque insertion dans `game_config`** ; table `game_config_notice_verdicts` (un verdict par changement, donné une fois, ajout seul, tracé ; la base refuse d'y inscrire « accepté » un changement qui laisse moins de 24 heures) ; **quatre rôles de groupe** sans connexion ni mot de passe, tous les objets à `shivala_owner`, droits donnés **colonne par colonne**, huit fonctions de déclencheur `SECURITY DEFINER` à `search_path` fixé. Le préavis sur cinq clés était déjà dans `0007`.
+2. **Commande de migration** (`db/src/migrator.ts`) : un compte non super-utilisateur membre de `shivala_owner` migre sous ce rôle ; après chaque exécution, `shivala_adopt_schema_objects()` remet au propriétaire tout objet créé et retire les droits de `PUBLIC`.
+3. **Configuration du jeu** (`services/bets/src/game-config.ts`, `config-service.ts`) : lecture typée et validée de `game_config` ; verdict du recontrôle rendu une fois et inscrit (préavis de 24 h, validation dans les 5 s d'après `pg_xact_commit_timestamp(xmin)`, plafond de quatre recontrôlé, `maxBet ≤ maxPayoutPerBet` à chaque instant futur) ; publication au moteur **par Redis seulement** (clé `REDIS_KEYS.gameConfig` écrite par comparaison de version, puis `bets.config_published`), à chaque démarrage et à chaque changement ; valeur liée remise au moteur à `effectiveAtMs` + 5 s de l'horloge de la base ; `parameters.announced` après validation de l'insertion ; `drawParameterSchedule` (méthode et route HTTP), validée par son schéma ; refus de démarrer hors développement (clé manquante nommée, super-utilisateur, propriétaire des tables, `track_commit_timestamp` absent).
+4. **EC-50 (a).** Une **annulation de sûreté** suit tout débit refusé (D-076 point 3, recommandation de Q-25), réglage `safetyRollbackAfterRefusedDebit`, actif par défaut. Elle est inscrite dans la transaction qui passe la mise à `CANCELLED`, et la base n'accepte une annulation que pour une mise `CANCELLED` ou `REFUNDED` : elle ne peut pas viser le débit d'une mise qui joue (essai : l'insertion est refusée par `wallet_tx_agrees_with_bet`).
+5. **EC-54.** Une mise sur une manche encore inconnue applique d'abord les événements du moteur lisibles, puis attend au plus `unknownRoundWaitMs` (400 ms) avant `ROUND_NOT_FOUND` ; rien n'est enregistré ni débité pendant l'attente.
+6. **EC-55, ma part.** Les vrais moteurs de mes essais portent leur propre nom de connexion Redis (`bets-it-engine`) : ils ne sont plus coupés par l'essai du paquet moteur et ne font plus attendre le banc du testeur.
+7. **Documentation** : `services/bets/README.md`, `db/README.md` (rôles, ce que chacun ne peut pas faire), `docs/RUNBOOK.md` — créé pour ma part : comptes, démarrage, changement d'un réglage avec et sans préavis, gain dont le crédit est refusé, reprise après panne.
+
+**Choix à faire valider par Awa.**
+
+| Choix | Raison |
+| --- | --- |
+| Verdicts dans une table dédiée (`game_config_notice_verdicts`), pas dans `audit_log` | D-072 laissait le choix. Une clé primaire rend « une fois » vrai entre répliques ; `shivala_config`, qui insère la configuration, ne peut pas y écrire ; chaque verdict est aussi tracé dans `audit_log` |
+| `configVersion` = 1 + nombre de lignes qui comptent à l'instant lu | Strictement croissante sans mémoire propre : même version sur toutes les répliques et après redémarrage |
+| Changement qui rendrait `maxBet > maxPayoutPerBet` : **écarté par verdict** (`LIMITS_INCOHERENT`), pas refusé à l'insertion | D-077 admettait « refusée à l'insertion ou jamais publiée ». Le calendrier reste ainsi valide à tout instant. Un refus dès l'insertion serait mieux pour la personne qui insère : non fait |
+| Droits de `shivala_bets` plus étroits que le tableau de D-075 : `UPDATE` par colonnes ; aucun `UPDATE` sur `engine_events_applied` (ajout seul) ; `UPDATE (updated_at)` sur `engine_event_cursor` pour pouvoir **verrouiller** la ligne (le déclencheur refuse toute écriture directe) ; `INSERT` sur `refused_credit_payouts` (le service a `recordRefusedCreditPayout`) | Essayé : avec ces droits toute la suite du service passe |
+| « Développement » = `NODE_ENV` valant `development` ou `test` ; tout le reste, absent compris, est strict | Un environnement de recette est traité comme la production |
+| Nouveaux réglages de `BetsSettings` **optionnels** | Le banc du testeur construit un `BetsSettings` complet ; un champ obligatoire aurait cassé la compilation de `tests/`, que je ne modifie pas |
+
+**Vérifié** (exécuté le 2026-12-01 depuis la racine de ma copie, après `npm ci` ; PostgreSQL 16.15 et Redis par `npm run dev:infra:local`, `track_commit_timestamp = on`, arrêtés ensuite).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussite.
+- `npm test` : 95 fichiers, 2 279 réussis, 6 échecs attendus, 16 à faire.
+- `npm run test:integration` : **trois exécutions complètes**, 32 fichiers, 350 essais. Deux fois : 344 réussis, 4 échecs attendus, **2 « échecs » qui sont deux essais `it.fails` du testeur devenus verts** (liste ci-dessous). Une fois (la première) : les mêmes, plus un essai du testeur en dépassement de délai, `wallet-faults` « EC-21 … lateDebit=REFUSED » (30 s), **non reproduit** dans les deux exécutions suivantes ni dans deux exécutions du fichier seul : échec au hasard sous charge (2 processeurs), du genre décrit par EC-55.
+- Suite des développeurs seule (`services db scripts`), trois fois : 25 fichiers, 324 essais ; un échec à la deuxième, dans **mon** nouvel essai EC-54 (la boucle de fond lisait le flux avant la mise), corrigé puis rejoué cinq fois. Les essais « sensibles au temps » signalés par le testeur (`cashout`, `event-order`) n'ont échoué dans aucune de ces six exécutions : **non reproduits, non corrigés**.
+- **Sous un vrai compte membre de `shivala_bets`** (créé par l'essai, mot de passe aléatoire) : toute la suite d'intégration de `services/bets` (le banc connecte chaque service ainsi). Refusés **par les droits** (`42501`) : `ALTER TABLE … DISABLE TRIGGER ALL/USER/<nom>` sur six tables, `DROP TRIGGER`, `SET session_replication_role`, `CREATE OR REPLACE` d'une fonction de garde, `SET ROLE shivala_owner`, `DELETE` et `TRUNCATE` sur toutes les tables, `UPDATE` du montant, du joueur, du type ou de la mise d'un mouvement passé, du montant d'une mise, de l'empreinte ou de la configuration d'une manche, toute écriture de `round_exposure`, des historiques, du curseur, de `game_config`, `CREATE TABLE`, `DROP TABLE`. Refusé **par le déclencheur** qu'il ne peut pas désactiver : changer le statut d'un mouvement définitif.
+- Sous `shivala_config` : annonce acceptée à 25 h, refusée à 1 h ; verdict, `UPDATE`, `DELETE`, désactivation du déclencheur, lecture de `bets`, `wallet_tx`, `rounds` refusés ; inscription d'un versement acceptée une fois. Sous `shivala_readonly` : lecture de tout, aucune écriture. Sous un compte membre de `shivala_owner` : une migration ultérieure appliquée, table créée appartenant à `shivala_owner`.
+- **Préavis, contre la base réelle** : cinquième changement en attente refusé pour chacune des cinq clés, sous concurrence aussi (six annonces simultanées sur une clé à trois changements en attente : une seule passe) ; changement de `maxPayoutPerBet` annoncé → inchangé et « à venir », en vigueur au calendrier à `effectiveAtMs`, remis au moteur 5 s plus tard, jamais deux fois (horloge de la base avancée par lecture : on n'attend pas 24 heures) ; ligne insérée en contournant le déclencheur avec 1 h de préavis → jamais appliquée, alerte, après redémarrage aussi ; **transaction gardée ouverte 6 s avec `SET CONSTRAINTS ALL IMMEDIATE`** → l'écart réel lu par `pg_xact_commit_timestamp` dépasse 6 000 ms, verdict `COMMITTED_TOO_LATE`, jamais appliquée.
+- **Avec le vrai moteur**, par Redis seulement : le moteur refuse de démarrer avant la publication ; `minBet` changé pendant la manche 0 → la manche 0 garde 100 (une mise de 150 y est acceptée), la manche 1 porte 200 et la version 18 (la même mise y est refusée `AMOUNT_BELOW_MIN`).
+- **Purge des horodatages de validation, reproduite** (ce que D-072 demandait de prouver) : sur une instance jetable, après `VACUUM (FREEZE)` de toutes les bases, `template0` comprise, `pg_xact_commit_timestamp(xmin)` rend `NULL`. Service relancé en mode strict sur ce serveur : le changement **déjà jugé** reste accepté et est publié 25 h plus tard ; le changement **jamais lu** avant la purge est écarté (`COMMIT_INSTANT_UNKNOWN`, alerte). Essai fait à la main, hors de la suite (il gèle tout le serveur) ; dans la suite, le cas est joué par un serveur simulé sans horodatage.
+- **EC-50 (a)** : dans mon dossier (`wallet-failures`, essai « EC-50 (a) ») et dans l'essai du testeur : le joueur dont le débit de 6 000 F est appliqué lit le refus de l'autre, sa mise est `CANCELLED`, l'annulation de sûreté est envoyée une fois, mouvements `[débit 6 000, annulation 6 000]`, **solde 100 000** ; l'autre joueur garde 50. Débit refusé ordinaire : une annulation, aucun mouvement, solde inchangé.
+
+**Essais du testeur qui changent d'état** (je n'y ai pas touché) : deux `it.fails` réussissent maintenant et sont donc comptés en échec.
+
+- `tests/src/integration/wallet-faults.integration.test.ts` — « EC-50 (a) OPEN (D-076) — a REFUSAL crossed with an OK… ».
+- `tests/src/integration/opening-race.integration.test.ts` — « EC-54 OPEN — a bet placed as soon as `round.betting` is received should never be refused ROUND_NOT_FOUND ».
+
+Inchangés : EC-21 (mode `APPLIED`), EC-52 × 2, EC-53, et l'écart attendu EC-46 (a) des tests de contrat (il attend un curseur ; la réponse retenue est le plafond, désormais imposé par la base).
+
+**Non vérifié.** Docker, PostgreSQL 17, HTTPS. Une attente réelle de 24 heures. Un processus qui appelle `config.start()` (J3-M1). Le service du banc du testeur sous `shivala_bets` (son banc se connecte en super-utilisateur ; `tests/` n'est pas à moi). La charge : l'attente d'EC-54 sous un flot de mises sur des manches inexistantes ; une annulation de sûreté par mise refusée chez le portefeuille réel.
+
+**Limites connues.**
+
+- L'annulation de sûreté rend sa mise au joueur, elle **ne détecte pas** le croisement : le portefeuille répond `OK` à l'annulation d'un débit inconnu comme à celle d'un débit appliqué (D-051). Le rapprochement (J3-M2) reste le seul constat.
+- `minBet` n'est pas soumis au préavis : un `minBet` au-dessus du `maxBet` en vigueur n'est pas refusé à l'insertion ; la configuration n'est plus publiée (alerte) tant qu'une ligne ne la rétablit pas.
+- Un changement doit être lu par un service en marche avant la purge de son horodatage de validation, sinon il est écarté et doit être réannoncé.
+- Les quatre rôles existent une fois par serveur PostgreSQL : deux environnements sur le même serveur les partagent.
+- EC-53 (moteur tué en `CRASHED`) et l'alerte « une manche s'ouvre alors qu'une autre n'est pas close » (EC-52) : non traités, ils dépendent de J3-K1 et de J3-M1.
+
+**Demandes aux autres.**
+
+- **À Awa** — (1) inscrire dans le contrat que, depuis J2-M5, une annulation de sûreté suit un débit `REFUSED` : `ROLLBACK_DUTY_BY_DEBIT_OUTCOME.REFUSED` dit encore `NEVER`, et le tableau de D-050 aussi ; je n'ai pas touché `packages/protocol`. (2) Code d'alerte `GAME_CONFIG_NOT_PUBLISHED` (configuration incohérente ou ligne inutilisable) : alerte locale au service aujourd'hui, à porter dans `OPERATIONAL_ALERTS`. (3) Valider les six choix du tableau, en particulier les droits de `shivala_bets`. (4) J3-A1 : comptes de connexion, `REVOKE CREATE, TEMPORARY ON DATABASE … FROM PUBLIC` ; `scripts/dev-infra-local.sh` n'a demandé aucun changement (le réglage y est, le compte de développement peut créer les rôles). (5) Règle pour EC-54 : 400 ms d'attente côté mises suffit-il, ou la passerelle doit-elle aussi rejouer ? (6) Règle de `CONVENTIONS.md` §8 pour les essais qui agissent sur tout le serveur — elle vaut aussi pour PostgreSQL : un gel de toutes les bases ou une création de rôle touchent le serveur entier.
+- **À Seydou** — retourner les deux `it.fails` ci-dessus. Pour vérifier les rôles par lui-même : `createTestLogin` (`db/src/test-database.ts`) crée un compte membre d'un rôle ; le banc de `services/bets` (`testing/harness.ts`) connecte chaque service ainsi. Aucun des deux n'est exporté par l'entrée d'un paquet : à demander si besoin.
+- **À Koffi** — constat, sans demande : un moteur qui refuse de démarrer faute de configuration (`GAME_CONFIG_MISSING`) a déjà pris son époque ; le suivant doit en prendre une nouvelle (`EPOCH_NOT_NEWER` sinon). Rencontré dans mon essai avec le vrai moteur.
+- **Au coordinateur** — J3-M1 doit appeler `config.start()` avant de servir, et brancher `config` dans le service.
+
+**Questions pour le décideur produit.** Aucune nouvelle. Q-25 (le portefeuille répète-t-il le `txId` dans ses refus ?) décide si l'annulation de sûreté reste : tant qu'elle reste, chaque mise refusée coûte un appel de plus au portefeuille. Q-23 (par quel canal le service client reçoit l'alerte et qui inscrit le versement) bloque la procédure du §4 de `RUNBOOK.md`.
+
+## 2026-12-01 — Coordinateur : J2-M5 intégrée
+
+- Intégrée sur `j2/integration` : J2-M5 de Mariam (configuration, préavis vérifié à la validation, plafond de quatre changements en attente, rôles PostgreSQL non propriétaires, audit ; corrections EC-46 a, EC-50 a, EC-54).
+- **Intervention du coordinateur dans `tests/` (à confirmer par Seydou)** : les deux essais `it.fails` « EC-50 (a) OPEN » (`wallet-faults`) et « EC-54 OPEN » (`opening-race`) réussissaient depuis les corrections de Mariam, donc faisaient échouer la suite. Je les ai passés en `it` et renommés « CLOSED (J2-M5) », sans toucher à leur corps. Seydou doit confirmer la clôture de ces deux écarts dans `docs/TEST-REPORT.md`.
+- Vérifié par le coordinateur après assemblage : `typecheck`, `lint`, `build` réussis ; `npm test` : 2 279 réussis, 6 échecs attendus ; `npm run test:integration` : 346 réussis, 4 échecs attendus, 32 fichiers (PostgreSQL 16 et Redis locaux, une exécution).
+- Reste pour clore J2 : relecture et clôture J2-A2 (Awa).
+
+## 2026-12-01 — Awa — J2-A2 (relecture de clôture du jalon 2) et NOTE DE JALON 2 au décideur produit
+
+Branche `j2/awa-a2`. Documentation, contrats (`packages/protocol/src/shared/`, `src/internal/`) et configuration racine seulement ; aucun code d'un autre développeur n'est modifié, aucun essai du testeur non plus. Décisions : **D-078 à D-089**. La note au décideur produit est au §8 ; elle se lit seule.
+
+### 1. Ce que j'ai relu, et comment
+
+Lu ligne à ligne : dans le moteur, `round-secret.ts`, `cashout-schedule.ts`, `redis/scripts.ts`, `redis/engine-writer.ts`, la résolution du démarrage (`redis/startup.ts`), et dans `round-machine.ts` et `engine-runtime.ts` l'avancement du temps, les transitions, l'arbitrage et la remise des entrées ; dans le service de mises, `payout.ts`, `wallet-outcomes.ts`, l'application des événements du moteur (`engine-events.ts` : classement, encaissement, arrêt, invalidation, clôture) et, dans `service.ts`, le placement, l'enregistrement, la tentative de débit et sa réponse ; les migrations `0008` et `0009` ; les droits de la migration `0010` ; le schéma de la version 6 (`server-messages.ts`, `common.ts`) ; les essais `EC-52` et `EC-53` du testeur. **Parcouru seulement** (structure, signatures, recherche de motifs) : le reste de `service.ts`, `store.ts`, `config-service.ts`, `game-config.ts`, `credits.ts`, `credit-queue.ts`, `rollbacks.ts`, la migration `0007`, le reste de `0010`, `services/wallet-connector`. **Je n'ai rejoué aucune épreuve par mutation** des développeurs et je n'ai pas relu leurs fichiers d'essai un par un : quand j'écris « prouvé », je dis par qui.
+
+Périmètre des dossiers : contrôlé sur les six fusions (`git diff` de chaque branche) — chacun est resté chez soi. Deux tolérances : `package-lock.json` (lignes de dépendances de Mariam et de Seydou) et `docs/RUNBOOK.md`, créé par Mariam en avance sur le plan (accepté, D-085).
+
+### 2. Verdicts (D-089)
+
+| Livrable | Verdict | Ce que j'ai contrôlé moi-même | Réserves |
+| --- | --- | --- | --- |
+| **J2-K2** — arbitrage des encaissements (Koffi) | **Accepté avec réserves** | Toute décision sort de l'objet scellé ; un seul endroit écrit une décision ; les seuils automatiques sont décidés avant l'arrêt ; l'heure d'une demande est prise en tête de traitement | Critère de 5 ms non tenu au maximum : redéfini (D-086) ; mémoire bornée des réponses |
+| **J2-K3** — adaptateurs Redis, moteur assemblé (Koffi) | **Accepté avec réserves** | Script d'écriture : époque, continuité des numéros, indice de chaîne, puis écritures, dans un seul lot ; entrée non valide acquittée ; démarrage qui refuse les incohérences | **Aucune reprise après une panne réelle : EC-52, EC-53.** Suites à isoler (EC-55). Doublures encore dans l'entrée principale |
+| **J2-M3** — placement et annulation (Mariam) | **Accepté avec réserves** | Aucune transaction de mise ne contient d'appel au portefeuille ; tentative de débit comptée sous le verrou partagé de la manche ; refus lus sur le nom de la contrainte ; table de données pour les réponses du portefeuille | W-1 entre répliques tient par une marge de temps ; EC-21 hors de sa main |
+| **J2-M4** — encaissements, gains, crédits, clôture (Mariam) | **Accepté avec réserves** | Un seul calcul du gain, en entiers ; recoupement avant tout mouvement ; mise `CASHED` et crédit dans la transaction qui avance le curseur ; application par `resolveEngineEvent` seule ; arrêt refusé par la base traité comme une anomalie | Pas de recoupement au point d'arrêt révélé ; crochets d'essai dans le code de production ; file BullMQ vérifiée par elle seule |
+| **J2-M5** — configuration, préavis, rôles (Mariam) | **Accepté avec réserves** | Droits de `shivala_bets` colonne par colonne ; verdict du préavis dans une table en ajout seul ; annulation de sûreté inscrite avec le passage à `CANCELLED` | **Aucune vérification indépendante** (livrée après le testeur) ; limite incohérente écartée et non refusée à l'insertion |
+| **J2-Y2** — protocole version 6 (Yao) | **Accepté** | `history.rounds` construit sur le schéma interne, ordre contrôlé ; plafond de `pending` global et par clé ; `splitPlayerStateBets` | — |
+| **J2-S1, J2-S2** — vérification (Seydou) | **Accepté** | Lecture du rapport §9 à §12 et des essais EC-52, EC-53 ; EC-52 reproduit dans mes deux exécutions de la suite (30 000 F et 25 000 F restés débités) | Sa réserve 2 (J2-M5 non livrée) est levée pour la livraison, pas pour la vérification |
+
+Aucun livrable n'est renvoyé.
+
+### 3. Réponses aux demandes
+
+| Qui | Demande | Réponse | Où |
+| --- | --- | --- | --- |
+| Coordinateur | Inscrire le champ `payload` | Fait : `STREAM_PAYLOAD_FIELD`, dans les deux sens | D-078 |
+| Koffi, Mariam | Groupes de consommateurs au contrat | `ENGINE_CONSUMER_GROUP`, `ENGINE_CONSUMER_NAME`, `STREAM_CONSUMER_GROUPS` ; un groupe se crée depuis la première entrée, par le premier arrivé | D-078 |
+| Koffi | Époque « fournie au démarrage » | Lecture confirmée ; diffusion d'un moteur destitué bloquée : gardé | D-078 |
+| Koffi | Qui tronque `engine-events` ? | Personne aujourd'hui. Règle fixée ; commandes et procédure avant la mise en ligne (J5) | D-079 |
+| Koffi | Alerte sur une entrée non valide écartée ? | Oui : `STREAM_ENTRY_REJECTED` ; la passerelle borne l'attente d'un encaissement sans réponse | D-080 |
+| Koffi | Limite de 5 ms, 75 ms mesurés pour 10 000 mises de même cible | Critère redéfini (99e centile ≤ 5 ms ; aucune demande retardée de plus de 50 ms). Étaler les décisions automatiques est permis dans son principe, décidé sur mesure en charge | D-086 |
+| Koffi | Pub/Sub commun à toutes les bases logiques | Règle écrite, seconde passe en série livrée | D-088, `CONVENTIONS.md` §8 |
+| Mariam (J2-M3) | Seuils `resubmitAfterMs`, `BET_SUBMISSION_UNANSWERED` | Acceptés comme valeurs de départ, consignés | D-082, `ARCHITECTURE.md` §8.9 |
+| Mariam (J2-M3) | Code pour un emplacement non offert | `SLOT_TAKEN`, pas de code nouveau | D-084 point 1 |
+| Mariam (J2-M3, J2-M4, J2-M5) | Alerte pour un débit refusé `PLAYER_NOT_FOUND` ; `GAME_CONFIG_NOT_PUBLISHED` | Noms confirmés et réservés ; au contrat à l'ouverture du jalon 3 (liste figée du testeur) | D-080 |
+| Mariam (J2-M3) | Lecture de `owesBetPlacedEvent` | Confirmée | D-082 |
+| Mariam (J2-M3) | Autres choix (rejeu reconstruit, mise `PENDING` annulée, débit `OK` tardif, garde d'admission) | Acceptés | D-082, D-084 |
+| Mariam (J2-M4) | Mode de lecture du flux ; seuil de `ENGINE_EVENT_GAP` | Accepté ; 5 000 ms, valeur de départ | D-078, D-082 |
+| Mariam (J2-M4) | Que faire d'un arrêt que la base refuse ? | Le jeu s'arrête ; une personne décide ; procédure possible après J3-K1 | D-084 point 9 |
+| Mariam (J2-M4) | Choix 3, 4, 6, 7, 8 | Acceptés ; un recoupement de plus demandé ; crochets d'essai à verrouiller | D-080 point 5, D-084 |
+| Mariam (J2-M5) | `ROLLBACK_DUTY_BY_DEBIT_OUTCOME.REFUSED` | **Reste `NEVER`** ; la sûreté est nommée à part (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`) | D-081 |
+| Mariam (J2-M5) | Six choix, droits réels de `shivala_bets` | Acceptés ; le tableau de D-075 est remplacé | D-085 |
+| Mariam (J2-M5) | `maxBet > maxPayoutPerBet` écarté par verdict | Accepté ; refus à l'insertion demandé en plus | D-085 point 3 |
+| Mariam, Seydou, Yao | EC-54 : 400 ms suffisent-ils ? | Seul mécanisme ; la passerelle ne rejoue pas ; à prouver par WebSocket puis en charge | D-083 |
+| Mariam, Seydou | Essais qui agissent sur tout le serveur | Fichiers `*.exclusive.integration.test.ts`, seconde passe en série ; vaut aussi pour PostgreSQL | D-088 |
+| Mariam | `docs/RUNBOOK.md` en avance sur le plan | Accepté comme première version | D-085 point 7 |
+| Yao | Valider la version 6 ; `splitPlayerStateBets` | Validée ; fonction acceptée ; pas de champ `rounds` | D-087 |
+| Yao | README, `CHANGELOG.md`, `ARCHITECTURE.md` §8 | Faits | — |
+| Yao | Publier le rang de la manche en cours ? | Non | D-087 point 3 |
+| Seydou | Dire que J2 ne couvre pas la panne du moteur | Dit : §8 ci-dessous, `README.md`, `CHANGELOG.md`, `GAME-RULES.md` §6.1, `ARCHITECTURE.md` §5.5 et §9.3 | — |
+| Seydou | Encaissement manuel sous 97 % | Écrit dans `GAME-RULES.md` §6.2 ; question Q-26 | — |
+| Fiche J2-A2 | Forme du `requestId` (EC-49) ; borne de `growthRatePerMs` | Inchangée, risque accepté ; borne attribuée à J4-I1 | D-087 |
+
+### 4. Contrats modifiés
+
+**Ajouts seulement ; aucune valeur valide ne cesse de l'être, aucun export retiré ni renommé.** `STREAM_PAYLOAD_FIELD`, `ENGINE_CONSUMER_GROUP`, `ENGINE_CONSUMER_NAME`, `STREAM_CONSUMER_GROUPS` (`internal/channels.ts`) ; `SAFETY_ROLLBACK_DEBIT_OUTCOMES`, `debitOutcomeIsFollowedByRollback` (`shared/transitions.ts`). Onze tests (`internal/closing-j2.test.ts`, `shared/decisions-j2-closing.test.ts`). Personne n'a rien à reprendre d'urgence : les services portent déjà ces valeurs dans leurs propres constantes.
+
+**Volontairement pas faits à la clôture** (ils auraient fait échouer une liste figée du testeur ou cassé un essai d'un développeur) : les quatre codes d'alerte réservés, le refus d'une manche en double dans `voidedRounds` (EC-47 b). Ils forment la tâche **J3-A0**.
+
+**Un essai du testeur change d'état à cause de cette clôture, et je n'y ai pas touché :** `tests/src/contracts/documents.test.ts` › « EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are… ». C'est un `it.fails` : il exigeait que les deux documents soient en retard. Ils disent maintenant la version 6, donc il réussit, donc **`npm test` le compte en échec**. Le corriger sans y toucher aurait voulu dire laisser la documentation fausse. À retourner en `it` par Seydou.
+
+### 5. Écarts du testeur
+
+Tableau complet, écart par écart, avec propriétaire et jalon : `PLAN.md` §5, « État des écarts à la clôture ». Aucun écart n'est resté sans destinataire. Trois écarts sont clos par le code mais attendent la confirmation de leur auteur : EC-46 (a), EC-50 (a), EC-54. **L'intervention du coordinateur dans `tests/`** (deux `it.fails` passés en `it`, corps intact) est conforme à ce que ces essais annoncent ; la clôture d'un écart reste à Seydou, en tête de J3-S1 (D-089).
+
+### 6. Vérifié, non vérifié
+
+Exécuté le 2026-12-01 depuis la racine de ma copie, après `npm ci`, sur une machine à 2 processeurs.
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : 97 fichiers, **2 290 réussis, 5 échecs attendus, 16 à faire, 1 échec** — celui du §4 (EC-41 (6), écart attendu devenu vrai). À l'arrivée, avant tout changement : 2 279 réussis, 6 échecs attendus. Les onze de plus sont les miens.
+- `npm run test:integration`, PostgreSQL 16.15 et Redis 7.0.15 locaux (`npm run dev:infra:local`, arrêtés ensuite), **deux exécutions** :
+  - première : 32 fichiers, 345 réussis, 4 échecs attendus, **1 échec** — `services/bets/src/event-order.integration.test.ts`, « the transaction that applies an event is interrupted… » : la manche était déjà `SETTLED` quand l'essai attendait `CRASHED`. C'est l'un des deux fichiers que le testeur a signalés comme sensibles au temps (EC-55) ; sans lien avec mes changements, qui n'ajoutent que des constantes ;
+  - seconde : 32 fichiers, **346 réussis, 4 échecs attendus**, puis la seconde passe (« aucun fichier », code 0).
+  - Dans les deux, les essais du testeur ont reproduit EC-52 : 30 000 F (moteur tué en `BETTING`) et 25 000 F (en `RUNNING`) restés débités.
+- Démon Docker : absent (`docker info` échoue). **Rien n'a tourné sur PostgreSQL 17.**
+
+**Non vérifié par moi.** Les épreuves par mutation et les mesures de performance des développeurs (reprises de leurs entrées) ; les essais de J2-M5 sous le rôle `shivala_bets` (lus dans son entrée, exécutés avec la suite, pas examinés un par un) ; la purge des horodatages de validation (faite à la main par Mariam, hors de la suite) ; tout ce qui demande une passerelle.
+
+### 7. Demandes aux autres, par personne et par jalon
+
+- **Koffi — J3-CK1 (tout de suite) :** sortir les suites qui emploient `MONITOR` et `CLIENT KILL` vers un fichier `*.exclusive.integration.test.ts` ; couper par identifiant. **J3-K1 (ensuite, avant le verrou) :** reprise après panne dans le démarrage du moteur assemblé ; les essais `EC-52 OPEN` et `EC-53 OPEN` du testeur réussissent tels qu'ils sont écrits (fiche, D-086 point 3). **J3-K2 :** entrée `@shivala/engine/testing` ; constantes de flux du contrat ; compteur des entrées écartées ; mesure du retard de la boucle ; mémoire des réponses d'encaissement ; EC-51 ; `VERSION`.
+- **Mariam — J3-M1 :** créer le groupe avant `recover()`, `config.start()` avant de servir ; signalement d'un encaissement au-dessus du point d'arrêt révélé ; crochets d'essai refusés hors développement ; refus à l'insertion des limites incohérentes ; alertes `ROUND_LEFT_OPEN` et `STREAM_ENTRY_REJECTED` ; constantes et codes lus dans le contrat ; les deux essais sensibles au temps. **J3-M2 :** le rapprochement nomme le débit tardif de EC-21 et une annulation de sûreté qui a réellement rendu de l'argent. **J5-M1 :** `RUNBOOK.md` (troncature, arrêt refusé, purge des horodatages, un serveur par environnement).
+- **Yao — J3-Y1 :** champ `payload` ; délai de 2 000 ms sur un encaissement sans réponse ; pas de rejeu d'une mise ; `PROTOCOL.md` (`SLOT_TAKEN`, refus non mémorisé) ; EC-36 ; EC-50 (d). **J3-Y2 :** `splitPlayerStateBets` ; EC-27.
+- **Seydou — tête de J3-S1 :** confirmer ou contester la clôture de EC-50 (a), EC-54, EC-41 (6), EC-46 (a), EC-49 et retourner les essais ; retirer le contournement du banc après J3-CK1 ; vérifier J2-M5 (rôles, préavis). Puis fiche J3-S1 et J3-S2 (EC-30, EC-43, EC-44, BullMQ).
+- **Inès — J4-I1, J4-I2 :** version 6 ; borne de `growthRatePerMs` ; `requestId` par `crypto.randomUUID()`.
+- **Coordinateur :** intégrer ; retourner ou faire retourner l'essai EC-41 (6) ; étiquette `v0.2.0` sur `main` après fusion ; trouver une machine avec Docker pour l'exécution sur PostgreSQL 17 ; ouvrir le jalon 3 par J3-A0, J3-CK1 et les confirmations de Seydou.
+
+### 8. NOTE DE JALON 2 — à l'attention d'Oumarou Sabaly, décideur produit
+
+**En une phrase.** Le cœur du jeu existe et tient ses comptes au franc près dans tout ce que nous avons pu lui faire subir, à une exception grave et connue : si le moteur tombe réellement en panne pendant une manche, les joueurs de cette manche ne sont pas encore remboursés. Ce jalon n'est donc pas une version qu'on peut montrer à un joueur, et il n'y a d'ailleurs encore ni écran ni connexion pour le faire.
+
+#### Ce que le jalon a produit
+
+- **Le moteur de manches** : il enchaîne les manches, tire le point d'arrêt, décide chaque encaissement (manuel, automatique, d'office) et garde le point d'arrêt secret jusqu'à la fin.
+- **Le service de mises** : il prend une mise seulement après avoir débité le portefeuille, la refuse et rembourse s'il le faut, calcule et verse les gains, rejoue un versement jusqu'à ce qu'il aboutisse, et clôt chaque manche.
+- **Un portefeuille simulé**, qui imite celui de Bet360 et sait tomber en panne de toutes les façons que nous avons imaginées.
+- **La base de données**, avec des garde-fous que le service lui-même ne peut pas retirer : plafond par manche, préavis de 24 heures sur cinq réglages, lignes d'argent jamais modifiées.
+- **La configuration du jeu** et le préavis de 24 heures que vous avez décidé, appliqué par la machine.
+
+Tout cela fonctionne ensemble : une manche complète se joue du début à la fin. Mais elle est **pilotée par des programmes de test**, pas par un joueur. La connexion des joueurs (jalon 3) et l'écran (jalon 4) restent à faire.
+
+#### Ce qui est prouvé, et par qui
+
+**Par le testeur indépendant (Seydou), avec ses propres essais et sa propre comptabilité, sans réutiliser ceux des développeurs :**
+
+- **L'argent.** 3 920 manches, 25 431 mises, environ 204 millions de francs joués, **sans un franc d'écart** — avec des pannes du portefeuille tirées au hasard, des demandes envoyées en double ou douze fois, des événements livrés dans le désordre, trois copies du service en même temps, et le service de mises réellement tué en cours de manche.
+- **Le secret.** Sur 185 manches, il a fouillé tout ce qui sort des deux services : jamais le point d'arrêt ni la graine avant la fin d'une manche.
+- **L'équité.** Le taux de retour mesuré est bien 97 % pour toute mise à cible automatique, et le moteur décide exactement comme sa simulation indépendante sur 20 millions de mises.
+- **Deux moteurs en même temps** : le second empêche le premier d'écrire quoi que ce soit.
+
+**Par moi, à la relecture :** que les règles d'argent sont écrites une seule fois et au bon endroit (un seul calcul du gain ; jamais d'appel au portefeuille au milieu d'une écriture en base ; un gain et son versement enregistrés ensemble) ; les commandes de vérification du dépôt ; et j'ai vu se reproduire, dans mes deux exécutions, le défaut de panne décrit plus bas.
+
+**Par les développeurs seulement — c'est sérieux, mais ce n'est pas une vérification indépendante :**
+
+- la configuration du jeu, le préavis au niveau de la base, les comptes à droits limités (Mariam les a livrés après le passage du testeur) ;
+- le refus d'une décision d'encaissement falsifiée ;
+- la file qui rejoue les versements quand elle est partagée entre plusieurs copies du service ;
+- les mesures de vitesse du moteur.
+
+#### Ce qui n'est PAS prouvé, ou pas fait
+
+1. **Une panne réelle du moteur en cours de manche n'est pas encore remboursée (écart EC-52).** Quand le moteur est tué pendant les mises ou pendant la course puis relancé, il ouvre une nouvelle manche et oublie l'ancienne : elle n'est jamais annulée, et ses mises restent débitées — 30 000 F et 25 000 F dans les essais. La règle de la spécification (« manche invalidée, mises remboursées ») n'est tenue aujourd'hui que lorsque le moteur, encore vivant, abandonne lui-même une manche. C'était prévu au plan pour le jalon 3 (tâche J3-K1, Koffi) ; je l'ai mise en tête de ce jalon, avec l'obligation de faire réussir les essais du testeur sans les modifier.
+2. **Le débit tardif dépend de l'équipe du portefeuille Bet360 (écart EC-21, question P-3).** Si le portefeuille ne répond pas à temps, le jeu refuse la mise et annule le débit. Mais si le portefeuille applique quand même ce débit après coup, le joueur perd sa mise (5 000 F dans l'essai) pour une mise qui n'existe pas, et le jeu ne le voit pas. De notre côté tout ce qui peut être fait l'est ; **seule l'équipe du portefeuille peut fermer ce défaut**, en garantissant qu'un débit annulé ne peut plus être appliqué. Nous n'avons reçu aucune réponse.
+3. **Rien n'a tourné** sous Docker, sur PostgreSQL 17 (la version prévue pour la production ; tout a tourné sur la 16), en HTTPS, contre le vrai portefeuille, ni en charge. Aucun de nos délais et seuils n'est mesuré dans des conditions réelles.
+4. **Notre suite d'essais d'intégration est instable sur une petite machine (EC-55).** Elle échoue de temps en temps sur un essai différent, pour des raisons de minutage et non d'argent : une fois sur mes deux exécutions. Une suite qui échoue au hasard finit par ne plus être lue ; la corriger est la première tâche du jalon 3.
+5. **N'importe quel programme qui atteint notre réseau interne peut écrire dans les échanges entre services** : ils ne sont pas encore authentifiés (jalon 3).
+6. **Quand des milliers de joueurs visent le même multiplicateur**, le moteur met jusqu'à 75 millièmes de seconde à tous les encaisser ; un joueur qui encaisse à la main à ce moment-là est servi d'autant plus tard. À mesurer avec le vrai nombre de joueurs attendu, que nous n'avons pas.
+7. **Je m'étais engagée à ne pas clore ce jalon sans une exécution sur PostgreSQL 17.** Elle n'a pas eu lieu : aucun de nos environnements n'a Docker. Je vous propose de clore quand même, en le sachant ; il faut une personne et une machine pour le faire une fois.
+
+#### À faire vérifier par un humain avant mise en ligne
+
+Liste à jour ; elle remplace celle du 2026-11-30. Aucun de ces points ne peut être clos par un agent. **Les fichiers à lire en premier**, par un développeur expérimenté, avec la raison :
+
+| Priorité | Fichier | Pourquoi le lire |
+| --- | --- | --- |
+| 1 | `services/bets/src/engine-events.ts` | C'est là qu'une décision du moteur devient de l'argent : recoupement, mise encaissée et versement dans une même écriture, mises perdues ou remboursées. Une erreur ici paie à tort ou ne paie pas |
+| 2 | `services/bets/src/service.ts` (placement, tentative de débit, réponse du débit) | Ordre « débit, puis mise » ; aucun débit après la fermeture ; l'annulation qui attend la fin du débit. Entre deux copies du service, cette attente repose sur une **marge de temps**, pas sur une preuve |
+| 3 | `services/bets/src/payout.ts` et `wallet-outcomes.ts` | Le seul calcul du gain ; la table qui dit quoi faire de chaque réponse du portefeuille, dont l'annulation de sûreté |
+| 4 | `services/bets/src/rollbacks.ts`, `credits.ts`, `credit-queue.ts` | Rejeu des remboursements et des versements : jamais deux fois, jamais abandonné. La file partagée n'a été vérifiée que par son auteure |
+| 5 | `db/migrations/0002` à `0010`, en particulier `0007` et `0010` | Les derniers remparts : déclencheurs, contraintes, fonctions exécutées avec les droits du propriétaire, droits colonne par colonne. À faire lire par quelqu'un qui connaît PostgreSQL |
+| 6 | `services/engine/src/redis/scripts.ts` | Le script unique par lequel le moteur écrit : c'est lui qui empêche deux moteurs d'écrire et qui garantit qu'un événement et son annonce partent ensemble |
+| 7 | `services/engine/src/round-machine.ts` et `round-secret.ts` | L'arbitre du temps : heure d'un encaissement, instant d'arrêt, secret du point d'arrêt. Vérifier qu'aucune décision ne peut dépasser le point d'arrêt |
+| 8 | `services/bets/src/config-service.ts` | Le préavis de 24 heures. **Il contient un paramètre d'essai qui avance l'horloge du contrôle** : à verrouiller avant toute mise en ligne (D-084) |
+| 9 | `services/wallet-connector/src/client/` | Signature des appels, délais, lecture des réponses : tout ce qui touche le portefeuille réel |
+
+Et, au-delà du code :
+
+1. **Qui détient quoi en production** : le compte d'administration de PostgreSQL et le compte propriétaire des tables peuvent retirer tous les garde-fous ; qui a accès à Redis peut écrire dans les échanges entre services.
+2. **Portefeuille réel** : jamais essayé en HTTPS ; réponses non authentifiées ; réponses à P-3 et à Q-25.
+3. **Horloges** : l'écart entre l'horloge du moteur et celle de la base doit rester sous 5 secondes, sinon le préavis peut être violé de quelques secondes sans que personne le voie.
+4. **Redis** : il porte les décisions d'encaissement entre le moteur et le service de mises. Sa configuration (ne rien effacer, tout conserver sur disque) est à relire par un exploitant.
+5. **Infrastructure** : rien n'a tourné sous Docker ni sur PostgreSQL 17.
+6. **Secret du point d'arrêt** : test d'intrusion par un tiers, une fois la connexion des joueurs écrite.
+7. **Texte des règles montré aux joueurs** (préavis, manches invalidées, taux de retour : voir Q-26), à faire relire par le responsable conformité de Bet360.
+
+#### Questions à trancher, avec ma recommandation
+
+Dans l'ordre où elles pèsent.
+
+1. **P-3 et Q-25 — à porter à l'équipe du portefeuille Bet360, dès maintenant.** P-3 : un débit annulé peut-il encore être appliqué ? Q-25 : un refus répète-t-il l'identifiant du mouvement refusé, et la réponse à une annulation dit-elle si de l'argent a réellement été rendu ? *Recommandation : les relancer cette semaine, en joignant les deux essais chiffrés (5 000 F et 6 000 F). Ce sont les deux seuls défauts d'argent dont la correction ne dépend pas de nous, et leur délai n'est pas entre nos mains. Pour Q-25 nous avons déjà mis en place une parade (une annulation de précaution après chaque mise refusée), qui coûte un appel de plus au portefeuille par refus.*
+2. **Q-5 — qui relit le code d'argent, qui fait le test d'intrusion, qui déploie, et sur quelle machine.** *Recommandation : désigner dès maintenant le développeur qui relira, et lui donner la liste ci-dessus ; lui faire lancer une fois nos essais sur une machine équipée de Docker (une demi-journée).*
+3. **Pic de joueurs attendu.** *Recommandation : donner un ordre de grandeur, même prudent. Il décide d'un travail sur le moteur (point 6 ci-dessus) et de tout l'essai de charge.*
+4. **Q-13 — le jeton de session de Bet360** (format, durée, renouvellement) : il bloque la fin de la connexion des joueurs. *Recommandation : l'obtenir de l'équipe du portefeuille avec P-3.*
+5. **R-8 — le pseudo masqué affiché dans le fil public** (format, et d'où vient le pseudo). *Recommandation : trois premières lettres du pseudo Bet360 suivies d'astérisques, si le portefeuille peut le fournir ; sinon un identifiant anonyme par manche.*
+6. **Q-23 — gain que le portefeuille refuse de verser :** par quel canal le service client est-il alerté, et qui inscrit le versement ? *Recommandation inchangée : un canal déjà suivi par le service client et une adresse de secours ; inscription par son responsable.*
+7. **Q-26 (nouvelle) — que dit-on du taux de retour ?** Un encaissement manuel rend en moyenne un peu moins de 97 % (96,5 % mesuré) ; c'est la conséquence des règles, pas un défaut. *Recommandation : l'écrire tel quel dans les règles, et faire valider la phrase par le responsable conformité.*
+8. **Q-19 — limiter la fréquence des changements de marge et de plafonds.** *Recommandation inchangée : un changement par réglage et par sept jours, imposé par la machine.*
+9. **Q-22 — le préavis doit-il couvrir aussi la mise minimale et la durée des mises ?** *Recommandation inchangée : oui pour les deux.*
+10. **Q-24 et R-10 — une preuve datée, opposable à l'opérateur lui-même**, de l'annonce d'un changement et de la publication de la première empreinte. *Recommandation inchangée : un même horodatage public pour les deux ; à décider avant la mise en ligne, pas avant.*
+11. **Les montants** (mise minimale et maximale, gain maximal, plafond par manche, multiplicateur maximal) et **Q-18** (renvois à ajouter à la spécification) : sans urgence pour le jalon 3.
+
+#### Mon avis
+
+**Clore le jalon 2 : oui, avec les réserves écrites ci-dessus, et à une condition de vocabulaire — « clos » veut dire « le socle est là et ses comptes sont justes », pas « prêt ».** Le but du jalon (« une manche complète se déroule entre le moteur, le service de mises, le portefeuille simulé et la base, pilotée par des tests, et aucune demande d'argent rejouée ne produit un second mouvement ») est atteint, et c'est le testeur indépendant qui le dit, pas seulement les développeurs. Le défaut de panne du moteur était prévu pour le jalon 3 ; ce qui a changé, c'est qu'il est maintenant mesuré, et que je refuse qu'il soit traité comme un détail.
+
+**Démarrer le jalon 3 : oui, tout de suite, dans cet ordre.** D'abord trois petites choses qui remettent le chantier au propre (stabiliser les essais, compléter les contrats, faire confirmer par le testeur les corrections déjà faites). Puis, en premier chez Koffi, le remboursement après une panne réelle du moteur. Le reste du jalon (connexion des joueurs, lancement en une commande, rapprochement) peut avancer en parallèle. **Je ne proposerai pas de clore le jalon 3** tant que la panne du moteur n'est pas remboursée et confirmée par le testeur, que la suite d'essais n'est pas stable, et que nos essais n'ont pas tourné une fois sur PostgreSQL 17.
+
+Rien de ce qui précède ne remplace la relecture par un développeur humain avant mise en ligne : elle reste obligatoire.
+
+### Questions pour le décideur produit
+
+Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; recommandation au §8, point 7). Complétées dans l'index en tête du journal : Q-5, Q-23, Q-25, les paramètres (pic de joueurs), la ligne « Portefeuille » (P-3 chiffré). Aucune décision produit n'a été prise ici.
+
+## 2026-12-01 — Coordinateur : clôture du jalon 2, fusion dans `main`
+
+- Intégrée : la relecture de clôture J2-A2 d'Awa (décisions D-078 à D-089, note de jalon 2). Avis d'Awa et de Seydou : clore, sous réserves.
+- Intervention du coordinateur dans `tests/` (à confirmer par Seydou en J3-S1) : l'essai `it.fails` « EC-41 (6) » (`documents.test.ts`) réussissait depuis la mise à jour du changelog et du README ; passé en `it`, corps inchangé.
+- Vérifié par le coordinateur sur l'assemblage final : `typecheck`, `lint`, `build` réussis ; `npm test` : 2 291 réussis, 5 échecs attendus ; `npm run test:integration` : 346 réussis, 4 échecs attendus (une exécution, PostgreSQL 16 et Redis locaux).
+- `j2/integration` est fusionnée dans `main`. « Clos » ne veut pas dire « prêt » : voir la note de jalon d'Awa et `docs/TEST-REPORT.md` §12 pour ce qui bloque la mise en ligne (EC-52, EC-21, exécution sous Docker / PostgreSQL 17, relecture humaine du code d'argent).

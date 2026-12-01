@@ -1,0 +1,279 @@
+import { deriveTxId } from '@shivala/protocol';
+import type { PlayerId, TxId } from '@shivala/protocol';
+
+import type {
+  BalanceRequest,
+  BalanceResponse,
+  CreditRequest,
+  CreditResponse,
+  DebitRequest,
+  DebitResponse,
+  RollbackRequest,
+  RollbackResponse,
+  SessionValidateRequest,
+  SessionValidateResponse,
+} from '../contract/schemas.js';
+
+/**
+ * Books of the simulated wallet: balances, sessions, and the memory of every `txId` (SPEC §6,
+ * docs/WALLET-API.md §3 and §5). Pure and synchronous: no HTTP, no clock of its own, no
+ * randomness. The HTTP layer (`simulated-wallet.ts`) checks signatures and shapes; this file
+ * decides what a well-formed request does to the money.
+ *
+ * FOR TESTS AND DEVELOPMENT ONLY. Balances live in memory and vanish with the process.
+ */
+
+/**
+ * D-051 — what the wallet answers to the rollback of a debit it never applied (never received,
+ * or refused).
+ * - `OK_WITHOUT_MOVEMENT` (default, what the game asks of the real wallet): `OK`, no movement,
+ *   and the rollback is REMEMBERED: the debit can never be applied afterwards.
+ * - `DEBIT_NOT_FOUND`: refusal, and nothing is remembered: a debit that arrives later is an
+ *   ordinary debit.
+ */
+export const UNKNOWN_DEBIT_ROLLBACK_MODES = ['OK_WITHOUT_MOVEMENT', 'DEBIT_NOT_FOUND'] as const;
+export type UnknownDebitRollbackMode = (typeof UNKNOWN_DEBIT_ROLLBACK_MODES)[number];
+
+/**
+ * D-051 — what happens to a debit that reaches the wallet AFTER a remembered rollback.
+ * - `REFUSED` (default): `REFUSED` / `DEBIT_ROLLED_BACK`, no movement.
+ * - `APPLIED`: the debit is applied although it was cancelled. The game cannot be right
+ *   against such a wallet; this mode exists so that the reconciliation tests have a real
+ *   discrepancy to find (J3-M2, J5-S3).
+ */
+export const LATE_DEBIT_MODES = ['REFUSED', 'APPLIED'] as const;
+export type LateDebitMode = (typeof LATE_DEBIT_MODES)[number];
+
+export interface SimulatedWalletSettings {
+  unknownDebitRollback: UnknownDebitRollbackMode;
+  lateDebit: LateDebitMode;
+}
+
+export const DEFAULT_SIMULATED_WALLET_SETTINGS: Readonly<SimulatedWalletSettings> = Object.freeze({
+  unknownDebitRollback: 'OK_WITHOUT_MOVEMENT',
+  lateDebit: 'REFUSED',
+});
+
+/** One movement actually applied to a balance. What a reconciliation would read. */
+export interface SimulatedMovement {
+  readonly txId: TxId;
+  readonly type: 'DEBIT' | 'CREDIT' | 'ROLLBACK';
+  readonly playerId: PlayerId;
+  /** Positive integer of XOF. A debit lowers the balance; a credit and a rollback raise it. */
+  readonly amount: number;
+  readonly balanceAfter: number;
+  /** `true` for a debit applied although its rollback had been remembered (`lateDebit: 'APPLIED'`). */
+  readonly appliedAfterRollback: boolean;
+}
+
+/** Final answer of a money call, or `CONFLICT` when the `txId` was seen with another content. */
+export type LedgerAnswer<TResponse> = { readonly kind: 'ANSWER'; readonly response: TResponse } | { readonly kind: 'TX_ID_CONFLICT' };
+
+interface Player {
+  balance: number;
+  blocked: boolean;
+}
+
+interface Session {
+  readonly playerId: PlayerId;
+  /** Wall-clock instant after which the token is expired, or `null` when it never expires. */
+  readonly expiresAtMs: number | null;
+}
+
+interface AppliedDebit {
+  readonly playerId: PlayerId;
+  readonly amount: number;
+  rolledBack: boolean;
+  credited: boolean;
+}
+
+interface RememberedAnswer {
+  readonly fingerprint: string;
+  readonly response: unknown;
+}
+
+const assertAmount = (amount: number, label: string): void => {
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new RangeError(`simulated wallet: ${label} must be a non-negative integer of XOF`);
+  }
+};
+
+/** Same content, same text: keys sorted, so that field order never makes two requests differ. */
+const fingerprintOf = (request: Readonly<Record<string, unknown>>): string =>
+  JSON.stringify(Object.keys(request).sort().map((key) => [key, request[key]]));
+
+export class SimulatedWalletLedger {
+  readonly settings: SimulatedWalletSettings;
+  readonly #players = new Map<PlayerId, Player>();
+  readonly #sessions = new Map<string, Session>();
+  /** First final answer of every `txId` (WALLET-API §5, rules 1 and 2). */
+  readonly #answers = new Map<TxId, RememberedAnswer>();
+  /** Debits that moved money, by their `txId`. */
+  readonly #debits = new Map<TxId, AppliedDebit>();
+  /** Debit `txId`s whose rollback was remembered although no debit was applied (D-051). */
+  readonly #cancelledBeforeApplied = new Set<TxId>();
+  readonly #movements: SimulatedMovement[] = [];
+
+  constructor(settings: Readonly<SimulatedWalletSettings> = DEFAULT_SIMULATED_WALLET_SETTINGS) {
+    this.settings = { ...settings };
+  }
+
+  // --- Test control: players and sessions -----------------------------------
+
+  /** Creates a player, or replaces its balance. */
+  setBalance(playerId: PlayerId, balance: number): void {
+    assertAmount(balance, 'balance');
+    const player = this.#players.get(playerId);
+    if (player === undefined) {
+      this.#players.set(playerId, { balance, blocked: false });
+    } else {
+      player.balance = balance;
+    }
+  }
+
+  setBlocked(playerId: PlayerId, blocked: boolean): void {
+    const player = this.#players.get(playerId);
+    if (player === undefined) {
+      throw new RangeError('simulated wallet: unknown player');
+    }
+    player.blocked = blocked;
+  }
+
+  /** Balance of a player, or `null` when the wallet does not know it. */
+  balanceOf(playerId: PlayerId): number | null {
+    return this.#players.get(playerId)?.balance ?? null;
+  }
+
+  /** Registers a test session token. `expiresAtMs: null` never expires. */
+  setSession(token: string, playerId: PlayerId, expiresAtMs: number | null = null): void {
+    this.#sessions.set(token, { playerId, expiresAtMs });
+  }
+
+  revokeSession(token: string): void {
+    this.#sessions.delete(token);
+  }
+
+  /** Every movement applied to a balance, in order. Refusals and replays are not movements. */
+  movements(): readonly SimulatedMovement[] {
+    return [...this.#movements];
+  }
+
+  // --- The five calls --------------------------------------------------------
+
+  validateSession(request: SessionValidateRequest, nowMs: number): SessionValidateResponse {
+    const session = this.#sessions.get(request.token);
+    if (session === undefined) {
+      return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
+    }
+    if (session.expiresAtMs !== null && nowMs >= session.expiresAtMs) {
+      return { outcome: 'REFUSED', code: 'SESSION_EXPIRED' };
+    }
+    const player = this.#players.get(session.playerId);
+    if (player === undefined) {
+      return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
+    }
+    if (player.blocked) {
+      return { outcome: 'REFUSED', code: 'PLAYER_BLOCKED' };
+    }
+    return { outcome: 'OK', playerId: session.playerId, currency: 'XOF', limits: {} };
+  }
+
+  balance(request: BalanceRequest): BalanceResponse {
+    const player = this.#players.get(request.playerId);
+    return player === undefined ? { outcome: 'REFUSED', code: 'PLAYER_NOT_FOUND' } : { outcome: 'OK', balance: player.balance };
+  }
+
+  debit(request: DebitRequest): LedgerAnswer<DebitResponse> {
+    return this.#once(request.txId, request, () => {
+      const lateAfterRollback = this.#cancelledBeforeApplied.has(request.txId);
+      if (lateAfterRollback && this.settings.lateDebit === 'REFUSED') {
+        return { outcome: 'REFUSED', code: 'DEBIT_ROLLED_BACK' };
+      }
+      const player = this.#players.get(request.playerId);
+      if (player === undefined) {
+        return { outcome: 'REFUSED', code: 'PLAYER_NOT_FOUND' };
+      }
+      if (player.blocked) {
+        return { outcome: 'REFUSED', code: 'PLAYER_BLOCKED' };
+      }
+      if (player.balance < request.amount) {
+        return { outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' };
+      }
+      player.balance -= request.amount;
+      this.#debits.set(request.txId, { playerId: request.playerId, amount: request.amount, rolledBack: false, credited: false });
+      this.#record(request.txId, 'DEBIT', request.playerId, request.amount, player.balance, lateAfterRollback);
+      return { outcome: 'OK', txId: request.txId, balance: player.balance };
+    });
+  }
+
+  credit(request: CreditRequest): LedgerAnswer<CreditResponse> {
+    return this.#once(request.txId, request, () => {
+      const debitTxId = deriveTxId(request.betId, 'DEBIT');
+      const debit = this.#debits.get(debitTxId);
+      const player = this.#players.get(request.playerId);
+      // The bet is what ties a credit to its debit: same bet, same player.
+      if (debit === undefined || debit.playerId !== request.playerId || player === undefined) {
+        return this.#cancelledBeforeApplied.has(debitTxId)
+          ? { outcome: 'REFUSED', code: 'DEBIT_ROLLED_BACK' }
+          : { outcome: 'REFUSED', code: 'DEBIT_NOT_FOUND' };
+      }
+      if (debit.rolledBack) {
+        return { outcome: 'REFUSED', code: 'DEBIT_ROLLED_BACK' };
+      }
+      // Always accepted for a debited bet, whatever the state of the player now (SPEC §6).
+      player.balance += request.amount;
+      debit.credited = true;
+      this.#record(request.txId, 'CREDIT', request.playerId, request.amount, player.balance, false);
+      return { outcome: 'OK', txId: request.txId, balance: player.balance };
+    });
+  }
+
+  rollback(request: RollbackRequest): LedgerAnswer<RollbackResponse> {
+    return this.#once(request.txId, request, () => {
+      const player = this.#players.get(request.playerId);
+      const debit = this.#debits.get(request.originalTxId);
+      if (player === undefined || (debit !== undefined && debit.playerId !== request.playerId)) {
+        return { outcome: 'REFUSED', code: 'DEBIT_NOT_FOUND' };
+      }
+      if (debit === undefined) {
+        // Never received, or refused (D-051). `txId` already answered are handled by `#once`.
+        if (this.settings.unknownDebitRollback === 'DEBIT_NOT_FOUND') {
+          return { outcome: 'REFUSED', code: 'DEBIT_NOT_FOUND' };
+        }
+        this.#cancelledBeforeApplied.add(request.originalTxId);
+        // A refused debit stays refused if replayed; a debit never seen will be refused or
+        // applied by `debit`, according to `lateDebit`.
+        return { outcome: 'OK', txId: request.txId, originalTxId: request.originalTxId, balance: player.balance };
+      }
+      if (debit.credited) {
+        return { outcome: 'REFUSED', code: 'DEBIT_ALREADY_CREDITED' };
+      }
+      player.balance += debit.amount;
+      debit.rolledBack = true;
+      this.#record(request.txId, 'ROLLBACK', request.playerId, debit.amount, player.balance, false);
+      return { outcome: 'OK', txId: request.txId, originalTxId: request.originalTxId, balance: player.balance };
+    });
+  }
+
+  /**
+   * Idempotence by `txId` (WALLET-API §5): the first final answer is remembered with the
+   * content of its request and returned as is to any replay, without any movement. The same
+   * `txId` with another content is a conflict and changes nothing.
+   */
+  #once<TResponse>(txId: TxId, request: Readonly<Record<string, unknown>>, apply: () => TResponse): LedgerAnswer<TResponse> {
+    const fingerprint = fingerprintOf(request);
+    const remembered = this.#answers.get(txId);
+    if (remembered !== undefined) {
+      return remembered.fingerprint === fingerprint
+        ? { kind: 'ANSWER', response: remembered.response as TResponse }
+        : { kind: 'TX_ID_CONFLICT' };
+    }
+    const response = apply();
+    this.#answers.set(txId, { fingerprint, response });
+    return { kind: 'ANSWER', response };
+  }
+
+  #record(txId: TxId, type: SimulatedMovement['type'], playerId: PlayerId, amount: number, balanceAfter: number, appliedAfterRollback: boolean): void {
+    this.#movements.push({ txId, type, playerId, amount, balanceAfter, appliedAfterRollback });
+  }
+}

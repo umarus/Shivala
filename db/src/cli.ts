@@ -1,8 +1,9 @@
 import { readDatabaseUrl } from './database-url.js';
+import { seedDevelopmentGameConfig } from './dev-seed.js';
 import { findDrift, formatStatus } from './migration-status.js';
 import { applyMigrations, readMigrationStatus } from './migrator.js';
 
-const USAGE = 'Usage: node dist/cli.js <up|status>   (see db/README.md)';
+const USAGE = 'Usage: node dist/cli.js <up|status|seed-dev>   (see db/README.md)';
 
 function print(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -13,7 +14,7 @@ function printError(line: string): void {
 }
 
 async function run(command: string | undefined): Promise<number> {
-  if (command !== 'up' && command !== 'status') {
+  if (command !== 'up' && command !== 'status' && command !== 'seed-dev') {
     printError(USAGE);
     return 2;
   }
@@ -38,6 +39,12 @@ async function run(command: string | undefined): Promise<number> {
     return 0;
   }
 
+  if (command === 'seed-dev') {
+    const inserted = await seedDevelopmentGameConfig({ connectionString, env: process.env });
+    print(`${inserted} game_config row(s) inserted (TEST VALUES - FICTITIOUS, development only).`);
+    return 0;
+  }
+
   const entries = await readMigrationStatus({ connectionString });
   print(formatStatus(entries));
   if (findDrift(entries).length > 0) {
@@ -51,6 +58,6 @@ try {
   process.exitCode = await run(process.argv[2]);
 } catch (error) {
   // Message only: no stack, and the connection string is never part of it.
-  printError(`Migration command failed: ${error instanceof Error ? error.message : String(error)}`);
+  printError(`Database command failed: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 }

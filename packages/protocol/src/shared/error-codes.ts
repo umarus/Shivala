@@ -50,7 +50,11 @@ export const ERROR_CODES = [
   // --- Cancelling and cashing out ---
   /** Unknown bet, or bet of another player (the two cases are not distinguished on purpose). */
   'BET_NOT_FOUND',
-  /** The bet is not `ACTIVE` (already cashed, cancelled, lost or refunded). */
+  /**
+   * The bet is not `ACTIVE` (already cashed, lost, refunded, or cancelled). One exception for
+   * `bet.cancel`: replaying the cancellation of a bet the player cancelled successfully answers
+   * `ACCEPTED` again, not this code (D-062).
+   */
   'BET_NOT_ACTIVE',
   /** The round of the bet is not in `RUNNING`. */
   'ROUND_NOT_RUNNING',

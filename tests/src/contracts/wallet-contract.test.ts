@@ -379,7 +379,8 @@ describe('EC-31 — reading an answer: an OK that does not echo the request is n
     expect(readWalletResponse('debit', WALLET_API_EXAMPLES.debit.request, 200, JSON.stringify(crossed)).result.outcome).toBe('UNKNOWN');
   });
 
-  it.todo('EC-31 — J2-S1: the signed HTTP client of J2-M2 (not written yet) reads every answer through readWalletResponse; a simulated wallet that crosses two answers never produces a bet without a debit');
+  // DONE by execution (J2-S1): tests/src/integration/wallet-faults.integration.test.ts (crossed OK answers).
+  // Was the todo: "EC-31 — J2-S1: the signed HTTP client of J2-M2 (not written yet) reads every answer through readWalletResponse; a simulated wallet that crosses two an…"
 
   it('FACTS (EC-50) — what the echo does not cover: a refusal, a rejected request and a session answer name nothing', () => {
     const request = WALLET_API_EXAMPLES.debit.request;
@@ -388,13 +389,17 @@ describe('EC-31 — reading an answer: an OK that does not echo the request is n
     // cancel), and the player stays debited until the reconciliation.
     const refusal = readWalletResponse('debit', request, 200, JSON.stringify({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' }));
     expect(refusal.result).toEqual({ outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' });
-    // A rejected request is "nothing was done, no rollback" (D-050). REPLAYED_REQUEST says the
-    // opposite: this very request was already received once.
+    // A rejected request was "nothing was done, no rollback" (D-050). REPLAYED_REQUEST says the
+    // opposite: this very request was already received once. EC-50 (b), answered by D-067: the
+    // answer is still read as ERROR, and the bets service treats a rejected debit as an unknown
+    // outcome (rollback sent) — proven on the real service by the J2-S1 integration tests.
     const replayed = readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' }));
     expect(replayed.result).toEqual({ outcome: 'ERROR', code: 'REPLAYED_REQUEST' });
     expect(isKnownOutcome(replayed.result)).toBe(true);
-    // The code of a rejected request is not checked against its HTTP status.
-    expect(readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('ERROR');
+    // EC-50 (c), closed by J2-M2: the code of a rejected request is checked against its HTTP
+    // status; a pair the contract does not list is an unreadable answer.
+    expect(readWalletResponse('debit', request, 401, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('UNKNOWN');
+    expect(readWalletResponse('debit', request, 409, JSON.stringify({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' })).result.outcome).toBe('ERROR');
     // A session answer for another player is a success: nothing ties it to the token sent.
     const session = WALLET_API_EXAMPLES.sessionValidate;
     const other = readWalletResponse('sessionValidate', session.request, 200, JSON.stringify({ ...session.ok, playerId: 'someone-else' }));
@@ -408,7 +413,8 @@ describe('EC-31 — reading an answer: an OK that does not echo the request is n
     }
   });
 
-  it.todo('EC-50 — J2-S1: a debit answered 401 REPLAYED_REQUEST or 409 TX_ID_CONFLICT after a first copy reached the wallet is rolled back like an unknown outcome, not left as "nothing was done"');
+  // DONE by execution (J2-S1): tests/src/integration/wallet-faults.integration.test.ts (EC-50 b).
+  // Was the todo: "EC-50 — J2-S1: a debit answered 401 REPLAYED_REQUEST or 409 TX_ID_CONFLICT after a first copy reached the wallet is rolled back like an unknown outcom…"
 });
 
 describe('money cases the contract leaves without a safe, defined path', () => {
@@ -436,7 +442,8 @@ describe('money cases the contract leaves without a safe, defined path', () => {
     expect(d057).toMatch(/reste bloquant pour la mise en ligne/);
   });
 
-  it.todo('EC-21 — OPEN until the wallet team answers P-3 in writing. J2-S1: the simulated wallet holds a debit and delivers it after the rollback — refused in the default mode, no debit started after the close (W-1), rollback sent only after the local end of the debit (W-2); in the "late debit applied" mode the reconciliation names the gap (J5-S3)');
+  // DONE by execution (J2-S1): tests/src/integration/wallet-faults.integration.test.ts (both modes; the APPLIED mode is an expected failure: EC-21 stays OPEN).
+  // Was the todo: "EC-21 — OPEN until the wallet team answers P-3 in writing. J2-S1: the simulated wallet holds a debit and delivers it after the rollback — refused in t…"
 
   it('EC-23 — every refusal of every wallet call has a row in the mapping table of D-050, and what the player sees is a code of the protocol', () => {
     const decision = readDoc('DECISIONS.md');
@@ -466,8 +473,10 @@ describe('money cases the contract leaves without a safe, defined path', () => {
 
   it.todo('EC-23 — J2-S1 / J3-S2: the mapping of D-050 exists as data in the bets service and the gateway, one test per row; no wallet code ever appears in a message to a player');
 
-  it.todo('J2-S1 / J5-S3 — debit timeout at betting close: bet refused, rollback replayed until answered, no debit left standing (needs the simulated wallet)');
-  it.todo('J2-S1 — double click: the same bet.place replayed, and two different requestId on one slot, give one debit');
+  // DONE by execution (J2-S1): tests/src/integration/wallet-faults.integration.test.ts; J5-S3 remains for the reconciliation.
+  // Was the todo: "J2-S1 / J5-S3 — debit timeout at betting close: bet refused, rollback replayed until answered, no debit left standing (needs the simulated wallet)"
+  // DONE by execution (J2-S1): tests/src/integration/idempotency.integration.test.ts.
+  // Was the todo: "J2-S1 — double click: the same bet.place replayed, and two different requestId on one slot, give one debit"
   it.todo('J3-S1 — reconnection during a cashout: the player finds the bet CASHED in state.sync, including after the round has ended (gap EC-27)');
   it.todo('J2-S1 — cancel in the last milliseconds of BETTING: exactly one of {rollback, bet plays}, never both, never neither');
 });

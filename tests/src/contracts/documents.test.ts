@@ -91,7 +91,7 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(codesAfter('### 6.3 `bet.cashout_rejected`')).toEqual([...CASHOUT_REJECTION_CODES]);
   });
 
-  it('EC-25 — §2.4 names the four messages that carry a result, and gives the rule of history.rounds', () => {
+  it('EC-25 — §2.4 names the five messages that carry a result, and gives the rule of history.rounds and voided.rounds', () => {
     const start = protocolDoc.indexOf('### 2.4');
     const section = protocolDoc.slice(start, protocolDoc.indexOf('### 2.5'));
     expect(section).toContain('history.rounds');
@@ -100,8 +100,9 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(section).toMatch(/uniquement des manches dont l'arrêt ou l'invalidation est enregistré/);
     expect(section).toMatch(/jamais l'identifiant de la manche en cours/);
     expect(section).toContain('openRoundId');
-    // The four carriers the section names are the four the schemas have (secrecy.test.ts).
-    for (const carrier of ['round.crashed', 'round.voided', 'state.sync', 'history.rounds']) {
+    // The five carriers the section names are the five the schemas have (secrecy.test.ts).
+    expect(section).toMatch(/Cinq messages ont les champs `crashPoint` et `seed`/);
+    for (const carrier of ['round.crashed', 'round.voided', 'state.sync', 'history.rounds', 'voided.rounds']) {
       expect(section, carrier).toContain(`\`${carrier}\``);
     }
   });
@@ -111,11 +112,14 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(protocolDoc).toContain('D-044');
   });
 
-  it('the document states the protocol version the code exports, and what versions 2 and 3 changed', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it('the document states the protocol version the code exports, and what each version since the first changed', () => {
+    // J2-S1: versions 4, 5 and 6 were examined field by field (secrecy.test.ts) before this
+    // number was accepted here.
+    expect(PROTOCOL_VERSION).toBe(6);
     expect(protocolDoc).toContain(`Version du protocole : **${String(PROTOCOL_VERSION)}**`);
-    expect(protocolDoc).toMatch(/### 3\.1 /);
-    expect(protocolDoc).toMatch(/### 3\.2 /);
+    for (let version = 2; version <= PROTOCOL_VERSION; version += 1) {
+      expect(protocolDoc, `version ${String(version)}`).toMatch(new RegExp(`### 3\\.${String(version - 1)} Version ${String(version)} `));
+    }
   });
 
   it('EC-21, EC-42 — a refused bet no longer promises "nothing stays debited", and bet.cashed shows a balance the wallet returned', () => {
@@ -140,7 +144,7 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(section).toMatch(/nouveau `requestId`/);
   });
 
-  it.fails('EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are: protocol version 3, wallet contract draft.2', () => {
+  it('EC-41 (6) CLOSED (J2-A2) — CHANGELOG.md and the README of @shivala/protocol describe the contracts as they are: current protocol version', () => {
     const changelog = readRootFile('CHANGELOG.md');
     const readme = readRootFile('packages/protocol/README.md');
     expect(changelog).toContain(`protocole version ${String(PROTOCOL_VERSION)}`);

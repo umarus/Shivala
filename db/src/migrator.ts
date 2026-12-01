@@ -119,8 +119,47 @@ export async function applyMigrations(options: MigrationOptions): Promise<LocalM
           'An applied migration is never modified: restore the file and write a new migration instead.',
       );
     }
+    await actAsSchemaOwner(client);
     // The library checks the hashes again once it holds the lock, so a concurrent run cannot slip through.
     const done = await migrate({ client }, directory, options.logger === undefined ? {} : { logger: options.logger });
+    await adoptSchemaObjects(client);
     return done.map(({ id, name, fileName, hash }) => ({ id, name, fileName, hash }));
   });
+}
+
+/** Group role that owns every object of the schema since migration 0010 (D-075). Never a service. */
+export const SCHEMA_OWNER_ROLE = 'shivala_owner';
+
+const ADOPT_FUNCTION = 'shivala_adopt_schema_objects()';
+
+async function isTrue(client: pg.Client, sql: string, values: readonly unknown[] = []): Promise<boolean> {
+  const result = await client.query(sql, [...values]);
+  const first: unknown = result.rows[0];
+  return typeof first === 'object' && first !== null && 'answer' in first && first.answer === true;
+}
+
+/**
+ * D-075: once the roles exist, a login that is not a superuser runs the migrations AS the
+ * owner role it is a member of, so that what a migration creates belongs to that role at once.
+ * A superuser keeps its own identity (a migration may need it) and the objects are handed over
+ * afterwards by `adoptSchemaObjects`.
+ */
+async function actAsSchemaOwner(client: pg.Client): Promise<void> {
+  const applies = await isTrue(
+    client,
+    `SELECT (to_regprocedure($1) IS NOT NULL
+             AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = session_user)
+             AND pg_has_role(session_user, $2, 'MEMBER')) AS answer`,
+    [ADOPT_FUNCTION, SCHEMA_OWNER_ROLE],
+  ).catch(() => false);
+  if (applies) {
+    await client.query(`SET ROLE ${SCHEMA_OWNER_ROLE}`);
+  }
+}
+
+/** Hands to the owner role whatever the run created (function of migration 0010). Does nothing before 0010. */
+async function adoptSchemaObjects(client: pg.Client): Promise<void> {
+  if (await isTrue(client, `SELECT to_regprocedure($1) IS NOT NULL AS answer`, [ADOPT_FUNCTION])) {
+    await client.query(`SELECT ${ADOPT_FUNCTION}`);
+  }
 }

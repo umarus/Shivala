@@ -39,8 +39,10 @@ export interface WalletUnknownOutcome {
  * Outcome of a wallet call, discriminated on `outcome`:
  * - `OK`: done (or already done: replay of the first answer);
  * - `REFUSED`: final business refusal, with a stable code;
- * - `ERROR`: the wallet rejected the request itself (invalid, badly signed, `txId` conflict);
- *   nothing was done. It is a defect on our side: alert, do not replay as is;
+ * - `ERROR`: the wallet rejected the request itself (invalid, badly signed, `txId` conflict).
+ *   It is a defect on our side: alert, do not replay as is. A rejection does NOT prove that
+ *   nothing was done (D-067): `REPLAYED_REQUEST` says a first copy of the request was received.
+ *   For a debit the caller handles it as an unknown outcome (`ROLLBACK_DUTY_BY_DEBIT_OUTCOME`);
  * - `UNKNOWN`: see `WalletUnknownOutcome`.
  */
 export type WalletCallResult<TResponse> = TResponse | WalletProtocolError | WalletUnknownOutcome;

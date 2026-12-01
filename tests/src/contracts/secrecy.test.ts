@@ -89,7 +89,32 @@ const WHEN: Readonly<Record<ServerType, 'BEFORE_END' | 'ENDS_ROUND' | 'PER_STATE
   error: 'BEFORE_END',
   'session.replaced': 'BEFORE_END',
   'history.rounds': 'PAST_ROUNDS',
+  // J2-S1 (protocol versions 4 to 6). `balance.updated` follows a credit or a rollback: it can
+  // leave while the round of the bet is still RUNNING (credit of a cashout) or in BETTING
+  // (rollback of a cancellation). The two `parameters.*` messages name no round at all.
+  // `voided.rounds` lists rounds whose voiding is recorded, and is sent while another runs.
+  'balance.updated': 'BEFORE_END',
+  'parameters.announced': 'BEFORE_END',
+  'parameters.schedule': 'BEFORE_END',
+  'voided.rounds': 'PAST_ROUNDS',
 };
+
+/** The five keys bound by the notice (D-063), as the walker names the variants of a change. */
+const NOTICE_KEYS = ['houseEdgeBps', 'maxBet', 'maxMultiplierCents', 'maxPayoutPerBet', 'maxRoundExposure'] as const;
+/**
+ * J2-S1 — leaves of one scheduled change, per key: a literal key, the value (an integer bounded
+ * per key by the configuration schema) and two instants chosen by the operator at least 24 hours
+ * apart. Nothing in a change names a round or is computed from a seed. Like every number, a
+ * value that an insider could move per message is a possible covert channel; these come from
+ * rows of `game_config` that the database refuses to rewrite, and a change is announced once.
+ */
+const changeLeaves = (prefix: string): readonly string[] =>
+  NOTICE_KEYS.flatMap((key) => [
+    `${prefix}<${key}>/announcedAtMs: number`,
+    `${prefix}<${key}>/effectiveAtMs: number`,
+    `${prefix}<${key}>/key: literal`,
+    `${prefix}<${key}>/value: number`,
+  ]);
 
 /** Paths of `state.sync` that exist only once the round is over. */
 const isAfterEndPath = (path: string): boolean => path.includes('round<CRASHED>') || path.includes('round<SETTLED>');
@@ -110,6 +135,38 @@ const preCrashLeaves = (): readonly SchemaLeaf[] =>
  * field has been reviewed for what it could reveal.
  */
 const REVIEWED_PRE_CRASH_LEAVES: readonly string[] = [
+  // J2-S1, protocol 4 — the balance after a credit or a rollback, with the bet it belongs to
+  // (the eight fields of a bet of `state.sync`). A CASHED bet carries the multiplier of a
+  // cashout ALREADY decided: same lower bound on the crash point as `bet.cashed`, nothing more
+  // (run-time rule CASHOUT_AHEAD_OF_CURVE now reads it too). A REFUNDED bet says that its round
+  // was voided, which `round.voided` said first (run-time rule OUTCOME_BEFORE_END). The balance
+  // is the player's own. No field for a seed or a crash point.
+  'balance.updated/balance: number',
+  'balance.updated/bet/amount: number',
+  'balance.updated/bet/autoCashout: number?',
+  'balance.updated/bet/betId: string',
+  'balance.updated/bet/multiplier: number?',
+  'balance.updated/bet/payout: number?',
+  'balance.updated/bet/roundId: string',
+  'balance.updated/bet/slot: picklist',
+  'balance.updated/bet/status: picklist',
+  'balance.updated/cause: picklist',
+  'balance.updated/type: literal',
+  // J2-S1, protocol 4 to 6 — announcement and schedule of the five keys bound by the notice.
+  ...changeLeaves('parameters.announced/change'),
+  'parameters.announced/type: literal',
+  ...changeLeaves('parameters.schedule/applied/[]'),
+  ...changeLeaves('parameters.schedule/pending/[]'),
+  'parameters.schedule/asOfMs: number',
+  'parameters.schedule/current/houseEdgeBps: number',
+  'parameters.schedule/current/maxMultiplierCents: number',
+  // Protocol 5 — the three limits in force. Configuration values; `maxRoundExposure` is the
+  // only place where a player reads the cap of a round (it is not in `publicConfig`).
+  'parameters.schedule/currentLimits/maxBet: number',
+  'parameters.schedule/currentLimits/maxPayoutPerBet: number',
+  'parameters.schedule/currentLimits/maxRoundExposure: number',
+  'parameters.schedule/noticeMs: literal',
+  'parameters.schedule/type: literal',
   'bet.accepted/amount: number',
   'bet.accepted/autoCashout: number?',
   'bet.accepted/balance: number?',
@@ -160,6 +217,12 @@ const REVIEWED_PRE_CRASH_LEAVES: readonly string[] = [
   'round.betting/closesAt: number',
   'round.betting/houseEdgeBps: number',
   'round.betting/maxMultiplierCents: number',
+  // J2-S1, protocol 4, D-071 — wall clock of the engine when the round entered BETTING. Fixed
+  // once, before any bet; `closesAt - openedAtMs` is the betting duration of the configuration.
+  // It dates the round against the schedule of the parameters. It could only tell something
+  // about the draw if the engine delayed the opening according to the seed: a timing channel
+  // no schema can exclude, measured on the real engine (J2-S1, run-time secrecy test).
+  'round.betting/openedAtMs: number',
   // J1-CS1, D-046 — public part of the round's configuration. Four configuration values, fixed
   // before the draw, none computed from the seed. `growthRatePerMs` gives the multiplier at any
   // instant of the run, not the instant it stops. It is the only FLOAT a client receives
@@ -204,6 +267,7 @@ const REVIEWED_PRE_CRASH_LEAVES: readonly string[] = [
   'state.sync/round<BETTING>/closesAt: number',
   'state.sync/round<BETTING>/houseEdgeBps: number',
   'state.sync/round<BETTING>/maxMultiplierCents: number',
+  'state.sync/round<BETTING>/openedAtMs: number',
   'state.sync/round<BETTING>/publicConfig/growthRatePerMs: number',
   'state.sync/round<BETTING>/publicConfig/maxBet: number',
   'state.sync/round<BETTING>/publicConfig/maxPayoutPerBet: number',
@@ -213,6 +277,7 @@ const REVIEWED_PRE_CRASH_LEAVES: readonly string[] = [
   'state.sync/round<BETTING>/state: literal',
   'state.sync/round<RUNNING>/houseEdgeBps: number',
   'state.sync/round<RUNNING>/maxMultiplierCents: number',
+  'state.sync/round<RUNNING>/openedAtMs: number',
   'state.sync/round<RUNNING>/publicConfig/growthRatePerMs: number',
   'state.sync/round<RUNNING>/publicConfig/maxBet: number',
   'state.sync/round<RUNNING>/publicConfig/maxPayoutPerBet: number',
@@ -398,20 +463,26 @@ describe('server -> client messages that can leave before the end of the round',
     expect(numeric).toEqual(
       [
         'amount', // stake chosen by a player
+        'announcedAtMs', // J2-S1: of a parameter change, instant of its insertion
+        'asOfMs', // J2-S1: instant at which a schedule was read
         'autoCashout', // target chosen by a player
         'balance',
         'closesAt', // end of BETTING: fixed duration, same for every round
+        'effectiveAtMs', // J2-S1: of a parameter change, at least 24 hours after its announcement
         'growthRatePerMs', // D-046: slope of the curve, configuration; a float (see the reviewed list)
         'houseEdgeBps', // D-039
         'maxBet', // D-046: configuration
         'maxMultiplierCents', // D-039
         'maxPayoutPerBet', // D-046: configuration
         'minBet', // D-046: configuration
+        'maxRoundExposure', // J2-S1, protocol 5: configuration (currentLimits)
         'multiplier', // of a cashout already decided
+        'openedAtMs', // J2-S1, D-071: entry into BETTING (see the reviewed list)
         'payout',
         'protocolVersion',
         'serverTime',
         'startedAt',
+        'value', // J2-S1: of a parameter change, bounded per key
       ].sort(),
     );
   });
@@ -436,7 +507,8 @@ describe('server -> client messages that can leave before the end of the round',
     expect(accepting).toHaveLength(strings.length - strings.filter((leaf) => leaf.name === 'player').length);
   });
 
-  it.todo('EC-26 — J2-S1: on a real engine, no identifier and no string of any message equals or contains the seed of a round still open (rule SEED_SEEN_BEFORE_REVEAL of secrecy-monitor.ts), and the next round is not announced before the reveal');
+  // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts.
+  // Was the todo: "EC-26 — J2-S1: on a real engine, no identifier and no string of any message equals or contains the seed of a round still open (rule SEED_SEEN_BEFORE_R…"
 
   it('the public configuration published with a round is the four reviewed keys and refuses every other key of the configuration', () => {
     const base = SERVER_MESSAGE_EXAMPLES['round.betting'];
@@ -454,12 +526,17 @@ describe('server -> client messages that can leave before the end of the round',
     }
   });
 
-  it.fails('EC-48 — the public configuration of a round should be refused when it contradicts itself (the complete configuration refuses it)', () => {
-    // `gameConfigSchema` refuses minBet > maxBet and maxBet > maxPayoutPerBet; the public
-    // extract published to the players has lost both checks.
+  it('EC-48, closed (protocol 4) — the public configuration of a round is refused when it contradicts itself', () => {
+    // `roundPublicConfigSchema` now carries the two checks of the complete configuration.
     const base = SERVER_MESSAGE_EXAMPLES['round.betting'];
     const upsideDown = { ...base.publicConfig, minBet: 500, maxBet: 100, maxPayoutPerBet: 1 };
     expect(parseServerMessage({ ...base, publicConfig: upsideDown }).ok).toBe(false);
+    expect(parseServerMessage({ ...base, publicConfig: { ...base.publicConfig, minBet: base.publicConfig.maxBet + 1 } }).ok).toBe(false);
+    expect(parseServerMessage({ ...base, publicConfig: { ...base.publicConfig, maxPayoutPerBet: base.publicConfig.maxBet - 1 } }).ok).toBe(false);
+    // Same refusal in the two pre-crash variants of state.sync.
+    for (const example of [STATE_SYNC_EXAMPLES.BETTING, STATE_SYNC_EXAMPLES.RUNNING]) {
+      expect(parseServerMessage({ ...example, round: { ...example.round, publicConfig: upsideDown } }).ok).toBe(false);
+    }
   });
 
   it('refuse a planted outcome field, under 29 names and 5 value shapes, at every depth of every example', () => {
@@ -476,8 +553,14 @@ describe('server -> client messages that can leave before the end of the round',
       accepted.push(...result.accepted);
     }
     expect(accepted).toEqual([]);
-    // 13 messages, one object each, plus `publicConfig` inside round.betting: 14 x 29 x 5.
-    expect(tried).toBe(14 * PLANTED_NAMES.length * PLANTED_VALUES.length);
+    // Every object of every example was visited: counted independently on the JSON text.
+    // 16 messages; 24 objects (J2-S1: `bet` of balance.updated, `change`, `current`,
+    // `currentLimits` and each change of the two parameters messages, `publicConfig`).
+    const objects = SERVER_MESSAGE_CATALOG.filter((descriptor) => WHEN[descriptor.type] === 'BEFORE_END')
+      .map((descriptor) => JSON.stringify(SERVER_MESSAGE_EXAMPLES[descriptor.type]).split('{').length - 1)
+      .reduce((sum, count) => sum + count, 0);
+    expect(objects).toBeGreaterThanOrEqual(24);
+    expect(tried).toBe(objects * PLANTED_NAMES.length * PLANTED_VALUES.length);
   });
 
   it('refuse the same planted fields when the message travels in the broadcast envelope', () => {
@@ -570,33 +653,65 @@ describe('state.sync for a player who joins in the middle of a round', () => {
     expect(parseServerMessage({ ...base, round: withoutState }).ok).toBe(false);
   });
 
-  it.fails('EC-38 — a RUNNING round with a bet already LOST (a status that only exists after the crash) should be refused', () => {
+  it('EC-38, closed (protocol 4) — a RUNNING or BETTING round with a bet in a status that only exists after the end is refused', () => {
     const base = STATE_SYNC_EXAMPLES.RUNNING;
-    const lost = { ...base.bets[0], status: 'LOST' };
-    expect(parseServerMessage({ ...base, bets: [lost] }).ok).toBe(false);
+    for (const status of ['LOST', 'REFUNDED']) {
+      expect(parseServerMessage({ ...base, bets: [{ ...base.bets[0], status }] }).ok, status).toBe(false);
+    }
+    const betting = STATE_SYNC_EXAMPLES.BETTING;
+    const cashed = { ...base.bets[0], roundId: betting.round.roundId, status: 'CASHED', multiplier: 150, payout: 1_500 };
+    for (const bet of [cashed, { ...cashed, status: 'LOST', multiplier: null, payout: null }, { ...cashed, status: 'REFUNDED', multiplier: null, payout: null }]) {
+      expect(parseServerMessage({ ...betting, bets: [bet] }).ok, bet.status).toBe(false);
+    }
+    // Sanity: the same bet, ACTIVE, is accepted in the BETTING round.
+    expect(parseServerMessage({ ...betting, bets: [{ ...cashed, status: 'ACTIVE', multiplier: null, payout: null }] }).ok).toBe(true);
   });
 
-  it('EC-38, the facts after protocol version 3: what was closed, and what `previousRoundBets` added', () => {
+  it('EC-38, the facts after protocol version 4: what was closed in version 3, and the three holes of `previousRoundBets` now closed', () => {
     const base = STATE_SYNC_EXAMPLES.RUNNING;
     const [bet] = base.bets;
     // Closed: a cashout without its payout, a payout without a cashout, a CANCELLED bet.
     expect(parseServerMessage({ ...base, bets: [{ ...bet, status: 'CASHED' }] }).ok).toBe(false);
     expect(parseServerMessage({ ...base, bets: [{ ...bet, multiplier: 150, payout: 1_500 }] }).ok).toBe(false);
     expect(parseServerMessage({ ...base, bets: [{ ...bet, status: 'CANCELLED' }] }).ok).toBe(false);
-    // Still accepted: a bet of another round in `bets`, a bet of the round in progress in
-    // `previousRoundBets`, the same bet in both lists.
-    expect(parseServerMessage({ ...base, bets: [{ ...bet, roundId: 'r-other' }] }).ok).toBe(true);
-    expect(parseServerMessage({ ...base, bets: [], previousRoundBets: [{ ...bet, status: 'LOST' }] }).ok).toBe(true);
-    expect(parseServerMessage({ ...base, bets: [bet], previousRoundBets: [bet] }).ok).toBe(true);
+    // Accepted in version 3, refused since version 4: a bet of another round in `bets`, a bet
+    // of the round in progress in `previousRoundBets`, the same bet in both lists.
+    expect(parseServerMessage({ ...base, bets: [{ ...bet, roundId: 'r-other' }] }).ok).toBe(false);
+    expect(parseServerMessage({ ...base, bets: [], previousRoundBets: [{ ...bet, status: 'LOST' }] }).ok).toBe(false);
+    expect(parseServerMessage({ ...base, bets: [bet], previousRoundBets: [bet] }).ok).toBe(false);
+    // What a schema still cannot see: a LOST bet attributed to ANOTHER round identifier than the
+    // one in progress is valid, whatever that other round really is (run-time rule
+    // OUTCOME_BEFORE_END, which follows the round the bet names).
+    expect(parseServerMessage({ ...base, bets: [], previousRoundBets: [{ ...bet, roundId: 'r-other', status: 'LOST' }] }).ok).toBe(true);
   });
 });
 
 describe('messages that end a round or describe past rounds', () => {
-  it('only four messages have a field for the crash point or the seed', () => {
+  it('only five messages have a field for the crash point or the seed (J2-S1: voided.rounds, protocol 4)', () => {
     const carriers = SERVER_MESSAGE_CATALOG.filter((descriptor) =>
       walkSchema(descriptor.schema, descriptor.type).fieldNames.some((name) => name === 'crashPoint' || name === 'seed'),
     ).map((descriptor) => descriptor.type);
-    expect(carriers.sort()).toEqual(['history.rounds', 'round.crashed', 'round.voided', 'state.sync']);
+    expect(carriers.sort()).toEqual(['history.rounds', 'round.crashed', 'round.voided', 'state.sync', 'voided.rounds']);
+  });
+
+  it('J2-S1 — voided.rounds, sent while a round may be running, names that round and is refused when it lists it (same guard as EC-25)', () => {
+    // Examined before entering the lists: an entry carries the seed and the crash point of a
+    // round whose voiding is RECORDED; a voided round reveals its own seed only, and the chain
+    // goes backwards (seed of round n = SHA-256 of the seed of round n+1), so a revealed seed
+    // says nothing of a round to come. The entry has no field naming another round.
+    const example = SERVER_MESSAGE_EXAMPLES['voided.rounds'];
+    const [entry] = example.rounds;
+    expect(parseServerMessage(example).ok).toBe(true);
+    const { openRoundId: _omitted, ...without } = example;
+    expect(parseServerMessage(without).ok).toBe(false);
+    if (entry === undefined) {
+      throw new Error('the example of voided.rounds lists no round');
+    }
+    expect(parseServerMessage({ ...example, openRoundId: entry.roundId }).ok).toBe(false);
+    expect(parseServerMessage({ ...example, rounds: [entry, entry] }).ok).toBe(false);
+    for (const planted of ['nextSeed', 'nextSeedHash', 'nextRoundId', 'currentSeed', 'state']) {
+      expect(parseServerMessage({ ...example, rounds: [{ ...entry, [planted]: SEED_SHAPED }] }).ok, planted).toBe(false);
+    }
   });
 
   it('EC-25 — history.rounds, sent while a round may be running, must name that round and is refused when it lists it', () => {
@@ -608,13 +723,21 @@ describe('messages that end a round or describe past rounds', () => {
     expect(parseServerMessage(without).ok).toBe(false);
     expect(parseServerMessage({ ...example, openRoundId: null }).ok).toBe(true);
     // The round named as open is in the list: refused, wherever it is in the list.
-    const other = { ...entry, roundId: 'r-000001' };
-    for (const rounds of [[entry], [other, entry], [entry, other]]) {
+    if (entry === undefined) {
+      throw new Error('the example of history.rounds lists no round');
+    }
+    // Protocol 6: entries are listed by strictly decreasing chainIndex.
+    const other = { ...entry, roundId: 'r-000001', chainIndex: entry.chainIndex - 1 };
+    for (const rounds of [[entry], [entry, other]]) {
       expect(parseServerMessage({ ...example, openRoundId: entry.roundId, rounds }).ok).toBe(false);
+      expect(parseServerMessage({ ...example, openRoundId: other.roundId, rounds }).ok).toBe(rounds.length === 1);
     }
     // A round listed twice: refused.
     expect(parseServerMessage({ ...example, rounds: [entry, entry] }).ok).toBe(false);
     expect(parseServerMessage({ ...example, rounds: [entry, other] }).ok).toBe(true);
+    // J2-S1, protocol 6 (EC-47): out of order, or two rounds at the same rank: refused.
+    expect(parseServerMessage({ ...example, rounds: [other, entry] }).ok).toBe(false);
+    expect(parseServerMessage({ ...example, rounds: [entry, { ...other, chainIndex: entry.chainIndex }] }).ok).toBe(false);
     // Same refusal through the broadcast envelope (the path of every pushed message).
     const envelope = broadcastEnvelopeSchema(serverMessageSchema);
     const leaking = { ...example, openRoundId: entry.roundId, rounds: [entry] };
@@ -824,7 +947,22 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
     ]);
     expect(walkSchema(engineEventCursorSchema, 'cursor').fieldNames).toEqual(['engineEpoch', 'lastSeq']);
     expect(walkSchema(drawParameterScheduleResponseSchema, 'schedule').fieldNames).toEqual(
-      ['announcedAtMs', 'asOfMs', 'changes', 'current', 'effectiveAtMs', 'houseEdgeBps', 'key', 'maxMultiplierCents', 'value'].sort(),
+      // J2-S1, D-063 and protocol 5: the three limits in force (`currentLimits`).
+      [
+        'announcedAtMs',
+        'asOfMs',
+        'changes',
+        'current',
+        'currentLimits',
+        'effectiveAtMs',
+        'houseEdgeBps',
+        'key',
+        'maxBet',
+        'maxMultiplierCents',
+        'maxPayoutPerBet',
+        'maxRoundExposure',
+        'value',
+      ].sort(),
     );
     const outcomes = [placeBetResponseSchema, cancelBetResponseSchema].flatMap((schema) =>
       walkSchema(schema, 'response').leaves.filter((leaf) => leaf.name === 'outcome'),
@@ -896,9 +1034,14 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
   it('the two routes that carry outcomes have exactly the reviewed fields', () => {
     expect(describeLeaves(walkSchema(recentRoundsResponseSchema, 'recent'))).toEqual(
       [
+        // J2-S1, D-071 — rank of the seed and opening instant of an ARCHIVED round. Both exist
+        // only in an archive row, written at the crash or the voiding; the rank of the round in
+        // progress is already in `engine.round_opened` and says nothing without the chain.
+        'recent/rounds/[]/chainIndex: number',
         'recent/rounds/[]/crashPointCents: number',
         'recent/rounds/[]/houseEdgeBps: number',
         'recent/rounds/[]/maxMultiplierCents: number',
+        'recent/rounds/[]/openedAtMs: number',
         'recent/rounds/[]/roundId: string',
         'recent/rounds/[]/seed: string',
         'recent/rounds/[]/seedHash: string',
@@ -948,7 +1091,9 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
     // of the services, to be observed on real ones (J2-S1, J3-S2).
     for (const schema of [recentRoundsResponseSchema, voidedRoundsResponseSchema]) {
       const names = walkSchema(schema, 'answer').fieldNames;
-      expect(names.filter((name) => /open|current|inProgress/i.test(name))).toEqual([]);
+      // J2-S1: `openedAtMs` dates an archived round, it does not name the round in progress;
+      // the pattern looks for a field that would NAME a round (`openRoundId`, `currentRound`…).
+      expect(names.filter((name) => /^open(?!edAtMs$)|current|inProgress/i.test(name))).toEqual([]);
     }
   });
 
@@ -976,5 +1121,6 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it.todo('J2-S1 / J3-S2 — on a real Redis, a scan of every key and stream entry during BETTING and RUNNING finds neither the seed nor the crash point of the round in progress, in the reviewed keys or in any other');
+  // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts for the engine and the bets service; the gateway is J3-S2.
+  // Was the todo: "J2-S1 / J3-S2 — on a real Redis, a scan of every key and stream entry during BETTING and RUNNING finds neither the seed nor the crash point of the rou…"
 });

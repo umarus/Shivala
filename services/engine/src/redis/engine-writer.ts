@@ -1,0 +1,146 @@
+import type { Redis } from 'ioredis';
+
+import type { EngineLogger } from '../logger.js';
+import type { EngineOutput, OutputSink } from '../output.js';
+import { runEngineWrite, writeOpOf } from './scripts.js';
+import type { InputStreamCode, WriteOp, WriteRejection } from './scripts.js';
+
+/**
+ * Why the writer stopped for good. After a failure nothing more is sent to Redis: the engine
+ * must stop, it does not guess (D-059). A deposed engine (`STALE_EPOCH`) has written nothing
+ * since the epoch changed; `WRITE_ERROR` means the outcome of one batch is unknown.
+ */
+export type WriterFailure = WriteRejection | 'WRITE_ERROR';
+
+export class EngineWriteError extends Error {
+  readonly failure: WriterFailure;
+
+  constructor(failure: WriterFailure) {
+    super(`engine write refused: ${failure}`);
+    this.name = 'EngineWriteError';
+    this.failure = failure;
+  }
+}
+
+export interface EngineWriterOptions {
+  readonly redis: Redis;
+  readonly engineEpoch: number;
+  readonly logger: EngineLogger;
+  /** Called once, when the writer stops for good. */
+  readonly onFailure: (failure: WriterFailure) => void;
+  /** Most operations sent in one script call. A batch is atomic; a larger burst is cut. */
+  readonly maxBatchOps?: number;
+}
+
+const DEFAULT_MAX_BATCH_OPS = 1_000;
+
+/**
+ * The only path from the engine to Redis for a write (PLAN J2-K3). It is the `OutputSink` of
+ * the state machine: the machine stays synchronous, its outputs are queued here in the order
+ * it produced them and sent in that order, one atomic batch after the other, each under the
+ * condition of the epoch (`ENGINE_WRITE_SCRIPT`).
+ *
+ * - Everything the machine lets out during one `tick()` or one `handle()` leaves in one batch
+ *   (unless it exceeds `maxBatchOps`): the durable event, the public state and the broadcast
+ *   of a transition are written together or not at all.
+ * - The acknowledgement of an input is queued after the outputs that answer it: an input is
+ *   never acknowledged before its answer is written.
+ * - The first refusal or error is final: the queue is dropped and nothing more is sent.
+ *
+ * The writer adds nothing to what the machine gives it, sets no expiry, and keeps no timer: it
+ * sends when there is something to send.
+ */
+export class RedisEngineWriter implements OutputSink {
+  readonly #redis: Redis;
+  readonly #engineEpoch: number;
+  readonly #logger: EngineLogger;
+  readonly #onFailure: (failure: WriterFailure) => void;
+  readonly #maxBatchOps: number;
+
+  #queue: WriteOp[] = [];
+  #draining: Promise<void> | null = null;
+  #failure: WriterFailure | null = null;
+  #lastWrittenSeq: number | null = null;
+
+  constructor(options: EngineWriterOptions) {
+    this.#redis = options.redis;
+    this.#engineEpoch = options.engineEpoch;
+    this.#logger = options.logger;
+    this.#onFailure = options.onFailure;
+    this.#maxBatchOps = Math.max(1, options.maxBatchOps ?? DEFAULT_MAX_BATCH_OPS);
+  }
+
+  /** The failure that stopped the writer, or `null` while it works. */
+  get failure(): WriterFailure | null {
+    return this.#failure;
+  }
+
+  /** `seq` of the last event Redis confirmed, or `null` before the first one. */
+  get lastWrittenSeq(): number | null {
+    return this.#lastWrittenSeq;
+  }
+
+  /** Queues an output of the state machine. Synchronous; the send follows in the same turn. */
+  write(output: EngineOutput): void {
+    this.#enqueue(writeOpOf(output));
+  }
+
+  /** Queues the acknowledgement of an input, after the outputs that answer it. */
+  acknowledge(stream: InputStreamCode, id: string): void {
+    this.#enqueue({ kind: 'ACK', stream, id });
+  }
+
+  /**
+   * Resolves when everything queued so far is written; rejects with `EngineWriteError` if the
+   * writer has failed.
+   */
+  async flush(): Promise<void> {
+    while (this.#draining !== null) {
+      await this.#draining;
+    }
+    if (this.#failure !== null) {
+      throw new EngineWriteError(this.#failure);
+    }
+  }
+
+  #enqueue(op: WriteOp): void {
+    if (this.#failure !== null) {
+      return;
+    }
+    this.#queue.push(op);
+    this.#draining ??= this.#drain();
+  }
+
+  async #drain(): Promise<void> {
+    // Let the caller finish its synchronous turn: one tick or one input, one batch.
+    await Promise.resolve();
+    try {
+      while (this.#queue.length > 0 && this.#failure === null) {
+        const batch = this.#queue.splice(0, this.#maxBatchOps);
+        const result = await runEngineWrite(this.#redis, this.#engineEpoch, batch);
+        if (!result.ok) {
+          this.#fail(result.rejection);
+          return;
+        }
+        if (batch.some((op) => op.kind === 'EVENT')) {
+          this.#lastWrittenSeq = result.lastSeq;
+        }
+      }
+    } catch (error) {
+      this.#logger.error('engine_write_error', { name: error instanceof Error ? error.name : 'unknown' });
+      this.#fail('WRITE_ERROR');
+    } finally {
+      this.#draining = null;
+    }
+  }
+
+  #fail(failure: WriterFailure): void {
+    if (this.#failure !== null) {
+      return;
+    }
+    this.#failure = failure;
+    this.#queue = [];
+    this.#logger.error('engine_writer_stopped', { failure, engineEpoch: this.#engineEpoch });
+    this.#onFailure(failure);
+  }
+}

@@ -1,3 +1,5 @@
+import { BETS_API_EXAMPLES } from '../internal/examples.js';
+import { DRAW_PARAMETER_NOTICE_MS } from '../shared/draw-parameter-notice.js';
 import { TEST_GAME_CONFIG, toPublicGameConfig } from '../shared/game-config.js';
 import type { ClientMessage } from './client-messages.js';
 import { PROTOCOL_VERSION } from './common.js';
@@ -27,11 +29,17 @@ const PUBLIC_ROUND = {
   maxMultiplierCents: 100_000,
 } as const;
 
-/** A round announced or in progress: the public round and the public part of its configuration (D-046). */
+/**
+ * A round announced or in progress: the public round, the public part of its configuration
+ * (D-046) and the instant it was opened.
+ */
 const LIVE_ROUND = {
   ...PUBLIC_ROUND,
   publicConfig: toPublicGameConfig(TEST_GAME_CONFIG),
+  openedAtMs: T0,
 } as const;
+
+const DAY_MS = DRAW_PARAMETER_NOTICE_MS;
 
 type ExamplesOf<TMessage extends { type: string }> = {
   readonly [TType in TMessage['type']]: Extract<TMessage, { type: TType }>;
@@ -55,6 +63,17 @@ export const CLIENT_MESSAGE_EXAMPLES = {
     betId: BET_ID,
     requestId: CASHOUT_REQUEST_ID,
   },
+  'state.request': {
+    type: 'state.request',
+  },
+  'parameters.request': {
+    type: 'parameters.request',
+  },
+  'voided.request': {
+    type: 'voided.request',
+    limit: 50,
+    beforeChainIndex: null,
+  },
 } as const satisfies ExamplesOf<ClientMessage>;
 
 export const SERVER_MESSAGE_EXAMPLES = {
@@ -77,6 +96,7 @@ export const SERVER_MESSAGE_EXAMPLES = {
   'round.voided': {
     type: 'round.voided',
     roundId: ROUND_ID,
+    reason: 'ENGINE_FAILOVER',
     voidedInState: 'RUNNING',
     crashPoint: 250,
     seed: FAKE_SEED,
@@ -194,16 +214,85 @@ export const SERVER_MESSAGE_EXAMPLES = {
     type: 'history.rounds',
     openRoundId: ROUND_ID,
     rounds: [
+      // The round before the one in progress: its rank is one below, its revealed seed is the
+      // `seedHash` of the round in progress, and it was opened before it.
       {
         roundId: 'r-000041',
+        chainIndex: 41,
         seedHash: 'ef'.repeat(32),
+        openedAtMs: T0 - 12_000,
         houseEdgeBps: 300,
         maxMultiplierCents: 100_000,
-        crashPoint: 100,
         seed: FAKE_SEED_HASH,
         voided: false,
+        crashPoint: 100,
       },
     ],
+  },
+  // The payout of `bet.cashed` has been credited: the wallet returned 25 370.
+  'balance.updated': {
+    type: 'balance.updated',
+    balance: 25_370,
+    cause: 'CREDIT',
+    bet: {
+      betId: BET_ID,
+      roundId: ROUND_ID,
+      slot: 1,
+      amount: 1_000,
+      autoCashout: 250,
+      status: 'CASHED',
+      multiplier: 137,
+      payout: 1_370,
+    },
+  },
+  // Announced at T0, in force exactly 24 h later.
+  'parameters.announced': {
+    type: 'parameters.announced',
+    change: { key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0, effectiveAtMs: T0 + DAY_MS },
+  },
+  // One hour after the announcement above: it is pending. The house edge and the maximum stake in
+  // force are those of their latest applied change; the three other keys never changed.
+  'parameters.schedule': {
+    type: 'parameters.schedule',
+    asOfMs: T0 + 3_600_000,
+    noticeMs: DRAW_PARAMETER_NOTICE_MS,
+    current: BETS_API_EXAMPLES.drawParameterScheduleResponse.current,
+    currentLimits: BETS_API_EXAMPLES.drawParameterScheduleResponse.currentLimits,
+    pending: [{ key: 'maxMultiplierCents', value: 50_000, announcedAtMs: T0, effectiveAtMs: T0 + DAY_MS }],
+    applied: [
+      {
+        key: 'houseEdgeBps',
+        value: BETS_API_EXAMPLES.drawParameterScheduleResponse.current.houseEdgeBps,
+        announcedAtMs: T0 - 10 * DAY_MS,
+        effectiveAtMs: T0 - 9 * DAY_MS,
+      },
+      {
+        key: 'maxBet',
+        value: BETS_API_EXAMPLES.drawParameterScheduleResponse.currentLimits.maxBet,
+        announcedAtMs: T0 - 30 * DAY_MS,
+        effectiveAtMs: T0 - 29 * DAY_MS,
+      },
+    ],
+  },
+  'voided.rounds': {
+    type: 'voided.rounds',
+    openRoundId: ROUND_ID,
+    beforeChainIndex: null,
+    rounds: [
+      {
+        roundId: 'r-000040',
+        chainIndex: 40,
+        seedHash: '34'.repeat(32),
+        houseEdgeBps: 300,
+        maxMultiplierCents: 100_000,
+        reason: 'ENGINE_FAILOVER',
+        voidedInState: 'RUNNING',
+        voidedAtMs: T0 - 50_000,
+        seed: 'ef'.repeat(32),
+        crashPoint: 412,
+      },
+    ],
+    totals: { roundsRecorded: 42, roundsVoided: 1 },
   },
 } as const satisfies ExamplesOf<ServerMessage>;
 
@@ -220,6 +309,8 @@ const EMPTY_SYNC = {
  * `state.sync` for each state of the round in progress, and without any round.
  * `AFTER_CASHOUT`: the player reconnects once the next round has opened; the cashout confirmed
  * in the round that just ended is in `previousRoundBets` (EC-27).
+ * `VOIDED`: the round was voided during the run; the cashout confirmed before stands, the bet
+ * that was still active is `REFUNDED`.
  */
 export const STATE_SYNC_EXAMPLES = {
   NO_ROUND: { ...EMPTY_SYNC, round: null },
@@ -250,6 +341,7 @@ export const STATE_SYNC_EXAMPLES = {
       ...LIVE_ROUND,
       roundId: NEXT_ROUND_ID,
       seedHash: '12'.repeat(32),
+      openedAtMs: T0 + 25_000,
       closesAt: T0 + 31_000,
     },
     previousRoundBets: [
@@ -265,5 +357,40 @@ export const STATE_SYNC_EXAMPLES = {
       },
     ],
     balance: 25_370,
+  },
+  VOIDED: {
+    ...EMPTY_SYNC,
+    serverTime: T0 + 20_000,
+    round: {
+      state: 'SETTLED' as const,
+      ...LIVE_ROUND,
+      startedAt: T0 + 6_000,
+      voided: true,
+      crashPoint: 250,
+      seed: FAKE_SEED,
+    },
+    bets: [
+      {
+        betId: BET_ID,
+        roundId: ROUND_ID,
+        slot: 1 as const,
+        amount: 1_000,
+        autoCashout: 250,
+        status: 'REFUNDED' as const,
+        multiplier: null,
+        payout: null,
+      },
+      {
+        betId: SECOND_BET_ID,
+        roundId: ROUND_ID,
+        slot: 2 as const,
+        amount: 1_000,
+        autoCashout: null,
+        status: 'CASHED' as const,
+        multiplier: 137,
+        payout: 1_370,
+      },
+    ],
+    balance: 24_370,
   },
 } satisfies Record<string, StateSyncMessage>;

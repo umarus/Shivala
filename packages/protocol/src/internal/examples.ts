@@ -261,7 +261,9 @@ const ACTIVE_BET_VIEW = {
 /** A finished round as returned by the `recentRounds` route. */
 export const ARCHIVED_ROUND_EXAMPLE = {
   roundId: ROUND_ID,
+  chainIndex: 42,
   seedHash: FAKE_SEED_HASH,
+  openedAtMs: T0,
   houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
   maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
   crashPointCents: 250,
@@ -361,6 +363,11 @@ export const BETS_API_EXAMPLES = {
     current: {
       houseEdgeBps: TEST_GAME_CONFIG.houseEdgeBps,
       maxMultiplierCents: TEST_GAME_CONFIG.maxMultiplierCents,
+    },
+    currentLimits: {
+      maxPayoutPerBet: TEST_GAME_CONFIG.maxPayoutPerBet,
+      maxBet: TEST_GAME_CONFIG.maxBet,
+      maxRoundExposure: TEST_GAME_CONFIG.maxRoundExposure,
     },
     changes: [
       // Announced one hour ago, effective exactly 24 h after its announcement: still pending.

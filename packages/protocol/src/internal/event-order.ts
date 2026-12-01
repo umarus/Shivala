@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 
 import type { BetStatus } from '../shared/enums.js';
+import { eventIdSchema } from './event-id.js';
 import type { BetTransitionTrigger } from '../shared/transitions.js';
 
 /**
@@ -46,25 +47,30 @@ export const INITIAL_ENGINE_EVENT_CURSOR = Object.freeze({ engineEpoch: 0, lastS
  * What the consumer does with an engine event, given its cursor.
  *
  * - `APPLY`: the next event. Apply it and advance the cursor, in one database transaction.
- * - `DUPLICATE`: already applied (redelivery). Acknowledge, no effect.
+ * - `DUPLICATE`: already applied (redelivery of the very event recorded at that position,
+ *   confirmed by `resolveEngineEvent`). Acknowledge, no effect.
  * - `EARLY`: an earlier event is still missing. No effect, NOT acknowledged: it is read again
  *   later. It is never dropped and never applied out of turn.
  * - `STALE`: written by a deposed engine after a newer epoch was applied. Acknowledge, no
  *   effect, alert `STALE_ENGINE_EPOCH`.
- * - `CONFLICT`: a newer epoch claims a position that is already applied. No effect, not
- *   acknowledged, alert `ENGINE_SEQUENCE_CONFLICT`: the conditional write of the engine was
- *   bypassed (Redis lost data); a person decides (RUNBOOK).
+ * - `CONFLICT`: a position that is already applied is claimed by a newer epoch, or by an event
+ *   that is not the one recorded there (D-065). No effect, not acknowledged, alert
+ *   `ENGINE_SEQUENCE_CONFLICT`: the conditional write of the engine was bypassed or Redis went
+ *   back to an older state; a person decides (RUNBOOK).
  */
 export const ENGINE_EVENT_DISPOSITIONS = ['APPLY', 'DUPLICATE', 'EARLY', 'STALE', 'CONFLICT'] as const;
 export type EngineEventDisposition = (typeof ENGINE_EVENT_DISPOSITIONS)[number];
 
 /**
- * The ordering rule (D-058 invariants O-1 to O-4, D-059). Pure: same cursor and same event,
- * same answer. It looks at nothing but `engineEpoch` and `seq`: neither the type of the event
- * nor the status of a bet may change the order.
+ * The ordering rule by position (D-058 invariants O-1 to O-4, D-059). Pure: same cursor and
+ * same event, same answer. It looks at nothing but `engineEpoch` and `seq`: neither the type
+ * of the event nor the status of a bet may change the order.
  *
- * A `DUPLICATE` is confirmed by the consumer with the `eventId` recorded at that position: a
- * different `eventId` at an applied position is a `CONFLICT`.
+ * POSITION ONLY (D-065, EC-43). This function cannot tell a redelivery from another event at
+ * an applied position: its `DUPLICATE` means "this position is already applied", not "this
+ * event is already applied". A consumer never acknowledges on this answer alone: it calls
+ * `resolveEngineEvent`, which confirms the identity of the event with the record kept for
+ * that position.
  */
 export function classifyEngineEvent(
   cursor: EngineEventCursor,
@@ -75,6 +81,52 @@ export function classifyEngineEvent(
   }
   if (event.engineEpoch < cursor.engineEpoch) return 'STALE';
   return event.seq === cursor.lastSeq + 1 ? 'APPLY' : 'EARLY';
+}
+
+/**
+ * What the bets service keeps for every applied position, written in the transaction that
+ * applies the event and advances the cursor (D-065). One row per `seq`, for every position
+ * ever applied: no position is purged in this version, so a lookup at an applied position
+ * always finds its record.
+ */
+export const appliedEngineEventSchema = v.strictObject({
+  seq: engineEventSeqSchema,
+  engineEpoch: engineEpochSchema,
+  eventId: eventIdSchema,
+});
+export type AppliedEngineEvent = v.InferOutput<typeof appliedEngineEventSchema>;
+
+/**
+ * The complete rule a consumer follows for an engine event (D-058, D-059, D-065): the position
+ * (`classifyEngineEvent`), then, at a position already applied, the identity of the event.
+ *
+ * `appliedAtSeq` is the record kept for `event.seq`, or `null` when there is none. It is only
+ * read when `event.seq` is at or below the cursor; the consumer may pass `null` for a position
+ * it has not applied yet.
+ *
+ * At an applied position:
+ * - same `eventId` and same epoch as the record: `DUPLICATE`, a redelivery. Acknowledge.
+ * - anything else — another `eventId`, another epoch, or no record at all: `CONFLICT`. An
+ *   event that cannot be identified is never called a duplicate: nothing is applied, it is
+ *   NOT acknowledged, the event is recorded in full, alert `ENGINE_SEQUENCE_CONFLICT`, a
+ *   person decides (it may hold a cashout decision).
+ *
+ * A `CONFLICT` does not stop the application of the following positions: the cursor is the
+ * truth, and the event set aside is kept for the person who decides.
+ */
+export function resolveEngineEvent(
+  cursor: EngineEventCursor,
+  event: { readonly engineEpoch: number; readonly seq: number; readonly eventId: string },
+  appliedAtSeq: AppliedEngineEvent | null,
+): EngineEventDisposition {
+  const byPosition = classifyEngineEvent(cursor, event);
+  if (byPosition !== 'DUPLICATE') return byPosition;
+  const isRedelivery =
+    appliedAtSeq !== null &&
+    appliedAtSeq.seq === event.seq &&
+    appliedAtSeq.eventId === event.eventId &&
+    appliedAtSeq.engineEpoch === event.engineEpoch;
+  return isRedelivery ? 'DUPLICATE' : 'CONFLICT';
 }
 
 // ---------------------------------------------------------------------------
@@ -228,3 +280,38 @@ export const ENGINE_EVENT_BET_EFFECTS = {
     REFUNDED: ANOMALY,
   },
 } as const satisfies Record<BetAffectingEngineEventType, Record<BetOrderingState, EngineEventBetEffect>>;
+
+// ---------------------------------------------------------------------------
+// Submission of a bet to the engine: two writes, one order (D-064, EC-44)
+// ---------------------------------------------------------------------------
+
+/**
+ * Handing a bet to the engine takes two writes that no transaction can join: the mark
+ * "submitted" in the database and the `bets.bet_placed` event in the Redis stream. Their order
+ * is fixed (D-064): the mark first, the event second.
+ *
+ * - `DATABASE_MARK`: in one database transaction, under the lock that also serialises the
+ *   application of `engine.round_started` and `engine.round_voided` (O-7), the bet goes from
+ *   `PENDING_UNSUBMITTED` to `PENDING_SUBMITTED`. Refused if one of these two events is already
+ *   applied for the round.
+ * - `STREAM_EVENT`: after the commit, `bets.bet_placed` is appended to the stream. It needs no
+ *   lock and may be written again at any time: its `eventId` is derived from the bet, and the
+ *   engine gives exactly one answer per bet (D-035).
+ *
+ * A stop between the two leaves a bet marked as submitted that the engine never saw: the
+ * restarted service writes the event again (`owesBetPlacedEvent`). The reverse order is
+ * forbidden: it lets the engine play a bet that the table refunds at the start (EC-44).
+ */
+export const BET_SUBMISSION_WRITE_ORDER = ['DATABASE_MARK', 'STREAM_EVENT'] as const;
+export type BetSubmissionWrite = (typeof BET_SUBMISSION_WRITE_ORDER)[number];
+
+/**
+ * `true` when the bets service still owes the engine the `bets.bet_placed` event of a bet:
+ * the bet is marked as submitted and no answer of the engine has been applied to it. The
+ * service writes the event again, with the same `eventId`, at start-up and then every
+ * `resubmitAfterMs` (J2-M3), until an engine event takes the bet out of this state. A bet in
+ * any other state is never (re)submitted.
+ */
+export function owesBetPlacedEvent(state: BetOrderingState): boolean {
+  return state === 'PENDING_SUBMITTED';
+}

@@ -2,21 +2,120 @@
 
 Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement de contrat (`packages/protocol`, API portefeuille, schéma de base) y figure explicitement, sous « Contrats ».
 
-## 0.1.0 — préparée le 2026-11-28, non publiée — Contrats et tirage (jalon 1)
+## 0.2.0 — 2026-12-01 — Moteur, mises, portefeuille simulé, base (jalon 2)
 
-**État : version préparée.** Elle sera publiée (numéros de version des paquets, étiquette) à la clôture du jalon 1 : quand les trois corrections demandées à la relecture (J1-CY1, J1-CM1, J1-CK1) seront intégrées, puis J1-CY2 (Yao) et J1-CS1 (Seydou). La vérification des contrats (J1-S2) est rendue ; chacun de ses 22 écarts a une réponse (journal, entrée « Awa — J1-A3 »). Les constantes `VERSION` des paquets valent encore `0.0.0`.
+Relecture de clôture du 2026-12-01 (J2-A2, D-078 à D-089). **À la fin de ce jalon, une manche complète se joue entre le moteur, le service de mises, le portefeuille simulé et la base, pilotée par des tests, sans passerelle ni navigateur.** Contrats à la clôture : **protocole version 6** ; contrat portefeuille `1.0.0-draft.2` ; schéma de base : migrations `0001` à `0010`.
+
+Vérifié sur la branche d'intégration (PostgreSQL 16.15 et Redis 7.0.15 locaux) : `typecheck`, `lint`, `build` réussis ; `npm test` 2 279 réussis et 6 échecs attendus avant cette clôture ; `npm run test:integration` 346 réussis et 4 échecs attendus (coordinateur, une exécution). **Rien n'a tourné sous Docker, sur PostgreSQL 17, en HTTPS, contre un portefeuille réel ni en charge.** Voir « Défauts connus et limites » : une panne réelle du moteur en cours de manche n'est pas encore remboursée.
+
+### Contrats
+
+**Clôture du jalon 2 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, 2026-12-01, D-078, D-081).** Ajouts seulement : aucune valeur valide ne cesse de l'être, aucun export n'est retiré ni renommé.
+
+- **Forme d'une entrée de flux (D-078).** Nouveau : `STREAM_PAYLOAD_FIELD` (`'payload'`). Une entrée de `engine-events`, `bets-events` ou `engine-commands` porte ce seul champ, dont la valeur est le message en JSON, dans les deux sens. Les deux services l'écrivaient déjà ainsi.
+- **Groupes de consommateurs (D-078).** Nouveaux : `ENGINE_CONSUMER_GROUP` (`'engine'`), `ENGINE_CONSUMER_NAME` (`'active-engine'`), `STREAM_CONSUMER_GROUPS`. `BETS_CONSUMER_GROUP` ne change pas ; son commentaire dit qui crée le groupe, et depuis quelle entrée.
+- **Annulation de sûreté après un débit refusé (D-081, EC-50 a).** Nouveaux : `SAFETY_ROLLBACK_DEBIT_OUTCOMES` (`['REFUSED']`), `debitOutcomeIsFollowedByRollback`. **`ROLLBACK_DUTY_BY_DEBIT_OUTCOME` garde ses valeurs** (`REFUSED` : `NEVER`) : aucune annulation n'est due après un refus, une annulation de sûreté est envoyée quand même. `BET_STATUS_TRANSITIONS` ne change pas.
+- **Réservés, pas encore au contrat (D-080) :** quatre codes d'alerte — `STREAM_ENTRY_REJECTED`, `WALLET_DEBIT_ANOMALY`, `GAME_CONFIG_NOT_PUBLISHED`, `ROUND_LEFT_OPEN`. Ils entrent dans `OPERATIONAL_ALERTS` à l'ouverture du jalon 3 (J3-A0), avec la mise à jour de la liste figée du testeur ; d'ici là le service de mises lève les deux premiers sous ces noms.
+- **Sans changement, par décision :** aucun code d'erreur ajouté (`SLOT_TAKEN` couvre un emplacement que la manche n'offre pas, D-084) ; forme du `requestId` (D-087) ; `playerStateResponseSchema` sans champ `rounds` (D-087).
+
+**Protocole client ↔ serveur version 6 (Yao, J2-Y2), validé par D-087.** ◆ `history.rounds` : chaque manche porte en plus `chainIndex` et `openedAtMs` (obligatoires), ordre strictement décroissant de `chainIndex` ; le schéma est construit sur `archivedRoundViewSchema`. ◆ `parameters.schedule` : `pending` plafonné à 20, et à 4 par clé ; export `SCHEDULE_MAX_PENDING_CHANGES` **retiré**. `parameters.announced` : forme inchangée, décrit comme émis après la validation de l'insertion (D-072). Nouveau : `splitPlayerStateBets(bets, roundId)`. `PROTOCOL.md` : le mot « proposition » retiré, §2.4, §3.5, §5.12, §6.8, §6.13, §8.
+
+**Schéma de base, migrations `0007` à `0010` (Mariam, J2-M3 à J2-M5), acceptées par D-084 et D-085.** Aucune migration appliquée n'est modifiée.
+
+- `0007` — préavis de 24 heures imposé sur les **cinq** clés liées (D-063) ; marque « soumise au moteur » sur une mise, posée une fois, refusée avant un débit réussi et après le départ (D-064) ; une ligne par position d'événement appliquée, événements en conflit conservés (D-065) ; état des gains dont le crédit est refusé et inscription du versement (D-066).
+- `0008` — index de `engine_events_applied` par `event_id` (non unique, D-074).
+- `0009` — contrainte `bets_payout_within_exposure` : un gain ne dépasse jamais l'exposition comptée pour la mise ; commentaire des statuts de `wallet_tx` corrigé (`REFUSED` = réponse `REFUSED` du portefeuille, et elle seule).
+- `0010` — au plus **quatre** changements en attente par clé liée (D-071, EC-46 a) ; ligne `audit_log` écrite par la base à chaque insertion dans `game_config` ; table `game_config_notice_verdicts` (un verdict par changement, ajout seul, D-072) ; **quatre rôles de groupe** `shivala_owner`, `shivala_bets`, `shivala_config`, `shivala_readonly`, droits colonne par colonne, fonctions de déclencheur `SECURITY DEFINER` (D-075, D-085). ◆ Après cette migration, un compte qui n'est membre d'aucun rôle n'a plus aucun droit sur le schéma.
+
+**Contrat portefeuille (`@shivala/wallet-connector`) : `1.0.0-draft.2`, inchangé.** Nouvelle entrée du paquet `@shivala/wallet-connector/simulated` pour le portefeuille simulé ; l'entrée principale le réexporte encore, le temps que `tests/` change ses imports. Le client recoupe le code d'un `ERROR` avec son statut HTTP (EC-50 c).
+
+**Historique du jalon, du plus ancien au plus récent.**
+
+**Décisions d'ouverture du jalon 2 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, 2026-11-28 au soir).** Réponses aux réserves 1 à 5 du testeur (`TEST-REPORT.md` §8) et inscription de deux décisions produit. Aucun message client ↔ serveur ne changeait à cette date (protocole version 3 ; il est en version 6 à la clôture) ; contrat portefeuille `1.0.0-draft.2`, inchangé depuis. Changements **incompatibles** signalés par ◆.
+
+- ◆ **Préavis de 24 heures étendu (D-063, EC-45).** `NOTICE_BOUND_GAME_CONFIG_KEYS` passe de deux à **cinq** clés : `houseEdgeBps`, `maxMultiplierCents`, `maxPayoutPerBet`, `maxBet`, `maxRoundExposure`. Nouveaux : `DRAW_PARAMETER_GAME_CONFIG_KEYS`, `NOTICE_BOUND_LIMIT_GAME_CONFIG_KEYS`, `noticeBoundChangeSchema` (cinq clés ; `drawParameterChangeSchema` en devient un alias), `noticeBoundLimitsSchema`.
+- ◆ **`drawParameterScheduleResponseSchema`** : nouveau champ **obligatoire** `currentLimits` (`maxPayoutPerBet`, `maxBet`, `maxRoundExposure`) ; `changes` accepte les cinq clés. `maxRoundExposure` devient public par cette route, et par elle seule.
+- **Événement du moteur à une position déjà appliquée (D-065, EC-43).** Nouveaux : `resolveEngineEvent(curseur, événement, enregistrement)` et `appliedEngineEventSchema` (`seq`, `engineEpoch`, `eventId`). `classifyEngineEvent` ne change pas de signature ni de résultat ; elle est documentée comme règle **de position seulement** : un service n'acquitte plus sur sa seule réponse.
+- **Soumission d'une mise (D-064, EC-44).** Nouveaux : `BET_SUBMISSION_WRITE_ORDER` (`DATABASE_MARK`, puis `STREAM_EVENT`), `owesBetPlacedEvent`. La table `ENGINE_EVENT_BET_EFFECTS` ne change pas.
+- **Débit rejeté (D-067, EC-50 b).** Nouveaux : `DEBIT_OUTCOMES`, `ROLLBACK_DUTY_BY_DEBIT_OUTCOME`, `debitOutcomeRequiresRollback`. La table des transitions ne change pas ; le déclencheur `DEBIT_UNRESOLVED_AT_CLOSE` couvre désormais aussi un débit rejeté (`ERROR`).
+- **Gain dont le crédit est refusé (D-066, Q-20).** Nouveau module `shared/refused-credit.ts` : `REFUSED_CREDIT_PAYOUT_DEADLINE_MS` (24 h), `refusedCreditPayoutDueAtMs`, `REFUSED_CREDIT_PAYOUT_STATUSES`, `refusedCreditSchema`, `refusedCreditsReportSchema`, `isRefusedCreditPayoutOverdue`, `REFUSED_CREDIT_EXAMPLE`.
+- ◆ **Trois codes d'alerte nouveaux, quinze en tout** : `CREDIT_REFUSED_PAYOUT_DUE` (immédiate), `REFUSED_CREDIT_PAYOUT_OVERDUE` (seuil), `BET_SUBMISSION_UNANSWERED` (seuil).
+- ◆ **`playerStateResponseSchema` (D-068)** : `bets` couvre les **deux manches les plus récentes** enregistrées par le service de mises, quel que soit leur état, et refuse des mises de plus de deux manches (`PLAYER_STATE_ROUNDS`). Aucun champ ne change.
+- ◆ **`publicGameConfigSchema` (EC-48)** : refuse `minBet > maxBet` et `maxBet > maxPayoutPerBet`, comme la configuration complète. Ce schéma est celui de `publicConfig` dans `round.betting` et `state.sync` : les mêmes messages, avec des valeurs incohérentes, ne valident plus.
+- Commentaires corrigés : `BET_NOT_ACTIVE` (une annulation réussie rejouée répond `ACCEPTED`, D-062) ; `ENGINE_EVENT_GAP` et `ENGINE_SEQUENCE_CONFLICT` (`seq` est global, EC-41 point 7).
+
+**Relecture de la vague 1 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, commencée le 2026-11-28, terminée le 2026-11-30, D-070 à D-077).** Les **versions 4 et 5 du protocole** proposées par Yao (J2-Y1, J2-Y1b) sont **validées** (D-071, D-077). Changements **incompatibles** signalés par ◆.
+
+- ◆ **`archivedRoundViewSchema`** (route `recentRounds`) : deux champs **obligatoires** de plus, `chainIndex` et `openedAtMs` (D-071, EC-46 b, EC-47, annoncé par D-069). `recentRoundsResponseSchema` refuse une manche en double et un ordre autre que `chainIndex` strictement décroissant.
+- ◆ **`drawParameterScheduleResponseSchema`** : mêmes champs ; quatre contrôles de plus (D-071, EC-46 a, c, d, e) — annonce au plus tard à `asOfMs`, un seul changement par clé et par instant d'effet, valeur en vigueur égale au dernier changement en vigueur listé, pas plus de changements en attente que la base n'en admet. Une réponse valide avant peut ne plus l'être. Pas de curseur.
+- ◆ **`drawParameterScheduleResponseSchema`** refuse aussi `maxBet` > `maxPayoutPerBet` dans `currentLimits` (D-077 ; `parameters.schedule` le refusait déjà).
+- ◆ **`playerStateResponseSchema` (D-077)** : `bets` est rendu manche la plus récente d'abord, puis par emplacement ; le schéma refuse deux manches entrelacées. Aucun champ ajouté ; `betViewSchema` ne change pas. La passerelle met dans `previousRoundBets` les mises de la première manche de la liste qui n'est pas celle de l'état public.
+- **Préavis** (`shared/draw-parameter-notice.ts`), nouveaux : `NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY` (4), `NOTICE_BOUND_PENDING_CHANGES_MAX` (20), `NOTICE_PUBLICATION_GUARD_MS` (5 000), `earliestPublicationToEngineAtMs`, `mayRoundUseNoticeBoundChange` (D-071) ; `NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS` (5 000), `isAnnouncementCommittedPromptly` (D-072).
+- **Statuts d'un mouvement de portefeuille** (`shared/enums.ts`), nouveaux : `WALLET_TX_STATUSES`, `walletTxStatusSchema`, `FINAL_WALLET_TX_STATUSES`, `WALLET_TX_STATUSES_BY_TYPE` (D-070). Mêmes cinq valeurs que la base ; `REFUSED` y est défini comme la réponse `REFUSED` du portefeuille et elle seule.
+- **Définitions écrites dans les contrats, sans changement de forme :** `openedAtMs` (`engine.round_opened`, `PublicRoundSnapshot` : heure murale du moteur à l'entrée en `BETTING`, archivée telle quelle, D-071) ; état public d'une manche invalidée (variante `SETTLED` avec `voided: true` dès l'invalidation, D-074) ; `engine.cancel_refused` pour une autre manche : `BETTING_CLOSED` (D-074) ; `playerState` ne lit jamais le portefeuille (D-073).
+- Inchangés : `publicGameConfigSchema` (`maxRoundExposure` n'y entre pas, D-071), les événements `engine.*` et `bets.*`, les routes, les codes d'erreur et d'alerte, `drawParameterChangeSchema`, `NOTICE_BOUND_GAME_CONFIG_KEYS`.
+
+**Protocole client ↔ serveur version 5 (Yao, J2-Y1b), validé par D-077.** ◆ `parameters.schedule` : champ obligatoire `currentLimits` (`maxPayoutPerBet`, `maxBet`, `maxRoundExposure`), valeur en vigueur des cinq clés liée au dernier changement appliqué, `maxBet` ≤ `maxPayoutPerBet`. `parameters.announced` : même forme, cinq clés. `state.sync` : même forme, `previousRoundBets` décrit selon D-068. Suite : version 6 (J2-Y2), ci-dessus.
+
+**Protocole client ↔ serveur version 4 (Yao, J2-Y1), validé par D-071.** Nouveaux : `balance.updated`, `state.request`, `parameters.announced`, `parameters.request`, `parameters.schedule`, `voided.request`, `voided.rounds`, codes de fermeture 4002 à 4005 et `WS_CLOSE_CATALOG`. ◆ Modifiés : `round.betting` et `round` de `state.sync` (champ obligatoire `openedAtMs`), `round.voided` (champ obligatoire `reason`), `state.sync` (états impossibles refusés). `currentLimits` est venu avec la version 5.
+
+**Schéma de base (Mariam, J2-M1), accepté avec réserves par D-070.** Migrations `0002` à `0006` : `rounds`, `round_exposure`, `bets`, `bet_status_history`, `wallet_tx`, `wallet_tx_history`, `game_config`, `audit_log`, `engine_event_cursor`, `engine_events_applied`. Unicité de l'emplacement parmi les mises non annulées (D-054) ; plafond par manche tenu par déclencheur et contrainte (D-061) ; préavis de 24 heures imposé par déclencheur **pour deux clés sur cinq** ; curseur des événements du moteur avancé par la seule insertion de l'événement appliqué (D-058, D-065) ; identité et montants immuables, statuts limités aux transitions du protocole (D-027). Livrés depuis par les migrations `0007` à `0010`, ci-dessus : cinq clés et plafond des changements en attente, marque « soumise », rôles, état des gains refusés.
+
+### Ajouté
+
+- **Moteur (`services/engine/`, Koffi).** Machine à états de la manche (J2-K1) ; arbitrage des encaissements manuels, automatiques et d'office, idempotent par `requestId`, où toute décision sort de l'objet scellé qui porte le point d'arrêt (J2-K2) ; adaptateurs Redis et moteur assemblé `createEngineRuntime` : une seule voie d'écriture, atomique et conditionnée à l'époque du moteur, lecture des flux par groupe avec accusé, démarrage qui refuse toute incohérence, battement (J2-K3). Verdict de vérification d'une manche à trois valeurs dans `@shivala/fairness` (J2-K4).
+- **Service de mises (`services/bets/`, Mariam).** Placement et annulation : débit avant acceptation, emplacement, `requestId` et plafond par manche arbitrés par la base, règles W-1 à W-6, soumission au moteur en deux écritures ordonnées (J2-M3). Encaissements : événements du moteur appliqués dans l'ordre de leur numéro, gain calculé en un seul endroit (`payout.ts`), recoupement de chaque décision avant tout mouvement, mise `CASHED` et crédit dans la même transaction, file des crédits reconstruite depuis `wallet_tx`, crédit refusé et gains à verser, clôture et invalidation (J2-M4). Configuration du jeu : lecture validée, préavis recontrôlé et verdict rendu une fois, publication au moteur par Redis, refus de démarrer hors développement dans cinq cas (J2-M5). API HTTP interne : six routes.
+- **Annulation de sûreté après tout débit refusé** (J2-M5, D-081) et **attente d'une mise visant une manche encore inconnue** (400 ms, D-083).
+- **Connecteur et portefeuille simulé (`services/wallet-connector/`, Mariam, J2-M2)** : client HTTP signé, quatre issues par appel, simulateur avec ses pannes (réponse perdue, débit tardif, requête rejouée, réponses croisées).
+- **Vérification indépendante (`tests/`, `tools/simulation/`, Seydou, J2-S1, J2-S2)** : neuf fichiers d'essais d'intégration sur le vrai moteur et le vrai service, avec une comptabilité tenue à part ; `npm run simulate:engine -w @shivala/simulation`. Résultats : `docs/TEST-REPORT.md` §9 à §12.
+- **`npm run test:integration` (J2-A1, Awa)** : fichiers `*.integration.test.ts`, exclus de `npm test`, une base migrée et une base logique Redis par fichier. **Seconde passe en série** pour les fichiers `*.exclusive.integration.test.ts`, qui agissent sur tout le serveur (`vitest.integration.exclusive.config.ts`, D-088) ; aucun fichier ne porte encore ce nom.
+- **`npm run dev:infra:local`** et `dev:infra:local:down` : PostgreSQL et Redis locaux jetables quand Docker est absent ; `track_commit_timestamp = on` dans les deux infrastructures (D-072).
+- `docs/RUNBOOK.md`, première version (Mariam, part « mises, portefeuille, base » ; document en cours jusqu'au jalon 5).
+
+### Modifié
+
+- `package.json` racine : version `0.2.0` ; `test:integration` enchaîne les deux passes. `vitest.config.ts` exclut `**/*.integration.test.ts` ; `tsconfig.json` de la racine couvre `scripts/` et les deux configurations d'intégration.
+- `docs/DECISIONS.md` : D-063 à D-089 ; la ligne « `debit` / `ERROR` » de D-050 corrigée par D-067, ses lignes « `debit` / `REFUSED` » complétées par D-081 ; D-076 complétée. `docs/ARCHITECTURE.md` : état réel (§9 nouveau), §5.3, §5.5, §5.8 à §5.10, §8.1, §8.9. `docs/GAME-RULES.md`, `docs/CONVENTIONS.md` (§2, §6, §7, §8), `docs/PLAN.md`, `README.md`, README de `@shivala/protocol`.
+
+### Défauts connus et limites
+
+- **Une panne réelle du moteur en cours de manche n'est pas remboursée (EC-52).** Moteur tué en `BETTING` ou en `RUNNING` puis relancé : la manche interrompue n'est jamais invalidée, sa graine jamais révélée, ses mises restent débitées (30 000 F et 25 000 F dans les essais du testeur). SPEC §8 « Pannes » n'est tenu que pour l'abandon décidé par un moteur vivant. Moteur tué en `CRASHED` : l'argent est juste, la manche ne devient jamais `SETTLED` (EC-53). Correction : J3-K1. **À ne pas mettre devant un joueur dans cet état.**
+- **Débit appliqué par le portefeuille après son annulation (EC-21).** Le joueur est débité d'une mise qui n'existe pas (5 000 F dans l'essai). Notre côté fait ce qu'il peut (W-1 à W-6) ; le défaut dépend de la réponse de l'équipe du portefeuille Bet360 à la question P-3. Le rapprochement (J3-M2) le détectera, il ne l'empêchera pas.
+- **L'annulation de sûreté répare un refus croisé sans le détecter** (D-081) et coûte un appel au portefeuille par mise refusée. Elle reste tant que Q-25 n'a pas de réponse.
+- **`npm run test:integration` est instable sur une petite machine (EC-55).** Deux suites du moteur agissent sur tout le serveur Redis ; quelques essais sont sensibles au temps. Le banc du testeur le contourne en attendant un serveur calme. Pendant cette relecture, sur une machine à 2 processeurs : un essai en échec sur 350 à la première exécution (`services/bets`, `event-order`, assertion sur un état pris trop tard), aucun lien avec les changements. Règle écrite et seconde passe livrée ; les fichiers en cause restent à déplacer (J3-CK1).
+- **Trois essais du testeur marqués « écart attendu » réussissent parce que l'écart est corrigé** : EC-50 (a) et EC-54, passés en `it` par le coordinateur ; EC-41 (6) (`tests/src/contracts/documents.test.ts`), rendu vert par cette entrée et le README du protocole — **il compte en échec dans `npm test` jusqu'à ce que son auteur le retourne**. Aucun n'a été modifié par celui qui a corrigé.
+- **J2-M5 (configuration, préavis, rôles) n'a pas été vérifiée par le testeur** : elle a été livrée après son passage. Ses essais sont ceux de son auteure.
+- **Flux Redis et API interne sans authentification** (D-060, J3). **Aucun flux n'est tronqué** (D-079, J5).
+- **Durée d'un battement du moteur** : 99e centile sous 0,05 ms avec 10 000 mises, mais jusqu'à 75 ms quand elles ont toutes la même cible (D-086) ; une demande d'encaissement manuelle arrivée dans cet intervalle est horodatée d'autant plus tard.
+- **Crochets d'essai dans le code du service de mises** (`clockAdvanceMs`, `beforeEngineEventStep`) : à refuser hors développement avant toute mise en ligne (D-084, J3-M1).
+- Doublures du moteur encore exportées par son entrée principale (D-074, J3-K2). Constantes `VERSION` des paquets encore à `0.0.0`.
+- Le client du portefeuille n'a jamais tourné en HTTPS ; les réponses du portefeuille ne sont pas authentifiées (D-067, EC-50 d).
+- Tous les essais ont tourné sur PostgreSQL 16.15 et Redis 7.0.15 locaux, **jamais sur les images de `docker-compose.yml`** (PostgreSQL 17) : aucun environnement d'agent n'a Docker. Critère reporté au jalon 3, dont il bloque la clôture (D-089).
+- Aucun seuil du service de mises n'est mesuré (D-082). Les 10 millions de manches de SPEC §9 ne sont pas simulés (J5-S1) : 2 × 1 000 000 à travers le moteur.
+
+### Décisions
+
+- Décisions produit du 2026-11-28 au soir : **D-063** (préavis étendu à trois limites), **D-066** (gain dont le crédit est refusé : service client sous 24 heures), et la remise de `WALLET-API.md` `1.0.0-draft.2` au décideur pour transmission (**D-069**).
+- Décisions techniques d'ouverture : **D-064** (ordre des deux écritures d'une soumission de mise), **D-065** (identité d'un événement à une position appliquée), **D-067** (débit rejeté traité comme une issue inconnue), **D-068** (ambiguïtés du protocole version 3).
+- Relecture de la vague 1 : **D-070** (verdicts ; choix de Mariam ; statuts de `wallet_tx`), **D-071** (protocole version 4 ; `openedAtMs` ; préavis vérifiable manche par manche), **D-072** (`track_commit_timestamp`), **D-073** (`playerState` sans appel au portefeuille), **D-074** (réponses au moteur), **D-075** (rôles PostgreSQL), **D-076** (EC-50 a), **D-077** (protocole version 5 ; ordre de `playerState`).
+- Relecture de clôture : **D-078** (champ `payload`, groupes de consommateurs — décision du coordinateur), **D-079** (troncature des flux), **D-080** (entrée de flux écartée ; quatre codes d'alerte réservés), **D-081** (annulation de sûreté), **D-082** (seuils de départ), **D-083** (EC-54 : attente côté mises, pas de rejeu par la passerelle), **D-084** (choix de J2-M3 et J2-M4), **D-085** (J2-M5 ; droits réels de `shivala_bets`), **D-086** (moteur : limite de 5 ms, règle de reprise après panne), **D-087** (protocole version 6 ; `requestId`), **D-088** (essais agissant sur tout le serveur ; dépendances de test), **D-089** (verdicts et clôture).
+
+## 0.1.0 — 2026-11-28 — Contrats et tirage (jalon 1)
+
+**État : jalon clos et fusionné dans `main` le 2026-11-28.** Les corrections demandées à la relecture (J1-CY1, J1-CM1, J1-CK1), puis J1-CY2 (Yao) et J1-CS1 (Seydou) sont intégrées ; l'avis du testeur est « oui, sous réserves » (`TEST-REPORT.md` §8). À la clôture : **protocole version 3**, contrat portefeuille **`1.0.0-draft.2`**, 1 585 tests réussis. Les constantes `VERSION` des paquets et l'étiquette git ne sont pas encore posées : chaque constante est dans le dossier de son propriétaire, l'ensemble se fait à la clôture du jalon 2.
 
 Ce que la version contient : tous les contrats (messages client ↔ serveur, échanges entre services, API du portefeuille), la bibliothèque de tirage et sa seconde implémentation indépendante, l'outil de migration. **Aucun service ne tourne encore.**
 
 ### Contrats
 
-**Messages client ↔ serveur — `@shivala/protocol`, `src/client/`, protocole version 1 (J1-Y1, Yao).**
+**Messages client ↔ serveur — `@shivala/protocol`, `src/client/` (J1-Y1, puis J1-CY1 et J1-CY2, Yao). État à la clôture : protocole version 3.**
 
 - Messages de SPEC §5 : `round.betting`, `round.started`, `round.crashed`, `feed.bet`, `feed.cashout`, `bet.place`, `bet.cancel`, `bet.cashout`, `bet.accepted`, `bet.rejected`, `bet.cashed`, `state.sync`. Schémas Valibot, objets stricts, `parseClientMessage` / `parseServerMessage`, catalogues, exemples. Document : `docs/PROTOCOL.md`.
 - Ajout à SPEC §5 décidé par le produit (D-039) : `round.betting`, `state.sync` et `history.rounds` portent `houseEdgeBps` et `maxMultiplierCents`.
 - Huit messages hors SPEC §5, **validés (D-044)** : `bet.cancelled`, `bet.cancel_rejected`, `bet.cashout_rejected`, `round.voided`, `sync.heartbeat`, `error`, `session.replaced` (fermeture WebSocket 4001), `history.rounds`.
 - Unités (D-045) : les champs nommés par SPEC §5 gardent leur nom (`autoCashout`, `multiplier`, `crashPoint`) ; leur valeur est un **entier de centièmes** (2,37x → 237). Aucun nombre à virgule pour un montant ou un multiplicateur.
-- **Changement annoncé, pas encore fait (J1-CY1) :** `round.betting` et `state.sync` porteront `publicConfig` (D-046), ce qui fera passer le protocole à la **version 2**. Qui écrit du code contre la version 1 doit s'y attendre.
+- **Protocole version 2 (J1-CY1).** `round.betting` et `state.sync` portent `publicConfig` (`growthRatePerMs`, `minBet`, `maxBet`, `maxPayoutPerBet` : D-046) ; `state.sync` porte `previousRoundBets` (EC-27) ; dans une mise, `multiplier` et `payout` sont renseignés si et seulement si `status` vaut `CASHED` ; `history.rounds` porte `openRoundId` et refuse la manche en cours ou une manche en double (EC-25). Détail : `PROTOCOL.md` §3.1.
+- **Protocole version 3 (J1-CY2).** `bet.cancel`, `bet.cancelled` et `bet.cancel_rejected` n'ont pas de `requestId` : la mise est la clé (D-062). `bets` et `previousRoundBets` de `state.sync` refusent une mise `CANCELLED` et deux mises sur un même emplacement d'une manche (D-054). Détail : `PROTOCOL.md` §3.2.
 
 **Types transverses et contrats internes — `@shivala/protocol`, `src/shared/` et `src/internal/` (J1-A1, Awa).**
 
@@ -39,12 +138,12 @@ Ce que la version contient : tous les contrats (messages client ↔ serveur, éc
 - Exemples ajoutés : `VOIDED_ROUND_EXAMPLE`, `ENGINE_EVENT_CURSOR_EXAMPLE`, quatre entrées de `BETS_API_EXAMPLES` ; les dix exemples d'événements du moteur portent `engineEpoch` et `seq`.
 - **Aucun message client ↔ serveur ne change dans cette livraison.** Les messages que ces décisions demandent (annonce des changements de paramètres, journal des manches invalidées, motif dans `round.voided`) sont à proposer par Yao (J2-Y1).
 
-**API du portefeuille — `@shivala/wallet-connector`, `src/contract/`, contrat `1.0.0-draft.1` (J1-M1, Mariam).**
+**API du portefeuille — `@shivala/wallet-connector`, `src/contract/` (J1-M1, puis J1-CM1, Mariam). État à la clôture : contrat `1.0.0-draft.2`.**
 
 - Requêtes et réponses des cinq appels de SPEC §6, codes de refus et de requête rejetée, interface `WalletClient` (issues `OK`, `REFUSED`, `ERROR`, `UNKNOWN`), signature HMAC-SHA256 (`signWalletRequest`, `verifyWalletSignature`), délais de départ, exemples. Document à remettre à l'équipe portefeuille Bet360 : `docs/WALLET-API.md`, avec douze questions (P-1 à P-12).
 - Précisions apportées à SPEC §6, validées (D-048) : refus métier en `200` ; `balance` dans les réponses aux mouvements ; `rollback` avec son propre `txId` et `originalTxId` ; codes propres au portefeuille.
-- **Transmis à l'équipe du portefeuille Bet360 le 2026-11-28** (décision produit, D-057) ; ses réponses sont attendues, P-3 en tête.
-- **Changements annoncés, pas encore faits (J1-CM1, contrat `1.0.0-draft.2`) :** les réponses du portefeuille ignoreront un champ inconnu au lieu de le refuser (D-049) ; `rollback` portera `playerId` (D-048) ; `debit` pourra être refusé `DEBIT_ROLLED_BACK` (D-051).
+- **Contrat `1.0.0-draft.2` (J1-CM1).** Les réponses du portefeuille ignorent un champ inconnu au lieu de le refuser, et une réponse illisible ou qui ne reprend pas le `txId` de la requête est une issue inconnue, jamais un succès (D-049) ; `rollback` porte `playerId` (D-048) ; `debit` peut être refusé `DEBIT_ROLLED_BACK` (D-051). Liste complète : `WALLET-API.md`, historique des versions.
+- **Transmission (D-057, D-069).** Le contrat a été transmis à l'équipe du portefeuille Bet360 le 2026-11-28 ; c'est la version `1.0.0-draft.2` qui a été remise au décideur produit pour cette transmission. Les réponses sont attendues, P-3 en tête.
 
 ### Ajouté
 
@@ -69,14 +168,14 @@ Ce que la version contient : tous les contrats (messages client ↔ serveur, éc
 
 ### Défauts connus et limites
 
-- **Quatre tests de `tests/src/contracts/` échouent** tant que J1-CS1 n'est pas faite : ils figent des listes de champs et de routes que J1-A2 et J1-A3 ont étendues (`publicConfig`, `recentRounds`, `voidedRounds`, `drawParameterSchedule`, `engineEpoch`, `seq`). Leur auteur les réexamine ; personne d'autre ne les modifie.
+- Les tests de `tests/src/contracts/` qui figeaient des listes étendues par J1-A2 et J1-A3 ont été réexaminés par leur auteur (J1-CS1) : la suite était verte à la clôture (1 585 réussis, 12 écarts attendus, 28 à faire).
 - **Un débit arrivé au portefeuille après son annulation** peut prélever un joueur pour une mise qui n'existe pas si le portefeuille réel ne l'empêche pas (question P-3, sans réponse). Le comportement d'attente du jeu est fixé (D-057) ; le point bloque la mise en ligne.
 - La règle d'ordre des événements du moteur (D-058) est prouvée sur un modèle, pas sur du code de service : il n'en existe pas encore.
 
-- `npm run verify-round` sans `--crash-point` conclut « manche vérifiée » sur le seul chaînage, même avec une marge fausse (EC-20). Règle fixée par D-052 ; correction : J2-K4.
-- `docs/FAIRNESS.md` est en retard sur D-039, D-020, D-022, D-041 et D-043 (EC-19). Correction : J1-CK1. Le calcul et son §6 ne sont pas en cause.
-- Un joueur resté connecté n'apprend ni son solde après un crédit ou un remboursement, ni le statut de ses mises après une manche invalidée : le protocole version 1 ne le prévoit qu'à la reconnexion. Proposition attendue : J2-Y1.
-- `npm run migrate` n'a pas été exécuté sur l'image PostgreSQL 17 du dépôt (vérifié sur un PostgreSQL 16.15 local seulement). À refaire avec J2-A1.
+- `npm run verify-round` sans `--crash-point` concluait « manche vérifiée » sur le seul chaînage (EC-20) : corrigé avant la clôture (D-052, J2-K4 faite par avance ; verdict `VERIFIED`, `CHAIN_ONLY`, `FAILED`). Reste EC-51 : l'outil sort avec le code 0 si un argument vaut `-h`.
+- `docs/FAIRNESS.md` était en retard sur D-039, D-020, D-022, D-041 et D-043 (EC-19) : corrigé par J1-CK1 avant la clôture. Le calcul et son §6 n'étaient pas en cause.
+- Un joueur resté connecté n'apprend ni son solde après un crédit ou un remboursement, ni le statut de ses mises après une manche invalidée : le protocole ne le prévoit qu'à la reconnexion. Proposition attendue : J2-Y1.
+- `npm run migrate` n'a pas été exécuté sur l'image PostgreSQL 17 du dépôt (vérifié sur un PostgreSQL 16.15 local seulement). Rejoué en test d'intégration par J2-A1, toujours sur PostgreSQL 16 : voir la version 0.2.0.
 - Rien n'a été exécuté contre un vrai Redis, un vrai WebSocket, un navigateur ou le portefeuille réel : il n'y a pas encore de service.
 
 ### Décisions

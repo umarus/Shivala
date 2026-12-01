@@ -15,10 +15,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. tools/simulation/src/",
     "simulate": "node --disable-warning=ExperimentalWarning --experimental-transform-types --conditions=@shivala/source --import ./ts-loader.mjs src/cli.ts",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "simulate:engine": "node --disable-warning=ExperimentalWarning --experimental-transform-types --conditions=@shivala/source --import ./ts-loader.mjs src/engine-cli.ts"
   },
   "dependencies": {
+    "@shivala/engine": "*",
     "@shivala/fairness": "*",
+    "@shivala/protocol": "*",
     "@shivala/tests": "*"
   }
 }

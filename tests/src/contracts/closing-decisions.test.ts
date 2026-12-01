@@ -91,9 +91,11 @@ describe('D-054 — a refused or cancelled bet does not hold its slot', () => {
     const sync = STATE_SYNC_EXAMPLES.RUNNING;
     const [bet] = sync.bets;
     for (const list of ['bets', 'previousRoundBets'] as const) {
-      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [bet] }).ok, list).toBe(true);
-      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [{ ...bet, status: 'CANCELLED' }] }).ok, list).toBe(false);
-      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [bet, { ...bet, betId: 'other-bet' }] }).ok, list).toBe(false);
+      // Protocol 4: `previousRoundBets` holds bets of ANOTHER round than the one in progress.
+      const own = list === 'bets' ? bet : { ...bet, roundId: 'r-previous' };
+      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [own] }).ok, list).toBe(true);
+      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [{ ...own, status: 'CANCELLED' }] }).ok, list).toBe(false);
+      expect(parseServerMessage({ ...sync, bets: [], previousRoundBets: [], [list]: [own, { ...own, betId: 'other-bet' }] }).ok, list).toBe(false);
     }
   });
 
@@ -149,9 +151,9 @@ describe('D-055 — 24-hour notice for a change of the house edge or of the maxi
     return first;
   })();
 
-  it('the notice is a constant of the code — 24 hours — and binds the two draw parameters, and only them', () => {
+  it('the notice is a constant of the code — 24 hours — and binds five keys since D-063: the two draw parameters and the three caps', () => {
     expect(DRAW_PARAMETER_NOTICE_MS).toBe(DAY);
-    expect(NOTICE_BOUND_GAME_CONFIG_KEYS).toEqual(['houseEdgeBps', 'maxMultiplierCents']);
+    expect(NOTICE_BOUND_GAME_CONFIG_KEYS).toEqual(['houseEdgeBps', 'maxMultiplierCents', 'maxPayoutPerBet', 'maxBet', 'maxRoundExposure']);
     expect(GAME_CONFIG_KEYS).not.toContain('drawParameterNoticeMs');
     expect(GAME_CONFIG_KEYS.filter((key) => /notice|preavis/i.test(key))).toEqual([]);
     expect(earliestEffectiveAtMs(T)).toBe(T + DAY);
@@ -204,16 +206,20 @@ describe('D-055 — 24-hour notice for a change of the house edge or of the maxi
     // Backdated: "announced" 25 hours ago, effective in one millisecond.
     const backdated = change('houseEdgeBps', 9_000, asOfMs - 25 * 3_600_000, asOfMs + 1);
     expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: [backdated] })).toBe(true);
-    // "Announced" in the future of the very answer that publishes it.
+    // Closed by D-071 (J2-S1): "announced" in the future of the very answer that publishes it.
     const fromTheFuture = change('houseEdgeBps', 9_000, asOfMs + 10_000, asOfMs + 10_000 + DAY);
-    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: [fromTheFuture] })).toBe(true);
-    // `current` is not tied to the changes: a value no change ever announced.
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: [fromTheFuture] })).toBe(false);
+    // Still true: with no change listed, `current` is whatever the sender says.
     expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, current: { houseEdgeBps: 9_000, maxMultiplierCents: 101 }, changes: [] })).toBe(true);
-    // Two changes of the same key at the same instant (rule 6 of D-055 forbids it).
-    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: [pending, { ...pending, value: 101 }] })).toBe(true);
+    // Closed by D-071: a value in force that contradicts the latest change in force of its key.
+    const inForce = change('houseEdgeBps', 500, asOfMs - 3 * DAY, asOfMs - DAY);
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, current: { ...schedule.current, houseEdgeBps: 500 }, changes: [inForce] })).toBe(true);
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, current: { ...schedule.current, houseEdgeBps: 501 }, changes: [inForce] })).toBe(false);
+    // Closed by D-071: two changes of the same key at the same instant (rule 6 of D-055).
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: [pending, { ...pending, value: 101 }] })).toBe(false);
   });
 
-  it.fails('EC-45 — every key that caps what a bet or a round can pay should be bound by the notice, not only the two draw parameters', () => {
+  it('EC-45, closed by D-063 — every key that caps what a bet or a round can pay is bound by the notice', () => {
     // The operator knows the seeds to come. Lowering `maxPayoutPerBet` for one round forces
     // every large bet out at a low multiplier (MAX_PAYOUT), lowering `maxRoundExposure` or
     // `maxBet` keeps the players out of that round: the same effect as lowering the maximum
@@ -230,15 +236,21 @@ describe('D-055 — 24-hour notice for a change of the house edge or of the maxi
     expect(PUBLIC_GAME_CONFIG_KEYS).not.toContain('maxRoundExposure');
   });
 
-  it.fails('EC-46 — a pending change must always be publishable: the schedule should not be capped without a way to read the rest', () => {
-    // 51 announced changes, all pending, all respecting the notice: the answer cannot carry
-    // them and the request has no cursor. The 51st takes effect without having been shown.
-    const many = Array.from({ length: 51 }, (_, index) => ({ ...pending, effectiveAtMs: pending.effectiveAtMs + index }));
-    const hasCursor = walkSchema(drawParameterScheduleRequestSchema, 'request').fieldNames.length > 0;
-    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: many }) || hasCursor).toBe(true);
+  it('EC-46 (a), answered otherwise by D-071 point 4 — no cursor, but a cap: at most four pending changes per key, so one answer always holds every pending change', () => {
+    // The answer of the decision is not the one this test first asked for (a cursor). It holds
+    // as long as the DATABASE refuses a fifth pending change of a key: the contract can only
+    // refuse to publish one. Without that refusal by the base the gap is whole again.
+    const fourth = Array.from({ length: 4 }, (_, index) => ({ ...pending, effectiveAtMs: pending.effectiveAtMs + index }));
+    const fifth = [...fourth, { ...pending, effectiveAtMs: pending.effectiveAtMs + 4 }];
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: fourth })).toBe(true);
+    expect(accepts(drawParameterScheduleResponseSchema, { ...schedule, changes: fifth })).toBe(false);
+    expect(NOTICE_BOUND_GAME_CONFIG_KEYS.length * 4).toBeLessThanOrEqual(50);
+    expect(walkSchema(drawParameterScheduleRequestSchema, 'request').fieldNames).toEqual([]);
   });
 
-  it.fails('EC-46 — a finished round should carry what lets a player check it against the schedule: the instant it was opened', () => {
+  it.todo('EC-46 (a) — J2-M5 / J2-S1: the database refuses a fifth pending change of a key bound by the notice (no migration imposes it at the time of J2-S1)');
+
+  it('EC-46 (b), closed by D-071 — a finished round carries what lets a player check it against the schedule: the instant it was opened', () => {
     // Without it nobody outside can tell that the edge of round N was the one in force when
     // round N was created: the notice is enforced, but not auditable.
     const names = walkSchema(archivedRoundViewSchema, 'archived').fieldNames;
@@ -291,7 +303,17 @@ describe('D-056 — public log of voided rounds', () => {
   });
 
   it('no command voids a round: neither a client message, nor an internal route, nor an engine command', () => {
-    expect(CLIENT_MESSAGE_CATALOG.map((descriptor) => descriptor.type)).toEqual(['bet.place', 'bet.cancel', 'bet.cashout']);
+    // J2-S1: three read-only requests were added (protocol 2, 4); none carries a round to void.
+    expect(CLIENT_MESSAGE_CATALOG.map((descriptor) => descriptor.type)).toEqual([
+      'bet.place',
+      'bet.cancel',
+      'bet.cashout',
+      'state.request',
+      'parameters.request',
+      'voided.request',
+    ]);
+    const reading = CLIENT_MESSAGE_CATALOG.filter((descriptor) => !descriptor.movesMoney);
+    expect(reading.map((descriptor) => walkSchema(descriptor.schema, descriptor.type).fieldNames)).toEqual([['type'], ['type'], ['beforeChainIndex', 'limit', 'type']]);
     expect(Object.keys(ENGINE_COMMAND_EXAMPLES)).toEqual(['gateway.cashout_requested']);
     expect(Object.keys(BETS_INTERNAL_API).filter((name) => /void|abort|cancelRound/i.test(name))).toEqual(['voidedRounds']);
     expect(BETS_INTERNAL_API.voidedRounds).toEqual({ method: 'POST', path: '/internal/v1/rounds/voided' });
@@ -357,7 +379,7 @@ describe('D-056 — public log of voided rounds', () => {
     expect(walkSchema(voidedRoundsResponseSchema, 'log').fieldNames).not.toContain('openRoundId');
   });
 
-  it.fails('EC-47 — "no round is missing" (D-056, rule 4) needs the chain index in the history too; an archived round has none', () => {
+  it('EC-47 (a), closed by D-071 and protocol 6 — the history carries the chain index of each archived round', () => {
     expect(walkSchema(archivedRoundViewSchema, 'archived').fieldNames).toContain('chainIndex');
     expect(walkSchema(historyRoundSchema, 'history').fieldNames).toContain('chainIndex');
   });
