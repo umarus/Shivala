@@ -1,6 +1,6 @@
 {
   "name": "shivala",
-  "version": "0.0.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Crash game for Bet360 (jungle chase theme) - monorepo",
   "type": "module",
@@ -24,7 +24,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts && vitest run --config vitest.integration.exclusive.config.ts",
     "lint": "eslint .",
     "clean": "npm run clean --workspaces --if-present",
     "dev:infra": "docker compose up -d",
