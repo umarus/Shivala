@@ -351,7 +351,8 @@ Le tableau d'ouverture ci-dessus est gardé pour mémoire ; **celui-ci le rempla
 | EC-25 | `history.rounds` ne contient jamais la manche en cours | Clos au schéma ; rien à observer sans passerelle | **J3-S2** (Seydou) |
 | EC-27 | Encaissement confirmé jamais vu par le joueur | Contrats faits (versions 4 à 6) ; non vérifiable sans passerelle | **J3-Y2** (Yao), **J3-S1** (Seydou) |
 | EC-30 | Décision d'encaissement falsifiée dans le flux | Recoupement de D-060 affirmé par le développeur (essais et mutation de Mariam) ; **non vérifié par le testeur** ; flux non authentifiés | **J3-S2** (injection sur les services réels) ; comptes Redis : **J3-A1** ; complément D-084 point 7 : **J3-M1** |
-| EC-31, EC-22, EC-26, EC-28, EC-38, EC-40, EC-45, EC-48 | — | Clos, vérifiés par le testeur (`TEST-REPORT.md` §11.1) | — |
+| EC-22, EC-26, EC-28, EC-31, EC-40 | — | Clos, vérifiés par le testeur à l'exécution (`TEST-REPORT.md` §11.1) | — |
+| EC-38, EC-45, EC-47 (a), EC-48, EC-50 (b), EC-50 (c) | — | Clos par les contrats, contrôlés par le testeur sur les schémas. EC-45 : le déclencheur de la base sur les cinq clés a été lu, pas exécuté par lui | EC-45 : **J3-S1** (avec la vérification de J2-M5) |
 | EC-32 | Deux moteurs en même temps | Clos pour l'écriture conditionnelle (processus réels). Le reste est EC-52 | **J3-K1** |
 | EC-33 | Paramètres et invalidations choisis par qui connaît les graines | Préavis sur cinq clés imposé par la base, plafond de quatre changements en attente : affirmé par le développeur. Fréquence des changements : non décidée | **J3-S1** (vérification) ; **décideur produit (Q-19)** |
 | EC-34 | Valeur publiée = valeur du tirage | Clos pour le moteur, vérifié par le testeur (4 105 manches). Non comparé : l'archive servie par `recentRounds` | **J3-S1** |
