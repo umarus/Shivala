@@ -929,7 +929,8 @@ describe('D-059 — the epoch at reading is a second rampart only: it depends on
     expect(staleFirst.conflicts).toHaveLength(1);
   });
 
-  it.todo('EC-32 — J2-S1 / J3-S2: on a real Redis, an engine whose epoch was replaced cannot append to engine-events nor advance the cursor (E-3); two engines forced to run together never write the same `seq`');
+  // DONE by execution (J2-S1): tests/src/integration/service-crashes.integration.test.ts (two engines); the interrupted round is EC-52.
+  // Was the todo: "EC-32 — J2-S1 / J3-S2: on a real Redis, an engine whose epoch was replaced cannot append to engine-events nor advance the cursor (E-3); two engines fo…"
 });
 
 describe('EC-43 — a redelivery and another event at an applied position get the same answer from the reference function', () => {

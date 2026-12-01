@@ -1804,3 +1804,42 @@ Branche `j2/mariam-m4`. Je n'ai modifié que `db/`, `services/wallet-connector/`
 - **Décision du coordinateur, à inscrire par Awa** : une entrée de flux Redis porte un seul champ `payload` (JSON du message), dans les deux sens.
 - Vérifié après assemblage : `lint` et `build` réussis ; `npm test` : 2 189 réussis, 47 échecs, tous dans `tests/src/contracts/` (listes figées, réexamen de Seydou en attente) ; `npm run test:integration` : 275 réussis sur 275.
 - Reste pour clore J2 : J2-M5 ; réexamen des tests de contrat puis J2-S1 et J2-S2 (Seydou) ; relecture de J2-K2, J2-K3, J2-M3, J2-M4, J2-Y2 et clôture J2-A2 (Awa).
+
+## 2026-11-30 — Seydou — réexamen des contrats (versions 4 à 6), tâches J2-S1 et J2-S2
+
+Branche `j2/seydou-s1`. Je n'ai modifié que `tests/`, `tools/simulation/`, `docs/TEST-REPORT.md`, `package-lock.json` (dépendances de `tests/` et de `tools/simulation/` vers les services) et cette entrée. Aucun code d'un service n'est touché. La session a été coupée une fois ; le travail a été repris et revérifié.
+
+**Fait.**
+
+1. **Contrats réexaminés** (`tests/src/contracts/`) : chaque champ, message, route et clé ajouté par les versions 4, 5 et 6 et par D-063 à D-077 a été examiné pour ce qu'il peut révéler avant d'entrer dans mes listes (`openedAtMs`, `chainIndex`, `currentLimits`, `parameters.*`, `voided.rounds`, `balance.updated`, `previousRoundBets`). L'oracle d'exécution lit maintenant `voided.rounds`, `balance.updated` et `openedAtMs`. Clos par les contrats : EC-38, EC-45, EC-46 (b), EC-47 (a), EC-48, EC-50 (c). Les 47 échecs et les erreurs de type ont disparu sans masquer d'écart.
+2. **J2-S1** : neuf fichiers d'essais d'intégration à moi dans `tests/src/integration/`, sur le vrai moteur et le vrai service de mises (lettres a à g de la mission : toutes faites). Résultats, volumes et limites : `TEST-REPORT.md` §9.
+3. **J2-S2** : `npm run simulate:engine -w @shivala/simulation`, 2 × 1 000 000 de manches sur la machine réelle du moteur : `TEST-REPORT.md` §10.
+4. **`TEST-REPORT.md`** : §1 mis à jour, §9 à §12 nouveaux.
+
+**Avis sur la clôture du jalon 2 : oui, sous réserves** (`TEST-REPORT.md` §12).
+
+**Défauts trouvés** (détail et reproduction : `TEST-REPORT.md` §11).
+
+- **EC-52 (Koffi, J3-K1 ; Awa pour la note de jalon)** — moteur réellement tué en `BETTING` ou `RUNNING`, puis relancé : la manche interrompue n'est jamais invalidée, sa graine jamais révélée, ses mises restent `ACTIVE` et débitées (30 000 F et 25 000 F dans l'essai). SPEC §8 « Pannes » n'est tenu au jalon 2 que pour l'abandon décidé par un moteur vivant.
+- **EC-21 (décideur produit, équipe portefeuille)** — toujours ouvert, chiffré : 5 000 F débités pour une mise qui n'existe pas quand le portefeuille applique un débit arrivé après son annulation.
+- **EC-50 (a) (Awa, Mariam, équipe portefeuille)** — toujours ouvert, chiffré : refus croisé, 6 000 F restent débités sans annulation.
+- **EC-53 (Koffi, Mariam)** — moteur tué en `CRASHED` : manche jamais `SETTLED`.
+- **EC-54 (Awa, Mariam, Yao)** — mise refusée `ROUND_NOT_FOUND` dans l'instant qui suit `round.betting`, 12 fois sur 12.
+- **EC-55 (Koffi, Mariam, Awa)** — `npm run test:integration` instable : deux essais du paquet moteur agissent sur tout le serveur Redis (`CLIENT KILL`, `MONITOR`) ; essais sensibles au temps chez Mariam.
+
+**Vérifié** (exécuté le 2026-11-30 et le 2026-12-01 depuis la racine de ma copie, après `npm ci` ; PostgreSQL 16.15 et Redis 7.0.15 par `npm run dev:infra:local`, arrêtés ensuite).
+
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussite.
+- `npm test` : 94 fichiers, 2 246 réussis, 6 échecs attendus (écarts ouverts), 16 à faire.
+- `npm run test:integration` : **29 fichiers, 294 réussis, 6 échecs attendus** (EC-21, EC-50 a, EC-52 × 2, EC-53, EC-54), deux exécutions complètes de suite, environ 190 s chacune. **Pour y arriver, mon banc attend que le serveur Redis soit calme** (aucune connexion en `MONITOR`, aucun moteur du paquet moteur) avant de démarrer, et s'immobilise sur horloge manuelle tant qu'il ne l'est pas : sans cela, `services/engine/src/redis/engine-redis.integration.test.ts` échouait à presque chaque exécution dès que mes fichiers tournaient en même temps (sept exécutions sur huit), et il échouait encore une fois avec `--maxWorkers=2`. C'est un contournement dans mes essais, pas une correction : EC-55 reste ouvert. Sans mes fichiers, la suite des développeurs a échoué sur 1 essai sur 275 deux fois sur deux sur cette machine (2 processeurs), un essai différent à chaque fois.
+
+**Non vérifié.** Rôle `shivala_bets` (absent), préavis au niveau de la base et du service, J2-M5 (non livré), décisions falsifiées dans le flux (EC-30), événement étranger (EC-43), EC-44 aux deux points exacts, file BullMQ, ordre de `playerState`, HTTPS, PostgreSQL 17, Docker, charge, les 10 millions de manches de SPEC §9. Liste complète : `TEST-REPORT.md` §9.3.
+
+**Demandes aux autres.**
+
+- **À Koffi** — J3-K1 : rendre verts tels quels les essais `EC-52 OPEN` et `EC-53 OPEN` de `tests/src/integration/service-crashes.integration.test.ts`. Isoler les essais qui utilisent `MONITOR` et `CLIENT KILL` (EC-55).
+- **À Mariam** — J2-M5 : plafond de quatre changements en attente par clé imposé par la base (EC-46 a) ; rôles. J3-M1 : créer le groupe de lecture avant `recover()` ; alerte quand une manche s'ouvre alors qu'une autre n'est pas close (EC-52).
+- **À Awa** — note de jalon : dire que J2 ne couvre pas la panne du moteur ; règle pour EC-54 ; règle de `CONVENTIONS.md` §8 pour les essais qui agissent sur tout le serveur Redis ; dire dans `GAME-RULES.md` qu'un encaissement manuel rend un peu moins de 97 % (`TEST-REPORT.md` §10).
+- **À Yao** — J3-Y1 : rejouer ou retarder une mise refusée `ROUND_NOT_FOUND` juste après `round.betting` (EC-54).
+
+**Questions pour le décideur produit.** Aucune nouvelle. EC-21 (réponse de l'équipe portefeuille à P-3) et EC-50 (a) (Q-25) sont maintenant chiffrés par un essai : chacun fait perdre sa mise à un joueur sans que le jeu le voie.
