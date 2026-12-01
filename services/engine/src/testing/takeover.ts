@@ -143,3 +143,30 @@ export function leaveRoundIn(left: LeftState, config: Partial<GameConfig> = {}):
   }
   return { chain, first, roundId };
 }
+
+/**
+ * What is wrong in a sequence of engine events, whoever wrote them: a gap or a duplicate in
+ * `seq`, an epoch that goes back, a chain index skipped or used twice, a round opened while
+ * the previous one is not settled. Empty when all is well.
+ */
+export function sequenceProblems(events: readonly EngineEvent[]): string[] {
+  const problems: string[] = [];
+  let open: string | null = null;
+  let chainIndex = -1;
+  let epoch = 0;
+  events.forEach((event, index) => {
+    if (event.seq !== index + 1) problems.push(`seq ${String(event.seq)} at position ${String(index + 1)}`);
+    if (event.engineEpoch < epoch) problems.push(`epoch ${String(event.engineEpoch)} after ${String(epoch)} at seq ${String(event.seq)}`);
+    epoch = event.engineEpoch;
+    if (event.type === 'engine.round_opened') {
+      if (open !== null) problems.push(`round ${event.roundId} opened while ${open} is not settled`);
+      if (event.chainIndex !== chainIndex + 1) problems.push(`chain index ${String(event.chainIndex)} after ${String(chainIndex)}`);
+      chainIndex = event.chainIndex;
+      open = event.roundId;
+    } else if (event.type === 'engine.round_settled') {
+      if (event.roundId !== open) problems.push(`round ${event.roundId} settled while ${String(open)} is the round in progress`);
+      open = null;
+    }
+  });
+  return problems;
+}

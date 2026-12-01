@@ -144,17 +144,13 @@ function lastPayloadOf(reply: unknown): string | null {
 }
 
 /**
- * Takes the epoch, then reads the position. The order matters: once the epoch is taken, no
- * engine of a lower epoch can write any more, so what is read next cannot move underneath.
+ * Reads the position of an engine whose epoch is ALREADY the one Redis holds: taken just
+ * before by `claimEngineEpoch` (epoch supplied) or with the active lock (`active-lock.ts`).
+ * The order matters: once the epoch is taken, no engine of a lower epoch can write any more,
+ * so what is read here cannot move underneath — the round found unfinished is interrupted for
+ * good, and nobody else can be playing it.
  */
-export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
-  if (!validate(engineEpochSchema, engineEpoch).ok) {
-    throw new EngineStartupError('INVALID_ENGINE_EPOCH', 'engineEpoch must be an integer >= 1');
-  }
-  const claim = await claimEngineEpoch(redis, engineEpoch);
-  if (claim !== 'OK') {
-    throw new EngineStartupError(claim, 'the epoch of an engine that starts must be above the epoch Redis holds (D-059)');
-  }
+export async function readStartupPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
   const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry, roundSnapshot, lastRoundTail] = await Promise.all([
     redis.get(REDIS_KEYS.gameConfig),
     redis.get(REDIS_KEYS.engineEventCursor),
@@ -173,4 +169,16 @@ export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number
     roundSnapshot,
     lastRoundTail,
   });
+}
+
+/** Takes the supplied epoch (it must be strictly above the one Redis holds), then reads the position. */
+export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
+  if (!validate(engineEpochSchema, engineEpoch).ok) {
+    throw new EngineStartupError('INVALID_ENGINE_EPOCH', 'engineEpoch must be an integer >= 1');
+  }
+  const claim = await claimEngineEpoch(redis, engineEpoch);
+  if (claim !== 'OK') {
+    throw new EngineStartupError(claim, 'the epoch of an engine that starts must be above the epoch Redis holds (D-059)');
+  }
+  return readStartupPosition(redis, engineEpoch);
 }

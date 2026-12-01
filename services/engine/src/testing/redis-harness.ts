@@ -131,16 +131,25 @@ export class BetsStandIn {
   readonly #redis: Redis;
   readonly #consumer: string;
   readonly #closeRounds: boolean;
+  readonly #resendClosureAfterMs: number | null;
+  /** Rounds closed and not settled yet: the closure written, and when (real time). */
+  readonly #owed = new Map<string, { readonly closure: BetsEvent; sentAt: number }>();
   /** Events applied, each once, in the order of `seq`. */
   readonly applied: EngineEvent[] = [];
   /** Deliveries received, duplicates included. */
   deliveries = 0;
   #lastSeq: number;
 
-  constructor(redis: Redis, options: { readonly consumer?: string; readonly closeRounds?: boolean; readonly lastSeq?: number } = {}) {
+  /**
+   * `resendClosureAfterMs`: like the real service (D-025), writes `bets.round_closed` AGAIN,
+   * that long after the last time, until `engine.round_settled` is applied — the engine that
+   * read the first one may have died before it settled the round. Real time; off by default.
+   */
+  constructor(redis: Redis, options: { readonly consumer?: string; readonly closeRounds?: boolean; readonly lastSeq?: number; readonly resendClosureAfterMs?: number } = {}) {
     this.#redis = redis;
     this.#consumer = options.consumer ?? 'bets-1';
     this.#closeRounds = options.closeRounds ?? true;
+    this.#resendClosureAfterMs = options.resendClosureAfterMs ?? null;
     this.#lastSeq = options.lastSeq ?? 0;
   }
 
@@ -173,13 +182,24 @@ export class BetsStandIn {
     if (this.#closeRounds) {
       for (const event of fresh) {
         if (event.type === 'engine.round_crashed' || event.type === 'engine.round_voided') {
-          await writeBetsEvent(this.#redis, {
+          const closure: BetsEvent = {
             type: 'bets.round_closed',
             eventId: `bets.round_closed:${event.roundId}`,
             roundId: event.roundId,
             emittedAtMs: event.emittedAtMs,
             voided: event.type === 'engine.round_voided',
-          });
+          };
+          await writeBetsEvent(this.#redis, closure);
+          this.#owed.set(event.roundId, { closure, sentAt: performance.now() });
+        } else if (event.type === 'engine.round_settled') {
+          this.#owed.delete(event.roundId);
+        }
+      }
+      if (this.#resendClosureAfterMs !== null) {
+        for (const owed of this.#owed.values()) {
+          if (performance.now() - owed.sentAt < this.#resendClosureAfterMs) continue;
+          owed.sentAt = performance.now();
+          await writeBetsEvent(this.#redis, owed.closure);
         }
       }
     }
