@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { DevSeedRefusedError, DEV_GAME_CONFIG_SEED_FILE, seedDevelopmentGameConfig } from './dev-seed.js';
-import { MIGRATIONS_DIRECTORY } from './migrator.js';
+import { MIGRATIONS_DIRECTORY, SCHEMA_OWNER_ROLE } from './migrator.js';
 import {
   APPEND_ONLY_TABLES,
   DB_BET_STATUS_TRANSITIONS,
@@ -14,7 +14,10 @@ import {
   DB_DRAW_PARAMETER_NOTICE_HOURS,
   DB_ENGINE_EVENT_ANOMALIES,
   DB_NOTICE_BOUND_CONFIG_KEYS,
+  DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY,
+  DB_NOTICE_VERDICT_REASONS,
   DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS,
+  DB_ROLES,
   DB_ROUND_STATES,
   DB_ROUND_VOID_REASONS,
   DB_TABLE_NAMES,
@@ -93,6 +96,34 @@ describe('schema constants mirror the SQL of the migrations (J2-M1)', () => {
       const definitions = [...sql.matchAll(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${name}\\(\\).*?\\$\\$ (.*?) \\$\\$`, 'g'))];
       expect(definitions.at(-1)?.[1], name).toContain(`NEW.key IN ${sqlList(DB_NOTICE_BOUND_CONFIG_KEYS)}`);
     }
+  });
+
+  it('caps the pending changes of a bound key at four in the LAST definition of the guard (0010, D-071)', async () => {
+    const sql = await readMigrations();
+    const definitions = [...sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION game_config_guard_insert\(\).*?\$\$ (.*?) \$\$/g)];
+    expect(DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY).toBe(4);
+    expect(definitions.at(-1)?.[1]).toContain(`valid_from > NEW.created_at) >= ${String(DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY)} THEN`);
+  });
+
+  it('writes in the CHECK of the verdicts the reasons of each verdict, and no other (0010, D-072)', async () => {
+    const sql = (await readMigrations()).replace(/\( /g, '(').replace(/ \)/g, ')');
+    for (const [verdict, reasons] of Object.entries(DB_NOTICE_VERDICT_REASONS)) {
+      expect(sql).toContain(`(verdict = '${verdict}' AND reason IN ${sqlList(reasons)})`);
+    }
+    expect(sql).toContain(`verdict IN ${sqlList(Object.keys(DB_NOTICE_VERDICT_REASONS))}`);
+  });
+
+  it('creates the four group roles of D-075 without login and without any password in the repository', async () => {
+    const sql = await readMigrations();
+    expect(sql).toContain(`ARRAY ARRAY[${Object.values(DB_ROLES).map((role) => `'${role}'`).join(', ')}]`);
+    expect(sql).toContain('NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
+    expect(sql).not.toMatch(/PASSWORD/i);
+    expect(sql).not.toMatch(/CREATE ROLE [^%]/);
+    expect(SCHEMA_OWNER_ROLE).toBe(DB_ROLES.owner);
+    // No right that removes or rewrites a row is ever granted, to any role.
+    const grants = [...sql.matchAll(/GRANT ([^;']*?) ON /g)].map((match) => match[1] ?? '');
+    expect(grants.length).toBeGreaterThan(5);
+    for (const rights of grants) expect(rights).not.toMatch(/DELETE|TRUNCATE|TRIGGER|REFERENCES|ALL/);
   });
 
   it('writes the 24 h deadline of a refused credit as a constant of the schema (D-066)', async () => {

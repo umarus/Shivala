@@ -12,8 +12,8 @@ Valide et enregistre les mises, applique les décisions du moteur, tient les éc
 | --- | --- | --- |
 | J2-M3 | Placement et annulation des mises, API HTTP interne (`placeBet`, `cancelBet`, `playerState`), reprise après arrêt | Fait |
 | J2-M4 | Encaissements, gains, file des crédits, clôture et invalidation d'une manche, lecture du flux du moteur, `recentRounds`, `voidedRounds` ; premier essai réel avec le moteur | Fait |
-| J2-M5 | Configuration du jeu, recontrôle du préavis | À faire |
-| J3-M1 | Processus (assemblage, journal, alertes, mesures), route `drawParameterSchedule` avec J2-M5, authentification interne, publication de `feed.bet` et de `feed.cashout` (pseudo masqué, R-8), accès du service client à l'état des gains à verser | À faire |
+| J2-M5 | Configuration du jeu : lecture de `game_config`, verdict du préavis de 24 heures sur les cinq clés liées, publication au moteur par Redis, `drawParameterSchedule`, refus de démarrer ; service connecté sous un rôle non propriétaire ; annulation de sûreté après un débit refusé (EC-50 a) ; attente brève d'une manche tout juste annoncée (EC-54) | Fait |
+| J3-M1 | Processus (assemblage, journal, alertes, mesures : il appelle `config.start()` avant de servir), authentification interne, publication de `feed.bet` et de `feed.cashout` (pseudo masqué, R-8), accès du service client à l'état des gains à verser | À faire |
 
 ## Ce que J2-M3 livre
 
@@ -57,7 +57,7 @@ Aucune réponse ne porte un message interne ni un code du portefeuille (D-050).
 
 ### Portefeuille : qui décide quoi
 
-`wallet-outcomes.ts` est la seule source. Résumé : `OK` → la mise est soumise au moteur ; `REFUSED` → mise `CANCELLED`, aucun mouvement, aucune annulation ; `ERROR` (requête rejetée) → traitée comme une issue inconnue : refus `INTERNAL_ERROR`, plus aucun débit, annulation envoyée et rejouée (D-067) ; sans réponse à la fermeture → refus `WALLET_UNAVAILABLE` immédiat (W-3), annulation envoyée après la fin locale de la tentative de débit (W-2) et rejouée sans limite de durée (W-4), ligne `audit_log`, alerte `DEBIT_CANCELLED_UNRESOLVED`, débit `UNRESOLVED` sur la liste à surveiller (W-5). Le service ne renvoie jamais un débit « pour voir » et n'émet aucun crédit de compensation (W-6).
+`wallet-outcomes.ts` est la seule source. Résumé : `OK` → la mise est soumise au moteur ; `REFUSED` → mise `CANCELLED`, aucun mouvement, puis **une annulation de sûreté** (D-076, EC-50 a : un refus ne répète pas le `txId`, il peut être celui d'un autre débit ; l'annulation ne déplace rien si le débit a vraiment été refusé, rend la mise sinon ; réglage `safetyRollbackAfterRefusedDebit`, à couper quand le portefeuille répétera le `txId` dans ses refus, Q-25) ; `ERROR` (requête rejetée) → traitée comme une issue inconnue : refus `INTERNAL_ERROR`, plus aucun débit, annulation envoyée et rejouée (D-067) ; sans réponse à la fermeture → refus `WALLET_UNAVAILABLE` immédiat (W-3), annulation envoyée après la fin locale de la tentative de débit (W-2) et rejouée sans limite de durée (W-4), ligne `audit_log`, alerte `DEBIT_CANCELLED_UNRESOLVED`, débit `UNRESOLVED` sur la liste à surveiller (W-5). Le service ne renvoie jamais un débit « pour voir » et n'émet aucun crédit de compensation (W-6).
 
 ### Réglages (`DEFAULT_BETS_SETTINGS`)
 
@@ -76,6 +76,9 @@ Aucune réponse ne porte un message interne ni un code du portefeuille (D-050).
 | `engineEventGapAlertMs` | 5 000 ms | O-9 : seuil de `ENGINE_EVENT_GAP` (demandé par D-058) |
 | `engineEventClaimIdleMs` | 5 000 ms | Reprise des entrées lues et non acquittées par une autre réplique |
 | `engineEventReadBlockMs` | 1 000 ms | Attente d'une lecture bloquante du flux |
+| `safetyRollbackAfterRefusedDebit` | `true` | D-076 : annulation de sûreté après tout débit refusé, tant que le portefeuille ne répète pas le `txId` dans ses refus (un appel de plus par mise refusée) |
+| `unknownRoundWaitMs` | 400 ms | EC-54 : attente de `engine.round_opened` avant de répondre `ROUND_NOT_FOUND` à une mise sur une manche inconnue |
+| `configRefreshIntervalMs` | 1 000 ms | J2-M5 : relecture de `game_config` (verdicts, entrée en vigueur d'un changement) |
 
 Les deux premières valeurs sont celles que D-064 demandait de fixer en J2-M3, `engineEventGapAlertMs` celle que D-058 demandait en J2-M4 ; toutes sont à mesurer en charge (J5).
 
@@ -117,10 +120,39 @@ Les deux premières valeurs sont celles que D-064 demandait de fixer en J2-M3, `
 
 Toutes les répliques sont des consommateurs du **même groupe `bets`**, chacune sous son nom. Redis remet chaque entrée à une réplique ; l'ordre de remise n'a aucune importance, parce que la vérité de « déjà appliqué » est le curseur en base. Une réplique trie ce qu'elle détient par `seq`, n'acquitte que ce que `applyEngineEvent` autorise (appliqué et validé, relivraison prouvée, époque destituée), garde en attente un événement en avance ou en conflit, et reprend par `XAUTOCLAIM` les entrées d'une réplique muette depuis `engineEventClaimIdleMs`. Le groupe est créé par le moteur à sa prise d'époque, à partir du premier événement ; le lecteur le crée de la même façon s'il démarre avant lui.
 
+## Ce que J2-M5 livre
+
+| Fichier (`src/`) | Rôle |
+| --- | --- |
+| `game-config.ts` | Règles pures, sans base ni horloge : verdict d'un changement (`judgeUnjudgedChanges`), configuration remise au moteur et sa version (`resolveEngineConfig`), calendrier public (`buildDrawParameterSchedule`) |
+| `config-service.ts` | `GameConfigService` : lit `game_config` (le service de mises est le seul lecteur, D-030), enregistre les verdicts, publie au moteur (`RedisGameConfigSnapshotStore` pour la clé `REDIS_KEYS.gameConfig`, puis `bets.config_published`), répond à `drawParameterSchedule`, contrôle les conditions de démarrage |
+
+### Qui applique quoi, et quand
+
+- **Clé sans préavis** (onze clés) : la dernière ligne valide dont `valid_from` est atteint. Publiée au tour de relecture suivant ; le moteur l'applique à **la prochaine manche qu'il crée**, jamais à la manche en cours (essai avec le vrai moteur, sur `minBet`).
+- **Clé soumise au préavis** (`NOTICE_BOUND_GAME_CONFIG_KEYS`, cinq clés) : toute ligne après la première de sa clé est un **changement**. Il ne compte que si le service l'a **accepté** : valeur valide ; `valid_from ≥ created_at + 24 h` ; pas déjà quatre changements en attente pour la clé à son annonce (D-071) ; insertion validée au plus 5 s après `created_at`, d'après `pg_xact_commit_timestamp(xmin)` (D-072) ; `maxBet ≤ maxPayoutPerBet` à chaque instant où il serait en vigueur (D-077). Sinon : **jamais appliqué**, alerte `DRAW_PARAMETER_NOTICE_VIOLATED`, valeur précédente conservée, absent du calendrier.
+- **Le verdict est rendu une fois**, à la première lecture, et inscrit dans `game_config_notice_verdicts` (ajout seul, tracé dans `audit_log`). Ensuite c'est le verdict inscrit qui fait foi, sur toutes les répliques et après tout redémarrage — y compris quand PostgreSQL a purgé l'horodatage de validation. Un changement **sans verdict** dont l'horodatage a disparu est écarté hors développement (`COMMIT_INSTANT_UNKNOWN`).
+- **Deux instants.** Le calendrier (`drawParameterSchedule`) dit un changement en vigueur à `effectiveAtMs` ; le moteur ne le reçoit qu'à `effectiveAtMs` + 5 s de l'horloge de la base (`NOTICE_PUBLICATION_GUARD_MS`, D-071) : aucune manche ne porte donc une valeur avant son entrée en vigueur, même si les deux horloges diffèrent de quelques secondes.
+- **`parameters.announced`** est diffusé quand le service accepte un changement, donc après la validation de son insertion (D-072), une fois.
+- **Version de la configuration** (`configVersion`) : 1 + nombre de lignes qui comptent à l'instant lu. Les lignes ne sont jamais supprimées, un verdict ne change pas, le temps avance : ce nombre ne décroît jamais et ne demande aucune mémoire ; deux répliques publient la même version pour la même configuration, et la clé Redis refuse une version plus basse que celle qu'elle détient.
+- **Configuration incohérente dans son ensemble** (`minBet > maxBet`, garde de fin de mises plus longue que la durée des mises) : non publiée, le moteur garde la précédente, alerte `GAME_CONFIG_NOT_PUBLISHED` (alerte locale au service, demandée à Awa pour le contrat).
+
+### Refus de démarrer (`config.start()`, hors développement)
+
+`ConfigStartupError`, avec un code et un message qui nomme ce qu'il faut corriger, jamais un secret : `GAME_CONFIG_KEY_MISSING` (le message **nomme les clés** sans valeur en vigueur), `GAME_CONFIG_INCOHERENT`, `DATABASE_SUPERUSER`, `DATABASE_TABLE_OWNER`, `DATABASE_EXCESSIVE_RIGHTS` (D-075), `COMMIT_TIMESTAMPS_NOT_TRACKED` (D-072). « Développement » veut dire `NODE_ENV=development` ou `test`, et rien d'autre (`isDevelopmentEnvironment`) : là, les mêmes constats sont journalisés et les clés manquantes prennent les valeurs de test fictives de `TEST_GAME_CONFIG`.
+
+### Rôle de base du service (D-075)
+
+Le service se connecte avec un compte membre de `shivala_bets` et de rien d'autre (`db/README.md`, « Rôles »). Tous les essais d'intégration de ce dossier tournent ainsi : le banc crée un compte jetable par essai (`testing/harness.ts`) ; la connexion d'administration ne sert qu'aux essais eux-mêmes, pour préparer et lire la base.
+
 ## Limites connues
 
 - **Aucun processus.** Le lecteur du flux, la file BullMQ, la diffusion Redis et le service existent et sont essayés ensemble (`real-engine.integration.test.ts`), mais rien ne les assemble en un programme qui démarre : J3-M1. Par défaut le service relance les crédits en processus (`LocalCreditDispatcher`) ; `BullCreditDispatcher` se branche par `creditDispatcher`.
-- **Configuration du jeu.** Le service ne publie pas `REDIS_KEYS.gameConfig` ni `bets.config_published` (J2-M5) : sans cette clé le moteur refuse de démarrer (`GAME_CONFIG_MISSING`). Les essais la publient à sa place.
+- **Configuration du jeu.** `GameConfigService` existe et est essayé avec le vrai moteur, mais aucun processus ne l'appelle encore : `config.start()` avant de servir, puis la boucle du service (`config` dans `BetsServiceDependencies`), c'est J3-M1. Sans la clé `REDIS_KEYS.gameConfig` le moteur refuse de démarrer (`GAME_CONFIG_MISSING`).
+- **Préavis et purge des horodatages.** Un changement doit être lu par un service en marche avant que PostgreSQL purge son horodatage de validation (gel des anciennes transactions, des millions de transactions plus tard en réglage courant) ; sinon il est écarté et doit être réannoncé. Reproduit sur une instance jetable le 2026-12-01 (journal).
+- **Cohérence de `minBet` avec `maxBet`.** `minBet` n'est pas soumis au préavis : un `minBet` au-dessus du `maxBet` en vigueur n'est pas refusé à l'insertion ; la configuration n'est alors plus publiée (alerte) jusqu'à une ligne qui la rétablit. Pendant ce temps le calendrier public reste juste pour les cinq clés liées.
+- **Annulation de sûreté (EC-50 a).** Elle rend sa mise au joueur dont le débit appliqué a été lu comme refusé. Elle ne détecte pas le croisement : le portefeuille répond `OK` à l'annulation d'un débit inconnu comme à celle d'un débit appliqué (D-051). Le rapprochement quotidien reste le seul constat (J3-M2). Le cas inverse — un `OK` croisé — était déjà refusé par le client (`txId` répété).
+- **Attente d'une manche inconnue (EC-54).** Une mise sur un identifiant de manche qui n'existe pas attend `unknownRoundWaitMs` avant son refus, sans rien enregistrer : quelques lectures de la base par requête. La limite de débit par joueur est à la passerelle (J3-Y1).
 - **Solde connu d'un joueur.** Tenu en mémoire par réplique (dernière réponse du portefeuille) : `null` après un redémarrage ou sur une réplique qui n'a jamais parlé au portefeuille pour ce joueur (D-073).
 - **Alertes « une fois ».** `CREDIT_PENDING_TOO_LONG`, `REFUSED_CREDIT_PAYOUT_OVERDUE`, réponse de crédit illisible et `ENGINE_EVENT_GAP` sont levées une fois par objet **et par processus** : un redémarrage ou une autre réplique les relève. Les alertes d'un refus et d'une requête rejetée, elles, sont levées une seule fois quel que soit le nombre de répliques (l'écriture en base arbitre).
 - **Entrée de flux illisible ou en conflit.** Jamais acquittée : elle reste dans la liste d'attente du groupe et est relue à chaque tour. Au-delà de quelques centaines d'entrées de ce genre, les lectures ralentissent ; une personne doit les traiter (`RUNBOOK.md`, J5).
@@ -138,6 +170,6 @@ Toutes les répliques sont des consommateurs du **même groupe `bets`**, chacune
 ## Commandes
 
 - `npm test -w @shivala/bets` : tests unitaires (tables de données, validation, calculs).
-- `npm run test:integration` (racine, `DATABASE_URL` et `REDIS_URL`) : le service réel sur PostgreSQL, le vrai client signé contre le portefeuille simulé, les flux Redis, la file BullMQ ; le moteur est la doublure (`testing/engine-double.ts`), sauf dans `real-engine.integration.test.ts`, qui fait tourner le **vrai moteur** de `@shivala/engine` (dépendance de test). Chaque test a sa propre base, clonée de celle du fichier.
+- `npm run test:integration` (racine, `DATABASE_URL` et `REDIS_URL`) : le service réel sur PostgreSQL **sous un compte membre de `shivala_bets`**, le vrai client signé contre le portefeuille simulé, les flux Redis, la file BullMQ ; le moteur est la doublure (`testing/engine-double.ts`), sauf dans `real-engine.integration.test.ts` et `config.integration.test.ts`, qui font tourner le **vrai moteur** de `@shivala/engine` (dépendance de test) sous un nom de connexion Redis à eux (`bets-it-engine`, EC-55). Chaque test a sa propre base, clonée de celle du fichier.
 
-Tâches : `docs/PLAN.md` (J2-M*, J3-M*).
+Exploitation (démarrage, changement d'un réglage, gain dont le crédit est refusé, reprise après panne) : `docs/RUNBOOK.md`. Tâches : `docs/PLAN.md` (J2-M*, J3-M*).
