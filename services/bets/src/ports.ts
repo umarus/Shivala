@@ -122,9 +122,25 @@ export interface BetsSettings {
    * long is taken over (`XAUTOCLAIM`): that replica stopped, or is stuck.
    */
   readonly engineEventClaimIdleMs: number;
+  /**
+   * D-076, EC-50 (a): a safety rollback follows every debit the wallet REFUSED, because a
+   * refusal does not say which debit it answers. `true` until the wallet repeats the `txId` in
+   * its refusals (Q-25); one more wallet call per refused bet. Optional (added by J2-M5): absent
+   * means the default, like the two tunings below.
+   */
+  readonly safetyRollbackAfterRefusedDebit?: boolean;
+  /**
+   * EC-54: a bet that names a round this service does not know yet waits this long for the
+   * `engine.round_opened` of that round before it is refused `ROUND_NOT_FOUND`. The engine
+   * announces a round to the players in the same write as that event: the fastest clients bet
+   * before this service has read it. 0: no wait.
+   */
+  readonly unknownRoundWaitMs?: number;
+  /** Period at which the game configuration is read again (verdicts of the notice, entry into force of a change: J2-M5). */
+  readonly configRefreshIntervalMs?: number;
 }
 
-export const DEFAULT_BETS_SETTINGS: BetsSettings = Object.freeze({
+export const DEFAULT_BETS_SETTINGS: Required<BetsSettings> = Object.freeze({
   resubmitAfterMs: 2_000,
   submissionUnansweredAlertMs: 30_000,
   debitRetryDelayMs: 150,
@@ -141,4 +157,7 @@ export const DEFAULT_BETS_SETTINGS: BetsSettings = Object.freeze({
   engineEventGapAlertMs: 5_000,
   engineEventReadBlockMs: 1_000,
   engineEventClaimIdleMs: 5_000,
+  safetyRollbackAfterRefusedDebit: true,
+  unknownRoundWaitMs: 400,
+  configRefreshIntervalMs: 1_000,
 });

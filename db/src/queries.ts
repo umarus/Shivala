@@ -119,3 +119,67 @@ export const REFUSED_CREDIT_TOTALS_SQL = `
 export const RECORD_REFUSED_CREDIT_PAYOUT_SQL = `
   INSERT INTO refused_credit_payouts (tx_id, paid_by, payment_reference) VALUES ($1, $2, $3)
   RETURNING tx_id, (extract(epoch FROM paid_at) * 1000)::bigint AS paid_at_ms`;
+
+/**
+ * Every row of `game_config` with what the bets service needs to judge it (J2-M5): the
+ * announcement and the entry into force as integers of milliseconds, the instant the insertion
+ * was COMMITTED (`pg_xact_commit_timestamp(xmin)`, D-072) — NULL when the server does not
+ * track commit timestamps or no longer holds the one of that transaction —, and the verdict
+ * already recorded for the row. Oldest row first. The table grows by one row per change.
+ */
+export const GAME_CONFIG_ROWS_SQL = `
+  SELECT g.id, g.key, g.value,
+         floor(extract(epoch FROM g.created_at) * 1000)::bigint AS created_at_ms,
+         floor(extract(epoch FROM g.valid_from) * 1000)::bigint AS valid_from_ms,
+         CASE WHEN current_setting('track_commit_timestamp') = 'on'
+              THEN floor(extract(epoch FROM pg_xact_commit_timestamp(g.xmin)) * 1000)::bigint
+         END AS committed_at_ms,
+         v.verdict, v.reason
+    FROM game_config g
+    LEFT JOIN game_config_notice_verdicts v ON v.config_id = g.id
+   ORDER BY g.id`;
+
+/**
+ * The database clock, as an integer of milliseconds, and the highest chain index recorded
+ * (`chainWatermark` of the configuration snapshot, D-030). Read AFTER the rows: no row read
+ * before can have been announced later than this instant.
+ */
+export const GAME_CONFIG_CLOCK_SQL = `
+  SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms,
+         (SELECT max(chain_index) FROM rounds) AS chain_watermark`;
+
+/**
+ * Records the verdict of the re-check of the notice for one change (D-072): given once. A
+ * second verdict for the same row changes nothing (no row returned): the first one stands.
+ *
+ * `$1`: id of the `game_config` row. `$2`: `ACCEPTED` or `REJECTED`. `$3`: reason.
+ * `$4`: commit instant read, in ms, or NULL. `$5`: who records (the service).
+ */
+export const RECORD_NOTICE_VERDICT_SQL = `
+  INSERT INTO game_config_notice_verdicts (config_id, verdict, reason, committed_at, recorded_by)
+  VALUES ($1, $2, $3, to_timestamp($4::double precision / 1000), $5)
+  ON CONFLICT (config_id) DO NOTHING
+  RETURNING config_id`;
+
+/**
+ * What a service checks about its own database session before it serves (D-072, D-075):
+ * whether the server tracks commit timestamps, whether the session is a superuser, whether it
+ * owns — directly or through a role it is a member of — a table of the schema, and whether it
+ * holds a right no service needs (DELETE, TRUNCATE or TRIGGER on `wallet_tx`, CREATE on the
+ * schema or on the database).
+ */
+export const DATABASE_SESSION_FACTS_SQL = `
+  SELECT session_user::text AS session_user_name,
+         current_user::text AS current_user_name,
+         current_setting('track_commit_timestamp') = 'on' AS tracks_commit_timestamps,
+         (SELECT bool_or(rolsuper) FROM pg_roles WHERE rolname IN (session_user, current_user)) AS superuser,
+         EXISTS (
+           SELECT 1 FROM pg_class c
+            WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p')
+              AND (pg_has_role(session_user, c.relowner, 'MEMBER') OR pg_has_role(current_user, c.relowner, 'MEMBER'))
+         ) AS owns_tables,
+         (has_table_privilege(current_user, 'wallet_tx', 'DELETE')
+           OR has_table_privilege(current_user, 'wallet_tx', 'TRUNCATE')
+           OR has_table_privilege(current_user, 'wallet_tx', 'TRIGGER')
+           OR has_schema_privilege(current_user, current_schema(), 'CREATE')
+           OR has_database_privilege(current_user, current_database(), 'CREATE')) AS excessive_rights`;

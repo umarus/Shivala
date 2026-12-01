@@ -6,7 +6,7 @@ import type { PlaceBetResponse } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { BetsHarness, BetsHarnessOptions, ObservedWalletCall } from './testing/harness.js';
-import { TEST_PLAYER, eventually, pause, startBetsHarness } from './testing/harness.js';
+import { OTHER_PLAYER, TEST_PLAYER, eventually, pause, startBetsHarness } from './testing/harness.js';
 
 // Integration (CONVENTIONS §8): every money path against the simulated wallet, through the real
 // signed HTTP client, on a real PostgreSQL. One test per row of the D-050 table for `debit` and
@@ -233,25 +233,32 @@ describe('bets service against a failing wallet (J2-M3, D-050, D-057, D-067)', (
   // Outcome REFUSED: one test per row of D-050
   // ---------------------------------------------------------------------------
 
-  describe('debit refused by the wallet (outcome REFUSED): no bet ACTIVE, no rollback (D-050)', () => {
+  describe('debit refused by the wallet (outcome REFUSED): no bet ACTIVE, and a safety rollback that moves nothing (D-050, D-076)', () => {
     const refusedCase = async (prepare: () => void, playerId: string, code: string, walletCode: string) => {
       const roundId = await h.engine.openRound();
       prepare();
+      const balanceBefore = h.balanceOf(playerId);
       const request = h.placeRequest(roundId, { playerId });
       const response = await h.service.placeBet(request);
       const betId = rejectedBetId(response);
       expect(response).toMatchObject({ outcome: 'REJECTED', code });
       expect(await bets()).toEqual([{ id: betId, status: 'CANCELLED', status_trigger: 'DEBIT_REFUSED' }]);
       expect(await tx(betId, 'DEBIT')).toEqual({ status: 'REFUSED', attempts: 1, wallet_code: walletCode });
-      // REFUSED: the wallet states that nothing moved. No rollback is recorded, none is sent.
+      // D-076, EC-50 (a): a refusal does not name its debit, so a SAFETY ROLLBACK follows it —
+      // although the contract still says NEVER for a refused debit (D-067; request to Awa).
       expect(ROLLBACK_DUTY_BY_DEBIT_OUTCOME.REFUSED).toBe('NEVER');
-      expect(await tx(betId, 'ROLLBACK')).toBeNull();
+      const rollback = await settled(betId);
+      expect(['SUCCEEDED', 'NOT_APPLICABLE']).toContain(rollback?.status);
+      expect(rollback?.attempts).toBe(1);
+      // REPLAY of the rollback path: nothing more is sent once it is settled, and no money moved.
       await h.service.sendDueRollbacks();
-      expect(h.wallet.receivedRequests().filter((received) => received.call === 'rollback')).toEqual([]);
+      await h.service.sendDueRollbacks();
+      expect(h.wallet.receivedRequests().filter((received) => received.call === 'rollback')).toHaveLength(1);
       expect(h.wallet.ledger.movements()).toEqual([]);
+      expect(h.balanceOf(playerId)).toBe(balanceBefore);
       expect(h.engine.written).toEqual([]);
       // Replay: same answer, no second debit request. The wallet code never reaches the player.
-      expect(await h.service.placeBet(request)).toEqual(response);
+      expect(await h.service.placeBet(request)).toMatchObject({ outcome: 'REJECTED', code, betId });
       expect(calls('debit', betId)).toHaveLength(1);
       if (code !== walletCode) expect(JSON.stringify(response)).not.toContain(walletCode);
       expect(await watchList()).toEqual([]);
@@ -273,6 +280,63 @@ describe('bets service against a failing wallet (J2-M3, D-050, D-057, D-067)', (
       await start();
       await refusedCase(() => undefined, 'player-nobody-knows', 'INTERNAL_ERROR', 'PLAYER_NOT_FOUND');
       expect(alertCodes()).toEqual(['WALLET_DEBIT_ANOMALY']);
+    });
+
+    it('with the safety rollback switched off (the wallet repeats the txId in its refusals, Q-25): a refused debit is not rolled back (D-067)', async () => {
+      await start({ balance: 999, settings: { safetyRollbackAfterRefusedDebit: false } });
+      const roundId = await h.engine.openRound();
+      const response = await h.service.placeBet(h.placeRequest(roundId));
+      const betId = rejectedBetId(response);
+      expect(response).toMatchObject({ outcome: 'REJECTED', code: 'INSUFFICIENT_FUNDS' });
+      expect(await tx(betId, 'ROLLBACK')).toBeNull();
+      await h.service.sendDueRollbacks();
+      expect(h.wallet.receivedRequests().filter((received) => received.call === 'rollback')).toEqual([]);
+    });
+
+    it('EC-50 (a) — a REFUSAL crossed with an OK: the player whose debit WAS applied reads the refusal of the other, is refused, and gets the stake back by the safety rollback', async () => {
+      // TEST_PLAYER can pay, OTHER_PLAYER cannot. The wallet (or a device in front of it) crosses the two answers.
+      await start();
+      h.wallet.ledger.setBalance(OTHER_PLAYER, 50);
+      const roundId = await h.engine.openRound();
+      h.wallet.injectFault({ call: 'debit', fault: { kind: 'CROSS_RESPONSES' }, times: 2 });
+      const [rich, poor] = await Promise.all([
+        h.service.placeBet(h.placeRequest(roundId, { playerId: TEST_PLAYER, amount: 6_000 })),
+        h.service.placeBet(h.placeRequest(roundId, { playerId: OTHER_PLAYER, amount: 6_000 })),
+      ]);
+      await eventually(async () => (await h.pool.query(`SELECT 1 FROM wallet_tx WHERE status = 'PENDING'`)).rowCount, (pending) => pending === 0);
+
+      // The defect needs the crossing to hand the refusal to the applied debit: check that it did.
+      expect(rich).toMatchObject({ outcome: 'REJECTED', code: 'INSUFFICIENT_FUNDS' });
+      const richBetId = rejectedBetId(rich);
+      expect(movements(richBetId)).toEqual(['DEBIT', 'ROLLBACK']);
+      expect(await tx(richBetId, 'DEBIT')).toMatchObject({ status: 'REFUSED', wallet_code: 'INSUFFICIENT_FUNDS' });
+      expect(await tx(richBetId, 'ROLLBACK')).toMatchObject({ status: 'SUCCEEDED' });
+      // A player whose bet is refused holds all its money.
+      expect(h.balanceOf(TEST_PLAYER)).toBe(100_000);
+      expect(h.balanceOf(OTHER_PLAYER)).toBe(50);
+      expect(poor.outcome).toBe('REJECTED');
+      expect((await bets()).map((bet) => bet.status)).toEqual(['CANCELLED', 'CANCELLED']);
+
+      // REPLAY: the same rollback sent again moves nothing more.
+      await h.service.sendDueRollbacks();
+      await h.walletClient.rollback({ txId: deriveTxId(richBetId, 'ROLLBACK'), originalTxId: deriveTxId(richBetId, 'DEBIT'), playerId: TEST_PLAYER });
+      expect(movements(richBetId)).toEqual(['DEBIT', 'ROLLBACK']);
+      expect(h.balanceOf(TEST_PLAYER)).toBe(100_000);
+    });
+
+    it('the safety rollback never touches a bet that plays: an accepted bet has no rollback, and the database refuses one', async () => {
+      await start();
+      const roundId = await h.engine.openRound();
+      const response = await h.service.placeBet(h.placeRequest(roundId));
+      expect(response).toMatchObject({ outcome: 'ACCEPTED', bet: { status: 'ACTIVE' } });
+      const betId = await onlyBetId();
+      expect(await tx(betId, 'ROLLBACK')).toBeNull();
+      // Even a defect of the service could not record it: a rollback agrees with a CANCELLED or REFUNDED bet only.
+      const service = h.newServicePool();
+      await expect(service.query(`INSERT INTO wallet_tx (tx_id, bet_id, type, amount) VALUES ($1, $2, 'ROLLBACK', 1000)`, [deriveTxId(betId, 'ROLLBACK'), betId])).rejects.toMatchObject({ constraint: 'wallet_tx_agrees_with_bet' });
+      await h.service.sendDueRollbacks();
+      expect(h.wallet.receivedRequests().filter((received) => received.call === 'rollback')).toEqual([]);
+      expect(h.balanceOf()).toBe(99_000);
     });
   });
 

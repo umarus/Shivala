@@ -19,6 +19,11 @@ import { EngineDouble } from './engine-double.js';
  * Every bench gets a database of its own, cloned from the migrated database the integration
  * command gave to the test file (`DATABASE_URL`), so that no test sees the bets, the cursor or
  * the pending rollbacks of another one. It is dropped by `close()`.
+ *
+ * D-075: every service of the bench connects with a login of its own that is a member of
+ * `shivala_bets` and of nothing else — not with the role of `DATABASE_URL`, which owns the
+ * database. What the service can do in these tests is what the role lets it do. `pool`, the
+ * connection the TESTS use to prepare and to read the database, keeps the administration role.
  */
 
 const KEY_ID = 'game-crash-test';
@@ -49,6 +54,9 @@ export const TEST_SETTINGS: BetsSettings = Object.freeze({
   engineEventGapAlertMs: 300,
   engineEventReadBlockMs: 50,
   engineEventClaimIdleMs: 400,
+  safetyRollbackAfterRefusedDebit: true,
+  unknownRoundWaitMs: 0,
+  configRefreshIntervalMs: 100,
 });
 
 /** One call of the service to the wallet, as seen from the service (monotonic instants). */
@@ -84,8 +92,13 @@ export interface BetsHarnessOptions {
 }
 
 export interface BetsHarness {
+  /** Administration connection of the test (fixtures, assertions). Never given to a service. */
   readonly pool: pg.Pool;
   readonly databaseUrl: string;
+  /** Connection string of the services of the bench: a login that is a member of `shivala_bets` only (D-075). */
+  readonly serviceDatabaseUrl: string;
+  /** A pool on `serviceDatabaseUrl`, closed with the bench. */
+  newServicePool(): pg.Pool;
   readonly wallet: SimulatedWallet;
   readonly walletClient: WalletClient;
   /** Calls of every service of this bench to the wallet, in the order they started. */
@@ -165,9 +178,16 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
   await withAdmin((admin) => admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`));
   const databaseUrl = new URL(fileUrl);
   databaseUrl.pathname = `/${name}`;
+  // The login of the services: random name and password, created for this bench, dropped with it.
+  const login = `shivala_it_login_${randomBytes(8).toString('hex')}`;
+  const password = randomBytes(16).toString('hex');
+  await withAdmin((admin) => admin.query(`CREATE ROLE "${login}" LOGIN PASSWORD '${password}' IN ROLE shivala_bets`));
+  const serviceUrl = new URL(databaseUrl);
+  serviceUrl.username = login;
+  serviceUrl.password = password;
   const pools: pg.Pool[] = [];
-  const newPool = (): pg.Pool => {
-    const pool = new pg.Pool({ connectionString: databaseUrl.toString(), max: 12 });
+  const newPool = (url: URL = databaseUrl): pg.Pool => {
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 12 });
     pool.on('error', () => undefined);
     pools.push(pool);
     return pool;
@@ -207,7 +227,7 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
   });
   const newService = (overrides: Partial<BetsServiceDependencies> = {}): BetsService => {
     const service = new BetsService({
-      pool: newPool(),
+      pool: newPool(serviceUrl),
       wallet: walletClient,
       events: engine,
       alerts: { raise: (alert) => alerts.push(alert) },
@@ -227,6 +247,8 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
   return {
     pool,
     databaseUrl: databaseUrl.toString(),
+    serviceDatabaseUrl: serviceUrl.toString(),
+    newServicePool: () => newPool(serviceUrl),
     wallet,
     walletClient,
     walletCalls,
@@ -255,7 +277,10 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
       httpClient.close();
       await wallet.close();
       await Promise.all(pools.map((each) => each.end()));
-      await withAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`));
+      await withAdmin(async (admin) => {
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+        await admin.query(`DROP ROLE IF EXISTS "${login}"`);
+      });
     },
   };
 }

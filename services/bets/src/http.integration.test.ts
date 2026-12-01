@@ -104,7 +104,7 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
     expect((await h.pool.query(`SELECT 1 FROM bets`)).rows).toHaveLength(1);
   });
 
-  it('answers 500 without any internal detail when the service fails, and 404 on the route of a later task', async () => {
+  it('answers 500 without any internal detail when the service fails, and 404 on an unknown route', async () => {
     const roundId = await h.engine.openRound();
     await h.pool.query('SELECT 1');
     const broken = createBetsHttpServer({
@@ -118,7 +118,10 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
     } finally {
       await broken.close();
     }
-    // The last route of the contract belongs to J2-M5.
-    expect((await post(BETS_INTERNAL_API.drawParameterSchedule.path, {})).status).toBe(404);
+    // A path the contract does not know.
+    expect((await post('/internal/v1/no-such-route', {})).status).toBe(404);
+    // `drawParameterSchedule` (J2-M5) is served; this bench plugs no configuration: 500, without detail.
+    const unplugged = await post(BETS_INTERNAL_API.drawParameterSchedule.path, {});
+    expect({ status: unplugged.status, body: unplugged.body }).toEqual({ status: 500, body: { error: 'INTERNAL_ERROR' } });
   });
 });

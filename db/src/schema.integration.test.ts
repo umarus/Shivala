@@ -32,6 +32,7 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
       '0007_opening-decisions-of-milestone-2.sql',
       '0008_engine-event-lookup-by-event-id.sql',
       '0009_payout-within-exposure.sql',
+      '0010_config-notice-cap-audit-and-roles.sql',
     ]);
     expect(await applyMigrations({ connectionString: db.connectionString })).toEqual([]);
     const status = await readMigrationStatus({ connectionString: db.connectionString });
@@ -60,7 +61,8 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
       });
       expect(await refusal(db.pool.query(`DELETE FROM ${table}`)), table).toMatchObject({ code: SQLSTATE.restrictViolation });
       const { rows } = await db.pool.query(`SELECT count(*)::int AS n FROM ${table}`);
-      expect(rows, table).toEqual([{ n: 1 }]);
+      // Since 0010 the insertion into game_config leaves its own line in audit_log (D-069).
+      expect(rows, table).toEqual([{ n: table === 'audit_log' ? 2 : 1 }]);
     }
   });
 

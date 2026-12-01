@@ -3,6 +3,11 @@ export const VERSION = '0.0.0';
 
 // J2-M3: placement and cancellation of bets, internal HTTP API (placeBet, cancelBet, playerState).
 // J2-M4: cashouts, gains, delivery of the credits, closure of the rounds, recentRounds, voidedRounds.
+// J2-M5: game configuration (reading, notice verdicts, publication to the engine), drawParameterSchedule.
+export type { ConfigRefreshReport, ConfigStartRefusal, DatabaseSessionFacts, GameConfigServiceDependencies, GameConfigSnapshotStore } from './config-service.js';
+export { CONFIG_START_REFUSALS, ConfigStartupError, GameConfigService, RedisGameConfigSnapshotStore, isDevelopmentEnvironment, readDatabaseSessionFacts, sessionRefusals } from './config-service.js';
+export type { EngineConfigResolution, GameConfigRow, JudgementOptions, NoticeVerdict } from './game-config.js';
+export { GameConfigIncompleteError, buildDrawParameterSchedule, judgeUnjudgedChanges, nextEngineConfigChangeAtMs, resolveEngineConfig } from './game-config.js';
 export type { BullCreditDispatcherOptions } from './credit-queue.js';
 export { BullCreditDispatcher, CREDIT_QUEUE_NAME, creditJobId } from './credit-queue.js';
 export type { CreditAttemptResult, CreditDispatcher } from './credits.js';

@@ -8,6 +8,7 @@ import type {
   CancelBetRequest,
   CancelBetResponse,
   CancelRejectionCode,
+  DrawParameterScheduleResponse,
   EngineEvent,
   PlaceBetRequest,
   PlaceBetResponse,
@@ -24,6 +25,7 @@ import type { DebitResponse, WalletCallResult, WalletClient } from '@shivala/wal
 import type pg from 'pg';
 import * as v from 'valibot';
 
+import type { GameConfigService } from './config-service.js';
 import type { CreditDispatcher } from './credits.js';
 import { CreditWorker, LocalCreditDispatcher } from './credits.js';
 import type { AppliedCashout, ApplicationStep, EngineEventApplication } from './engine-events.js';
@@ -136,6 +138,11 @@ export interface BetsServiceDependencies {
    * Default: the in-process dispatcher, which needs the database only.
    */
   readonly creditDispatcher?: (worker: CreditWorker) => CreditDispatcher;
+  /**
+   * The game configuration (J2-M5): read again by the background loop, and the source of
+   * `drawParameterSchedule`. The process starts it (`config.start()`) before it serves.
+   */
+  readonly config?: GameConfigService;
   /** Test hook: simulates a stop inside the transaction that applies an engine event. Never set in production. */
   readonly beforeEngineEventStep?: (step: ApplicationStep, event: EngineEvent) => Promise<void> | void;
 }
@@ -179,12 +186,15 @@ export class BetsService {
   readonly #alerts: AlertSink;
   readonly #logger: BetsLogger;
   readonly #clock: WallClock;
-  readonly #settings: BetsSettings;
+  readonly #settings: Required<BetsSettings>;
   readonly #generateBetId: () => string;
   readonly #drainEngineEvents: (() => Promise<void>) | undefined;
 
   readonly #broadcaster: BetsBroadcaster;
   readonly #maskPlayerName: PlayerNameMasker | undefined;
+  readonly #config: GameConfigService | undefined;
+  /** When this process last read the configuration again (monotonic clock). */
+  #configRefreshedAt = Number.NEGATIVE_INFINITY;
 
   readonly #notifier = new BetNotifier();
   readonly #applier: EngineEventApplier;
@@ -224,6 +234,7 @@ export class BetsService {
     this.#drainEngineEvents = deps.drainEngineEvents;
     this.#broadcaster = deps.broadcaster ?? silentBroadcaster;
     this.#maskPlayerName = deps.maskPlayerName;
+    this.#config = deps.config;
     this.#credits = new CreditWorker({
       pool: this.#pool,
       wallet: this.#wallet,
@@ -276,7 +287,7 @@ export class BetsService {
     const existing = await findBetByRequestId(this.#pool, request.requestId);
     if (existing !== null) return this.#replayPlacement(existing, request);
 
-    const round = await findRound(this.#pool, request.roundId);
+    const round = await this.#findRoundJustOpened(request.roundId);
     const refusal = validatePlacement(request, round, this.#clock.nowMs());
     if (refusal !== null || round === null) return this.#rejected(refusal ?? 'ROUND_NOT_FOUND', null, request.playerId);
 
@@ -302,6 +313,37 @@ export class BetsService {
 
     this.#drive(bet.id);
     return this.#awaitPlacement(bet.id);
+  }
+
+  /**
+   * EC-54: the engine announces a round to the players in the same write as
+   * `engine.round_opened`, which this service must read before it knows the round. A bet for
+   * an unknown round therefore applies the engine events that can be read, then waits up to
+   * `unknownRoundWaitMs` for the round to be recorded. Nothing is recorded or debited meanwhile;
+   * a round that never existed is refused `ROUND_NOT_FOUND` after the wait.
+   */
+  async #findRoundJustOpened(roundId: string): Promise<RoundRow | null> {
+    const known = await findRound(this.#pool, roundId);
+    if (known !== null || this.#settings.unknownRoundWaitMs <= 0) return known;
+    const deadline = performance.now() + this.#settings.unknownRoundWaitMs;
+    for (;;) {
+      await this.#drainEngineEvents?.().catch((error: unknown) => {
+        this.#logger.warn('engine_events_not_drained', { error: describe(error) });
+      });
+      const round = await findRound(this.#pool, roundId);
+      const remaining = deadline - performance.now();
+      if (round !== null || remaining <= 0 || this.#stopped) return round;
+      await sleep(Math.min(this.#settings.outcomePollMs, remaining));
+    }
+  }
+
+  /**
+   * `drawParameterSchedule` of the internal API (D-055, D-063, D-071): the values in force of
+   * the five keys bound by the notice and their announced changes, every pending one included.
+   */
+  async drawParameterSchedule(): Promise<DrawParameterScheduleResponse> {
+    if (this.#config === undefined) throw new Error('the game configuration is not plugged into this service');
+    return this.#config.schedule();
   }
 
   /** `cancelBet` of the internal API. The bet is the idempotency key (D-062). */
@@ -733,6 +775,12 @@ export class BetsService {
         await insertWalletTx(client, bet.id, 'ROLLBACK', bet.amount);
         await appendAuditLog(client, 'debit.cancelled_unresolved', { ...context, playerId: bet.playerId, cause: 'REQUEST_REJECTED' });
         rollbackRecorded = true;
+      } else if (debitRuleRequiresRollback(rule, this.#settings.safetyRollbackAfterRefusedDebit)) {
+        // D-076, EC-50 (a): the refusal does not name its debit. The bet is CANCELLED in this
+        // very transaction, so the rollback recorded with it can only concern a bet that does
+        // not play; it moves nothing if the wallet really refused the debit (D-051).
+        await insertWalletTx(client, bet.id, 'ROLLBACK', bet.amount);
+        rollbackRecorded = true;
       }
       if (rule.alert !== null) alerts.push({ code: rule.alert, context: { ...context, cause: answer.outcome } });
       return 'DONE';
@@ -822,8 +870,20 @@ export class BetsService {
       await this.#credits.reportLateCredits();
       await this.reportOverdueRefusedCredits();
       await this.closeRounds();
+      await this.#refreshConfig();
     } catch (error) {
       this.#logger.error('background_tick_failed', { error: describe(error) });
+    }
+  }
+
+  /** J2-M5: the configuration is read again every `configRefreshIntervalMs`; a failure is retried at the next turn. */
+  async #refreshConfig(): Promise<void> {
+    if (this.#config === undefined || performance.now() - this.#configRefreshedAt < this.#settings.configRefreshIntervalMs) return;
+    this.#configRefreshedAt = performance.now();
+    try {
+      await this.#config.refresh();
+    } catch (error) {
+      this.#logger.error('config_refresh_failed', { error: describe(error) });
     }
   }
 

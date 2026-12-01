@@ -1,5 +1,5 @@
 /**
- * Names and enumerations of the database schema (migrations 0002 to 0009), for the services
+ * Names and enumerations of the database schema (migrations 0002 to 0010), for the services
  * that write to it. The SQL files are the source of truth; `schema.test.ts` checks that the
  * lists below are the ones written in the CHECK constraints.
  *
@@ -23,6 +23,7 @@ export const DB_TABLES = {
   engineEventConflicts: 'engine_event_conflicts',
   refusedCredits: 'refused_credits',
   refusedCreditPayouts: 'refused_credit_payouts',
+  gameConfigNoticeVerdicts: 'game_config_notice_verdicts',
 } as const;
 export type DbTableName = (typeof DB_TABLES)[keyof typeof DB_TABLES];
 export const DB_TABLE_NAMES: readonly DbTableName[] = Object.values(DB_TABLES);
@@ -37,6 +38,7 @@ export const APPEND_ONLY_TABLES = [
   DB_TABLES.engineEventConflicts,
   DB_TABLES.refusedCredits,
   DB_TABLES.refusedCreditPayouts,
+  DB_TABLES.gameConfigNoticeVerdicts,
 ] as const satisfies readonly DbTableName[];
 
 export const DB_ROUND_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
@@ -124,6 +126,14 @@ export const DB_CONSTRAINTS = {
   drawParameterNotice: 'game_config_draw_parameter_notice',
   /** The transaction announcing a draw parameter change stayed open too long (D-055). */
   drawParameterPromptCommit: 'game_config_draw_parameter_prompt_commit',
+  /** A fifth pending change of a key bound by the notice (D-071, EC-46 a). */
+  gameConfigPendingChangesCap: 'game_config_pending_changes_cap',
+  /** A verdict recorded for a row that is not a change of a bound key (D-072). */
+  noticeVerdictOfBoundChange: 'game_config_notice_verdicts_of_bound_change',
+  /** A change that leaves less than 24 h recorded as accepted (D-072). */
+  noticeVerdictAcceptsFullNotice: 'game_config_notice_verdicts_accepts_full_notice',
+  /** A second verdict for the same change (D-072: given once). */
+  noticeVerdictOnce: 'game_config_notice_verdicts_pkey',
   /** Two rows of a key with the same `valid_from` (D-055, rule 6). */
   gameConfigKeyValidFrom: 'game_config_key_valid_from_key',
   /** The engine event is not the next one: early, or already applied (D-058). */
@@ -147,3 +157,26 @@ export const DB_CONSTRAINTS = {
   /** A payout above the exposure the bet was counted for (D-031, D-070): a defect. */
   betPayoutWithinExposure: 'bets_payout_within_exposure',
 } as const;
+
+/** Most pending changes of one bound key, as written in `game_config_guard_insert` since 0010 (D-071). */
+export const DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY = 4;
+
+/** Verdicts of the re-check of the notice (`game_config_notice_verdicts`, D-072), and the reasons each one may carry. */
+export const DB_NOTICE_VERDICT_REASONS = {
+  ACCEPTED: ['NOTICE_RESPECTED', 'COMMIT_INSTANT_UNKNOWN_IN_DEVELOPMENT'],
+  REJECTED: ['NOTICE_TOO_SHORT', 'COMMITTED_TOO_LATE', 'COMMIT_INSTANT_UNKNOWN', 'PENDING_CAP_EXCEEDED', 'LIMITS_INCOHERENT', 'VALUE_INVALID'],
+} as const;
+export type DbNoticeVerdict = keyof typeof DB_NOTICE_VERDICT_REASONS;
+export type DbNoticeVerdictReason = (typeof DB_NOTICE_VERDICT_REASONS)[DbNoticeVerdict][number];
+
+/**
+ * Group roles of D-075 (migration 0010). None may log in: the login accounts are members of
+ * them and are created at deployment. `owner` runs the migrations and nothing else.
+ */
+export const DB_ROLES = {
+  owner: 'shivala_owner',
+  bets: 'shivala_bets',
+  config: 'shivala_config',
+  readonly: 'shivala_readonly',
+} as const;
+export type DbRoleName = (typeof DB_ROLES)[keyof typeof DB_ROLES];

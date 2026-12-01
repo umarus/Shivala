@@ -19,23 +19,28 @@ export {
   MigrationConflictError,
   MIGRATIONS_DIRECTORY,
   readMigrationStatus,
+  SCHEMA_OWNER_ROLE,
 } from './migrator.js';
 
-// J2-M1: business schema (migrations 0002 to 0009), reference queries, development data set.
+// J2-M1: business schema (migrations 0002 to 0010), reference queries, development data set.
 export type { DevSeedOptions } from './dev-seed.js';
 export { DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, seedDevelopmentGameConfig } from './dev-seed.js';
 export {
   BETS_OWING_SUBMISSION_SQL,
+  DATABASE_SESSION_FACTS_SQL,
   DEBITS_TO_WATCH_SQL,
+  GAME_CONFIG_CLOCK_SQL,
+  GAME_CONFIG_ROWS_SQL,
   PENDING_WALLET_TX_SQL,
   RECENT_ROUNDS_SQL,
+  RECORD_NOTICE_VERDICT_SQL,
   RECORD_REFUSED_CREDIT_PAYOUT_SQL,
   REFUSED_CREDIT_TOTALS_SQL,
   REFUSED_CREDITS_SQL,
   ROUND_TOTALS_SQL,
   VOIDED_ROUNDS_SQL,
 } from './queries.js';
-export type { DbBetStatus, DbBetTransitionTrigger, DbTableName, WalletTxStatus } from './schema.js';
+export type { DbBetStatus, DbBetTransitionTrigger, DbNoticeVerdict, DbNoticeVerdictReason, DbRoleName, DbTableName, WalletTxStatus } from './schema.js';
 export {
   APPEND_ONLY_TABLES,
   DB_BET_STATUS_TRANSITIONS,
@@ -45,7 +50,10 @@ export {
   DB_DRAW_PARAMETER_NOTICE_HOURS,
   DB_ENGINE_EVENT_ANOMALIES,
   DB_NOTICE_BOUND_CONFIG_KEYS,
+  DB_NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY,
+  DB_NOTICE_VERDICT_REASONS,
   DB_REFUSED_CREDIT_PAYOUT_DEADLINE_HOURS,
+  DB_ROLES,
   DB_ROUND_STATES,
   DB_ROUND_VOID_REASONS,
   DB_TABLE_NAMES,
