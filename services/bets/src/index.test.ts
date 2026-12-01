@@ -29,14 +29,20 @@ describe('@shivala/bets', () => {
     expect(STREAM_PAYLOAD_FIELD).toBe('payload');
   });
 
-  it('registers the routes of J2-M3 and J2-M4 and leaves drawParameterSchedule to J2-M5', async () => {
+  it('fixes the tunings added by J2-M5: safety rollback after a refused debit ON (D-076), short wait for a round just announced (EC-54), configuration read every second', () => {
+    expect(DEFAULT_BETS_SETTINGS.safetyRollbackAfterRefusedDebit).toBe(true);
+    expect(DEFAULT_BETS_SETTINGS.unknownRoundWaitMs).toBe(400);
+    expect(DEFAULT_BETS_SETTINGS.configRefreshIntervalMs).toBe(1_000);
+  });
+
+  it('registers the six routes of the internal API, drawParameterSchedule included (J2-M5)', async () => {
     const app = createBetsHttpServer({} as BetsService);
     await app.ready();
     const routes = app.printRoutes({ commonPrefix: false });
-    for (const route of [BETS_INTERNAL_API.placeBet, BETS_INTERNAL_API.cancelBet, BETS_INTERNAL_API.playerState, BETS_INTERNAL_API.recentRounds, BETS_INTERNAL_API.voidedRounds]) {
+    for (const route of Object.values(BETS_INTERNAL_API)) {
       expect(routes).toContain(route.path);
     }
-    expect(routes).not.toContain(BETS_INTERNAL_API.drawParameterSchedule.path);
+    expect(Object.keys(BETS_INTERNAL_API)).toHaveLength(6);
     await app.close();
   });
 });

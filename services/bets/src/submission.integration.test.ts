@@ -365,7 +365,8 @@ describe('bets service: submission to the engine through the Redis stream (J2-M3
       await h.engine.startRound();
       expect(await h.service.cancelBet({ playerId: TEST_PLAYER, betId })).toEqual({ outcome: 'REJECTED', code: 'BETTING_CLOSED' });
       expect(await cancelRequests()).toBe(0);
-      expect(h.wallet.receivedRequests().filter((request) => request.call === 'rollback')).toEqual([]);
+      // The only rollback sent is the safety rollback of the bet the wallet refused (D-076): no cancellation produced one.
+      expect(h.wallet.receivedRequests().filter((request) => request.call === 'rollback').map((request) => request.txId)).toEqual([`${refusedBetId}:rollback`]);
     });
   });
 });

@@ -85,7 +85,7 @@ Et aussi : `setUnavailable(true)` (indisponibilité totale), `replayReceived(ind
 
 ### Ce que les tests ont montré, à savoir pour J2-M3 et J2-M4
 
-- **Un refus croisé n'est pas détecté (EC-50 a, ouvert).** Un refus ne nomme aucun mouvement : la réponse `REFUSED` d'un autre débit est lue comme le refus de celui-ci, alors qu'il a été appliqué. Le test `OPEN GAP EC-50 (a)` le montre ; il est à retourner le jour où les refus reprendront le `txId` (question P-13).
+- **Un refus croisé n'est pas détecté (EC-50 a, ouvert).** Un refus ne nomme aucun mouvement : la réponse `REFUSED` d'un autre débit est lue comme le refus de celui-ci, alors qu'il a été appliqué. Le test `OPEN GAP EC-50 (a)` le montre ; il est à retourner le jour où les refus reprendront le `txId` (question P-13). **Depuis J2-M5, le service de mises borne la conséquence** : une annulation de sûreté suit tout débit refusé (D-076 ; `services/bets`, réglage `safetyRollbackAfterRefusedDebit`), si bien que le joueur dont le débit a été appliqué retrouve sa mise. Le client, lui, ne voit toujours pas le croisement.
 - **`ERROR` / `REPLAYED_REQUEST` ne veut pas dire « rien n'a été fait » (EC-50 b).** Avec `DUPLICATE_DELIVERY`, le débit est appliqué et l'appelant lit `ERROR`. Seul le rejeu du même `txId` dit la vérité.
 - **La fenêtre d'horodatage borne le débit tardif.** Un débit retenu puis délivré plus de 30 s après sa signature est rejeté `REQUEST_EXPIRED`, dans tous les modes : si le portefeuille réel vérifie l'horodatage à la réception, un débit annulé ne peut plus être appliqué au-delà de cette fenêtre.
 

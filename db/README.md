@@ -15,7 +15,7 @@ Schéma et migrations PostgreSQL : `rounds`, `bets`, `wallet_tx`, `game_config`,
 | J2-M1, ajout J2-A1 | Décisions d'ouverture du jalon 2 : préavis sur cinq clés (D-063), marque « soumise au moteur » (D-064), événements en conflit conservés (D-065), état des gains dont le crédit est refusé (D-066) — migration `0007` | Fait |
 | J2-M3 | Index de recherche d'un événement appliqué par son `eventId` — migration `0008` | Fait |
 | J2-M4 | Garde « gain ≤ exposition » sur `bets` ; commentaire corrigé des statuts de `wallet_tx` (D-070) — migration `0009` | Fait |
-| J2-M5 | Configuration du jeu et journal d'audit (lecture, recontrôle du préavis) | À faire |
+| J2-M5 | Plafond de quatre changements en attente par clé liée (EC-46 a), trace de chaque insertion dans `audit_log`, verdicts du recontrôle du préavis (D-072), quatre rôles dont un seul propriétaire (D-075) — migration `0010` | Fait |
 
 ## Schéma (J2-M1)
 
@@ -31,6 +31,7 @@ Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée 
 | `0007_opening-decisions-of-milestone-2.sql` | `engine_event_conflicts`, `refused_credits`, `refused_credit_payouts` ; colonnes `bets.submitted_at`, `bets.submission_last_sent_at` | Préavis de 24 heures étendu aux **cinq** clés liées (D-063) ; marque « soumise au moteur » posée une fois, à l'horloge de la base, refusée après le départ ou l'invalidation de la manche et avant un débit réussi, réponse du moteur refusée sur une mise non marquée (D-064, S-1, S-3, S-6) ; événements écartés en `CONFLICT` gardés en entier, une ligne par (`seq`, époque, `eventId`) (D-065) ; état des gains dont le crédit est refusé, écrit par la base à l'instant du refus avec son échéance à 24 heures, et inscription du versement par ajout, tracée dans `audit_log` (D-066) |
 | `0008_engine-event-lookup-by-event-id.sql` | index sur `engine_events_applied (event_id)` | Rien de plus : permet au service de mises de retrouver, depuis n'importe quelle réplique, le refus d'annulation (`engine.cancel_refused`) d'une mise sans parcourir une table jamais purgée (J2-M3) |
 | `0009_payout-within-exposure.sql` | contrainte `bets_payout_within_exposure` ; commentaire de `wallet_tx.status` | Un gain ne dépasse jamais l'exposition comptée pour la mise dans le plafond de la manche (D-031, D-070) ; le commentaire dit ce que `REFUSED` veut dire depuis D-070 point 6, l'en-tête de `0004` ne se modifiant pas (J2-M4) |
+| `0010_config-notice-cap-audit-and-roles.sql` | `game_config_notice_verdicts` ; rôles `shivala_owner`, `shivala_bets`, `shivala_config`, `shivala_readonly` | **Au plus quatre changements en attente par clé liée** (le cinquième est refusé, contrainte `game_config_pending_changes_cap`, D-071) ; `valid_from` ramené à la milliseconde avant le contrôle du préavis ; **chaque insertion dans `game_config` laisse sa ligne `audit_log`** (`game_config.inserted` : clé, valeur, les deux instants, compte de connexion), écrite par la base ; un verdict par changement, donné une fois, jamais accepté pour un changement qui laisse moins de 24 heures, tracé dans `audit_log` ; tous les objets appartiennent à `shivala_owner`, les droits des autres rôles sont donnés colonne par colonne |
 
 Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
 
@@ -41,6 +42,22 @@ Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur 
 **Plafond par manche (D-061).** Le service n'écrit pas le compteur : il insère la mise avec son exposition (D-031), et la base l'ajoute à `round_exposure`. Si le plafond serait dépassé, l'insertion échoue sur la contrainte `round_exposure_within_cap` et rien n'est enregistré : c'est le refus `ROUND_EXPOSURE_EXCEEDED`. Le compteur ne peut pas diverger des mises.
 
 **Curseur des événements du moteur (D-058).** Appliquer un événement, c'est, dans une même transaction : insérer sa ligne dans `engine_events_applied` (ce qui verrouille et avance le curseur), puis écrire son effet. Un `seq` hors tour est refusé par la contrainte `engine_events_applied_in_order` ; une époque destituée par `engine_events_applied_epoch_not_stale`. Le verrou de la ligne du curseur est le verrou commun aux répliques.
+
+### Rôles (D-075, migration `0010`)
+
+Quatre rôles de groupe, **sans connexion et sans mot de passe** (aucun secret dans le dépôt). Les comptes de connexion, membres d'un seul de ces rôles, sont créés au déploiement (J3-A1, J5-A1 ; `docs/RUNBOOK.md`).
+
+| Rôle | Usage | Peut | Ne peut pas (essayé avec un vrai compte, `config-notice-and-roles.integration.test.ts`) |
+| --- | --- | --- | --- |
+| `shivala_owner` | Migrations seulement | Tout sur le schéma | — Un service qui se voit propriétaire refuse de démarrer |
+| `shivala_bets` | Service de mises | `SELECT`, `INSERT` sur `rounds`, `bets`, `wallet_tx`, `engine_events_applied`, `engine_event_conflicts`, `audit_log`, `refused_credit_payouts`, `game_config_notice_verdicts` ; `UPDATE` des seules colonnes d'état (`rounds` : état, dates, issue ; `bets` : statut, gain, marque ; `wallet_tx` : `status`, `attempts`, `wallet_code`) ; `SELECT` sur le reste | Désactiver ou supprimer un déclencheur (`ALTER TABLE … DISABLE TRIGGER`, `session_replication_role`), `DELETE`, `TRUNCATE` (droits, sur toutes les tables), changer un montant, un joueur, un identifiant ou la configuration d'une manche (droits), changer un statut définitif (déclencheur, qu'il ne peut pas désactiver), écrire `round_exposure`, les historiques, le curseur, `game_config`, créer ou supprimer un objet, prendre le rôle propriétaire |
+| `shivala_config` | Insertion contrôlée de la configuration (D-033) et inscription des versements (D-066) | `SELECT`, `INSERT` sur `game_config`, `audit_log`, `refused_credit_payouts` ; `SELECT` sur `refused_credits` et les verdicts | Raccourcir le préavis, donner un verdict, modifier ou supprimer une annonce, lire ou écrire `bets`, `wallet_tx`, `rounds` |
+| `shivala_readonly` | Rapprochement, états | `SELECT` sur toutes les tables | Toute écriture |
+
+- Les fonctions de déclencheur qui écrivent une table que le service ne peut que lire (`round_exposure`, historiques, curseur, `refused_credits`) ou qui tracent dans `audit_log` sont `SECURITY DEFINER`, avec `search_path` fixé. Une fonction de déclencheur ne s'appelle pas directement.
+- **Qui lance les migrations.** Un super-utilisateur, ou un compte membre de `shivala_owner` : la commande prend alors ce rôle (`SET ROLE`) pour que tout objet créé lui appartienne, puis appelle `shivala_adopt_schema_objects()`, qui remet au propriétaire ce qui ne lui appartiendrait pas, retire tout droit à `PUBLIC` et donne la lecture à `shivala_readonly`. **Une migration qui crée une table écrit elle-même les droits de `shivala_bets` et de `shivala_config`** : sans cela le service n'y a pas accès.
+- La première application de `0010` crée les rôles s'ils manquent : il faut alors le droit `CREATEROLE` (ou un super-utilisateur), ou les avoir créés avant, sans attribut (la migration refuse un rôle qui en porte).
+- **Hors de la migration** (propre à chaque base, à faire au déploiement) : `REVOKE CREATE, TEMPORARY ON DATABASE … FROM PUBLIC`.
 
 ### Ce que `src/` exporte pour les services
 
@@ -137,8 +154,9 @@ C'est la même règle que pour les lignes d'argent (SPEC §7) : on ajoute, on ne
 
 - Le verrou de migration attend sans limite : un `migrate` bloqué par un autre resté ouvert doit être interrompu à la main.
 - **Version de PostgreSQL.** Toutes les vérifications réelles (J1-M2, J2-M1) ont été faites sur PostgreSQL 16.15 local, faute de Docker dans l'environnement de l'agent ; l'image de développement est PostgreSQL 17. À rejouer avec `npm run test:integration` (J2-A1).
-- **Les garde-fous sont des déclencheurs.** Le propriétaire des tables peut les désactiver. Avant la mise en ligne, les services doivent se connecter avec un rôle qui n'est pas propriétaire (droits `SELECT`, `INSERT`, `UPDATE` seulement) ; les rôles ne sont pas encore définis.
-- **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement puis reste ouverte le rendrait public plus tard que `created_at`. Un contrôle différé refuse la validation plus de 5 secondes après l'insertion, mais une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle du service de mises (J2-M5) est donc nécessaire ; l'instant réel de validation n'est lisible que si le serveur active `track_commit_timestamp`.
+- **Les garde-fous sont des déclencheurs.** Le propriétaire des tables (`shivala_owner`) et l'administrateur du serveur peuvent les désactiver : depuis `0010` aucun service n'a ce pouvoir, et le service de mises refuse de démarrer s'il l'a (D-075). Qui détient ces deux comptes reste à faire vérifier par un humain (Q-5).
+- **Rôles partagés par le serveur.** Les quatre rôles existent une fois par serveur PostgreSQL, pas par base : deux environnements sur un même serveur partagent leurs noms. Les comptes de connexion, eux, sont propres à chaque environnement.
+- **Préavis de D-055 : la base voit l'instant de l'insertion, pas celui de la validation.** Une transaction qui insère un changement puis reste ouverte le rendrait public plus tard que `created_at`. Un contrôle différé refuse la validation plus de 5 secondes après l'insertion, mais une session ayant un accès SQL direct peut le déclencher tôt (`SET CONSTRAINTS`). Le recontrôle du service de mises (J2-M5, fait) lit l'instant réel de validation (`pg_xact_commit_timestamp(xmin)`, serveur lancé avec `track_commit_timestamp = on`) et écarte la ligne ; son verdict est inscrit dans `game_config_notice_verdicts`. PostgreSQL purge ces horodatages avec les anciennes transactions (reproduit : après un gel de toutes les bases, la fonction rend `NULL`) : c'est pourquoi le verdict est inscrit une fois et fait foi ensuite.
 - `ROUND_TOTALS_SQL` compte les lignes de `rounds` à chaque appel : à mesurer quand la table aura grossi (J3-M1).
 - `engine_events_applied` garde une ligne par événement du moteur, sans purge : volume à mesurer, partitionnement à prévoir avant la mise en ligne.
 - Le miroir des énumérations n'est comparé à `@shivala/protocol` par aucun test de `db/` (dépendance non autorisée) : le contrôle est dans `services/bets/src/schema-mirror.test.ts` (J2-M3).

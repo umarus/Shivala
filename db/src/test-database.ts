@@ -64,6 +64,40 @@ export async function createTestDatabase(adminUrl: string, options: { readonly m
   };
 }
 
+export interface TestLogin {
+  readonly name: string;
+  readonly connectionString: string;
+  readonly pool: pg.Pool;
+  /** Closes the pool and drops the login. */
+  drop(): Promise<void>;
+}
+
+/**
+ * Creates a login that is a member of ONE group role of D-075 and of nothing else, the way a
+ * deployment does, and opens a pool with it on `database`. Random name and password, made for
+ * the test and dropped with it: nothing here is a secret.
+ */
+export async function createTestLogin(adminUrl: string, database: Pick<TestDatabase, 'connectionString'>, groupRole: string): Promise<TestLogin> {
+  if (!/^[a-z_]{1,63}$/.test(groupRole)) throw new Error('unexpected group role name');
+  const name = `shivala_it_login_${randomBytes(8).toString('hex')}`;
+  const password = randomBytes(16).toString('hex');
+  await withAdmin(adminUrl, `CREATE ROLE ${name} LOGIN PASSWORD '${password}' IN ROLE ${groupRole}`);
+  const url = new URL(database.connectionString);
+  url.username = name;
+  url.password = password;
+  const pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
+  pool.on('error', () => undefined);
+  return {
+    name,
+    connectionString: url.toString(),
+    pool,
+    drop: async () => {
+      await pool.end();
+      await withAdmin(adminUrl, `DROP ROLE IF EXISTS ${name}`);
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Fixtures: valid rows, with fictitious values
 // ---------------------------------------------------------------------------
@@ -211,6 +245,7 @@ export async function refusal(statement: Promise<unknown>): Promise<DbRefusal> {
 
 /** SQLSTATE values the tests expect. */
 export const SQLSTATE = {
+  insufficientPrivilege: '42501',
   uniqueViolation: '23505',
   checkViolation: '23514',
   restrictViolation: '23001',

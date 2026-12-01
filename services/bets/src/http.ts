@@ -2,6 +2,8 @@ import {
   BETS_INTERNAL_API,
   cancelBetRequestSchema,
   cancelBetResponseSchema,
+  drawParameterScheduleRequestSchema,
+  drawParameterScheduleResponseSchema,
   placeBetRequestSchema,
   placeBetResponseSchema,
   playerStateRequestSchema,
@@ -22,8 +24,8 @@ import { OutcomeUnknownError } from './service.js';
 
 /**
  * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7): `placeBet`, `cancelBet`,
- * `playerState` (J2-M3), `recentRounds` and `voidedRounds` (J2-M4). The last route of
- * `BETS_INTERNAL_API`, `drawParameterSchedule`, belongs to J2-M5 and answers 404 until then.
+ * `playerState` (J2-M3), `recentRounds` and `voidedRounds` (J2-M4), `drawParameterSchedule`
+ * (J2-M5: the values in force and the announced changes of the keys bound by the 24 h notice).
  *
  * `recentRounds` and `voidedRounds` are the only routes that carry a crash point and a seed:
  * they read rounds whose outcome is recorded, which the database keeps NULL before
@@ -83,6 +85,7 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API.playerState.path, playerStateRequestSchema, playerStateResponseSchema, (body) => service.playerState(body));
   route(BETS_INTERNAL_API.recentRounds.path, recentRoundsRequestSchema, recentRoundsResponseSchema, (body) => service.recentRounds(body));
   route(BETS_INTERNAL_API.voidedRounds.path, voidedRoundsRequestSchema, voidedRoundsResponseSchema, (body) => service.voidedRounds(body));
+  route(BETS_INTERNAL_API.drawParameterSchedule.path, drawParameterScheduleRequestSchema, drawParameterScheduleResponseSchema, () => service.drawParameterSchedule());
 
   // A body that is not JSON, or too large: the same 400 as a body of the wrong shape.
   app.setErrorHandler((error, _request, reply) => {

@@ -16,7 +16,7 @@ import type { CREDIT_REFUSAL_CODES, DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES,
  * Alerts of this service that have no code in `OPERATIONAL_ALERTS` yet. Asked of Awa (journal,
  * J2-M3): D-050 requires an alert for a debit refused `PLAYER_NOT_FOUND` and names no code.
  */
-export const BETS_LOCAL_ALERTS = ['WALLET_DEBIT_ANOMALY'] as const;
+export const BETS_LOCAL_ALERTS = ['WALLET_DEBIT_ANOMALY', 'GAME_CONFIG_NOT_PUBLISHED'] as const;
 export type BetsLocalAlertCode = (typeof BETS_LOCAL_ALERTS)[number];
 export type BetsAlertCode = OperationalAlertCode | BetsLocalAlertCode;
 
@@ -102,9 +102,22 @@ export const DEBIT_UNRESOLVED_AT_CLOSE_RULE = {
   alert: 'DEBIT_CANCELLED_UNRESOLVED',
 } as const;
 
-/** `true` when a debit with this outcome is rolled back as soon as its bet is refused (D-067). */
-export function debitRuleRequiresRollback(rule: { readonly outcome: DebitOutcome }): boolean {
-  return ROLLBACK_DUTY_BY_DEBIT_OUTCOME[rule.outcome] === 'ALWAYS';
+/**
+ * `true` when a debit with this outcome is rolled back as soon as its bet is refused.
+ *
+ * D-067: always after a rejected request (`ERROR`) or an unknown outcome.
+ *
+ * D-076, EC-50 (a) — `safetyRollbackAfterRefusal`: a refusal of the wallet does not repeat the
+ * `txId` of the request, so a refusal crossed with the answer of another debit reads exactly
+ * like the refusal of a debit that WAS applied. Until the wallet repeats the `txId` in its
+ * refusals (Q-25), a SAFETY ROLLBACK follows every refused debit. It moves nothing when the
+ * debit was really refused (D-051), and gives the stake back when it was not. It can never
+ * cancel the debit of a bet that plays: it is recorded in the transaction that makes the bet
+ * `CANCELLED`, and the database accepts a rollback for a `CANCELLED` or `REFUNDED` bet only.
+ */
+export function debitRuleRequiresRollback(rule: { readonly outcome: DebitOutcome }, safetyRollbackAfterRefusal = false): boolean {
+  if (ROLLBACK_DUTY_BY_DEBIT_OUTCOME[rule.outcome] === 'ALWAYS') return true;
+  return safetyRollbackAfterRefusal && rule.outcome === 'REFUSED';
 }
 
 export function debitAnswerKey(

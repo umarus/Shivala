@@ -131,22 +131,31 @@ describe.skipIf(adminUrl === undefined)('game_config: 24 h notice of the five bo
   });
 
   it('refuses a draw parameter outside the domain of the draw (D-040, D-041)', async () => {
-    for (const value of [-1, 10_000, 2.5, '300', null, true]) {
-      const result = await refusal(announce('houseEdgeBps', value, '25 hours'));
-      expect(result.code, JSON.stringify(value)).toBe(SQLSTATE.checkViolation);
+    // A database of its own: the changes accepted here must not meet the cap of four pending changes (0010).
+    const scratch = await createTestDatabase(adminUrl ?? '');
+    try {
+      await announce('houseEdgeBps', 300, '0 seconds', scratch.pool);
+      await announce('maxMultiplierCents', 100_000, '0 seconds', scratch.pool);
+      for (const value of [-1, 10_000, 2.5, '300', null, true]) {
+        const result = await refusal(announce('houseEdgeBps', value, '25 hours', scratch.pool));
+        expect(result.code, JSON.stringify(value)).toBe(SQLSTATE.checkViolation);
+      }
+      for (const value of [100, 0, 150.5, '5000', 9_007_199_254_740_992]) {
+        const result = await refusal(announce('maxMultiplierCents', value, '25 hours', scratch.pool));
+        expect(result.code, JSON.stringify(value)).toBe(SQLSTATE.checkViolation);
+      }
+      await announce('houseEdgeBps', 0, '26 hours', scratch.pool);
+      await announce('houseEdgeBps', 9_999, '27 hours', scratch.pool);
+      await announce('maxMultiplierCents', 101, '26 hours', scratch.pool);
+    } finally {
+      await scratch.drop();
     }
-    for (const value of [100, 0, 150.5, '5000', 9_007_199_254_740_992]) {
-      const result = await refusal(announce('maxMultiplierCents', value, '25 hours'));
-      expect(result.code, JSON.stringify(value)).toBe(SQLSTATE.checkViolation);
-    }
-    await announce('houseEdgeBps', 0, '26 hours');
-    await announce('houseEdgeBps', 9_999, '27 hours');
-    await announce('maxMultiplierCents', 101, '26 hours');
   });
 
   it('refuses an announcement whose transaction stays open more than 5 seconds: it must be public at once', async () => {
+    // A key that has one pending change only at this point of the file (cap of four: 0010).
     const held = inTransaction(db.pool, async (client) => {
-      await announce('houseEdgeBps', 123, '24 hours 10 seconds', client);
+      await announce('maxRoundExposure', 123, '24 hours 10 seconds', client);
       await client.query('SELECT pg_sleep(5.3)');
     });
     expect(await refusal(held)).toMatchObject({ code: SQLSTATE.checkViolation, constraint: DB_CONSTRAINTS.drawParameterPromptCommit });
