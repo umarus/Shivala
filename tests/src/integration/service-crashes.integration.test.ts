@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { basisPointsToHouseEdge } from '../fairness/fairness-adapter.js';
 import { referenceCrashPointCents } from '../fairness/reference.js';
-import { FAST_CONFIG, PUBLIC_SALT, movementRuleViolations, movementsByBet, pause, payoutOf, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, PUBLIC_SALT, movementRuleViolations, movementsByBet, pause, payoutOf, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 import { callBets, callUntilAnswered, startBetsProcess, startEngineProcess } from './processes.js';
 import type { ServiceProcess } from './processes.js';
@@ -170,7 +170,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
     expect(kills.length).toBe(6);
     // On a loaded machine a restarted process comes back after the close more often: fewer bets are played.
     expect(acceptedCount).toBeGreaterThan(ROUNDS);
-  }, 240_000);
+  }, QUIET_SERVER_WAIT_MS + 240_000);
 
   // -------------------------------------------------------------------------------------------
 
@@ -285,7 +285,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
         expect(facts.voided.crashPointCents).toBe(referenceCrashPointCents(facts.voided.seed, PUBLIC_SALT, basisPointsToHouseEdge(CONFIG.houseEdgeBps), CONFIG.maxMultiplierCents));
         expect(sha256Hex(facts.voided.seed)).toHaveLength(64);
       }
-    }, 120_000);
+    }, QUIET_SERVER_WAIT_MS + 120_000);
   }
 
   for (const state of ['BETTING', 'RUNNING'] as const) {
@@ -295,7 +295,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
       expect(facts.betStatuses['ACTIVE'] ?? 0, 'no bet is left ACTIVE in a round nobody plays').toBe(0);
       expect(facts.balances, 'active bets are refunded, confirmed cashouts are acquired').toEqual(facts.expectedBalances);
       expect(facts.settledInDatabase, 'the interrupted round is settled').toBe(true);
-    }, 120_000);
+    }, QUIET_SERVER_WAIT_MS + 120_000);
   }
 
   it.fails('EC-53 OPEN — engine killed in CRASHED (after the crash, before the settlement), then restarted: the round must end SETTLED; today it stays CRASHED for ever in the database and in the events', async () => {
@@ -303,7 +303,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
     // The money of that round is right (checked by the test above); its state is not closed.
     expect(facts.balances).toEqual(facts.expectedBalances);
     expect(facts.settledInDatabase).toBe(true);
-  }, 120_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000);
 
   it('EC-32 — two engines at once: the first is FROZEN (SIGSTOP), a second takes the next epoch, the first is released (SIGCONT): none of its writes gets through, it stops by itself, and the events stay one sequence', async () => {
     bench = await startBench({ config: { ...CONFIG, bettingDurationMs: 600 }, players: Object.fromEntries(PLAYERS.map((id) => [id, START])), clock: 'REAL', chainLabel: 'two-engines', chainLength: 64, withoutEngine: true, betsNodes: 0 });
@@ -340,5 +340,5 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
     expect(b.tap.events('engine.round_opened').filter((event) => event.engineEpoch === 2).map((event) => event.roundId)).toContain(snapshot.roundId);
     // The second engine keeps playing.
     expect(second.lines.some((line) => line.startsWith('STOPPED'))).toBe(false);
-  }, 120_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000);
 });

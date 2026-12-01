@@ -2,7 +2,7 @@ import type { SimulatedFault, WalletCallName } from '@shivala/wallet-connector';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestPrng } from '../fairness/prng.js';
-import { FAST_CONFIG, movementRuleViolations, movementsByBet, pause, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, movementRuleViolations, movementsByBet, pause, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 import { Player } from './play.js';
 import { checkBooks, countBy } from './verify.js';
@@ -91,7 +91,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     process.stderr.write(`[J2-S1 faults] ${JSON.stringify({ seed: SEED, ...player.stats, house: check.houseExpected, walletTotals: check.totals, alerts: check.alerts, injected: countBy(injected), walletRequests: b.wallet.receivedRequests().length })}\n`);
     expect(injected.length).toBeGreaterThan(ROUNDS);
     expect(player.stats.accepted).toBeGreaterThan(ROUNDS * 2);
-  }, 120_000 + ROUNDS * 8_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000 + ROUNDS * 8_000);
 
   // ---------------------------------------------------------------------------------------
   // Targeted cases
@@ -175,7 +175,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
       await b.close();
       bench = null;
     }
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 
   it('EC-50 (b) — a debit delivered twice by the network (first copy applied, answer 401 REPLAYED_REQUEST): refused and rolled back like an unknown outcome (D-067)', async () => {
     const { b, roundId } = await open({ config: CONFIG, players: { [ALICE]: 100_000 }, chainLabel: 'ec50-b', walletTimeoutsMs: TIMEOUTS, betsSettings: SETTINGS });
@@ -187,7 +187,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     expect(b.wallet.ledger.balanceOf(ALICE)).toBe(100_000);
     expect(b.tap.events('engine.bet_registered')).toEqual([]);
     expect(b.alerts.map((alert) => alert.code)).toContain('DEBIT_CANCELLED_UNRESOLVED');
-  }, 30_000);
+  }, QUIET_SERVER_WAIT_MS + 30_000);
 
   it('EC-31 — two debits whose OK answers are crossed by the wallet: neither is taken for the other, both bets end with exactly one debit', async () => {
     const { b, roundId } = await open({ config: CONFIG, players: { [ALICE]: 100_000, [BRUNO]: 100_000 }, chainLabel: 'ec31', walletTimeoutsMs: TIMEOUTS, betsSettings: SETTINGS });
@@ -202,7 +202,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     expect([...movementsByBet(b.wallet).values()].map((entry) => entry.debit).sort()).toEqual([[3_000], [4_000]]);
     expect(b.wallet.ledger.balanceOf(ALICE)).toBe(97_000);
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(96_000);
-  }, 30_000);
+  }, QUIET_SERVER_WAIT_MS + 30_000);
 
   it.fails('EC-50 (a) OPEN (D-076) — a REFUSAL crossed with an OK: the player whose debit WAS applied reads the refusal of the other, the bet is refused, no rollback is sent and the stake stays debited', async () => {
     // ALICE has 100 000, BRUNO has 50: the debit of BRUNO is refused (INSUFFICIENT_FUNDS), the
@@ -225,7 +225,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
       expect(b.wallet.ledger.balanceOf(ALICE)).toBe(94_000);
     }
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(50);
-  }, 30_000);
+  }, QUIET_SERVER_WAIT_MS + 30_000);
 
   it('a credit the wallet refuses for good: not replayed, the bet stays CASHED, two alerts, the gain is listed as owed (D-062, D-066) — and a credit lost, garbled or rejected is replayed until it is paid once', async () => {
     const { b, roundId } = await open({ config: { ...CONFIG, maxMultiplierCents: 100_000 }, players: { [ALICE]: 100_000, [BRUNO]: 100_000 }, chainLabel: 'credit-refused', walletTimeoutsMs: TIMEOUTS, betsSettings: SETTINGS });
@@ -282,7 +282,7 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     expect(movementsByBet(b.wallet).get(replayed.bet.betId)).toEqual({ debit: [10_000], credit: [10_000], rollback: [] });
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(100_000);
     expect(b.wallet.receivedRequests().filter((request) => request.txId === replayedTx).length).toBeGreaterThanOrEqual(5);
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 
   it('the wallet is down for a whole run: the round plays, closes and settles, the gains are owed and are paid once when the wallet is back', async () => {
     const { b, roundId } = await open({ config: { ...CONFIG, maxMultiplierCents: 100_000 }, players: { [ALICE]: 100_000, [BRUNO]: 100_000 }, chainLabel: 'wallet-down', walletTimeoutsMs: TIMEOUTS, betsSettings: SETTINGS });
@@ -309,5 +309,5 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(crash?.crashPointCents === 100_000 ? 97_000 + 3_000_000 : 97_000);
     expect(movementRuleViolations(b.wallet)).toEqual([]);
     expect(autoWon).toBe(true);
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 });

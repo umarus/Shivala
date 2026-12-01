@@ -265,6 +265,37 @@ export async function connectBenchEngineRedis(url: string): Promise<Redis> {
   return redis;
 }
 
+/** Longest time a bench waits for the Redis server to be quiet; every test of the bench adds it to its timeout. */
+export const QUIET_SERVER_WAIT_MS = 300_000;
+
+/**
+ * `true` while a test of ANOTHER file is using the Redis server in a way that the traffic of
+ * this bench would break (EC-55): a connection in `MONITOR` mode, or an engine of the engine
+ * package (connection name `shivala-engine`). `CLIENT LIST` is server-wide and read-only.
+ */
+async function serverIsBusy(redis: Redis): Promise<boolean> {
+  const clients = String(await redis.client('LIST')).split('\n');
+  return clients.some((line) => /\sname=shivala-engine\s/.test(line) || /\scmd=monitor\s/.test(line) || /\sflags=[A-Za-z]*O/.test(line));
+}
+
+/** Waits until the server has been quiet for a second and a half, or `QUIET_SERVER_WAIT_MS` at most. */
+export async function waitForQuietServer(redis: Redis): Promise<number> {
+  const startedAt = performance.now();
+  let quietSince: number | null = null;
+  while (performance.now() - startedAt < QUIET_SERVER_WAIT_MS) {
+    if (await serverIsBusy(redis)) {
+      quietSince = null;
+    } else {
+      quietSince ??= performance.now();
+      if (performance.now() - quietSince >= 1_500) {
+        break;
+      }
+    }
+    await pause(100);
+  }
+  return performance.now() - startedAt;
+}
+
 export function fictitiousChain(label: string, length: number): SeedChain {
   const origin = createHash('sha256').update(`j2-s1 fictitious chain: ${label}`).digest('hex');
   return buildSeedChain(origin, length, { hash: nodeHashProvider });
@@ -281,6 +312,8 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     return connection;
   };
   const redis = connect();
+  // Not while a test of another file listens to the whole server (EC-55).
+  await waitForQuietServer(redis);
   await redis.flushdb();
 
   // --- database: a clone of the migrated database of the test file ---
@@ -295,7 +328,8 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
   databaseUrl.pathname = `/${name}`;
   const pools: pg.Pool[] = [];
   const newPool = (): pg.Pool => {
-    const created = new pg.Pool({ connectionString: databaseUrl.toString(), max: 12 });
+    // Small pools: the server allows 100 connections for every test file running at once.
+    const created = new pg.Pool({ connectionString: databaseUrl.toString(), max: 4 });
     created.on('error', () => undefined);
     pools.push(created);
     return created;
@@ -406,6 +440,9 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
       const nodePool = newPool();
       // The reader is created after the service (it applies through it) and used by it (drain).
       const holder: { reader: RedisEngineEventReader | null } = { reader: null };
+      // On the manual clock the bench may hold the engine still for minutes (quiet server, EC-55):
+      // a request then waits for its answer as long as needed instead of giving up after 8 s.
+      const settings = { ...FAST_BETS_SETTINGS, ...(manualClock === null ? {} : { answerTimeoutMs: QUIET_SERVER_WAIT_MS + 60_000 }), ...options.betsSettings, ...overrides.settings };
       const service = new BetsService({
         pool: nodePool,
         wallet: walletClient,
@@ -423,9 +460,8 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         ...(manualClock === null ? {} : { clock: { nowMs: () => manualClock.wallClockMs() } }),
         ...options.betsOverrides,
         ...overrides,
-        settings: { ...FAST_BETS_SETTINGS, ...options.betsSettings, ...overrides.settings },
+        settings,
       });
-      const settings = { ...FAST_BETS_SETTINGS, ...options.betsSettings, ...overrides.settings };
       const reader = new RedisEngineEventReader({
         redis: nodeRedis,
         consumer: nodeName,
@@ -479,8 +515,17 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     },
 
     async until(what, done, timeoutMs = 15_000) {
-      const deadline = performance.now() + timeoutMs;
+      let deadline = performance.now() + timeoutMs;
+      let checkedAt = 0;
       for (;;) {
+        // On the manual clock the bench can simply hold still while another file listens to
+        // the whole server (EC-55); the time spent waiting is not counted.
+        if (manualClock !== null && performance.now() - checkedAt > 150) {
+          if (await serverIsBusy(redis)) {
+            deadline += await waitForQuietServer(redis);
+          }
+          checkedAt = performance.now();
+        }
         await bench.pump();
         if (await done()) {
           return;
@@ -493,7 +538,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
       }
     },
 
-    async drive(promise, timeoutMs = 15_000) {
+    async drive(promise, timeoutMs = 30_000) {
       let settled = false;
       const watched = promise.finally(() => {
         settled = true;

@@ -1,7 +1,7 @@
 import type { PlaceBetResponse } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { FAST_CONFIG, pause, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, pause, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 
 /**
@@ -69,10 +69,10 @@ describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () =
     expect(replayed).toEqual(Array.from({ length: ROUNDS }, () => 'ACCEPTED'));
     // Every bet of this player is lost or cashed by nobody: at most its stakes are gone.
     expect(balance).toBeGreaterThanOrEqual(1_000_000 - staked);
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 
   it.fails('EC-54 OPEN — a bet placed as soon as `round.betting` is received should never be refused ROUND_NOT_FOUND', async () => {
     const { first } = await fastBets();
     expect(first.filter((answer) => answer === 'ROUND_NOT_FOUND')).toEqual([]);
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 });

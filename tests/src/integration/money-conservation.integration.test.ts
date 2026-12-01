@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestPrng } from '../fairness/prng.js';
-import { FAST_CONFIG, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 import { Player } from './play.js';
 import { checkBooks } from './verify.js';
@@ -79,5 +79,5 @@ describe('J2-S1 (a)(b) — conservation of money over random rounds: real engine
       expect(stats.voidedRounds).toBeGreaterThan(0);
       expect(stats.refunded).toBeGreaterThan(0);
     }
-  }, 60_000 + ROUNDS * 3_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000 + ROUNDS * 3_000);
 });

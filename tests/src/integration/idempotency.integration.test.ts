@@ -3,7 +3,7 @@ import { REDIS_STREAMS } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestPrng } from '../fairness/prng.js';
-import { FAST_CONFIG, PAYLOAD_FIELD, movementRuleViolations, movementsByBet, pause, payoutOf, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, PAYLOAD_FIELD, movementRuleViolations, movementsByBet, pause, payoutOf, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 
 /**
@@ -169,7 +169,7 @@ describe('J2-S1 (c) — every money request replayed, every engine event deliver
     // The engine goes on: the duplicated entries did not stop the next round from being applied.
     const next = await b.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM rounds`);
     expect(next.rows[0]?.n).toBeGreaterThanOrEqual(2);
-  }, 90_000);
+  }, QUIET_SERVER_WAIT_MS + 90_000);
 
   it('EC-40 (D-061) — sixty simultaneous bets at the edge of the cap of a round, on three instances: the sum of the exposures never exceeds the cap, and the cap is really filled', async () => {
     const players = Array.from({ length: 30 }, (_, index) => `s1-cap-${String(index)}`);
@@ -202,7 +202,7 @@ describe('J2-S1 (c) — every money request replayed, every engine event deliver
     const refusedBefore = requests.filter((_, index) => answers[index]?.outcome === 'REJECTED').slice(0, 4);
     const second = await b.drive(Promise.all(refusedBefore.map((request, index) => (b.nodes[index % 3] ?? b.nodes[0])?.service.placeBet({ ...request, requestId: `${request.requestId}-again` }))));
     expect(second.filter((answer) => answer?.outcome === 'ACCEPTED')).toHaveLength(1);
-  }, 60_000);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
 
   it('D-073 — the state of a player asked 300 times in a burst, on three instances: not one call to the wallet', async () => {
     bench = await startBench({ config: CONFIG, players: { [ALICE]: START }, chainLabel: 'state-burst', betsNodes: 3 });
@@ -217,5 +217,5 @@ describe('J2-S1 (c) — every money request replayed, every engine event deliver
     expect(states.every((state) => state?.bets.length === 1 && state.bets[0]?.status === 'ACTIVE')).toBe(true);
     // The balance shown is the last one a wallet answer gave to THAT instance, or null: never a guess.
     expect(states.map((state) => state?.balance).every((balance) => balance === null || balance === START - 1_000)).toBe(true);
-  }, 30_000);
+  }, QUIET_SERVER_WAIT_MS + 30_000);
 });

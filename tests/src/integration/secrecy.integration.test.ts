@@ -12,7 +12,7 @@ import type { ObservedMessage } from '../contracts/secrecy-monitor.js';
 import { basisPointsToHouseEdge } from '../fairness/fairness-adapter.js';
 import { createTestPrng } from '../fairness/prng.js';
 import { referenceCrashPointCents } from '../fairness/reference.js';
-import { FAST_CONFIG, PUBLIC_SALT, movementRuleViolations, pause, payoutOf, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, PUBLIC_SALT, movementRuleViolations, pause, payoutOf, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 
 /**
@@ -419,5 +419,5 @@ describe('J2-S1 (e) — secrecy of the crash point at run time, on everything th
     // Alone on the machine: about 45 captures per round. With the whole suite in parallel: a few.
     expect(captureCount).toBeGreaterThan(ROUNDS);
     expect(revealedIn.size).toBeGreaterThanOrEqual(ROUNDS);
-  }, 120_000 + ROUNDS * 5_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000 + ROUNDS * 5_000);
 });

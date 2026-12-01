@@ -42,7 +42,7 @@ async function runBets(): Promise<void> {
   const name = requireEnv('S1_NAME');
   const redis = new Redis(requireEnv('REDIS_URL'), { maxRetriesPerRequest: 2 });
   redis.on('error', () => undefined);
-  const pool = new pg.Pool({ connectionString: requireEnv('DATABASE_URL'), max: 12 });
+  const pool = new pg.Pool({ connectionString: requireEnv('DATABASE_URL'), max: 5 });
   pool.on('error', () => undefined);
   const wallet = new HttpWalletClient({
     baseUrl: requireEnv('S1_WALLET_URL'),

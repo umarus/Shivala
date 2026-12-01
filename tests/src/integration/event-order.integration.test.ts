@@ -2,7 +2,7 @@ import type { EngineEvent } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestPrng } from '../fairness/prng.js';
-import { FAST_CONFIG, startBench } from './bench.js';
+import { QUIET_SERVER_WAIT_MS, FAST_CONFIG, startBench } from './bench.js';
 import type { Bench } from './bench.js';
 import { Player } from './play.js';
 import { checkBooks } from './verify.js';
@@ -120,5 +120,5 @@ describe('J2-S1 (g) — engine events delivered out of order, in double and in p
     expect(Object.keys(dispositions).length).toBeGreaterThanOrEqual(3);
     // No alert says a round was lost or an event conflicted: duplicates are duplicates.
     expect(Object.keys(check.alerts).filter((code) => code !== 'ROUND_VOIDED')).toEqual([]);
-  }, 120_000 + ROUNDS * 6_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000 + ROUNDS * 6_000);
 });
