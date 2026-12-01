@@ -33,7 +33,9 @@ export default defineConfig({
       '{db,tests}/src/**/*.integration.test.ts',
       'scripts/integration/**/*.integration.test.ts',
     ],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    // Files that act on the whole server run alone, in a second pass (CONVENTIONS §8, EC-55):
+    // `vitest.integration.exclusive.config.ts`.
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.exclusive.integration.test.ts'],
     environment: 'node',
     passWithNoTests: false,
     // Checks once that PostgreSQL and Redis answer, with an explicit message when they do not.
