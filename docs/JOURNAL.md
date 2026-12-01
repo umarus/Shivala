@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. **Mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon 2 (entrée « Awa — relecture de la vague 1 de J2 », en bas du journal) : une question nouvelle, Q-25 ; compléments à Q-5, Q-19 et Q-24.** État précédent, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
+Tenu par Awa. **Mis à jour le 2026-12-01 à la clôture du jalon 2 (entrée « Awa — J2-A2 », en bas du journal) : une question nouvelle, Q-26 ; compléments à Q-5, Q-23, Q-25, aux paramètres et à la ligne « Portefeuille ». Aucune question n'a reçu de réponse depuis le 2026-11-28 au soir. La recommandation de l'équipe pour chaque question ouverte est reprise, à jour, dans la note de jalon 2 de cette entrée.** État précédent : mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon 2 (entrée « Awa — relecture de la vague 1 de J2 », en bas du journal) : une question nouvelle, Q-25 ; compléments à Q-5, Q-19 et Q-24.** État précédent, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
 
 **Numérotation.** Deux entrées écrites en parallèle ont employé le numéro Q-16 : Awa (J1-A2) pour les renvois à ajouter dans `SPEC.md`, Seydou (J1-S2) pour les manches invalidées. Le décideur a répondu sous la numérotation de Seydou. Dans cet index, **Q-16 = manches invalidées** (close), **Q-17 = emplacement après un refus** (close), et la question des renvois dans `SPEC.md` devient **Q-18**. Les entrées d'origine ne sont pas réécrites.
 
@@ -54,22 +54,23 @@ Tenu par Awa. **Mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon
 
 | N° | Sujet | Bloque | Détail |
 | --- | --- | --- | --- |
-| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
+| Paramètres | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit`, pic de joueurs, bonus et freebets. Confirmés « non décidés » le 2026-11-28 (D-038) : l'équipe continue avec les valeurs de test. **Complément (clôture du jalon 2, D-086) :** le **pic de joueurs** est le premier à donner — il décide si le moteur doit étaler ses encaissements automatiques (jusqu'à 75 ms de retard mesurés pour une demande manuelle quand 10 000 mises ont la même cible) | Mise en ligne ; J5-S4 pour le pic | `GAME-RULES.md` §5.2 |
 | R-8 | Pseudo masqué du flux public : format et source | J3-M1 | `GAME-RULES.md` §6.3 |
 | R-9 | Contenu des « limites » de `session/validate` | Mise en ligne | `GAME-RULES.md` §6.3 |
 | R-10 | Sel public : quel événement, annoncé par qui et quand. **Complément (EC-12) :** quelle preuve datée que la première empreinte de la chaîne a été publiée avant que le sel soit connu ? *Proposition de l'équipe : publier l'empreinte initiale et désigner à l'avance un bloc Bitcoin futur par sa hauteur, sur un support public daté que Bet360 ne peut pas modifier après coup ; le sel est l'empreinte de ce bloc, en hexadécimal minuscule (forme : D-041).* Le choix du support et du délai revient au décideur | Mise en ligne | `GAME-RULES.md` §6.3 ; `TEST-REPORT.md` EC-12 |
 | Q-3 | Documentation du portefeuille réel et interlocuteur technique | Mise en ligne | Entrée du jalon 0 |
-| Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand. **Complément (relecture de la vague 1) :** qui détient le compte d'administration de PostgreSQL et le rôle propriétaire des tables (D-075) — ce sont eux qui peuvent retirer les garde-fous ; la liste « à faire vérifier par un humain avant mise en ligne » est tenue dans le journal | J5-A1 | Entrée du jalon 0 ; entrée « Awa — relecture de la vague 1 de J2 » |
+| Q-5 | Déploiement, relecture humaine du code d'argent, test d'intrusion, coffre de secrets : qui et quand. **Complément (relecture de la vague 1) :** qui détient le compte d'administration de PostgreSQL et le rôle propriétaire des tables (D-075) — ce sont eux qui peuvent retirer les garde-fous ; la liste « à faire vérifier par un humain avant mise en ligne » est tenue dans le journal. **Complément (clôture du jalon 2) :** la liste à jour, avec les fichiers à lire en priorité, est dans l'entrée « Awa — J2-A2 » ; s'y ajoute un besoin daté : **une personne et une machine qui a Docker**, pour exécuter une fois la suite d'intégration sur PostgreSQL 17 — critère que l'équipe ne peut pas tenir seule et qui bloque la clôture du jalon 3 (D-089) | J5-A1 | Entrée du jalon 0 ; entrée « Awa — relecture de la vague 1 de J2 » |
 | Q-6 (reste) | Seuils de détection ; ce que Bet360 fait d'un signalement. Le propriétaire (Mariam) et le principe du signalement seul sont actés (D-028) | J3-M3 (clôture) | Entrée du jalon 0 |
 | Q-7 | Nom du jeu, langue de l'écran, animaux des paliers, arrivée du designer | J4-I3, J4-I4 | Entrée du jalon 0 |
 | Q-13 | Jeton de session Bet360 : format, durée, expiration, renouvellement (= P-4 de `WALLET-API.md`) | J3-Y1 | Entrée du jalon 0 |
-| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). **Version : la `1.0.0-draft.2` a été remise au décideur pour transmission à cette équipe** (D-069) ; elle compte quatorze questions (P-13 et P-14 ajoutées) | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
+| Portefeuille (attendu de l'équipe du portefeuille Bet360, pas du décideur) | Réponses aux douze questions de `WALLET-API.md` (P-1 à P-12), transmis le 2026-11-28. **P-3 d'abord** : un débit annulé puis reçu en retard peut-il encore être appliqué ? Puis P-4 (jeton), P-1 et P-2 (limites, bonus et freebets). **Version : la `1.0.0-draft.2` a été remise au décideur pour transmission à cette équipe** (D-069) ; elle compte quatorze questions (P-13 et P-14 ajoutées). **Complément (clôture du jalon 2) :** le défaut que P-3 doit écarter est maintenant chiffré par un essai du testeur (EC-21) : si le portefeuille applique un débit arrivé après son annulation, le joueur perd sa mise (5 000 F dans l'essai) pour une mise qui n'existe pas, et le jeu ne le voit pas. **Aucune réponse reçue à ce jour** | J3-Y1 (P-4) ; **mise en ligne (P-3)** ; rien en J2 (D-057) | `WALLET-API.md` §10 ; D-051, D-057 |
 | Q-18 (posée sous le numéro Q-16 dans l'entrée J1-A2) | `SPEC.md` n'est modifié par aucun agent. Des renvois y manquent : §4 → `FAIRNESS.md` §6 pour le calcul exact (D-040, EC-17) ; §5 → `PROTOCOL.md` pour les champs ajoutés à `round.betting` (D-039) et les huit messages supplémentaires (D-044) ; §6 → `WALLET-API.md` (`playerId` dans `rollback`, D-048) ; **et, depuis le 2026-11-28 au soir :** §7 → unicité de l'emplacement parmi les mises non annulées (D-054), colonnes ajoutées à `rounds` (D-037, D-039, D-056) ; §3 → exception de la décision `MAX_MULTIPLIER` (D-062) ; §1 → `bet.cancel` sans `requestId` (D-062). Le décideur veut-il les ajouter ? | Rien ; lisibilité pour un relecteur extérieur | Entrées J1-A2 et J1-A3 |
 | Q-19 | **Toujours ouverte : le décideur ne l'a pas tranchée le 2026-11-28 au soir.** Faut-il limiter la **fréquence** des changements des paramètres soumis au préavis (cinq clés depuis D-063) ? Le préavis de 24 heures (D-055) rend un changement visible, mais un opérateur qui connaît les graines peut encore viser, un jour à l'avance, la manche qui se jouera à l'instant d'entrée en vigueur. *Recommandation : au plus un changement par paramètre et par période de sept jours, imposé par la machine comme le préavis*. **Complément (D-071) :** l'équipe a plafonné à quatre le nombre de changements annoncés et pas encore en vigueur par paramètre, pour que le calendrier publié soit toujours complet ; ce plafond ne limite pas la fréquence et ne répond pas à la question | Mise en ligne | Entrée J1-A3 ; D-055 |
 | Q-22 | Le principe de D-063 (« tout réglage qui permettrait d'obtenir le même effet ») couvre-t-il aussi `minBet` (le relever jusqu'à `maxBet` écarte les joueurs), `bettingDurationMs` (réduite à presque rien, personne ne mise) et `slotsPerPlayer` ? L'équipe n'a lié que les trois clés nommées. *Recommandation : oui pour `minBet` et `bettingDurationMs` ; `slotsPerPlayer` ne se change pas en exploitation* | Mise en ligne | Entrée J2-A1 ; D-063 |
-| Q-23 | Gain dont le crédit est refusé (D-066) : par quel **canal** le service client reçoit-il l'alerte et consulte-t-il l'état ; **qui inscrit** le versement une fois fait ; le **joueur** est-il prévenu, et par qui ? *Recommandation : un canal déjà suivi par le service client et une adresse de secours ; inscription par le responsable du service client, par la procédure de `RUNBOOK.md` ; message au joueur par le service client* | Mise en ligne | Entrée J2-A1 ; D-066 |
+| Q-23 | Gain dont le crédit est refusé (D-066) : par quel **canal** le service client reçoit-il l'alerte et consulte-t-il l'état ; **qui inscrit** le versement une fois fait ; le **joueur** est-il prévenu, et par qui ? *Recommandation : un canal déjà suivi par le service client et une adresse de secours ; inscription par le responsable du service client, par la procédure de `RUNBOOK.md` ; message au joueur par le service client*. **Complément (clôture du jalon 2) :** le comportement du jeu est vérifié par le testeur (crédit refusé jamais rejoué, alertes, état des gains dus) et la procédure est écrite (`RUNBOOK.md` §4) ; il ne manque que cette réponse pour qu'elle atteigne quelqu'un | Mise en ligne | Entrée J2-A1 ; D-066 |
 | Q-24 | Faut-il une **preuve du préavis opposable à l'opérateur lui-même** (annonce signée, chaînée, ou horodatée par un tiers) ? Aujourd'hui l'instant d'annonce est attesté par la base de l'opérateur (EC-46). **Complément (D-071, D-077) :** le plafond par manche est soumis au préavis mais n'est publié avec aucune manche, et un joueur ne peut pas vérifier qu'il est appliqué ; le rendre vérifiable demanderait de publier l'exposition reçue par chaque manche. *Recommandation : ne pas la publier (elle renseignerait sur les mises des autres joueurs) et le dire dans les règles, ce qui est fait.* *Recommandation : la traiter avec R-10, même mécanisme d'horodatage public* | Mise en ligne | Entrée J2-A1 ; D-069 |
-| Q-25 | **Demande complémentaire à transmettre à l'équipe du portefeuille Bet360** (D-076, EC-50 a) : que chaque refus et chaque rejet répètent le `txId` de la requête, et que chaque réponse `OK` répète le montant. Sans cela, un refus renvoyé à la mauvaise mise laisserait un joueur débité d'une mise refusée jusqu'au rapprochement quotidien. *Recommandation : la transmettre maintenant, avec les questions déjà remises, sans attendre la version `draft.3` du contrat ; à défaut d'accord, le jeu enverra une annulation de sûreté après chaque débit refusé (un appel de plus par refus)* | Mise en ligne | Entrée « Awa — relecture de la vague 1 de J2 » ; D-076 |
+| Q-25 | **Demande complémentaire à transmettre à l'équipe du portefeuille Bet360** (D-076, EC-50 a) : que chaque refus et chaque rejet répètent le `txId` de la requête, et que chaque réponse `OK` répète le montant. Sans cela, un refus renvoyé à la mauvaise mise laisserait un joueur débité d'une mise refusée jusqu'au rapprochement quotidien. *Recommandation : la transmettre maintenant, avec les questions déjà remises, sans attendre la version `draft.3` du contrat ; à défaut d'accord, le jeu enverra une annulation de sûreté après chaque débit refusé (un appel de plus par refus)*. **Complément (clôture du jalon 2, D-081) :** l'annulation de sûreté est **en place** depuis le 2026-12-01 ; le joueur de l'essai du testeur (6 000 F) retrouve son solde. Elle répare sans détecter. À ajouter à la demande : que la réponse à une annulation dise si un mouvement a réellement été annulé. La sûreté n'est retirée que sur une réponse écrite de l'équipe du portefeuille | Mise en ligne | Entrée « Awa — relecture de la vague 1 de J2 » ; D-076 |
+| Q-26 | **Que dit-on du taux de retour aux joueurs ?** Le jeu rend 97 % à une mise à cible automatique (mesuré). Un encaissement **manuel** rend un peu moins — 96,52 % mesuré à 2,00x — parce qu'une demande n'est acceptée que si la manche va strictement au-delà et que le multiplicateur est arrondi à l'inférieur (règles de la spécification, pas un défaut). Le texte montré aux joueurs peut-il dire « 97 % » sans précision ? *Recommandation : écrire « 97 % pour une mise à encaissement automatique ; un encaissement manuel rend en moyenne légèrement moins », et faire valider la phrase par le responsable conformité de Bet360* | Mise en ligne (texte des règles) | Entrée « Awa — J2-A2 » ; `TEST-REPORT.md` §10 ; `GAME-RULES.md` §6.2 |
 
 ---
 
@@ -1921,3 +1922,190 @@ Inchangés : EC-21 (mode `APPLIED`), EC-52 × 2, EC-53, et l'écart attendu EC-4
 - **Intervention du coordinateur dans `tests/` (à confirmer par Seydou)** : les deux essais `it.fails` « EC-50 (a) OPEN » (`wallet-faults`) et « EC-54 OPEN » (`opening-race`) réussissaient depuis les corrections de Mariam, donc faisaient échouer la suite. Je les ai passés en `it` et renommés « CLOSED (J2-M5) », sans toucher à leur corps. Seydou doit confirmer la clôture de ces deux écarts dans `docs/TEST-REPORT.md`.
 - Vérifié par le coordinateur après assemblage : `typecheck`, `lint`, `build` réussis ; `npm test` : 2 279 réussis, 6 échecs attendus ; `npm run test:integration` : 346 réussis, 4 échecs attendus, 32 fichiers (PostgreSQL 16 et Redis locaux, une exécution).
 - Reste pour clore J2 : relecture et clôture J2-A2 (Awa).
+
+## 2026-12-01 — Awa — J2-A2 (relecture de clôture du jalon 2) et NOTE DE JALON 2 au décideur produit
+
+Branche `j2/awa-a2`. Documentation, contrats (`packages/protocol/src/shared/`, `src/internal/`) et configuration racine seulement ; aucun code d'un autre développeur n'est modifié, aucun essai du testeur non plus. Décisions : **D-078 à D-089**. La note au décideur produit est au §8 ; elle se lit seule.
+
+### 1. Ce que j'ai relu, et comment
+
+Lu ligne à ligne : dans le moteur, `round-secret.ts`, `cashout-schedule.ts`, `redis/scripts.ts`, `redis/engine-writer.ts`, la résolution du démarrage (`redis/startup.ts`), et dans `round-machine.ts` et `engine-runtime.ts` l'avancement du temps, les transitions, l'arbitrage et la remise des entrées ; dans le service de mises, `payout.ts`, `wallet-outcomes.ts`, l'application des événements du moteur (`engine-events.ts` : classement, encaissement, arrêt, invalidation, clôture) et, dans `service.ts`, le placement, l'enregistrement, la tentative de débit et sa réponse ; les migrations `0008` et `0009` ; les droits de la migration `0010` ; le schéma de la version 6 (`server-messages.ts`, `common.ts`) ; les essais `EC-52` et `EC-53` du testeur. **Parcouru seulement** (structure, signatures, recherche de motifs) : le reste de `service.ts`, `store.ts`, `config-service.ts`, `game-config.ts`, `credits.ts`, `credit-queue.ts`, `rollbacks.ts`, la migration `0007`, le reste de `0010`, `services/wallet-connector`. **Je n'ai rejoué aucune épreuve par mutation** des développeurs et je n'ai pas relu leurs fichiers d'essai un par un : quand j'écris « prouvé », je dis par qui.
+
+Périmètre des dossiers : contrôlé sur les six fusions (`git diff` de chaque branche) — chacun est resté chez soi. Deux tolérances : `package-lock.json` (lignes de dépendances de Mariam et de Seydou) et `docs/RUNBOOK.md`, créé par Mariam en avance sur le plan (accepté, D-085).
+
+### 2. Verdicts (D-089)
+
+| Livrable | Verdict | Ce que j'ai contrôlé moi-même | Réserves |
+| --- | --- | --- | --- |
+| **J2-K2** — arbitrage des encaissements (Koffi) | **Accepté avec réserves** | Toute décision sort de l'objet scellé ; un seul endroit écrit une décision ; les seuils automatiques sont décidés avant l'arrêt ; l'heure d'une demande est prise en tête de traitement | Critère de 5 ms non tenu au maximum : redéfini (D-086) ; mémoire bornée des réponses |
+| **J2-K3** — adaptateurs Redis, moteur assemblé (Koffi) | **Accepté avec réserves** | Script d'écriture : époque, continuité des numéros, indice de chaîne, puis écritures, dans un seul lot ; entrée non valide acquittée ; démarrage qui refuse les incohérences | **Aucune reprise après une panne réelle : EC-52, EC-53.** Suites à isoler (EC-55). Doublures encore dans l'entrée principale |
+| **J2-M3** — placement et annulation (Mariam) | **Accepté avec réserves** | Aucune transaction de mise ne contient d'appel au portefeuille ; tentative de débit comptée sous le verrou partagé de la manche ; refus lus sur le nom de la contrainte ; table de données pour les réponses du portefeuille | W-1 entre répliques tient par une marge de temps ; EC-21 hors de sa main |
+| **J2-M4** — encaissements, gains, crédits, clôture (Mariam) | **Accepté avec réserves** | Un seul calcul du gain, en entiers ; recoupement avant tout mouvement ; mise `CASHED` et crédit dans la transaction qui avance le curseur ; application par `resolveEngineEvent` seule ; arrêt refusé par la base traité comme une anomalie | Pas de recoupement au point d'arrêt révélé ; crochets d'essai dans le code de production ; file BullMQ vérifiée par elle seule |
+| **J2-M5** — configuration, préavis, rôles (Mariam) | **Accepté avec réserves** | Droits de `shivala_bets` colonne par colonne ; verdict du préavis dans une table en ajout seul ; annulation de sûreté inscrite avec le passage à `CANCELLED` | **Aucune vérification indépendante** (livrée après le testeur) ; limite incohérente écartée et non refusée à l'insertion |
+| **J2-Y2** — protocole version 6 (Yao) | **Accepté** | `history.rounds` construit sur le schéma interne, ordre contrôlé ; plafond de `pending` global et par clé ; `splitPlayerStateBets` | — |
+| **J2-S1, J2-S2** — vérification (Seydou) | **Accepté** | Lecture du rapport §9 à §12 et des essais EC-52, EC-53 ; EC-52 reproduit dans mes deux exécutions de la suite (30 000 F et 25 000 F restés débités) | Sa réserve 2 (J2-M5 non livrée) est levée pour la livraison, pas pour la vérification |
+
+Aucun livrable n'est renvoyé.
+
+### 3. Réponses aux demandes
+
+| Qui | Demande | Réponse | Où |
+| --- | --- | --- | --- |
+| Coordinateur | Inscrire le champ `payload` | Fait : `STREAM_PAYLOAD_FIELD`, dans les deux sens | D-078 |
+| Koffi, Mariam | Groupes de consommateurs au contrat | `ENGINE_CONSUMER_GROUP`, `ENGINE_CONSUMER_NAME`, `STREAM_CONSUMER_GROUPS` ; un groupe se crée depuis la première entrée, par le premier arrivé | D-078 |
+| Koffi | Époque « fournie au démarrage » | Lecture confirmée ; diffusion d'un moteur destitué bloquée : gardé | D-078 |
+| Koffi | Qui tronque `engine-events` ? | Personne aujourd'hui. Règle fixée ; commandes et procédure avant la mise en ligne (J5) | D-079 |
+| Koffi | Alerte sur une entrée non valide écartée ? | Oui : `STREAM_ENTRY_REJECTED` ; la passerelle borne l'attente d'un encaissement sans réponse | D-080 |
+| Koffi | Limite de 5 ms, 75 ms mesurés pour 10 000 mises de même cible | Critère redéfini (99e centile ≤ 5 ms ; aucune demande retardée de plus de 50 ms). Étaler les décisions automatiques est permis dans son principe, décidé sur mesure en charge | D-086 |
+| Koffi | Pub/Sub commun à toutes les bases logiques | Règle écrite, seconde passe en série livrée | D-088, `CONVENTIONS.md` §8 |
+| Mariam (J2-M3) | Seuils `resubmitAfterMs`, `BET_SUBMISSION_UNANSWERED` | Acceptés comme valeurs de départ, consignés | D-082, `ARCHITECTURE.md` §8.9 |
+| Mariam (J2-M3) | Code pour un emplacement non offert | `SLOT_TAKEN`, pas de code nouveau | D-084 point 1 |
+| Mariam (J2-M3, J2-M4, J2-M5) | Alerte pour un débit refusé `PLAYER_NOT_FOUND` ; `GAME_CONFIG_NOT_PUBLISHED` | Noms confirmés et réservés ; au contrat à l'ouverture du jalon 3 (liste figée du testeur) | D-080 |
+| Mariam (J2-M3) | Lecture de `owesBetPlacedEvent` | Confirmée | D-082 |
+| Mariam (J2-M3) | Autres choix (rejeu reconstruit, mise `PENDING` annulée, débit `OK` tardif, garde d'admission) | Acceptés | D-082, D-084 |
+| Mariam (J2-M4) | Mode de lecture du flux ; seuil de `ENGINE_EVENT_GAP` | Accepté ; 5 000 ms, valeur de départ | D-078, D-082 |
+| Mariam (J2-M4) | Que faire d'un arrêt que la base refuse ? | Le jeu s'arrête ; une personne décide ; procédure possible après J3-K1 | D-084 point 9 |
+| Mariam (J2-M4) | Choix 3, 4, 6, 7, 8 | Acceptés ; un recoupement de plus demandé ; crochets d'essai à verrouiller | D-080 point 5, D-084 |
+| Mariam (J2-M5) | `ROLLBACK_DUTY_BY_DEBIT_OUTCOME.REFUSED` | **Reste `NEVER`** ; la sûreté est nommée à part (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`) | D-081 |
+| Mariam (J2-M5) | Six choix, droits réels de `shivala_bets` | Acceptés ; le tableau de D-075 est remplacé | D-085 |
+| Mariam (J2-M5) | `maxBet > maxPayoutPerBet` écarté par verdict | Accepté ; refus à l'insertion demandé en plus | D-085 point 3 |
+| Mariam, Seydou, Yao | EC-54 : 400 ms suffisent-ils ? | Seul mécanisme ; la passerelle ne rejoue pas ; à prouver par WebSocket puis en charge | D-083 |
+| Mariam, Seydou | Essais qui agissent sur tout le serveur | Fichiers `*.exclusive.integration.test.ts`, seconde passe en série ; vaut aussi pour PostgreSQL | D-088 |
+| Mariam | `docs/RUNBOOK.md` en avance sur le plan | Accepté comme première version | D-085 point 7 |
+| Yao | Valider la version 6 ; `splitPlayerStateBets` | Validée ; fonction acceptée ; pas de champ `rounds` | D-087 |
+| Yao | README, `CHANGELOG.md`, `ARCHITECTURE.md` §8 | Faits | — |
+| Yao | Publier le rang de la manche en cours ? | Non | D-087 point 3 |
+| Seydou | Dire que J2 ne couvre pas la panne du moteur | Dit : §8 ci-dessous, `README.md`, `CHANGELOG.md`, `GAME-RULES.md` §6.1, `ARCHITECTURE.md` §5.5 et §9.3 | — |
+| Seydou | Encaissement manuel sous 97 % | Écrit dans `GAME-RULES.md` §6.2 ; question Q-26 | — |
+| Fiche J2-A2 | Forme du `requestId` (EC-49) ; borne de `growthRatePerMs` | Inchangée, risque accepté ; borne attribuée à J4-I1 | D-087 |
+
+### 4. Contrats modifiés
+
+**Ajouts seulement ; aucune valeur valide ne cesse de l'être, aucun export retiré ni renommé.** `STREAM_PAYLOAD_FIELD`, `ENGINE_CONSUMER_GROUP`, `ENGINE_CONSUMER_NAME`, `STREAM_CONSUMER_GROUPS` (`internal/channels.ts`) ; `SAFETY_ROLLBACK_DEBIT_OUTCOMES`, `debitOutcomeIsFollowedByRollback` (`shared/transitions.ts`). Onze tests (`internal/closing-j2.test.ts`, `shared/decisions-j2-closing.test.ts`). Personne n'a rien à reprendre d'urgence : les services portent déjà ces valeurs dans leurs propres constantes.
+
+**Volontairement pas faits à la clôture** (ils auraient fait échouer une liste figée du testeur ou cassé un essai d'un développeur) : les quatre codes d'alerte réservés, le refus d'une manche en double dans `voidedRounds` (EC-47 b). Ils forment la tâche **J3-A0**.
+
+**Un essai du testeur change d'état à cause de cette clôture, et je n'y ai pas touché :** `tests/src/contracts/documents.test.ts` › « EC-41 (6) — CHANGELOG.md and the README of @shivala/protocol should describe the contracts as they are… ». C'est un `it.fails` : il exigeait que les deux documents soient en retard. Ils disent maintenant la version 6, donc il réussit, donc **`npm test` le compte en échec**. Le corriger sans y toucher aurait voulu dire laisser la documentation fausse. À retourner en `it` par Seydou.
+
+### 5. Écarts du testeur
+
+Tableau complet, écart par écart, avec propriétaire et jalon : `PLAN.md` §5, « État des écarts à la clôture ». Aucun écart n'est resté sans destinataire. Trois écarts sont clos par le code mais attendent la confirmation de leur auteur : EC-46 (a), EC-50 (a), EC-54. **L'intervention du coordinateur dans `tests/`** (deux `it.fails` passés en `it`, corps intact) est conforme à ce que ces essais annoncent ; la clôture d'un écart reste à Seydou, en tête de J3-S1 (D-089).
+
+### 6. Vérifié, non vérifié
+
+Exécuté le 2026-12-01 depuis la racine de ma copie, après `npm ci`, sur une machine à 2 processeurs.
+
+- `npm run typecheck` : réussite. `npm run lint` : réussite. `npm run build` : réussite.
+- `npm test` : 97 fichiers, **2 290 réussis, 5 échecs attendus, 16 à faire, 1 échec** — celui du §4 (EC-41 (6), écart attendu devenu vrai). À l'arrivée, avant tout changement : 2 279 réussis, 6 échecs attendus. Les onze de plus sont les miens.
+- `npm run test:integration`, PostgreSQL 16.15 et Redis 7.0.15 locaux (`npm run dev:infra:local`, arrêtés ensuite), **deux exécutions** :
+  - première : 32 fichiers, 345 réussis, 4 échecs attendus, **1 échec** — `services/bets/src/event-order.integration.test.ts`, « the transaction that applies an event is interrupted… » : la manche était déjà `SETTLED` quand l'essai attendait `CRASHED`. C'est l'un des deux fichiers que le testeur a signalés comme sensibles au temps (EC-55) ; sans lien avec mes changements, qui n'ajoutent que des constantes ;
+  - seconde : 32 fichiers, **346 réussis, 4 échecs attendus**, puis la seconde passe (« aucun fichier », code 0).
+  - Dans les deux, les essais du testeur ont reproduit EC-52 : 30 000 F (moteur tué en `BETTING`) et 25 000 F (en `RUNNING`) restés débités.
+- Démon Docker : absent (`docker info` échoue). **Rien n'a tourné sur PostgreSQL 17.**
+
+**Non vérifié par moi.** Les épreuves par mutation et les mesures de performance des développeurs (reprises de leurs entrées) ; les essais de J2-M5 sous le rôle `shivala_bets` (lus dans son entrée, exécutés avec la suite, pas examinés un par un) ; la purge des horodatages de validation (faite à la main par Mariam, hors de la suite) ; tout ce qui demande une passerelle.
+
+### 7. Demandes aux autres, par personne et par jalon
+
+- **Koffi — J3-CK1 (tout de suite) :** sortir les suites qui emploient `MONITOR` et `CLIENT KILL` vers un fichier `*.exclusive.integration.test.ts` ; couper par identifiant. **J3-K1 (ensuite, avant le verrou) :** reprise après panne dans le démarrage du moteur assemblé ; les essais `EC-52 OPEN` et `EC-53 OPEN` du testeur réussissent tels qu'ils sont écrits (fiche, D-086 point 3). **J3-K2 :** entrée `@shivala/engine/testing` ; constantes de flux du contrat ; compteur des entrées écartées ; mesure du retard de la boucle ; mémoire des réponses d'encaissement ; EC-51 ; `VERSION`.
+- **Mariam — J3-M1 :** créer le groupe avant `recover()`, `config.start()` avant de servir ; signalement d'un encaissement au-dessus du point d'arrêt révélé ; crochets d'essai refusés hors développement ; refus à l'insertion des limites incohérentes ; alertes `ROUND_LEFT_OPEN` et `STREAM_ENTRY_REJECTED` ; constantes et codes lus dans le contrat ; les deux essais sensibles au temps. **J3-M2 :** le rapprochement nomme le débit tardif de EC-21 et une annulation de sûreté qui a réellement rendu de l'argent. **J5-M1 :** `RUNBOOK.md` (troncature, arrêt refusé, purge des horodatages, un serveur par environnement).
+- **Yao — J3-Y1 :** champ `payload` ; délai de 2 000 ms sur un encaissement sans réponse ; pas de rejeu d'une mise ; `PROTOCOL.md` (`SLOT_TAKEN`, refus non mémorisé) ; EC-36 ; EC-50 (d). **J3-Y2 :** `splitPlayerStateBets` ; EC-27.
+- **Seydou — tête de J3-S1 :** confirmer ou contester la clôture de EC-50 (a), EC-54, EC-41 (6), EC-46 (a), EC-49 et retourner les essais ; retirer le contournement du banc après J3-CK1 ; vérifier J2-M5 (rôles, préavis). Puis fiche J3-S1 et J3-S2 (EC-30, EC-43, EC-44, BullMQ).
+- **Inès — J4-I1, J4-I2 :** version 6 ; borne de `growthRatePerMs` ; `requestId` par `crypto.randomUUID()`.
+- **Coordinateur :** intégrer ; retourner ou faire retourner l'essai EC-41 (6) ; étiquette `v0.2.0` sur `main` après fusion ; trouver une machine avec Docker pour l'exécution sur PostgreSQL 17 ; ouvrir le jalon 3 par J3-A0, J3-CK1 et les confirmations de Seydou.
+
+### 8. NOTE DE JALON 2 — à l'attention d'Oumarou Sabaly, décideur produit
+
+**En une phrase.** Le cœur du jeu existe et tient ses comptes au franc près dans tout ce que nous avons pu lui faire subir, à une exception grave et connue : si le moteur tombe réellement en panne pendant une manche, les joueurs de cette manche ne sont pas encore remboursés. Ce jalon n'est donc pas une version qu'on peut montrer à un joueur, et il n'y a d'ailleurs encore ni écran ni connexion pour le faire.
+
+#### Ce que le jalon a produit
+
+- **Le moteur de manches** : il enchaîne les manches, tire le point d'arrêt, décide chaque encaissement (manuel, automatique, d'office) et garde le point d'arrêt secret jusqu'à la fin.
+- **Le service de mises** : il prend une mise seulement après avoir débité le portefeuille, la refuse et rembourse s'il le faut, calcule et verse les gains, rejoue un versement jusqu'à ce qu'il aboutisse, et clôt chaque manche.
+- **Un portefeuille simulé**, qui imite celui de Bet360 et sait tomber en panne de toutes les façons que nous avons imaginées.
+- **La base de données**, avec des garde-fous que le service lui-même ne peut pas retirer : plafond par manche, préavis de 24 heures sur cinq réglages, lignes d'argent jamais modifiées.
+- **La configuration du jeu** et le préavis de 24 heures que vous avez décidé, appliqué par la machine.
+
+Tout cela fonctionne ensemble : une manche complète se joue du début à la fin. Mais elle est **pilotée par des programmes de test**, pas par un joueur. La connexion des joueurs (jalon 3) et l'écran (jalon 4) restent à faire.
+
+#### Ce qui est prouvé, et par qui
+
+**Par le testeur indépendant (Seydou), avec ses propres essais et sa propre comptabilité, sans réutiliser ceux des développeurs :**
+
+- **L'argent.** 3 920 manches, 25 431 mises, environ 204 millions de francs joués, **sans un franc d'écart** — avec des pannes du portefeuille tirées au hasard, des demandes envoyées en double ou douze fois, des événements livrés dans le désordre, trois copies du service en même temps, et le service de mises réellement tué en cours de manche.
+- **Le secret.** Sur 185 manches, il a fouillé tout ce qui sort des deux services : jamais le point d'arrêt ni la graine avant la fin d'une manche.
+- **L'équité.** Le taux de retour mesuré est bien 97 % pour toute mise à cible automatique, et le moteur décide exactement comme sa simulation indépendante sur 20 millions de mises.
+- **Deux moteurs en même temps** : le second empêche le premier d'écrire quoi que ce soit.
+
+**Par moi, à la relecture :** que les règles d'argent sont écrites une seule fois et au bon endroit (un seul calcul du gain ; jamais d'appel au portefeuille au milieu d'une écriture en base ; un gain et son versement enregistrés ensemble) ; les commandes de vérification du dépôt ; et j'ai vu se reproduire, dans mes deux exécutions, le défaut de panne décrit plus bas.
+
+**Par les développeurs seulement — c'est sérieux, mais ce n'est pas une vérification indépendante :**
+
+- la configuration du jeu, le préavis au niveau de la base, les comptes à droits limités (Mariam les a livrés après le passage du testeur) ;
+- le refus d'une décision d'encaissement falsifiée ;
+- la file qui rejoue les versements quand elle est partagée entre plusieurs copies du service ;
+- les mesures de vitesse du moteur.
+
+#### Ce qui n'est PAS prouvé, ou pas fait
+
+1. **Une panne réelle du moteur en cours de manche n'est pas encore remboursée (écart EC-52).** Quand le moteur est tué pendant les mises ou pendant la course puis relancé, il ouvre une nouvelle manche et oublie l'ancienne : elle n'est jamais annulée, et ses mises restent débitées — 30 000 F et 25 000 F dans les essais. La règle de la spécification (« manche invalidée, mises remboursées ») n'est tenue aujourd'hui que lorsque le moteur, encore vivant, abandonne lui-même une manche. C'était prévu au plan pour le jalon 3 (tâche J3-K1, Koffi) ; je l'ai mise en tête de ce jalon, avec l'obligation de faire réussir les essais du testeur sans les modifier.
+2. **Le débit tardif dépend de l'équipe du portefeuille Bet360 (écart EC-21, question P-3).** Si le portefeuille ne répond pas à temps, le jeu refuse la mise et annule le débit. Mais si le portefeuille applique quand même ce débit après coup, le joueur perd sa mise (5 000 F dans l'essai) pour une mise qui n'existe pas, et le jeu ne le voit pas. De notre côté tout ce qui peut être fait l'est ; **seule l'équipe du portefeuille peut fermer ce défaut**, en garantissant qu'un débit annulé ne peut plus être appliqué. Nous n'avons reçu aucune réponse.
+3. **Rien n'a tourné** sous Docker, sur PostgreSQL 17 (la version prévue pour la production ; tout a tourné sur la 16), en HTTPS, contre le vrai portefeuille, ni en charge. Aucun de nos délais et seuils n'est mesuré dans des conditions réelles.
+4. **Notre suite d'essais d'intégration est instable sur une petite machine (EC-55).** Elle échoue de temps en temps sur un essai différent, pour des raisons de minutage et non d'argent : une fois sur mes deux exécutions. Une suite qui échoue au hasard finit par ne plus être lue ; la corriger est la première tâche du jalon 3.
+5. **N'importe quel programme qui atteint notre réseau interne peut écrire dans les échanges entre services** : ils ne sont pas encore authentifiés (jalon 3).
+6. **Quand des milliers de joueurs visent le même multiplicateur**, le moteur met jusqu'à 75 millièmes de seconde à tous les encaisser ; un joueur qui encaisse à la main à ce moment-là est servi d'autant plus tard. À mesurer avec le vrai nombre de joueurs attendu, que nous n'avons pas.
+7. **Je m'étais engagée à ne pas clore ce jalon sans une exécution sur PostgreSQL 17.** Elle n'a pas eu lieu : aucun de nos environnements n'a Docker. Je vous propose de clore quand même, en le sachant ; il faut une personne et une machine pour le faire une fois.
+
+#### À faire vérifier par un humain avant mise en ligne
+
+Liste à jour ; elle remplace celle du 2026-11-30. Aucun de ces points ne peut être clos par un agent. **Les fichiers à lire en premier**, par un développeur expérimenté, avec la raison :
+
+| Priorité | Fichier | Pourquoi le lire |
+| --- | --- | --- |
+| 1 | `services/bets/src/engine-events.ts` | C'est là qu'une décision du moteur devient de l'argent : recoupement, mise encaissée et versement dans une même écriture, mises perdues ou remboursées. Une erreur ici paie à tort ou ne paie pas |
+| 2 | `services/bets/src/service.ts` (placement, tentative de débit, réponse du débit) | Ordre « débit, puis mise » ; aucun débit après la fermeture ; l'annulation qui attend la fin du débit. Entre deux copies du service, cette attente repose sur une **marge de temps**, pas sur une preuve |
+| 3 | `services/bets/src/payout.ts` et `wallet-outcomes.ts` | Le seul calcul du gain ; la table qui dit quoi faire de chaque réponse du portefeuille, dont l'annulation de sûreté |
+| 4 | `services/bets/src/rollbacks.ts`, `credits.ts`, `credit-queue.ts` | Rejeu des remboursements et des versements : jamais deux fois, jamais abandonné. La file partagée n'a été vérifiée que par son auteure |
+| 5 | `db/migrations/0002` à `0010`, en particulier `0007` et `0010` | Les derniers remparts : déclencheurs, contraintes, fonctions exécutées avec les droits du propriétaire, droits colonne par colonne. À faire lire par quelqu'un qui connaît PostgreSQL |
+| 6 | `services/engine/src/redis/scripts.ts` | Le script unique par lequel le moteur écrit : c'est lui qui empêche deux moteurs d'écrire et qui garantit qu'un événement et son annonce partent ensemble |
+| 7 | `services/engine/src/round-machine.ts` et `round-secret.ts` | L'arbitre du temps : heure d'un encaissement, instant d'arrêt, secret du point d'arrêt. Vérifier qu'aucune décision ne peut dépasser le point d'arrêt |
+| 8 | `services/bets/src/config-service.ts` | Le préavis de 24 heures. **Il contient un paramètre d'essai qui avance l'horloge du contrôle** : à verrouiller avant toute mise en ligne (D-084) |
+| 9 | `services/wallet-connector/src/client/` | Signature des appels, délais, lecture des réponses : tout ce qui touche le portefeuille réel |
+
+Et, au-delà du code :
+
+1. **Qui détient quoi en production** : le compte d'administration de PostgreSQL et le compte propriétaire des tables peuvent retirer tous les garde-fous ; qui a accès à Redis peut écrire dans les échanges entre services.
+2. **Portefeuille réel** : jamais essayé en HTTPS ; réponses non authentifiées ; réponses à P-3 et à Q-25.
+3. **Horloges** : l'écart entre l'horloge du moteur et celle de la base doit rester sous 5 secondes, sinon le préavis peut être violé de quelques secondes sans que personne le voie.
+4. **Redis** : il porte les décisions d'encaissement entre le moteur et le service de mises. Sa configuration (ne rien effacer, tout conserver sur disque) est à relire par un exploitant.
+5. **Infrastructure** : rien n'a tourné sous Docker ni sur PostgreSQL 17.
+6. **Secret du point d'arrêt** : test d'intrusion par un tiers, une fois la connexion des joueurs écrite.
+7. **Texte des règles montré aux joueurs** (préavis, manches invalidées, taux de retour : voir Q-26), à faire relire par le responsable conformité de Bet360.
+
+#### Questions à trancher, avec ma recommandation
+
+Dans l'ordre où elles pèsent.
+
+1. **P-3 et Q-25 — à porter à l'équipe du portefeuille Bet360, dès maintenant.** P-3 : un débit annulé peut-il encore être appliqué ? Q-25 : un refus répète-t-il l'identifiant du mouvement refusé, et la réponse à une annulation dit-elle si de l'argent a réellement été rendu ? *Recommandation : les relancer cette semaine, en joignant les deux essais chiffrés (5 000 F et 6 000 F). Ce sont les deux seuls défauts d'argent dont la correction ne dépend pas de nous, et leur délai n'est pas entre nos mains. Pour Q-25 nous avons déjà mis en place une parade (une annulation de précaution après chaque mise refusée), qui coûte un appel de plus au portefeuille par refus.*
+2. **Q-5 — qui relit le code d'argent, qui fait le test d'intrusion, qui déploie, et sur quelle machine.** *Recommandation : désigner dès maintenant le développeur qui relira, et lui donner la liste ci-dessus ; lui faire lancer une fois nos essais sur une machine équipée de Docker (une demi-journée).*
+3. **Pic de joueurs attendu.** *Recommandation : donner un ordre de grandeur, même prudent. Il décide d'un travail sur le moteur (point 6 ci-dessus) et de tout l'essai de charge.*
+4. **Q-13 — le jeton de session de Bet360** (format, durée, renouvellement) : il bloque la fin de la connexion des joueurs. *Recommandation : l'obtenir de l'équipe du portefeuille avec P-3.*
+5. **R-8 — le pseudo masqué affiché dans le fil public** (format, et d'où vient le pseudo). *Recommandation : trois premières lettres du pseudo Bet360 suivies d'astérisques, si le portefeuille peut le fournir ; sinon un identifiant anonyme par manche.*
+6. **Q-23 — gain que le portefeuille refuse de verser :** par quel canal le service client est-il alerté, et qui inscrit le versement ? *Recommandation inchangée : un canal déjà suivi par le service client et une adresse de secours ; inscription par son responsable.*
+7. **Q-26 (nouvelle) — que dit-on du taux de retour ?** Un encaissement manuel rend en moyenne un peu moins de 97 % (96,5 % mesuré) ; c'est la conséquence des règles, pas un défaut. *Recommandation : l'écrire tel quel dans les règles, et faire valider la phrase par le responsable conformité.*
+8. **Q-19 — limiter la fréquence des changements de marge et de plafonds.** *Recommandation inchangée : un changement par réglage et par sept jours, imposé par la machine.*
+9. **Q-22 — le préavis doit-il couvrir aussi la mise minimale et la durée des mises ?** *Recommandation inchangée : oui pour les deux.*
+10. **Q-24 et R-10 — une preuve datée, opposable à l'opérateur lui-même**, de l'annonce d'un changement et de la publication de la première empreinte. *Recommandation inchangée : un même horodatage public pour les deux ; à décider avant la mise en ligne, pas avant.*
+11. **Les montants** (mise minimale et maximale, gain maximal, plafond par manche, multiplicateur maximal) et **Q-18** (renvois à ajouter à la spécification) : sans urgence pour le jalon 3.
+
+#### Mon avis
+
+**Clore le jalon 2 : oui, avec les réserves écrites ci-dessus, et à une condition de vocabulaire — « clos » veut dire « le socle est là et ses comptes sont justes », pas « prêt ».** Le but du jalon (« une manche complète se déroule entre le moteur, le service de mises, le portefeuille simulé et la base, pilotée par des tests, et aucune demande d'argent rejouée ne produit un second mouvement ») est atteint, et c'est le testeur indépendant qui le dit, pas seulement les développeurs. Le défaut de panne du moteur était prévu pour le jalon 3 ; ce qui a changé, c'est qu'il est maintenant mesuré, et que je refuse qu'il soit traité comme un détail.
+
+**Démarrer le jalon 3 : oui, tout de suite, dans cet ordre.** D'abord trois petites choses qui remettent le chantier au propre (stabiliser les essais, compléter les contrats, faire confirmer par le testeur les corrections déjà faites). Puis, en premier chez Koffi, le remboursement après une panne réelle du moteur. Le reste du jalon (connexion des joueurs, lancement en une commande, rapprochement) peut avancer en parallèle. **Je ne proposerai pas de clore le jalon 3** tant que la panne du moteur n'est pas remboursée et confirmée par le testeur, que la suite d'essais n'est pas stable, et que nos essais n'ont pas tourné une fois sur PostgreSQL 17.
+
+Rien de ce qui précède ne remplace la relecture par un développeur humain avant mise en ligne : elle reste obligatoire.
+
+### Questions pour le décideur produit
+
+Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; recommandation au §8, point 7). Complétées dans l'index en tête du journal : Q-5, Q-23, Q-25, les paramètres (pic de joueurs), la ligne « Portefeuille » (P-3 chiffré). Aucune décision produit n'a été prise ici.
