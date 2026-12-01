@@ -49,7 +49,7 @@ Statuts d'une mise (SPEC §7) : `PENDING`, `ACTIVE`, `CASHED`, `LOST`, `CANCELLE
 | De | Vers | Déclencheur | Mouvement portefeuille |
 | --- | --- | --- | --- |
 | `PENDING` | `ACTIVE` | Débit réussi **et** mise prise en compte par le moteur | — (le débit a eu lieu en `PENDING`) |
-| `PENDING` | `CANCELLED` | Débit refusé par le portefeuille (solde insuffisant, joueur bloqué) | Aucun |
+| `PENDING` | `CANCELLED` | Débit refusé par le portefeuille (solde insuffisant, joueur bloqué) | Aucun n'est dû ; une **annulation de sûreté** est envoyée quand même (D-081) : sans effet si le débit a bien été refusé |
 | `PENDING` | `CANCELLED` | Portefeuille sans réponse exploitable à la fermeture des mises | Annulation |
 | `PENDING` | `CANCELLED` | Mise reçue par le moteur après la fermeture | Annulation |
 | `PENDING` | `REFUNDED` | Manche invalidée | Annulation |
@@ -105,14 +105,14 @@ Toutes les valeurs chiffrées de la spécification sont des propositions de dép
 | `syncIntervalMs` | Battement de synchronisation | 1 000 ms | SPEC §5 |
 | `currency` | Devise | XOF, sans décimales | SPEC §1 |
 | `engineFailoverMaxMs` | Délai de bascule du moteur | < 10 000 ms | SPEC §9 |
-| `creditAlertAfterMs` | Alerte sur un crédit non abouti | « quelques minutes » : valeur à fixer par Mariam (J2-M4) ; valeur de test 180 000 ms | SPEC §6 |
-| `betIntakeGuardMs` | Fin de `BETTING` pendant laquelle le service de mises n'engage plus de nouveau débit (D-035) | 200 ms, valeur technique de départ, à mesurer en J2 | Choix technique |
+| `creditAlertAfterMs` | Alerte sur un crédit non abouti | « quelques minutes » : valeur de test 180 000 ms, lue dans `game_config` de la manche et nulle part ailleurs (D-082) ; valeur réelle à fixer avec le service client (Q-23) | SPEC §6 |
+| `betIntakeGuardMs` | Fin de `BETTING` pendant laquelle le service de mises n'accepte plus de nouvelle mise et ne **rejoue** plus un débit sans réponse (D-035, D-082) | 200 ms, valeur technique de départ, **non mesurée** : J5-S4 | Choix technique |
 
 Hors `game_config` : la longueur N de la chaîne de graines (10 000 000, soit environ 8 ans de manches : D-043) et le sel public (forme : D-041 ; origine : R-10, ouverte) sont fixés une fois, à la préparation de la chaîne (SPEC §4), pas à chaque manche.
 
 ### 5.2 Paramètres sans valeur dans la spécification — À DÉCIDER PAR LE PRODUIT
 
-**Toujours non décidés au 2026-11-28 (D-038).** L'équipe continue avec les valeurs de test ; ces paramètres bloquent la mise en ligne, pas le développement. Le code les lit dans `game_config` et **refuse de démarrer hors développement si l'un d'eux manque**. Pour le développement et les tests, des valeurs fictives sont utilisées ; elles sont nommées « valeurs de test » (`TEST_GAME_CONFIG`) et n'engagent pas le produit.
+**Toujours non décidés au 2026-12-01 (D-038 ; confirmé à la clôture du jalon 2).** L'équipe continue avec les valeurs de test ; ces paramètres bloquent la mise en ligne, pas le développement. Le code les lit dans `game_config` et **refuse de démarrer hors développement si l'un d'eux manque**. Pour le développement et les tests, des valeurs fictives sont utilisées ; elles sont nommées « valeurs de test » (`TEST_GAME_CONFIG`) et n'engagent pas le produit.
 
 | Clé | Rôle (SPEC §8, §9) | Valeur | Valeur de test (fictive) |
 | --- | --- | --- | --- |
@@ -127,6 +127,8 @@ Hors `game_config` : la longueur N de la chaîne de graines (10 000 000, soit en
 
 Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. Elles ne sont ni une recommandation ni une estimation du marché.
 
+**Changer un réglage (état au 2026-12-01).** Par insertion contrôlée en base, par une personne nommée (procédure : `RUNBOOK.md` §3). La base refuse un changement d'une des cinq clés liées annoncé à moins de 24 heures, et un cinquième changement en attente pour une même clé. Un changement qui rendrait la mise maximale supérieure au gain maximal par mise est écarté : il n'est jamais appliqué, et une alerte le dit (D-085). Les seuils internes du service de mises (délais de rejeu et d'alerte) ne sont pas des règles de jeu : `ARCHITECTURE.md` §8.9.
+
 ## 6. Cas limites
 
 ### 6.1 Réglés par la spécification
@@ -138,8 +140,8 @@ Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. El
 | Portefeuille sans réponse à la fermeture des mises | Mise refusée, débit annulé | §6 |
 | Crédit de gain en échec | Retenté jusqu'au succès ; alerte au-delà de quelques minutes | §6 |
 | Même demande reçue deux fois | Une seule prise en compte | §1, §5, §6 |
-| Moteur en panne pendant `BETTING` | Toutes les mises remboursées | §8 |
-| Moteur en panne pendant `RUNNING` | Manche invalidée ; encaissements confirmés acquis ; mises actives remboursées | §8 |
+| Moteur en panne pendant `BETTING` | Toutes les mises remboursées. **Pas encore tenu par le code (EC-52), voir l'encadré ci-dessous** | §8 |
+| Moteur en panne pendant `RUNNING` | Manche invalidée ; encaissements confirmés acquis ; mises actives remboursées. **Pas encore tenu par le code (EC-52)** | §8 |
 | Manche invalidée | La graine est révélée quand même | §8 |
 | `amount × multiplicateur` atteint le gain maximal | Encaissement d'office, au plafond exactement (Q-11) | §8 |
 | Multiplicateur maximal atteint | La manche s'arrête d'office ; les mises encore actives sont encaissées (R-1) | §8 |
@@ -147,6 +149,8 @@ Les valeurs de test sont des ordres de grandeur choisis pour exercer le code. El
 | Seconde connexion du même compte | Un compte, une session active ; la nouvelle remplace l'ancienne (R-6) | §8 |
 | Reconnexion | État complet restauré par `state.sync` | §5, §9 |
 | Solde insuffisant ou joueur bloqué | Débit refusé, donc mise refusée | §6 |
+
+> **État au 2026-12-01 — une règle de ce tableau n'est pas encore tenue.** Quand le moteur est réellement tué pendant une manche puis relancé, la manche interrompue **n'est ni invalidée ni remboursée** : ses mises restent débitées (30 000 F et 25 000 F dans les essais du testeur, écart EC-52). Seul l'abandon d'une manche décidé par un moteur encore vivant rembourse, et il est prouvé. La correction est la tâche J3-K1 ; d'ici là le jeu ne doit pas être mis devant un joueur.
 
 Précisions techniques prises à la clôture du jalon 1 (Awa ; elles n'ajoutent aucune règle de jeu) :
 
@@ -162,6 +166,11 @@ Précisions techniques prises à la clôture du jalon 1 (Awa ; elles n'ajoutent 
 | Le portefeuille refuse un crédit | Le gain reste dû : alerte immédiate, la ligne reste à rapprocher. Le joueur a déjà reçu `bet.cashed` | D-050 |
 | Réponse du portefeuille avec un champ en plus | Le champ est ignoré, la réponse est lue | D-049 |
 | Réponse du portefeuille illisible sur un mouvement d'argent | Issue inconnue : rejeu du même `txId`, **et alerte dès la première fois** | D-049 |
+| Le portefeuille refuse un débit (solde insuffisant, joueur bloqué) | Mise refusée. Par précaution, le jeu envoie quand même une annulation de ce débit : elle ne bouge rien si le refus est réel, et rend sa mise au joueur si le refus a été lu à tort | D-076, D-081 |
+| Mise envoyée à l'instant même où la manche est annoncée | Le service attend jusqu'à 0,4 seconde que la manche lui soit connue avant de répondre ; rien n'est débité pendant l'attente | D-083 |
+| Même demande de mise rejouée après un refus qui n'a rien débité (emplacement pris, plafond de la manche, mises fermées) | Elle est réexaminée, et peut être acceptée si la cause a disparu. Une demande qui a donné lieu à une mise enregistrée reçoit toujours la même réponse | D-084 |
+| Emplacement que la manche n'offre pas | Refusé avec le même code qu'un emplacement déjà pris | D-084 |
+| L'arrêt annoncé par le moteur ne correspond pas à l'empreinte publiée | La manche n'est pas close et **le jeu s'arrête** jusqu'à la décision d'une personne ; aucun gain déjà confirmé n'est repris | D-084 |
 | Vérification d'une manche sans point d'arrêt à comparer | « Chaînage vérifié ; point d'arrêt recalculé, non comparé », jamais « manche vérifiée » | D-052 |
 
 ### 6.2 Tranchés par le décideur produit le 2026-11-28
@@ -198,12 +207,14 @@ Conséquences à connaître, qui découlent de ces règles sans en ajouter :
 - **Plus de levier d'urgence sur les plafonds.** La mise maximale, le gain maximal par mise et le plafond par manche ne peuvent plus être changés en moins de 24 heures : pour réduire le risque plus vite, l'exploitation ne peut que suspendre le jeu (D-063).
 - **Remise après un refus.** La nouvelle mise est une mise neuve, avec son propre débit. Si le remboursement de la précédente n'est pas encore revenu, elle peut être refusée pour solde insuffisant (D-054).
 - **Manche invalidée, vue par le joueur.** Dès l'invalidation, la manche est affichée comme terminée et invalidée, avec sa graine ; le remboursement de chaque mise suit, et le joueur en est informé à son arrivée (D-074, protocole version 4).
-- **Refus du portefeuille lu à tort (D-076).** Si le portefeuille renvoyait à une mise le refus destiné à une autre, un joueur pourrait rester débité d'une mise refusée jusqu'au rapprochement quotidien. Le défaut ne peut pas venir du jeu ; sa fermeture est une condition de mise en ligne.
+- **Refus du portefeuille lu à tort (D-076, D-081).** Si le portefeuille renvoyait à une mise le refus destiné à une autre, un joueur resterait débité d'une mise refusée. Depuis le 2026-12-01 le jeu envoie une annulation de sûreté après tout débit refusé : le joueur retrouve sa mise. Le jeu ne **voit** pas pour autant le croisement ; seul le rapprochement quotidien le constate. La sûreté reste en place tant que l'équipe du portefeuille n'a pas répondu à Q-25.
+- **Un encaissement manuel rend un peu moins de 97 %.** Le taux de retour de 97 % est celui d'une mise à **cible automatique** : mesuré entre 96,76 % et 97,00 % sur un million de manches par cible, 97 % étant dans l'intervalle de confiance de chacune. Un encaissement **manuel** rend un peu moins : une demande reçue à l'instant où la courbe vaut 2,00x n'est acceptée que si la manche va strictement au-delà (SPEC §8), et le multiplicateur est arrondi à l'inférieur (R-3). Mesuré : **96,52 %** pour un encaissement manuel à 2,00x (attendu par le calcul : 96,517 %), 96,51 % à un instant aléatoire. L'écart est d'environ un centième de multiplicateur ; il est le plus fort près de 1,00x. Ce n'est ni un défaut ni une règle nouvelle, mais **le texte montré aux joueurs ne doit pas dire « 97 % » sans préciser** (source : `TEST-REPORT.md` §10 ; à faire relire par le responsable conformité).
+- **Demande d'encaissement pendant une vague d'encaissements automatiques.** Le moteur horodate une demande quand il la traite (Q-1). Quand plusieurs milliers de mises ont la même cible, leur décision groupée a été mesurée jusqu'à 75 millièmes de seconde : une demande manuelle arrivée dans cet intervalle est horodatée d'autant plus tard. À mesurer en charge avant mise en ligne (D-086).
 - **Arrêt volontaire du moteur.** Il invalide la manche en cours comme une panne : elle figure au journal public avec le motif de bascule (D-056). Aucune commande ne permet d'invalider une manche.
 
 ### 6.3 Encore ouverts — À DÉCIDER PAR LE PRODUIT
 
-Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranchés et ne sont pas implémentés.
+Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranchés et ne sont pas implémentés. État au 2026-12-01 (clôture du jalon 2) : aucun n'a reçu de réponse ; Q-25 s'y ajoute.
 
 | N° | Question | Pourquoi elle compte | Bloque |
 | --- | --- | --- | --- |
@@ -213,6 +224,7 @@ Aucun de ces points n'avait de proposition à valider ; ils ne sont pas tranché
 | Q-19 | Faut-il limiter la **fréquence** des changements de marge ou de multiplicateur maximal (par exemple un changement par paramètre et par semaine au plus) ? | Le préavis de 24 heures rend un changement visible ; il n'empêche pas un opérateur, qui connaît les graines, de viser un jour à l'avance la manche qui se jouera à l'instant d'entrée en vigueur. | Mise en ligne |
 | Q-22 | Le principe de D-063 (« tout réglage qui permettrait d'obtenir le même effet qu'un changement de marge ou de multiplicateur maximal ») couvre-t-il aussi `minBet`, `bettingDurationMs` et `slotsPerPlayer` ? | Relever `minBet` jusqu'à `maxBet`, ou réduire la durée des mises à presque rien, écarte aussi les joueurs d'une manche choisie. L'équipe n'a lié que les trois clés nommées par le décideur. | Mise en ligne |
 | Q-23 | Gain dont le crédit est refusé (D-066) : par quel canal le service client reçoit-il l'alerte et consulte-t-il l'état ; qui inscrit le versement ; le joueur est-il prévenu ? | Sans canal convenu, l'alerte n'atteint personne et le délai de 24 heures ne peut pas être tenu. | Mise en ligne |
+| Q-25 | À transmettre à l'équipe du portefeuille Bet360 : chaque refus répète-t-il l'identifiant du mouvement refusé, et la réponse à une annulation dit-elle si un mouvement a réellement été annulé ? | Sans cela, le jeu envoie une annulation de sûreté après chaque mise refusée (un appel de plus au portefeuille par refus) et ne peut pas voir un refus lu à tort. | Mise en ligne |
 | Q-24 | Faut-il une preuve du préavis opposable à l'opérateur lui-même (annonce signée, chaînée ou horodatée par un tiers) ? | Aujourd'hui l'instant d'annonce est attesté par la base de l'opérateur (EC-46) ; même nature que R-10. | Mise en ligne |
 
 Les autres questions ouvertes (paramètres chiffrés du §5.2 ; Q-3, Q-5, Q-6 pour les seuils, Q-7, Q-13, Q-18, et la réponse de l'équipe portefeuille à P-3) sont suivies dans l'index de `JOURNAL.md`, avec la recommandation de l'équipe pour chacune (note de jalon du 2026-11-28 et entrée « Awa — décisions de clôture »). Les questions posées à l'équipe du portefeuille Bet360 sont dans `WALLET-API.md` §10 (P-1 à P-12). Les messages absents de SPEC §5 proposés par Yao dans `PROTOCOL.md` §6 sont validés (D-044).

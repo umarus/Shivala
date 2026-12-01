@@ -2,7 +2,7 @@
 
 Auteur : Awa. Référence : [`SPEC.md`](SPEC.md) (fait foi). Ce document décrit qui fait quoi, qui appelle qui, et les choix structurants. Les contrats détaillés (champs, exemples) sont dans [`PROTOCOL.md`](PROTOCOL.md) (Yao, messages client ↔ serveur) et [`WALLET-API.md`](WALLET-API.md) (Mariam, contrat proposé au portefeuille Bet360) ; le calcul du tirage est dans [`FAIRNESS.md`](FAIRNESS.md) (Koffi), dont le §6 fait foi (D-040). Les contrats internes entre services sont décrits au §8 et définis dans `packages/protocol/src/internal/`.
 
-État au 2026-11-30 (jalon 1 fusionné ; vague 1 du jalon 2 intégrée et relue, vague 2 en cours ; décisions D-054 à D-077 intégrées) : les contrats et la bibliothèque de tirage existent et sont testés ; la machine à états du moteur, le schéma de base et le connecteur portefeuille sont livrés, **mais aucun service ne tourne encore et rien n'est branché** (le moteur n'arbitre pas encore les encaissements sur la branche d'intégration). Tout ce que ce document dit du comportement des services est une règle à respecter, pas une description de code.
+État au 2026-12-01 (relecture de clôture du jalon 2 ; décisions D-054 à D-089 intégrées). **Ce qui existe et tourne, piloté par des tests :** le moteur (machine à états, arbitrage des encaissements, adaptateurs Redis), le service de mises (placement, annulation, encaissements, gains, file des crédits, clôture, configuration, préavis), le connecteur et le portefeuille simulé, le schéma de base et ses rôles. Une manche complète se joue entre ces quatre composants sur PostgreSQL et Redis réels (§9). **Ce qui n'existe pas :** la passerelle, le client, les processus des services (points d'entrée, mesures), le moteur de secours et la reprise après une panne réelle du moteur (§5.5), l'authentification interne, le rapprochement. Là où ce document décrit un composant qui n'existe pas encore, il énonce une règle à respecter, pas du code.
 
 Légende : **[SPEC]** = imposé par la spécification ; **[ARCHI]** = choix d'architecture d'Awa, consigné dans [`DECISIONS.md`](DECISIONS.md) et confirmé à l'écriture des contrats internes (tâche J1-A1, 2026-11-28).
 
@@ -152,6 +152,8 @@ Redis Pub/Sub ne garantit pas la livraison. Il sert à la diffusion vers les jou
 | Portefeuille | `txId` | Le portefeuille renvoie la première réponse |
 | Événements internes | Identifiant d'événement ; pour ceux du moteur, numéro d'ordre `seq` (D-058) | Consommation ignorée si déjà traitée |
 
+**Ce que « même réponse » veut dire pour une mise (D-084).** La réponse à un rejeu est reconstruite depuis la base, jamais mémorisée à part : elle vaut dès qu'une mise est **enregistrée**. Un refus prononcé avant tout enregistrement (validation, emplacement pris, plafond, manche fermée ou encore inconnue) n'a rien débité et n'est pas mémorisé : le même `requestId` rejoué est réévalué, et peut être accepté. Ce que SPEC §1 protège — jamais un second mouvement d'argent — tient dans les deux cas.
+
 Les `txId` sont dérivés de manière déterministe de la mise et du type de mouvement (`<betId>:debit`, `<betId>:credit`, `<betId>:rollback` — D-034, fonction `deriveTxId`), pour qu'une reprise après panne réutilise le même identifiant au lieu d'en créer un nouveau. Les identifiants d'événements internes sont dérivés de la même façon (`deriveEventId`).
 
 ### 5.4 Une mise n'existe que si elle est débitée et connue du moteur
@@ -159,6 +161,8 @@ Les `txId` sont dérivés de manière déterministe de la mise et du type de mou
 Ordre imposé [SPEC §6] : débit réussi, puis acceptation. Une mise n'est `ACTIVE` que si le débit a réussi **et** que le moteur l'a prise en compte avant le début de la montée. Sinon : mise refusée, débit annulé (`rollback`). Le moteur a le dernier mot (D-035) ; le protocole de fermeture est décrit au §8.3.
 
 ### 5.5 Moteur actif et secours [SPEC §2, §8, §9]
+
+**État réel au 2026-12-01 : ce paragraphe décrit la cible, pas le code.** Sont livrés et prouvés sur des processus réels : l'époque, l'écriture conditionnelle (un moteur destitué n'écrit plus rien), la numérotation continue, l'invalidation décidée par un moteur **vivant** (`ENGINE_ABORT`). **Ne sont pas livrés :** le verrou, le secours, et surtout la reprise — un moteur relancé après une panne réelle ouvre une manche neuve sans invalider la manche interrompue, dont les mises restent débitées (EC-52 ; EC-53 pour une manche laissée en `CRASHED`). C'est la tâche J3-K1 ; la règle de reprise est fixée par D-086 point 3 : elle appartient au démarrage du moteur, le verrou vient par-dessus.
 
 Un seul moteur actif, désigné par un verrou à durée limitée dans Redis ; le secours le reprend en moins de 10 s. Le secours ne connaît pas le point d'arrêt de la manche interrompue : il l'invalide (mises actives remboursées, encaissements confirmés acquis, graine révélée quand même), puis ouvre une nouvelle manche. L'état public de la manche en cours (identifiant, état, heures) est tenu dans Redis (`PublicRoundSnapshot`) ; le point d'arrêt et la graine n'y figurent qu'à partir de `CRASHED`. Une manche invalidée n'est pas un cinquième état : elle est archivée en `SETTLED` avec un marqueur (D-037), et inscrite au journal public des manches invalidées (D-056).
 
@@ -212,12 +216,18 @@ flowchart TD
     client --> fairness
     sim --> fairness
     sim --> tests
+    sim --> engine
+    sim --> protocol
     tests --> protocol
     tests --> fairness
     tests --> wallet
+    tests --> bets
+    tests --> engine
+    bets -. essais seulement .-> engine
+    bets -. essais seulement .-> fairness
 ```
 
-Un service n'importe jamais le code d'un autre service, à une exception près : le contrat et le client du connecteur portefeuille. `tests/` peut tout importer, **sauf `tools/simulation`**. Les paquets (`packages/*`) n'importent aucun service.
+Un service n'importe jamais le code d'un autre service, à une exception près : le contrat et le client du connecteur portefeuille. **Précision (D-088) :** la règle porte sur les fichiers de production. Un fichier `*.integration.test.ts` ou placé sous `testing/` peut importer un autre service pour l'essayer avec lui, en `devDependencies` (flèches en pointillé : `services/bets` lance le vrai moteur dans ses essais d'intégration). Les doublures et simulateurs d'un paquet sortent de son entrée principale (`@shivala/wallet-connector/simulated` existe ; `@shivala/engine/testing` reste à faire, J3-K2). `tests/` peut tout importer, **sauf `tools/simulation`**. Les paquets (`packages/*`) n'importent aucun service.
 
 `tools/simulation` dépend de `tests/` (D-042) : l'oracle indépendant du tirage vit dans `tests/` et le simulateur s'en sert comme source de points d'arrêt, à côté de `@shivala/fairness`. Il n'en importe que ce que `@shivala/tests` exporte. L'interdiction inverse évite tout cycle.
 
@@ -229,6 +239,7 @@ Le contrat de `WALLET-API.md` est une proposition : le portefeuille réel peut d
 
 - **Trois issues, jamais deux.** Un appel est `OK`, `REFUSED` (réponse définitive du portefeuille) ou d'issue inconnue. Une issue inconnue n'est ni un succès ni un échec : on rejoue le même `txId`.
 - **Un débit rejeté n'est pas un débit refusé (D-067).** Une requête de débit rejetée (`ERROR` : `400`, `401`, `409`) ne prouve pas que rien n'a été fait — `REPLAYED_REQUEST` dit même le contraire. Pour l'annulation elle se traite comme une issue inconnue : plus aucun débit pour la mise, annulation envoyée et rejouée (`ROLLBACK_DUTY_BY_DEBIT_OUTCOME`).
+- **Un débit refusé est suivi d'une annulation de sûreté (D-076, D-081).** Un refus ne répète pas le `txId` de sa requête : croisé avec la réponse d'un autre débit, il se lit comme le refus d'un débit qui a été appliqué. Aucune annulation n'est **due** après un refus (`ROLLBACK_DUTY_BY_DEBIT_OUTCOME.REFUSED` reste `NEVER`), mais le service de mises en envoie une par précaution (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`), inscrite dans la transaction qui passe la mise à `CANCELLED`. Elle rend sa mise au joueur ; elle ne détecte pas le croisement (rapprochement, J3-M2). Elle reste active jusqu'à la réponse à Q-25.
 - **Un crédit refusé est un gain dû (D-062, D-066).** Il n'est plus rejoué ; le service client de Bet360 le verse sous 24 heures. Le service de mises lève aussitôt `CREDIT_REFUSED_PAYOUT_DUE`, tient l'état des gains à verser (`refusedCreditsReportSchema`) et lève `REFUSED_CREDIT_PAYOUT_OVERDUE` à l'échéance. Le jeu n'émet jamais de second crédit.
 - **Tolérant à la lecture, strict à l'écriture (D-049).** Le jeu n'envoie que les champs du contrat ; il ignore un champ inconnu dans une réponse, mais exige tous ceux qu'il lit. Une réponse `200` illisible sur un appel d'argent lève une alerte tout de suite : aucun rejeu ne la guérira.
 - **Les codes du portefeuille ne sortent pas (D-050).** Le service de mises et la passerelle les traduisent en `ErrorCode` ; ce qui n'a pas d'équivalent est une anomalie interne (`INTERNAL_ERROR` pour le joueur, alerte pour nous).
@@ -239,14 +250,18 @@ Le contrat de `WALLET-API.md` est une proposition : le portefeuille réel peut d
 
 Les garde-fous de la base (immuabilité, transitions, plafond par manche, préavis, ordre des événements) sont des contraintes et des déclencheurs. Ils ne valent que si celui qui écrit ne peut pas les retirer.
 
-| Rôle | Qui s'en sert | Droits |
+| Rôle | Qui s'en sert | Droits (livrés par la migration `0010`, D-085) |
 | --- | --- | --- |
 | `shivala_owner` | La commande de migration, et elle seule | Propriétaire des objets |
-| `shivala_bets` | Le service de mises | Lecture, insertion et mise à jour des tables qu'il écrit ; ni suppression, ni vidage, ni droit sur les déclencheurs, ni création d'objet |
-| `shivala_config` | L'insertion contrôlée de la configuration et l'inscription d'un versement (D-033, D-066) | Lecture et insertion sur `game_config`, `audit_log` et la table des versements |
+| `shivala_bets` | Le service de mises | Lecture et insertion sur les tables qu'il écrit ; mise à jour **des seules colonnes qui évoluent** (état et issue d'une manche, statut et gain d'une mise, statut et essais d'un mouvement) ; ajout seul sur la mémoire des événements, les conflits et `audit_log` ; verrou de la ligne du curseur ; ni suppression, ni vidage, ni droit sur les déclencheurs, ni création d'objet |
+| `shivala_config` | L'insertion contrôlée de la configuration et l'inscription d'un versement (D-033, D-066) | Lecture et insertion sur `game_config`, `audit_log` et la table des versements ; lecture des verdicts du préavis, qu'il ne peut pas écrire |
 | `shivala_readonly` | Rapprochement, états | Lecture |
 
-Aucun n'est super-utilisateur. Les fonctions de déclencheur qui écrivent dans une table fermée au service (`round_exposure`, historiques, curseur des événements) s'exécutent avec les droits de leur propriétaire. Les rôles de groupe et leurs droits viennent d'une migration, sans mot de passe ; les comptes de connexion sont créés au déploiement. Hors développement, le service de mises refuse de démarrer s'il est propriétaire des tables ou super-utilisateur, ou si le serveur n'a pas `track_commit_timestamp = on` (nécessaire au recontrôle du préavis, D-072). Les deux infrastructures de développement activent ce réglage. Le moteur et la passerelle n'ont aucun compte en base.
+Aucun n'est super-utilisateur. Les fonctions de déclencheur qui écrivent dans une table fermée au service (`round_exposure`, historiques, curseur des événements) s'exécutent avec les droits de leur propriétaire. Les rôles de groupe et leurs droits viennent d'une migration, sans mot de passe ; les comptes de connexion sont créés au déploiement. Hors développement, le service de mises refuse de démarrer s'il est propriétaire des tables ou super-utilisateur, ou si le serveur n'a pas `track_commit_timestamp = on` (nécessaire au recontrôle du préavis, D-072). Les deux infrastructures de développement activent ce réglage. Le moteur et la passerelle n'ont aucun compte en base. « Développement » veut dire `NODE_ENV` valant `development` ou `test` ; tout autre environnement, recette comprise, est strict.
+
+**Prouvé, et par qui.** Par les essais de Mariam, sous un vrai compte membre de `shivala_bets` : toute la suite d'intégration du service passe, et désactiver un déclencheur, supprimer, vider, modifier un montant ou créer un objet sont refusés par les droits. Le banc du testeur se connecte encore en super-utilisateur : sa vérification indépendante est en J3-S1. Les rôles de groupe existent une fois par serveur PostgreSQL : un serveur par environnement.
+
+**Préavis (D-072, D-085).** Le verdict du recontrôle (préavis de 24 heures, validation dans les 5 secondes) est rendu une fois par changement et inscrit dans `game_config_notice_verdicts`, en ajout seul ; il survit à la purge des horodatages de validation par PostgreSQL. Un changement jamais lu par un service avant cette purge est écarté et doit être réannoncé. La base refuse un cinquième changement en attente par clé.
 
 La transaction qui insère une mise prend le verrou du compteur d'exposition de sa manche (D-061, D-070) : elle ne contient jamais d'appel au portefeuille ni d'attente.
 
@@ -283,6 +298,14 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 | `REDIS_KEYS.engineEpoch` | Clé (compteur) | Moteur → moteur | Époque du moteur actif (D-059) |
 | `REDIS_KEYS.engineEventCursor` | Clé | Moteur → moteur (reprise, bascule) | `EngineEventCursor` : époque et numéro du dernier événement écrit (D-058) |
 | `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur, dernières manches terminées, journal des manches invalidées (D-056), valeurs en vigueur et changements annoncés des cinq clés soumises au préavis (D-055, D-063) |
+
+**Forme d'une entrée de flux (D-078).** Une entrée de l'un des trois flux porte **un seul champ, `payload`** (`STREAM_PAYLOAD_FIELD`), dont la valeur est le message en JSON, dans les deux sens. Une entrée sans ce champ, non JSON ou non conforme au schéma de son flux n'est pas un message : elle est journalisée (noms de champs seulement), acquittée, écartée, et signalée (`STREAM_ENTRY_REJECTED`, D-080).
+
+**Groupes de consommateurs (D-078, `STREAM_CONSUMER_GROUPS`).** `engine-events` : groupe `bets`, toutes les répliques du service de mises, chacune sous son nom ; l'accusé de réception ne décide de rien, le curseur en base seul. `bets-events` et `engine-commands` : groupe `engine`, un seul nom de consommateur (`active-engine`) quelle que soit l'époque, pour que le moteur qui reprend relise ce que son prédécesseur n'a pas acquitté. Un groupe se crée à partir de la première entrée, de façon idempotente, par le premier arrivé (le moteur à sa prise d'époque ; le service de mises avant de lire ou de reprendre).
+
+**Troncature (D-079).** Aucun flux n'est tronqué aujourd'hui, et aucune écriture ne porte de limite de longueur. La règle (entrées acquittées, plus vieilles que la durée de garde, et pour `engine-events` déjà appliquées en base ; opération d'exploitation tracée) est à livrer avant la mise en ligne (J5).
+
+**Ce qui est commun à tout le serveur Redis.** La diffusion Pub/Sub ne connaît pas les bases logiques : deux environnements ne partagent pas un serveur, et deux essais non plus sans précaution (`CONVENTIONS.md` §8).
 
 ### 8.2 Messages durables
 
@@ -443,4 +466,87 @@ Remplace la règle de tolérance au désordre. Code de référence : `packages/p
 
 `engine.round_opened` et `engine.round_settled` ne changent aucune mise. Le service de mises n'écrit `bets.round_closed` que lorsqu'aucune mise de la manche n'est plus `PENDING`.
 
-**Lecture du flux.** Libre (D-058) : lecteur unique, ou répliques qui lisent toutes à partir du curseur et dont une seule applique à la fois. Choix et mesure : Mariam, J2-M4, à consigner ici, avec le seuil de `ENGINE_EVENT_GAP`, `resubmitAfterMs` et le seuil de `BET_SUBMISSION_UNANSWERED` (D-064).
+**Lecture du flux (choix de J2-M4, accepté par D-078).** Toutes les répliques du service de mises sont consommatrices du même groupe `bets`, chacune sous son nom. L'accusé de réception ne décide de rien : seul le curseur en base dit ce qui est appliqué. Un événement en avance ou en conflit n'est jamais acquitté et est relu à chaque tour ; les entrées d'une réplique muette sont reprises par `XAUTOCLAIM` après `engineEventClaimIdleMs`.
+
+**Seuils (D-082).** Valeurs de départ, **aucune n'est mesurée** sous charge ni contre un portefeuille réel ; J5-S4 les confronte aux délais réels.
+
+| Réglage du service de mises | Valeur | Sert à |
+| --- | --- | --- |
+| `resubmitAfterMs` | 2 000 ms | Réécrire `bets.bet_placed` d'une mise marquée sans réponse (D-064, S-4) ; compté depuis la marque tant que l'événement n'a jamais été écrit, puis depuis le dernier envoi |
+| `submissionUnansweredAlertMs` | 30 000 ms | Alerte `BET_SUBMISSION_UNANSWERED` (S-7) |
+| `engineEventGapAlertMs` | 5 000 ms | Alerte `ENGINE_EVENT_GAP` |
+| `engineEventClaimIdleMs` | 5 000 ms | Reprise des entrées d'une réplique muette |
+| `roundClosedResendAfterMs` | 1 000 ms | Réécrire `bets.round_closed` jusqu'à `engine.round_settled` |
+| `creditRetryInitialMs` à `creditRetryMaxMs` | 200 ms à 30 s | Rejeu d'un crédit ou d'une annulation, même `txId` |
+| `creditAlertAfterMs` | Valeur de `game_config` de la manche | Alerte `CREDIT_PENDING_TOO_LONG` : une seule source |
+| `unknownRoundWaitMs` | 400 ms | Attente d'une mise visant une manche encore inconnue (EC-54, D-083) |
+
+**Ouverture d'une manche (EC-54, D-083).** Le moteur annonce une manche aux joueurs dans la même écriture que `engine.round_opened` ; le service de mises ne la connaît qu'après avoir lu l'événement. Une mise arrivée entre les deux applique d'abord les événements lisibles, puis attend au plus `unknownRoundWaitMs` ; rien n'est enregistré ni débité pendant l'attente. C'est le seul mécanisme : la passerelle ne rejoue pas.
+
+**Alertes sans code au contrat (D-080).** `WALLET_DEBIT_ANOMALY` et `GAME_CONFIG_NOT_PUBLISHED` sont levées par le service de mises sous ces noms (`BETS_LOCAL_ALERTS`) ; avec `STREAM_ENTRY_REJECTED` et `ROUND_LEFT_OPEN`, elles entrent dans `OPERATIONAL_ALERTS` à l'ouverture du jalon 3 (J3-A0).
+
+## 9. État réel à la clôture du jalon 2 (2026-12-01)
+
+Ce chapitre dit ce que le code fait aujourd'hui. Le reste du document reste la référence de ce qu'il doit faire.
+
+### 9.1 Une manche, de bout en bout, sans passerelle
+
+```mermaid
+sequenceDiagram
+    participant T as Test (tient lieu de passerelle)
+    participant B as Service de mises
+    participant W as Portefeuille simulé
+    participant P as PostgreSQL
+    participant R as Redis
+    participant E as Moteur
+
+    B->>R: configuration (clé, puis bets.config_published)
+    E->>R: prise de l'époque, lecture de la position
+    E->>R: engine.round_opened + état public + round.betting (un lot)
+    R->>B: engine.round_opened
+    B->>P: manche enregistrée avec sa configuration
+    T->>B: POST placer une mise (requestId)
+    B->>P: mise PENDING + débit PENDING (plafond par manche arbitré par la base)
+    B->>W: débit (txId dérivé de la mise)
+    B->>P: débit SUCCEEDED, marque « soumise »
+    B->>R: bets.bet_placed
+    R->>E: bets.bet_placed
+    E->>R: engine.bet_registered
+    R->>B: engine.bet_registered
+    B->>P: mise ACTIVE
+    B-->>T: mise acceptée
+    E->>R: engine.round_started
+    T->>R: gateway.cashout_requested
+    R->>E: demande, horodatée à sa lecture
+    E->>R: engine.cashout_decided
+    R->>B: engine.cashout_decided
+    B->>P: recoupement, mise CASHED + crédit PENDING (une transaction)
+    B->>W: crédit, rejoué jusqu'à réponse définitive
+    E->>R: engine.round_crashed (point d'arrêt et graine révélés)
+    R->>B: engine.round_crashed
+    B->>P: mises encore ACTIVE → LOST, manche archivée
+    B->>R: bets.round_closed
+    E->>R: engine.round_settled, puis la manche suivante
+```
+
+### 9.2 Où est chaque règle d'argent
+
+| Règle | Où elle est tenue | Dernier rempart |
+| --- | --- | --- |
+| Un seul calcul du gain, en entiers | `services/bets/src/payout.ts` (`cashoutPayout`) | Contrainte « gain ≤ exposition » (migration `0009`) |
+| Une décision d'encaissement n'est jamais au-dessus du point d'arrêt | Moteur : toute décision sort de l'objet scellé `RoundSecret` | Recoupement de D-060 par le service de mises ; signalement à l'arrêt demandé (D-084 point 7, J3-M1) |
+| Une demande rejouée ne produit pas un second mouvement | `requestId` unique en base ; `txId` dérivé de la mise ; une ligne par position d'événement appliquée | Unicités de la base |
+| Plafond d'exposition par manche | Compteur tenu par déclencheur dans la transaction de la mise | Contrainte `round_exposure_within_cap` |
+| Aucun débit après la fermeture | Tentative comptée sous le verrou partagé de la manche (W-1) | Entre répliques : une marge de temps (D-084 point 8), pas une preuve |
+| Mise `CASHED` et ligne de crédit ensemble | Une transaction, celle qui avance le curseur | Aucun en base : règle du service (D-070) |
+| Un moteur destitué n'écrit plus | Script Redis unique, condition d'époque | — |
+| Préavis de 24 heures sur cinq clés | Déclencheur à l'insertion ; verdict du service rendu une fois | Recoupement à l'ouverture de chaque manche (D-071) |
+
+### 9.3 Ce qui n'est pas tenu aujourd'hui
+
+- **Panne réelle du moteur en cours de manche** : la manche n'est ni invalidée ni remboursée (EC-52). J3-K1.
+- **Débit appliqué par le portefeuille après son annulation** : le joueur est débité d'une mise qui n'existe pas (EC-21). Dépend de la réponse de l'équipe du portefeuille à P-3 ; le rapprochement (J3-M2) le détectera, il ne l'empêchera pas.
+- **Flux et API interne sans authentification** (D-060) : quiconque atteint Redis peut écrire une décision plausible. J3-A1, J3-S2.
+- **Délai d'un encaissement manuel quand des milliers de mises ont la même cible** : jusqu'à 75 ms mesurés (D-086 point 1). J3-K2, J5-S4.
+- **Aucun flux n'est tronqué** (D-079). J5.
+- **Rien n'a tourné** sous Docker, sur PostgreSQL 17, en HTTPS, contre un portefeuille réel ni en charge.
