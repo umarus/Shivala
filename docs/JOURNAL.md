@@ -1843,3 +1843,10 @@ Branche `j2/seydou-s1`. Je n'ai modifié que `tests/`, `tools/simulation/`, `doc
 - **À Yao** — J3-Y1 : rejouer ou retarder une mise refusée `ROUND_NOT_FOUND` juste après `round.betting` (EC-54).
 
 **Questions pour le décideur produit.** Aucune nouvelle. EC-21 (réponse de l'équipe portefeuille à P-3) et EC-50 (a) (Q-25) sont maintenant chiffrés par un essai : chacun fait perdre sa mise à un joueur sans que le jeu le voie.
+
+## 2026-12-01 — Coordinateur : vérification indépendante du jalon 2 intégrée
+
+- Intégrée sur `j2/integration` : J2-S1 et J2-S2 de Seydou (`docs/TEST-REPORT.md` §9 à §12). Avis du testeur sur la clôture du jalon 2 : **oui, sous réserves**.
+- Vérifié après assemblage : `typecheck`, `lint`, `build` réussis ; `npm test` vert (écarts ouverts marqués comme attendus). `npm run test:integration` non relancé par le coordinateur sur cet assemblage (résultat du testeur : 294 réussis, 6 échecs attendus, deux exécutions de suite ; suite instable sur petite machine, EC-55).
+- Reste pour clore J2 : J2-M5 (Mariam ; préavis, rôles PostgreSQL, plafond de quatre changements en attente EC-46 a) ; relecture de J2-K2, J2-K3, J2-M3, J2-M4, J2-Y2 et clôture J2-A2 (Awa), dont l'inscription du champ `payload` et la note de jalon qui doit dire qu'une panne réelle du moteur n'est PAS encore remboursée (EC-52, prévu en J3-K1).
+- Défauts d'argent ouverts, reproduits par le testeur : EC-52 (moteur tué puis relancé : manche jamais invalidée), EC-21 (débit appliqué après son annulation ; dépend de la réponse de l'équipe portefeuille à P-3), EC-50 a (refus croisé : débit non annulé).
