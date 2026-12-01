@@ -6,18 +6,60 @@
 /**
  * Durable streams (Redis Streams): at-least-once delivery, explicit acknowledgement,
  * idempotent consumption by `eventId`. Everything money depends on goes through them.
+ *
+ * No stream is ever written with a length limit (`MAXLEN`, `MINID` on `XADD`): an entry is
+ * removed only by the trimming procedure of D-079, never as a side effect of a write.
  */
 export const REDIS_STREAMS = {
   /** Engine -> bets service. Producer: the active engine. Consumer group: `bets`. */
   engineEvents: 'shivala:stream:engine-events',
-  /** Bets service -> engine. Producers: bets replicas. Single reader: the active engine. */
+  /** Bets service -> engine. Producers: bets replicas. Single reader: the active engine (group `engine`). */
   betsEvents: 'shivala:stream:bets-events',
-  /** Gateways -> engine: cashout requests. Single reader: the active engine. */
+  /** Gateways -> engine: cashout requests. Single reader: the active engine (group `engine`). */
   engineCommands: 'shivala:stream:engine-commands',
 } as const;
 
-/** Consumer group of the bets service on `REDIS_STREAMS.engineEvents`. */
+/**
+ * Field of a stream entry that holds the message (D-078). An entry of any of the three durable
+ * streams carries ONE field, named `payload`, whose value is the message serialised as JSON
+ * (`JSON.stringify` of a value valid for the schema of its stream). Same rule in both
+ * directions. A reader takes this field and no other; an entry without it, whose value is not
+ * JSON, or whose JSON does not match the schema of its stream is not a message: it is logged
+ * (stream, entry id, names of the fields, never their values), acknowledged and set aside,
+ * and it is reported to the operator (D-080).
+ */
+export const STREAM_PAYLOAD_FIELD = 'payload';
+
+/**
+ * Consumer group of the bets service on `REDIS_STREAMS.engineEvents` (D-078). Every replica
+ * of the bets service reads through this one group, each under its own consumer name; the
+ * acknowledgement decides nothing, the cursor in the database alone does (D-058).
+ *
+ * The group is created FROM THE FIRST ENTRY (`XGROUP CREATE ... 0 MKSTREAM`), never at `$`,
+ * by whoever comes first: the engine when it takes its epoch, or the bets service before it
+ * reads or recovers. Creating it is idempotent (`BUSYGROUP` is not an error).
+ */
 export const BETS_CONSUMER_GROUP = 'bets';
+
+/**
+ * Consumer group of the engine on `REDIS_STREAMS.betsEvents` and `REDIS_STREAMS.engineCommands`
+ * (D-078), created from the first entry by the engine when it takes its epoch.
+ */
+export const ENGINE_CONSUMER_GROUP = 'engine';
+
+/**
+ * Consumer name of the engine in `ENGINE_CONSUMER_GROUP` (D-078). ONE name for every engine,
+ * whatever its epoch: an engine that takes over reads first the entries delivered to its
+ * predecessor and never acknowledged, without having to claim them.
+ */
+export const ENGINE_CONSUMER_NAME = 'active-engine';
+
+/** The streams, with the consumer group each is read through and who reads it (D-078). */
+export const STREAM_CONSUMER_GROUPS = {
+  engineEvents: BETS_CONSUMER_GROUP,
+  betsEvents: ENGINE_CONSUMER_GROUP,
+  engineCommands: ENGINE_CONSUMER_GROUP,
+} as const satisfies Record<keyof typeof REDIS_STREAMS, string>;
 
 /**
  * Pub/Sub channels: best-effort broadcast to the gateways. A lost message is recovered by

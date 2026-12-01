@@ -62,7 +62,8 @@ export const SECRET_KEEPING_ROUND_STATES = ['BETTING', 'RUNNING'] as const satis
 /**
  * - `ENGINE_REGISTERED`: the debit succeeded and the engine registered the bet before the
  *   start of the run (`engine.bet_registered`).
- * - `DEBIT_REFUSED`: the wallet refused the debit; no money moved.
+ * - `DEBIT_REFUSED`: the wallet refused the debit; no money moved. No rollback is owed; a
+ *   safety rollback is sent all the same (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`, D-081).
  * - `DEBIT_UNRESOLVED_AT_CLOSE`: the debit has no usable answer: none when betting closed
  *   (SPEC §6), or a rejected request (`ERROR`), which is handled at once as an unknown outcome
  *   (D-067). The name is kept: a code is never renamed.
@@ -91,7 +92,8 @@ export interface BetStatusTransition {
   /**
    * Wallet movement that must be recorded in `wallet_tx` together with the transition, if any.
    * The `DEBIT` itself is issued while the bet is `PENDING` and is not tied to a transition.
-   * A `ROLLBACK` is only issued when a debit succeeded or when its outcome is unknown.
+   * A `ROLLBACK` is only OWED when a debit succeeded or when its outcome is unknown; `null`
+   * for `DEBIT_REFUSED` says that none is owed, not that none is sent (safety rollback, D-081).
    */
   readonly walletMovement: WalletTxType | null;
 }
@@ -122,7 +124,9 @@ export type DebitOutcome = (typeof DEBIT_OUTCOMES)[number];
  *
  * - `OK`: `IF_BET_ENDS_UNPLAYED` — the debit is applied; it is rolled back when the bet ends
  *   `CANCELLED` or `REFUNDED`, and only then.
- * - `REFUSED`: `NEVER` — the wallet states that nothing moved.
+ * - `REFUSED`: `NEVER` — the wallet states that nothing moved: no rollback is OWED. A SAFETY
+ *   rollback is nevertheless sent after a refused debit (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`,
+ *   D-081): it is a precaution against a crossed answer, not a duty of this table.
  * - `ERROR`: `ALWAYS` — a rejected request does NOT prove that nothing was done:
  *   `REPLAYED_REQUEST` says that a first copy of the request was received, `TX_ID_CONFLICT`
  *   that the `txId` is known. The bet is refused at once (`INTERNAL_ERROR`), no further debit
@@ -140,6 +144,32 @@ export const ROLLBACK_DUTY_BY_DEBIT_OUTCOME = {
 /** `true` when a debit with this outcome must be rolled back as soon as its bet is refused. */
 export function debitOutcomeRequiresRollback(outcome: DebitOutcome): boolean {
   return ROLLBACK_DUTY_BY_DEBIT_OUTCOME[outcome] === 'ALWAYS';
+}
+
+/**
+ * Outcomes of a debit after which the bets service sends a SAFETY rollback although none is
+ * owed (D-076 point 3, D-081, EC-50 (a)).
+ *
+ * A refusal of the wallet does not repeat the `txId` of the request: a refusal crossed with
+ * the answer of another debit reads exactly like the refusal of a debit that WAS applied. So
+ * the rollback of a refused debit is recorded in the transaction that makes its bet
+ * `CANCELLED`, sent once the debit attempt is over, and replayed like any rollback. It moves
+ * nothing when the debit was really refused (D-051) and gives the stake back when it was not.
+ * It does not DETECT the crossing: only the reconciliation does (D-076 point 4).
+ *
+ * The safety rollback is on by default and stays on until the wallet repeats the `txId` in its
+ * refusals (question Q-25): turning it off is a go-live decision, never a tuning.
+ */
+export const SAFETY_ROLLBACK_DEBIT_OUTCOMES = ['REFUSED'] as const satisfies readonly DebitOutcome[];
+
+/**
+ * `true` when a rollback follows a debit with this outcome once its bet is refused, owed
+ * (`debitOutcomeRequiresRollback`) or sent by precaution (`SAFETY_ROLLBACK_DEBIT_OUTCOMES`).
+ * With the safety rollback on, only `OK` is left out: the debit of a bet that goes on playing.
+ */
+export function debitOutcomeIsFollowedByRollback(outcome: DebitOutcome, safetyRollback = true): boolean {
+  if (debitOutcomeRequiresRollback(outcome)) return true;
+  return safetyRollback && (SAFETY_ROLLBACK_DEBIT_OUTCOMES as readonly DebitOutcome[]).includes(outcome);
 }
 
 /** Statuses a bet never leaves. */
