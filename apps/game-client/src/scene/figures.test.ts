@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { BULL_STANCE, FOOTFALL, LEGS, PAW_ACTIVE, PAW_LOOP_MS, SWEEP_DEFAULT, SWEEP_MAX, SWEEP_MIN, blendBull, brakePose, bullAir, bullRig, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
 import { IMPACT_MS, STANCE, TUMBLE_MS, haltPose, runPose, runnerRig, sitPose, tumbleAt, warmupPose } from './runner.js';
 import type { RunnerPose } from './runner.js';
+import { START_SPEED, TOP_SPEED, runnerStrideLength } from './motion.js';
+import { RUNNER_SIZE } from './renderer.js';
 
 const lowestFoot = (pose: RunnerPose): number => {
   const rig = runnerRig(pose);
@@ -75,6 +77,29 @@ describe('the runner (realistic adult, design decision of 2026-12-02)', () => {
       return widest;
     };
     expect(span(1)).toBeGreaterThan(span(0));
+  });
+
+  it('covers with each stride the ground that runs under him: his feet do not skate', () => {
+    // Ground that passes under the hip while one foot is planted (heel first, then toe), in his own units.
+    const planted = (effort: number): number => {
+      const samples = 44;
+      let total = 0;
+      let previous = runnerRig(runPose(0, effort));
+      for (let k = 1; k <= samples; k += 1) {
+        const rig = runnerRig(runPose((STANCE * k) / samples, effort));
+        const onHeel = previous.heel[0][1] >= previous.toe[0][1];
+        total += onHeel ? previous.heel[0][0] - rig.heel[0][0] : previous.toe[0][0] - rig.toe[0][0];
+        previous = rig;
+      }
+      return total;
+    };
+    for (const effort of [0, 0.25, 0.5, 0.75, 1]) {
+      const speed = START_SPEED + (TOP_SPEED - START_SPEED) * effort;
+      // What the trail runs during one stance, in scene heights: speed x time on the ground.
+      const ground = STANCE * runnerStrideLength(speed);
+      expect((planted(effort) * RUNNER_SIZE) / 100 / ground).toBeGreaterThan(0.96);
+      expect((planted(effort) * RUNNER_SIZE) / 100 / ground).toBeLessThan(1.04);
+    }
   });
 
   it('warms up on the spot while the bets are open, and looks behind him now and then', () => {

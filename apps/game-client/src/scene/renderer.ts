@@ -19,7 +19,7 @@ import {
   shakeAt,
   speedAt,
 } from './motion.js';
-import { IMPACT_MS, blendPose, drawFallenCap, drawRunner, haltPose, runPose, tumbleAt, warmupPose } from './runner.js';
+import { IMPACT_MS, blendPose, drawRunner, haltPose, runPose, tumbleAt, warmupPose } from './runner.js';
 import type { RunnerPose } from './runner.js';
 
 /**
@@ -52,7 +52,7 @@ export interface FrameInput {
 }
 
 /** Height of the runner and of the withers of the bull, as shares of the scene height. */
-const RUNNER_SIZE = 0.36;
+export const RUNNER_SIZE = 0.36;
 const BULL_SIZE = 0.27;
 /** The bull waits, and starts, a little farther up the trail and smaller: it is far behind. */
 const FAR_SCALE = 0.8;
@@ -263,7 +263,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   let runnerX = heroX;
   let roll = 0;
   let hop = 0;
-  let capOn = true;
   let tumbled = 0;
   if (input.phase === 'RUNNING') {
     runnerPose = runPose(runnerStride, effort);
@@ -274,7 +273,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     hop = tumble.hop;
     tumbled = tumble.travel * (runnerSize / FIGURE_UNITS);
     runnerX = heroX + tumbled;
-    capOn = stopped < IMPACT_MS;
   } else if (input.phase === 'VOIDED' && stopped !== null) {
     runnerPose = blendPose(runPose(runnerStride, effort), haltPose(stopped), smooth(stopped / 450));
   } else {
@@ -311,7 +309,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     }
   }
 
-  if (!capOn) drawFallenCap(ctx, heroX + runnerSize * 0.2, groundY, runnerSize, sinceImpact / 420, full);
   if (input.phase === 'RUNNING') {
     // A little dust under each landing foot.
     for (const offset of [0, 0.5]) {
@@ -319,7 +316,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
       if (age < 1) scenery.puff(ctx, heroX + runnerSize * (0.14 - 0.3 * age) - age * speedNow * h * 0.08, groundY - h * 0.01 * (1 + age), h * (0.012 + 0.03 * age), dustColor, 0.55 * (1 - age));
     }
   }
-  drawRunner(ctx, runnerX, groundY, runnerSize, runnerPose, { detail: full, cap: capOn }, roll, hop);
+  drawRunner(ctx, runnerX, groundY, runnerSize, runnerPose, { detail: full }, roll, hop);
   if (sinceImpact >= 0) drawTumbleDust(scenery, ctx, heroX - h * 0.04, groundY, h, sinceImpact, tumbled + h * 0.04, dustColor, full);
 
   // --- In front of the chase.

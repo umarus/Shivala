@@ -48,8 +48,8 @@ export function distanceAt(elapsedMs: number): number {
  * the top speed. Faster, he both lengthens his stride and quickens it; his cadence is the
  * speed divided by this length, so that a foot on the ground goes back with the ground.
  */
-export const RUNNER_STRIDE_START = 0.8;
-export const RUNNER_STRIDE_TOP = 1.06;
+export const RUNNER_STRIDE_START = 0.782;
+export const RUNNER_STRIDE_TOP = 0.979;
 
 /** Ground covered by one running cycle at a speed, in scene heights. */
 export function runnerStrideLength(speed: number): number {

@@ -13,6 +13,9 @@ import {
   runnerStrideAt,
   shakeAt,
   speedAt,
+  START_SPEED,
+  TOP_SPEED,
+  runnerStrideLength,
 } from './motion.js';
 
 const GROWTH = TEST_GAME_CONFIG.growthRatePerMs;
@@ -125,5 +128,28 @@ describe('motion of the chase (design decision of 2026-12-02: one black bull, mo
     const fast = GROWTH * 2;
     const at2xFast = elapsedMsToReach(200, fast);
     expect(bullCadenceAt(at2xFast + 2_000, fast)).toBeGreaterThan(bullCadenceAt(at2xFast + 2_000, GROWTH));
+  });
+
+  it('gives the runner the cadence his speed asks for: speed over stride length, and its exact integral', () => {
+    for (const t of [0, 5_000, 20_000, 59_000, 61_000, 90_000]) {
+      expect(runnerCadenceAt(t)).toBeCloseTo(speedAt(t) / runnerStrideLength(speedAt(t)), 12);
+      // The strides done are the integral of the cadence: no jump, no drift, before and after the top speed.
+      const slope = (runnerStrideAt(t + 1) - runnerStrideAt(t)) * 1_000;
+      expect(slope).toBeCloseTo(runnerCadenceAt(t + 0.5), 4);
+    }
+    expect(runnerStrideAt(0)).toBe(0);
+    // He lengthens his stride and quickens it: a sprint, not a blur of legs.
+    expect(runnerStrideLength(TOP_SPEED)).toBeGreaterThan(runnerStrideLength(START_SPEED));
+    expect(runnerCadenceAt(0)).toBeGreaterThan(1.3);
+    expect(runnerCadenceAt(600_000)).toBeLessThan(2.6);
+  });
+
+  it('keeps the gallop of the bull within what its legs can cover, tier after tier', () => {
+    // Ground one hoof must cover during its stance, in body units (withers 100 units = 0,27 scene height).
+    for (const t of [0, AT_2X + 3_000, AT_10X + 3_000, AT_100X + 3_000]) {
+      const sweep = (speedAt(t) * 0.25) / bullCadenceAt(t, GROWTH) / 0.0027;
+      expect(sweep).toBeGreaterThan(52);
+      expect(sweep).toBeLessThan(84);
+    }
   });
 });
