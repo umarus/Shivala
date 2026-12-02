@@ -14,7 +14,7 @@ export type Tier = 0 | 1 | 2 | 3;
 
 /** Thresholds of SPEC §10, in hundredths: 2x, 10x, 100x. */
 export const TIER_THRESHOLDS_CENTS = [200, 1_000, 10_000] as const;
-/** Duration of the cross-fade of the scenery when a threshold is passed. */
+/** Time the bull takes to become more menacing once a threshold is passed. */
 export const TIER_FADE_MS = 1_600;
 
 export interface SceneModel {
@@ -49,8 +49,8 @@ export function tierOf(multiplierCents: number): Tier {
 }
 
 /**
- * Position in the sequence of sceneries as a real number: 0 at the start, 1 once the 2x
- * scenery is fully in, etc. A function of the elapsed time only.
+ * Position in the tiers of menace as a real number: 0 at the start, 1 once the 2x tier is
+ * fully in, etc. (see `menaceAt`). A function of the elapsed time only.
  */
 export function tierProgress(elapsedMs: number, growthRatePerMs: number): number {
   let progress = 0;

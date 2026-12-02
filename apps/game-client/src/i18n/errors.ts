@@ -26,7 +26,7 @@ export const ERROR_LABELS: Readonly<Record<ErrorCode, string>> = {
   BET_NOT_FOUND: 'Mise introuvable.',
   BET_NOT_ACTIVE: 'Cette mise n’est plus en jeu.',
   ROUND_NOT_RUNNING: 'La course n’est pas en cours.',
-  CASHOUT_TOO_LATE: 'Trop tard : l’animal a rattrapé l’aventurier avant votre encaissement.',
+  CASHOUT_TOO_LATE: 'Trop tard : le taureau a rattrapé le coureur avant votre encaissement.',
 };
 
 export function errorLabel(code: ErrorCode): string {

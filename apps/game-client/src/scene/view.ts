@@ -1,5 +1,6 @@
 import { formatMultiplier, formatSeconds, percentOf } from '../format/units.js';
 import type { RoundView } from '../state/store.js';
+import { Backdrop } from './backdrop.js';
 import { sceneModel, tierOf, tierProgress } from './model.js';
 import type { SceneModel, ScenePhase } from './model.js';
 import { drawFrame } from './renderer.js';
@@ -32,6 +33,9 @@ export class SceneView {
   readonly #banner: HTMLElement;
   readonly #stage: HTMLElement;
   #quality: Quality;
+  #ratio = 1;
+  /** The planes of the scenery, painted once off screen for the current size and mode. */
+  #backdrop: Backdrop | null = null;
   #width = 0;
   #height = 0;
   #lastFrameAt = 0;
@@ -98,6 +102,7 @@ export class SceneView {
     this.#canvas.width = Math.round(this.#width * ratio);
     this.#canvas.height = Math.round(this.#height * ratio);
     this.#ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.#ratio = ratio;
   }
 
   /** Draws one frame. `localNow` is a monotonic local clock (animation only). */
@@ -114,14 +119,29 @@ export class SceneView {
     this.#lastPhase = model.phase;
     this.#lastRoundId = model.roundId;
 
-    drawFrame(this.#ctx, this.#width, this.#height, {
-      phase: model.phase,
-      elapsedMs,
-      tierProgress: model.phase === 'BETTING' || model.phase === 'IDLE' ? 0 : tierProgress(elapsedMs, model.growthRatePerMs),
-      idleMs: localNow,
-      stoppedForMs: this.#stoppedAt === null ? null : localNow - this.#stoppedAt,
-      quality: this.#quality,
-    });
+    if (this.#backdrop === null || !this.#backdrop.fits(this.#width, this.#height, this.#quality)) {
+      this.#backdrop = new Backdrop(this.#width, this.#height, this.#quality, this.#ratio, (width, height) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+      });
+    }
+    drawFrame(
+      this.#ctx,
+      this.#width,
+      this.#height,
+      {
+        phase: model.phase,
+        elapsedMs,
+        tierProgress: model.phase === 'BETTING' || model.phase === 'IDLE' ? 0 : tierProgress(elapsedMs, model.growthRatePerMs),
+        growthRatePerMs: model.growthRatePerMs,
+        idleMs: localNow,
+        stoppedForMs: this.#stoppedAt === null ? null : localNow - this.#stoppedAt,
+        quality: this.#quality,
+      },
+      this.#backdrop,
+    );
     this.#overlay(model);
   }
 
