@@ -1,5 +1,5 @@
 import { BetsService, RedisBetsBroadcaster, RedisBetsEventSink, RedisEngineEventReader, createBetsHttpServer, silentLogger } from '@shivala/bets';
-import { createEngineRuntime } from '@shivala/engine';
+import { createEngineCandidate, createEngineRuntime } from '@shivala/engine';
 import { HttpWalletClient, createWalletCallRecorder } from '@shivala/wallet-connector';
 import { Redis } from 'ioredis';
 import pg from 'pg';
@@ -10,7 +10,8 @@ import { FAST_BETS_SETTINGS, PUBLIC_SALT, connectBenchEngineRedis, fictitiousCha
  * J2-S1 (f) — ONE real service in a process of its own, so that a test can really kill it
  * (`SIGKILL`), freeze it (`SIGSTOP`) and start another one. Started by `processes.ts`:
  *
- *   S1_ROLE=engine  the real engine (`createEngineRuntime`) on the system clock;
+ *   S1_ROLE=engine  the real engine (`createEngineRuntime`) on the system clock; with
+ *                   S1_EPOCH=LOCK, a candidate for the active role (`createEngineCandidate`);
  *   S1_ROLE=bets    the real bets service, its Redis reader and its internal HTTP API.
  *
  * Everything comes from the environment; the process prints `READY <detail>` once it works and
@@ -21,16 +22,71 @@ const say = (line: string): void => {
   process.stdout.write(`${line}\n`);
 };
 
+/**
+ * J3-S0 — an engine that dies at a chosen point of its own start: `S1_DIE=before:N` kills the
+ * process (SIGKILL to itself) when it is about to send its N-th Redis script, `after:N` the
+ * instant the reply to its N-th script has arrived. Scripts are counted when they SUCCEED
+ * (`EVALSHA` answered `NOSCRIPT` and sent again as `EVAL` counts once). Nothing of the engine
+ * is changed: only the connection it is given.
+ */
+function doomed(redis: Redis, plan: string): Redis {
+  const match = /^(before|after):(\d+)$/.exec(plan);
+  if (match === null) {
+    return redis;
+  }
+  const mode = match[1];
+  const rank = Number(match[2]);
+  let done = 0;
+  const die = (): void => {
+    process.kill(process.pid, 'SIGKILL');
+  };
+  return new Proxy(redis, {
+    get(target, property) {
+      if (property === 'eval' || property === 'evalsha') {
+        const call = (target[property] as (...args: unknown[]) => Promise<unknown>).bind(target);
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (mode === 'before' && done === rank - 1) {
+            die();
+          }
+          const reply = await call(...args);
+          done += 1;
+          if (mode === 'after' && done === rank) {
+            die();
+          }
+          return reply;
+        };
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
 async function runEngine(): Promise<void> {
-  const redis = await connectBenchEngineRedis(requireEnv('REDIS_URL'));
-  const runtime = await createEngineRuntime({
-    redis: withPrivateBroadcast(redis, requireEnv('S1_CHANNEL')),
-    engineEpoch: Number(requireEnv('S1_EPOCH')),
+  const redis = withPrivateBroadcast(doomed(await connectBenchEngineRedis(requireEnv('REDIS_URL')), process.env['S1_DIE'] ?? ''), requireEnv('S1_CHANNEL'));
+  const common = {
+    redis,
     seedChain: fictitiousChain(requireEnv('S1_CHAIN_LABEL'), Number(requireEnv('S1_CHAIN_LENGTH'))),
     publicSalt: PUBLIC_SALT,
     tickIntervalMs: 2,
     readBlockMs: 50,
-  });
+  };
+  if (requireEnv('S1_EPOCH') === 'LOCK') {
+    // J3-S0: a candidate (J3-K1) — standby, then active engine when it gets the lock.
+    const lockLifeMs = process.env['S1_LOCK_LIFE_MS'] ?? '';
+    const candidate = createEngineCandidate({ ...common, ...(lockLifeMs === '' ? {} : { lockLifeMs: Number(lockLifeMs) }) });
+    candidate.start();
+    say('READY candidate');
+    void candidate.active.then((runtime) => {
+      if (runtime !== null) {
+        say(`ACTIVE epoch=${String(candidate.engineEpoch)}`);
+      }
+    });
+    const reason = await candidate.stopped;
+    say(`STOPPED ${reason}${candidate.startupErrorCode === null ? '' : ` ${candidate.startupErrorCode}`}`);
+    process.exit(3);
+  }
+  const runtime = await createEngineRuntime({ ...common, engineEpoch: Number(requireEnv('S1_EPOCH')) });
   await runtime.start();
   say(`READY epoch=${requireEnv('S1_EPOCH')}`);
   const reason = await runtime.stopped;

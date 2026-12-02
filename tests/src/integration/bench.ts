@@ -126,12 +126,23 @@ export class Tap {
     }
   }
 
-  async refresh(): Promise<void> {
-    await Promise.all([
-      this.#read(REDIS_STREAMS.engineEvents, this.engineEvents),
-      this.#read(REDIS_STREAMS.betsEvents, this.betsEvents),
-      this.#read(REDIS_STREAMS.engineCommands, this.commands),
-    ]);
+  #refreshing: Promise<void> = Promise.resolve();
+
+  /**
+   * Reads what was appended since the last call. One read at a time (J3-S0): two concurrent
+   * calls would start from the same cursor and record the same entries twice.
+   */
+  refresh(): Promise<void> {
+    const once = async (): Promise<void> => {
+      await Promise.all([
+        this.#read(REDIS_STREAMS.engineEvents, this.engineEvents),
+        this.#read(REDIS_STREAMS.betsEvents, this.betsEvents),
+        this.#read(REDIS_STREAMS.engineCommands, this.commands),
+      ]);
+    };
+    const next = this.#refreshing.then(once, once);
+    this.#refreshing = next.catch(() => undefined);
+    return next;
   }
 
   /** Engine events of one type, in stream order. */
