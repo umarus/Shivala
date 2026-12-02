@@ -74,6 +74,12 @@ export const CLIENT_MESSAGE_EXAMPLES = {
     limit: 50,
     beforeChainIndex: null,
   },
+  'session.open': {
+    type: 'session.open',
+    protocolVersion: PROTOCOL_VERSION,
+    // Fictitious and opaque: the real token is the one Bet360 (or its simulator) issued.
+    token: 'opaque-session-token-issued-by-bet360',
+  },
 } as const satisfies ExamplesOf<ClientMessage>;
 
 export const SERVER_MESSAGE_EXAMPLES = {

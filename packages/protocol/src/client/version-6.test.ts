@@ -46,9 +46,9 @@ const history = SERVER_MESSAGE_EXAMPLES['history.rounds'];
 const archived = history.rounds[0];
 
 describe('history.rounds carries chainIndex and openedAtMs (version 6, D-071)', () => {
-  it('the protocol is at version 6', () => {
-    expect(PROTOCOL_VERSION).toBe(6);
-    expect(STATE_SYNC_EXAMPLES.RUNNING.protocolVersion).toBe(6);
+  it('the protocol is at version 6 or later', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(6);
+    expect(STATE_SYNC_EXAMPLES.RUNNING.protocolVersion).toBe(PROTOCOL_VERSION);
   });
 
   it('a round has exactly the fields of the source, crashPointCents renamed crashPoint', () => {

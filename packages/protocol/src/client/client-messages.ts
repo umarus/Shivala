@@ -9,6 +9,7 @@ import {
   roundIdSchema,
   slotSchema,
 } from '../shared/primitives.js';
+import { protocolVersionSchema } from './common.js';
 
 /**
  * Client -> server messages (SPEC §5). Strict objects: an unknown field is refused. No
@@ -18,7 +19,45 @@ import {
  *
  * The three `bet.*` requests move money. The three `*.request` messages (J2-Y1, D-071) only
  * read: they carry no `requestId`, move nothing, and count in the request rate limit.
+ * `session.open` (version 7, J3-Y1) is the first frame of a connection: it presents the
+ * session token and reads nothing, moves nothing.
  */
+
+/** Longest session token a client may present. The same bound as the wallet contract (`SESSION_TOKEN_MAX_LENGTH`). */
+export const SESSION_OPEN_TOKEN_MAX_LENGTH = 4_096;
+
+/**
+ * How long the gateway waits for `session.open` after the WebSocket is open, in milliseconds
+ * (starting value; the gateway may be configured otherwise).
+ */
+export const SESSION_OPEN_TIMEOUT_MS = 5_000;
+
+/**
+ * Addition to SPEC §5 (version 7, J3-Y1, D-096). FIRST frame of every connection, and the only
+ * way a session token reaches the gateway: never in the URL, never in a header. The client
+ * sends it within `SESSION_OPEN_TIMEOUT_MS` of the opening of the WebSocket, with the version
+ * of the protocol it speaks.
+ *
+ * - `protocolVersion` is not the one of the gateway: close `WS_CLOSE_CODES.protocolMismatch`
+ *   (4005), no message; the token is not even read.
+ * - the token is refused, the frame is anything else, or nothing came in time: `error` /
+ *   `UNAUTHENTICATED` (or `PLAYER_BLOCKED`), then close `WS_CLOSE_CODES.unauthenticated` (4002).
+ * - accepted: the gateway answers `state.sync`, then `history.rounds`. No other message is
+ *   sent to the client before, and the client sends nothing else before `state.sync`.
+ *
+ * The token is OPAQUE for the client and for this schema (its real form is Bet360's, Q-13): a
+ * non-empty text of bounded length. A token is presented once per connection: a second
+ * `session.open` on an open session is answered `error` / `INVALID_MESSAGE`.
+ * No `playerId`: the gateway takes the player from the verified token.
+ */
+export const sessionOpenMessageSchema = v.strictObject({
+  type: v.literal('session.open'),
+  /** `PROTOCOL_VERSION` of the client. */
+  protocolVersion: protocolVersionSchema,
+  /** Session token obtained from Bet360 just before this connection (a fresh one each time). Never logged. */
+  token: v.pipe(v.string(), v.minLength(1), v.maxLength(SESSION_OPEN_TOKEN_MAX_LENGTH)),
+});
+export type SessionOpenMessage = v.InferOutput<typeof sessionOpenMessageSchema>;
 
 /**
  * Place a bet during `BETTING`. Replayable: the same `requestId` gives the same answer. A
@@ -100,6 +139,7 @@ export const clientMessageSchema = v.variant('type', [
   stateRequestMessageSchema,
   parametersRequestMessageSchema,
   voidedRequestMessageSchema,
+  sessionOpenMessageSchema,
 ]);
 export type ClientMessage = v.InferOutput<typeof clientMessageSchema>;
 export type ClientMessageType = ClientMessage['type'];

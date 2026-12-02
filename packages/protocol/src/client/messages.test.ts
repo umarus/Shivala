@@ -88,6 +88,7 @@ describe('every message of the protocol has a schema, an example and strict fiel
       'state.request',
       'parameters.request',
       'voided.request',
+      'session.open',
     ]);
   });
 
@@ -172,9 +173,9 @@ describe('bet.place', () => {
 });
 
 describe('money requests carry their idempotency key (SPEC §1, §5)', () => {
-  it('the three bet.* requests move money; the *.request messages only read and carry no requestId', () => {
+  it('the three bet.* requests move money; the *.request messages only read, session.open opens the session (version 7), and none of them carries a requestId', () => {
     for (const descriptor of CLIENT_MESSAGE_CATALOG.filter((candidate) => !candidate.movesMoney)) {
-      expect(descriptor.type.endsWith('.request'), descriptor.type).toBe(true);
+      expect(descriptor.type.endsWith('.request') || descriptor.type === 'session.open', descriptor.type).toBe(true);
       expect(Object.keys(exampleOf(CLIENT_EXAMPLES, descriptor.type)), descriptor.type).not.toContain('requestId');
     }
     expect(CLIENT_MESSAGE_CATALOG.filter((descriptor) => descriptor.movesMoney).map((descriptor) => descriptor.type)).toEqual([
@@ -237,7 +238,7 @@ describe('publicConfig travels with the round (D-046, protocol version 2)', () =
   const LIVE_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;
 
   it('the protocol is at version 6', () => {
-    expect(PROTOCOL_VERSION).toBe(6);
+    expect(PROTOCOL_VERSION).toBe(7);
   });
 
   it('round.betting carries exactly the public keys of the configuration, built by toPublicGameConfig', () => {

@@ -1,19 +1,28 @@
 # Protocole temps réel client ↔ serveur
 
-Auteur : Yao (tâches J1-Y1, J1-CY1, J1-CY2, J2-Y1, J2-Y1b, J2-Y2). Référence : [`SPEC.md`](SPEC.md) §5 (fait foi), §3, §8, §10 ; [`DECISIONS.md`](DECISIONS.md) ; [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
+Auteur : Yao (tâches J1-Y1, J1-CY1, J1-CY2, J2-Y1, J2-Y1b, J2-Y2, J3-Y1). Référence : [`SPEC.md`](SPEC.md) §5 (fait foi), §3, §8, §10 ; [`DECISIONS.md`](DECISIONS.md) ; [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
 
 Ce document décrit chaque message échangé entre le client de jeu et la passerelle : sens, moment d'envoi, champs, exemple. **Le code fait foi pour les champs** : `packages/protocol/src/client/`, exporté par `@shivala/protocol`. Un test valide tous les exemples JSON de ce document contre les schémas ; un exemple faux fait échouer `npm test`.
 
-Version du protocole : **6** (`PROTOCOL_VERSION`). Ce que chaque version change : §3.1 (version 2), §3.2 (version 3), §3.3 (version 4), §3.4 (version 5), §3.5 (version 6).
+Version du protocole : **7** (`PROTOCOL_VERSION`). Ce que chaque version change : §3.1 (version 2), §3.2 (version 3), §3.3 (version 4), §3.4 (version 5), §3.5 (version 6), §3.6 (version 7).
 
-> **Les versions 4 et 5 sont validées** (D-071 pour la version 4, D-077 pour la version 5) : leurs ajouts font partie du protocole au même titre que les autres. **La version 6 (J2-Y2, §3.5)** réalise les corrections que ces deux décisions demandaient ; elle ne contient aucun choix nouveau et passe, comme tout changement (§3), par la relecture d'Awa.
+> **Les versions 4 et 5 sont validées** (D-071 pour la version 4, D-077 pour la version 5) : leurs ajouts font partie du protocole au même titre que les autres. **La version 6 (J2-Y2, §3.5)** réalise les corrections que ces deux décisions demandaient ; elle ne contient aucun choix nouveau et passe, comme tout changement (§3), par la relecture d'Awa. **La version 7 (J3-Y1, §3.6)** ajoute un seul message, `session.open`, par lequel le client présente son jeton de session (D-096) ; elle est **à valider par la relecture d'Awa**.
 
 ## 1. Transport
 
 - WebSocket, messages **texte**, un objet **JSON** par trame, encodé en UTF-8.
-- La connexion est authentifiée par un jeton de session court délivré par Bet360 (SPEC §5). **La façon de transmettre le jeton n'est pas fixée ici** : elle dépend de la question Q-13 (format, durée, renouvellement du jeton) et sera écrite en J3-Y1.
+- Adresse : `ws://<hôte>:<port>/ws` en développement, `wss://` ailleurs. **L'adresse ne porte aucun paramètre** : ni jeton, ni joueur, ni version.
+- La connexion est authentifiée par un jeton de session court délivré par Bet360 (SPEC §5) — en développement, par la plateforme simulée (`POST /sim/session`, `INTEGRATION-SIMULEE.md` §B.2). **Le jeton n'est jamais dans l'URL ni dans un en-tête** (une adresse finit dans des journaux) : il est transmis dans le **premier message** de la connexion, `session.open` (§6.17), avec la version du protocole que parle le client.
+- **Ouverture, pas à pas (version 7).**
+  1. Le client obtient un jeton **neuf** (un par connexion, la première comprise).
+  2. Il ouvre la WebSocket. La passerelle n'envoie rien tant que la session n'est pas ouverte.
+  3. Il envoie `session.open` dans les **5 secondes** (`SESSION_OPEN_TIMEOUT_MS`).
+  4. La passerelle vérifie le jeton, interroge le portefeuille (`POST /session/validate`), applique « un compte, une session », puis envoie `state.sync`, suivi de `history.rounds`. À partir de `state.sync`, le client reçoit la diffusion et peut envoyer ses demandes ; **il n'envoie rien d'autre avant**.
+  5. Refus : §6.17. En bref, `error` / `UNAUTHENTICATED` puis fermeture **4002** (jeton absent, illisible, refusé, périmé, ou tout autre message que `session.open` en premier) ; fermeture **4005** sans message si la version annoncée n'est pas celle de la passerelle.
+- Le jeton est vérifié **une fois**, à l'ouverture : une connexion ouverte n'est pas fermée quand il expire (D-096).
 - Aucun message ne porte de `playerId` : la passerelle le tire de la session authentifiée.
 - À la connexion et à chaque reconnexion, le serveur envoie `state.sync`, puis `history.rounds`. Ce second message ne contient que des manches terminées, jamais la manche en cours (§2.4).
+- Contrôle de l'origine : la passerelle refuse (HTTP 403, avant l'ouverture de la WebSocket) une page dont l'origine n'est pas dans sa liste (`GATEWAY_ALLOWED_ORIGINS`).
 - Les fermetures décidées par la passerelle portent un code WebSocket de la plage 4000-4999 : §6.16.
 - Un compte, une session active : une seconde connexion du même compte **remplace** la première (R-6, D-024). L'ancienne reçoit `session.replaced`, puis est fermée avec le code WebSocket **4001** (`WS_CLOSE_CODES.sessionReplaced`). Les mises du joueur ne sont pas touchées.
 
@@ -166,6 +175,18 @@ Corrections demandées par D-071 et D-077 à la validation des versions 4 et 5. 
 
 Aucun message n'est ajouté ; aucun champ n'est retiré ni renommé. `protocolVersion` vaut `6`.
 
+### 3.6 Version 7 (J3-Y1) — à valider
+
+Transmission du jeton de session, laissée ouverte jusqu'à la levée de Q-13 par simulation (D-096). Un seul message est ajouté ; aucun autre ne change.
+
+| Message | Changement par rapport à la version 6 |
+| --- | --- |
+| `session.open` | **Nouveau**, client → serveur : premier message de toute connexion. Il porte `protocolVersion` (version du client) et `token` (jeton de session, opaque). Attendu 5 secondes (§1, §6.17) |
+| `state.sync` | **Même forme.** Il n'est plus envoyé dès l'ouverture de la WebSocket, mais en réponse à un `session.open` accepté |
+| Codes de fermeture | **Mêmes codes.** 4002 et 4005 ont maintenant un déclencheur précis à l'ouverture (§6.16, §6.17) |
+
+**Ce qu'un client écrit pour la version 6 doit changer :** (1) envoyer `session.open` dès l'événement d'ouverture de la WebSocket, avant toute autre trame ; (2) annoncer `protocolVersion: 7` ; (3) n'attendre `state.sync` qu'après ce message ; (4) ne mettre le jeton ni dans l'adresse ni dans un sous-protocole. Aucun message serveur → client ne change de forme. `protocolVersion` vaut `7`.
+
 ## 4. Vue d'ensemble
 
 | Sens | Message | Origine | Destinataire | Quand |
@@ -197,6 +218,7 @@ Aucun message n'est ajouté ; aucun champ n'est retiré ni renommé. `protocolVe
 | Serveur → client | `parameters.schedule` | Ajout (J2-Y1, D-071) | Le joueur | Réponse à `parameters.request` |
 | Client → serveur | `voided.request` | Ajout (J2-Y1, D-071) | — | À tout moment |
 | Serveur → client | `voided.rounds` | Ajout (J2-Y1, D-071) | Le joueur | Réponse à `voided.request` |
+| Client → serveur | `session.open` | Ajout (J3-Y1, D-096, version 7) | — | Premier message de la connexion, une fois |
 
 Déroulé d'une manche vu du client : `round.betting` → (`bet.place` → `bet.accepted`) → `round.started` → (`bet.cashout` → `bet.cashed`) → `round.crashed` → `round.betting` de la manche suivante. `SETTLED` n'a pas de message propre : la manche suivante s'annonce par son `round.betting`.
 
@@ -558,7 +580,7 @@ Pendant `RUNNING`, le client reprend l'animation à `exp(growthRatePerMs × (heu
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "serverTime": 1795000009500,
   "round": {
     "state": "RUNNING",
@@ -607,7 +629,7 @@ Pendant `BETTING`, sans mise :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "serverTime": 1795000000000,
   "bets": [],
   "previousRoundBets": [],
@@ -635,7 +657,7 @@ Après l'arrêt :
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "serverTime": 1795000022000,
   "bets": [],
   "previousRoundBets": [],
@@ -665,7 +687,7 @@ Reconnexion (ou `state.request`) pendant la manche suivante, après un encaissem
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "serverTime": 1795000026000,
   "bets": [],
   "previousRoundBets": [
@@ -704,7 +726,7 @@ Manche invalidée pendant la course : l'encaissement confirmé reste acquis, la 
 ```json
 {
   "type": "state.sync",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "serverTime": 1795000020000,
   "bets": [
     {
@@ -1233,12 +1255,46 @@ Fermetures décidées par la passerelle (`WS_CLOSE_CODES`, `WS_CLOSE_CATALOG`). 
 | Code | Nom | Quand | Dernier message avant la fermeture | Ce que fait le client |
 | --- | --- | --- | --- | --- |
 | **4001** | `sessionReplaced` | Le même compte a ouvert une autre connexion (D-024) | `session.replaced` | N'agit pas de lui-même : attend le joueur |
-| **4002** | `unauthenticated` | Jeton de session absent, refusé ou expiré, à l'ouverture ou en cours de session | `error` / `UNAUTHENTICATED` | Obtient un nouveau jeton auprès de Bet360, puis se reconnecte |
+| **4002** | `unauthenticated` | Jeton de session absent, refusé ou expiré **à l'ouverture** (§6.17). Une connexion ouverte n'est pas fermée quand son jeton expire (D-096) | `error` / `UNAUTHENTICATED` (`PLAYER_BLOCKED` pour un compte bloqué) | Obtient un nouveau jeton auprès de Bet360, puis se reconnecte |
 | **4003** | `rateLimited` | Le client continue de dépasser la limite de demandes après des `error` / `RATE_LIMITED` | `error` / `RATE_LIMITED` | Se reconnecte après un délai croissant |
 | **4004** | `slowConsumer` | Le client ne lit pas assez vite : sa file d'envoi dépasse la borne de la passerelle | Aucun (il ne serait pas lu) | Se reconnecte après un délai croissant ; `state.sync` le remet à jour |
-| **4005** | `protocolMismatch` | Le client annonce une version du protocole que la passerelle ne parle pas | Aucun | Recharge l'application, puis se connecte |
+| **4005** | `protocolMismatch` | Le client annonce, dans `session.open`, une version du protocole que la passerelle ne parle pas | Aucun | Recharge l'application, puis se connecte |
 
-Les mises du joueur ne sont touchées par aucune de ces fermetures. Les seuils (nombre de dépassements avant 4003, taille de file avant 4004) et la façon dont le client annonce sa version à l'ouverture (avec le jeton, Q-13) sont fixés en J3-Y1 et J3-Y3.
+Les mises du joueur ne sont touchées par aucune de ces fermetures. Le client annonce sa version et présente son jeton dans `session.open` (§6.17, version 7). Les seuils (nombre de dépassements avant 4003, taille de file avant 4004) sont des réglages de la passerelle (`services/gateway/README.md`).
+
+### 6.17 `session.open` — client → serveur
+
+> Ajout de la version 7 (J3-Y1, D-096), à valider par la relecture d'Awa.
+
+Premier message de toute connexion : le client présente son jeton de session et la version du protocole qu'il parle. C'est le **seul** chemin du jeton vers la passerelle.
+
+| Champ | Type | Sens |
+| --- | --- | --- |
+| `protocolVersion` | entier ≥ 1 | `PROTOCOL_VERSION` du client |
+| `token` | texte, 1 à 4 096 caractères | Jeton de session, **opaque** pour le client et pour ce schéma. Obtenu juste avant la connexion ; un jeton neuf à chaque connexion (D-096). Jamais journalisé |
+
+```json
+{
+  "type": "session.open",
+  "protocolVersion": 7,
+  "token": "opaque-session-token-issued-by-bet360"
+}
+```
+
+Ce que répond la passerelle :
+
+| Cas | Message | Fermeture | Ce que fait le client |
+| --- | --- | --- | --- |
+| Session ouverte | `state.sync`, puis `history.rounds` | — | Joue |
+| `protocolVersion` différent de celui de la passerelle | Aucun | **4005** | Recharge l'application |
+| Aucun `session.open` dans les 5 secondes ; premier message qui n'est pas un `session.open` valide ; jeton illisible, mal signé, périmé, refusé par le portefeuille, ou plus ancien que la session en cours du compte (D-096) | `error` / `UNAUTHENTICATED`, `requestId` `null` | **4002** | Demande un jeton neuf, puis se reconnecte |
+| Compte bloqué (D-050) | `error` / `PLAYER_BLOCKED` | **4002** | Affiche le blocage ; ne se reconnecte pas en boucle |
+| Portefeuille ou service de mises injoignable pendant l'ouverture | `error` / `SERVICE_UNAVAILABLE` | **1013** (code standard « réessayer plus tard ») | Se reconnecte après un délai croissant, avec un jeton neuf |
+
+- **La passerelle ne dit jamais quel contrôle a échoué** : tous les refus du jeton donnent le même message et le même code. La raison est dans son journal, avec l'identifiant de la session Bet360, jamais avec le jeton.
+- **Un jeton par connexion.** Après une éviction (4001), le client qui représente le jeton déjà utilisé est refusé (4002) : il lui faut un jeton neuf, donc une action du joueur (`INTEGRATION-SIMULEE.md` §B.1.5).
+- **Un seul `session.open` par connexion.** Sur une session déjà ouverte, un second reçoit `error` / `INVALID_MESSAGE` et la connexion est conservée. Pendant que la passerelle vérifie le premier, toute autre trame ferme la connexion (4002).
+- Le message ne porte ni `playerId` ni `requestId`, ne lit rien et ne déplace pas d'argent.
 
 ## 7. Utilisation dans le code
 
@@ -1308,9 +1364,9 @@ Reste ouvert :
 | **Version 6 (J2-Y2)** : `chainIndex` et `openedAtMs` dans `history.rounds`, plafond de `pending`, textes | Rendue ; réalise D-071 et D-077 sans choix nouveau. Relecture d'Awa à consigner dans `DECISIONS.md`, comme pour tout changement de version (§3) |
 | Preuve opposable du préavis (calendrier signé, chaîné ou daté par un tiers) ; `maxRoundExposure` vérifiable par un joueur | Questions produit Q-24 et R-10, ouvertes. Liste de ce qui reste invérifiable : §6.13 |
 | `maxBet` et `maxPayoutPerBet` d'une manche archivée | `history.rounds` ne porte pas `publicConfig` ; la source non plus. À revoir avec la page de vérification (J4-I5) si le besoin apparaît |
-| Transmission du jeton de session à l'ouverture de la connexion ; annonce de la version du client | Non fixées : attendent Q-13 ; à écrire en J3-Y1 |
+| **Version 7 (J3-Y1)** : `session.open` (jeton et version du client dans le premier message) | Rendue ; à valider par la relecture d'Awa. Le jeton est celui de la simulation (D-096) : sa forme réelle attend Bet360 (Q-13), sans effet sur ce message, pour lequel il est opaque |
 | Format et source du pseudo masqué (`player`) | Question produit R-8, ouverte |
 | Sel public du tirage | Question produit R-10, ouverte. Il n'est dans aucun message : fixé une fois, publié hors protocole (`FAIRNESS.md`) |
 | `error` en réponse à un `bet.cancel` | Il ne peut pas nommer la demande (`requestId` `null`, pas de `betId` dans `error`). Règle client : rejouer l'annulation de chaque mise en attente de réponse (§2.3). Sans effet sur l'argent ; signalé à Awa (journal, entrée J1-CY2) |
 | Forme d'un `requestId` (EC-49) ; borne de `growthRatePerMs` (EC-48, seconde moitié) | Schémas de `src/shared/` et valeur à décider : à Awa |
-| « Un compte, une session » entre plusieurs passerelles | Aucun contrat interne ne le porte (EC-36) : J3-Y1 |
+| « Un compte, une session » entre plusieurs passerelles | Contrat interne D-092, amendé par D-095 et D-096 ; mis en œuvre par la passerelle (J3-Y1). EC-36 reste à clore par le testeur (J3-S1) |
