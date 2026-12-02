@@ -421,7 +421,8 @@ export interface DatabaseBooks {
 
 export interface Stack {
   readonly config: GameConfig;
-  readonly sim: SimulatedBet360;
+  /** The simulated Bet360 in place; replaced by `relaunchSimulator`. */
+  sim: SimulatedBet360;
   readonly platformUrl: string;
   readonly walletBaseUrl: string;
   readonly wsUrl: string;
@@ -443,12 +444,19 @@ export interface Stack {
   /** A fresh token, a WebSocket, `session.open`, and the `state.sync` that answers it. */
   connect(playerId?: string): Promise<Client>;
   /** A WebSocket and a `session.open` with THIS token; does not wait for an answer. */
-  open(token: unknown, protocolVersion?: unknown): Promise<Client>;
+  open(token: unknown, protocolVersion?: unknown, wsUrl?: string): Promise<Client>;
   /** Balance as the wallet answers `GET /balance` to a signed call (what the game itself can read). */
   walletBalance(playerId?: string): Promise<number>;
   /** Balance in the memory of the simulated wallet (what `npm run balance` shows). */
   ledgerBalance(playerId?: string): number;
   database(): Promise<DatabaseBooks>;
+  /**
+   * What `npm run play` does to the simulated Bet360 at every launch: a NEW one, with an empty
+   * memory (Jon Do at his opening balance, no movement remembered), at the same address.
+   */
+  relaunchSimulator(): Promise<void>;
+  /** A second gateway process on the same Redis, bets service and wallet. Returns its WebSocket address. */
+  startSecondGateway(gatewayId: string): Promise<string>;
   restartEngine(env?: Readonly<Record<string, string>>): Promise<void>;
   restartGateway(env?: Readonly<Record<string, string>>): Promise<void>;
   restartBets(env?: Readonly<Record<string, string>>): Promise<void>;
@@ -482,12 +490,14 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 
   // --- the simulated Bet360: platform and wallet, the published development keys ---
   const simEnv = { NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' };
-  const sim = createSimulatedBet360({
-    env: simEnv,
-    keys: { [SIMULATOR_DEV_WALLET_KEY.keyId]: new TextEncoder().encode(SIMULATOR_DEV_WALLET_KEY.secret) },
-    accounts: [JON_DO_DEMO_ACCOUNT, ...(options.accounts ?? [])],
-    ...(options.tokenLifeMs === undefined ? {} : { settings: { tokenLifeMs: options.tokenLifeMs } }),
-  });
+  const newSimulator = (): SimulatedBet360 =>
+    createSimulatedBet360({
+      env: simEnv,
+      keys: { [SIMULATOR_DEV_WALLET_KEY.keyId]: new TextEncoder().encode(SIMULATOR_DEV_WALLET_KEY.secret) },
+      accounts: [JON_DO_DEMO_ACCOUNT, ...(options.accounts ?? [])],
+      ...(options.tokenLifeMs === undefined ? {} : { settings: { tokenLifeMs: options.tokenLifeMs } }),
+    });
+  const sim = newSimulator();
   const { walletBaseUrl, platformUrl } = await sim.listen(0);
   const walletClient = new HttpWalletClient({ baseUrl: walletBaseUrl, keyId: SIMULATOR_DEV_WALLET_KEY.keyId, secret: new TextEncoder().encode(SIMULATOR_DEV_WALLET_KEY.secret), observer: createWalletCallRecorder(), allowInsecureHttp: true });
 
@@ -582,8 +592,8 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
       if (response.status !== 200) throw new Error(`POST /sim/session: ${String(response.status)} ${await response.text()}`);
       return (await response.json()) as { token: string; sessionId: string; issuedAtMs: number; expiresAtMs: number };
     },
-    async open(token, protocolVersion = PROTOCOL_VERSION) {
-      const client = new Client(stack.wsUrl);
+    async open(token, protocolVersion = PROTOCOL_VERSION, wsUrl = stack.wsUrl) {
+      const client = new Client(wsUrl);
       await client.opened();
       client.send({ type: 'session.open', protocolVersion, token });
       return client;
@@ -606,7 +616,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
       return answer.balance;
     },
     ledgerBalance(playerId = JON_DO_DEMO_ACCOUNT.playerId) {
-      const balance = sim.wallet.ledger.balanceOf(playerId);
+      const balance = stack.sim.wallet.ledger.balanceOf(playerId);
       if (balance === null) throw new Error(`no account ${playerId} in the simulated wallet`);
       return balance;
     },
@@ -668,6 +678,17 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
         },
       };
     },
+    async relaunchSimulator() {
+      await stack.sim.close();
+      stack.sim = newSimulator();
+      await stack.sim.listen(Number(new URL(walletBaseUrl).port));
+    },
+    async startSecondGateway(gatewayId) {
+      const port = await freePort();
+      const proc = launch(`gateway:${gatewayId}`, ENTRY.gateway, { ...env.gateway, GATEWAY_PORT: String(port), GATEWAY_ID: gatewayId });
+      await until(`gateway ${gatewayId} ready`, async () => proc.alive() && (await fetch(`http://127.0.0.1:${String(port)}/healthz`).then((response) => response.ok, () => false)), 30_000, 100);
+      return `ws://127.0.0.1:${String(port)}/ws`;
+    },
     async restartEngine(extra = {}) {
       await stack.engine.stop();
       stack.engine = await startEngine(extra);
@@ -683,7 +704,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
     async stop() {
       await Promise.all(procs.filter((proc) => proc.alive()).map((proc) => proc.stop()));
       walletClient.close();
-      await sim.close().catch(() => undefined);
+      await stack.sim.close().catch(() => undefined);
       redis.disconnect();
       await pool.end().catch(() => undefined);
       rmSync(scratch, { recursive: true, force: true });
