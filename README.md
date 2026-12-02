@@ -5,6 +5,8 @@ Jeu de type « crash » pour l'opérateur Bet360 : un aventurier adulte poursuiv
 Monorepo Node.js / TypeScript strict (npm workspaces). La spécification qui fait foi est [`docs/SPEC.md`](docs/SPEC.md) ; l'organisation de l'équipe est dans [`docs/TEAM.md`](docs/TEAM.md).
 
 > **État au 2026-12-01 : jalon 2 (moteur, mises, portefeuille simulé, base) relu, clôture proposée ; version `0.2.0`.** Une manche complète se joue entre le moteur, le service de mises, le portefeuille simulé et la base, **pilotée par des tests** : il n'y a encore ni passerelle ni écran, donc aucun joueur ne peut s'y connecter. **Rien de ceci n'est prêt pour une mise en ligne** : une panne réelle du moteur en cours de manche n'est pas encore remboursée (ligne « Pas encore » ci-dessous). La suite est dans [`docs/PLAN.md`](docs/PLAN.md) ; la note de jalon au décideur est la dernière entrée d'Awa dans [`docs/JOURNAL.md`](docs/JOURNAL.md).
+>
+> **Depuis le 2026-12-02 : l'intégration Bet360 est simulée** (décision du propriétaire du produit). En attendant la réponse de Bet360, le jeu se construit contre un faux Bet360 de développement — une plateforme simulée, un jeton de session simulé et un compte de démonstration « Jon Do » doté de 5 000 000 F CFA fictifs. Rien de cela ne tourne ni n'est accepté hors développement, et **aucune condition de mise en ligne n'est levée** : [`docs/INTEGRATION-SIMULEE.md`](docs/INTEGRATION-SIMULEE.md). Aujourd'hui seul le contrat est écrit ; la plateforme (Mariam) et la passerelle (Yao) restent à construire.
 
 ## Où en est le projet
 
