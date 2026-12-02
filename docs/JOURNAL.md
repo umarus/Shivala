@@ -18,7 +18,7 @@ Une question de produit n'est jamais tranchée par un agent : elle est posée ic
 
 ## Questions ouvertes pour le décideur produit (index)
 
-Tenu par Awa. **Mis à jour le 2026-12-01 à la clôture du jalon 2 (entrée « Awa — J2-A2 », en bas du journal) : une question nouvelle, Q-26 ; compléments à Q-5, Q-23, Q-25, aux paramètres et à la ligne « Portefeuille ». Aucune question n'a reçu de réponse depuis le 2026-11-28 au soir. La recommandation de l'équipe pour chaque question ouverte est reprise, à jour, dans la note de jalon 2 de cette entrée.** État précédent : mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon 2 (entrée « Awa — relecture de la vague 1 de J2 », en bas du journal) : une question nouvelle, Q-25 ; compléments à Q-5, Q-19 et Q-24.** État précédent, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
+Tenu par Awa. **Mis à jour le 2026-12-02 à l'ouverture du jalon 3 (entrée « Awa — J3-A0 », en bas du journal) : une question nouvelle, Q-27.** État précédent : **mis à jour le 2026-12-01 à la clôture du jalon 2 (entrée « Awa — J2-A2 », en bas du journal) : une question nouvelle, Q-26 ; compléments à Q-5, Q-23, Q-25, aux paramètres et à la ligne « Portefeuille ». Aucune question n'a reçu de réponse depuis le 2026-11-28 au soir. La recommandation de l'équipe pour chaque question ouverte est reprise, à jour, dans la note de jalon 2 de cette entrée.** État précédent : mis à jour le 2026-11-30 à la relecture de la vague 1 du jalon 2 (entrée « Awa — relecture de la vague 1 de J2 », en bas du journal) : une question nouvelle, Q-25 ; compléments à Q-5, Q-19 et Q-24.** État précédent, à l'ouverture du jalon 2 : décisions de clôture du jalon 1 (entrée « Awa — J1-A3 ») puis décisions du soir sur Q-20 et Q-21 (entrée « Awa — J2-A1 », en bas du journal). Les réponses sont dans `DECISIONS.md` ; le texte des questions reste dans les entrées d'origine, inchangé. **La recommandation de l'équipe pour chaque question ouverte est dans la note de jalon de l'entrée J1-A2 et, pour les questions nouvelles, dans les entrées J1-A3 et J2-A1.**
 
 **Numérotation.** Deux entrées écrites en parallèle ont employé le numéro Q-16 : Awa (J1-A2) pour les renvois à ajouter dans `SPEC.md`, Seydou (J1-S2) pour les manches invalidées. Le décideur a répondu sous la numérotation de Seydou. Dans cet index, **Q-16 = manches invalidées** (close), **Q-17 = emplacement après un refus** (close), et la question des renvois dans `SPEC.md` devient **Q-18**. Les entrées d'origine ne sont pas réécrites.
 
@@ -71,6 +71,7 @@ Tenu par Awa. **Mis à jour le 2026-12-01 à la clôture du jalon 2 (entrée « 
 | Q-24 | Faut-il une **preuve du préavis opposable à l'opérateur lui-même** (annonce signée, chaînée, ou horodatée par un tiers) ? Aujourd'hui l'instant d'annonce est attesté par la base de l'opérateur (EC-46). **Complément (D-071, D-077) :** le plafond par manche est soumis au préavis mais n'est publié avec aucune manche, et un joueur ne peut pas vérifier qu'il est appliqué ; le rendre vérifiable demanderait de publier l'exposition reçue par chaque manche. *Recommandation : ne pas la publier (elle renseignerait sur les mises des autres joueurs) et le dire dans les règles, ce qui est fait.* *Recommandation : la traiter avec R-10, même mécanisme d'horodatage public* | Mise en ligne | Entrée J2-A1 ; D-069 |
 | Q-25 | **Demande complémentaire à transmettre à l'équipe du portefeuille Bet360** (D-076, EC-50 a) : que chaque refus et chaque rejet répètent le `txId` de la requête, et que chaque réponse `OK` répète le montant. Sans cela, un refus renvoyé à la mauvaise mise laisserait un joueur débité d'une mise refusée jusqu'au rapprochement quotidien. *Recommandation : la transmettre maintenant, avec les questions déjà remises, sans attendre la version `draft.3` du contrat ; à défaut d'accord, le jeu enverra une annulation de sûreté après chaque débit refusé (un appel de plus par refus)*. **Complément (clôture du jalon 2, D-081) :** l'annulation de sûreté est **en place** depuis le 2026-12-01 ; le joueur de l'essai du testeur (6 000 F) retrouve son solde. Elle répare sans détecter. À ajouter à la demande : que la réponse à une annulation dise si un mouvement a réellement été annulé. La sûreté n'est retirée que sur une réponse écrite de l'équipe du portefeuille | Mise en ligne | Entrée « Awa — relecture de la vague 1 de J2 » ; D-076 |
 | Q-26 | **Que dit-on du taux de retour aux joueurs ?** Le jeu rend 97 % à une mise à cible automatique (mesuré). Un encaissement **manuel** rend un peu moins — 96,52 % mesuré à 2,00x — parce qu'une demande n'est acceptée que si la manche va strictement au-delà et que le multiplicateur est arrondi à l'inférieur (règles de la spécification, pas un défaut). Le texte montré aux joueurs peut-il dire « 97 % » sans précision ? *Recommandation : écrire « 97 % pour une mise à encaissement automatique ; un encaissement manuel rend en moyenne légèrement moins », et faire valider la phrase par le responsable conformité de Bet360* | Mise en ligne (texte des règles) | Entrée « Awa — J2-A2 » ; `TEST-REPORT.md` §10 ; `GAME-RULES.md` §6.2 |
+| Q-27 | **Quand on arrête volontairement le moteur (mise à jour, maintenance), que devient la manche en cours ?** Aujourd'hui elle est invalidée et remboursée, et inscrite au journal public des manches invalidées (D-056 règle 3). Chaque mise à jour du moteur coûterait donc une manche annulée aux joueurs et une ligne de plus dans ce journal. *Recommandation : un arrêt volontaire attend la fin de la manche en cours, n'en ouvre pas de nouvelle, puis passe la main ; seule une panne invalide une manche. L'arrêt immédiat reste possible en urgence, et il est inscrit comme aujourd'hui* | Avant la première mise à jour en exploitation ; idéalement avant J3-K2 | Entrée « Awa — J3-A0 » ; D-094 point 8 |
 
 ---
 
@@ -2182,3 +2183,82 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 - Vérifié après fusion, sur PostgreSQL 16 et Redis locaux : `typecheck`, `lint`, `build` réussis ; `npm test` 2 324 réussis, 5 échecs attendus ; `npm run test:integration` deux fois de suite, 361 réussis et 1 échec attendu en passe parallèle, 16/16 en seconde passe.
 - Les trois essais du testeur « EC-52 OPEN » (`BETTING`, `RUNNING`) et « EC-53 OPEN » de `tests/src/integration/service-crashes.integration.test.ts` réussissent tels qu'écrits. Je les ai passés de `it.fails` à `it`, corps inchangé. **À confirmer par Seydou** (J3-S1), avec EC-50 a, EC-54, EC-41 (6).
 - À reprendre : clé `shivala:engine:active-lock` à porter dans `REDIS_KEYS` avec les droits du seul compte moteur (Awa, J3-A0) ; secours à prouver sur des processus réellement tués (J3-K2) ; alerte `ROUND_LEFT_OPEN` non vérifiée ; encaissement relu pendant une reprise qui reçoit `BET_NOT_FOUND` (sans effet sur l'argent, à examiner par Seydou) ; essai sensible au temps de `services/bets/src/event-order.integration.test.ts` (Mariam), tombé une fois sur dix chez Koffi.
+
+## 2026-12-02 — Awa — tâche J3-A0 (contrats d'ouverture du jalon 3) ; relecture de J3-CK1 et J3-K1
+
+**Fait.** Branche `j3/awa-a0`. Cinq changements de contrat, un commit chacun, puis la configuration et les documents. Décisions **D-090 à D-094**.
+
+1. **Quatre codes d'alerte** dans `OPERATIONAL_ALERTS` (D-090) : `STREAM_ENTRY_REJECTED`, `WALLET_DEBIT_ANOMALY`, `GAME_CONFIG_NOT_PUBLISHED`, `ROUND_LEFT_OPEN`. Dix-neuf codes.
+2. **Page de `voidedRounds`** (D-090, EC-47 b) : refuse une manche en double, un ordre non décroissant, plus d'entrées que le total. `voidedRoundsTotalsSchema` extrait ; `voidedRoundsResponseSchema.entries` conservé (le protocole client s'en sert).
+3. **Verrou du moteur actif** (D-091, demande de Koffi) : `REDIS_KEYS.engineActiveLock` = `shivala:engine:active-lock`. Tableau des droits Redis par compte de service dans D-091 : le verrou et l'époque au seul compte du moteur.
+4. **Une session entre plusieurs passerelles** (D-092, EC-36) : `gateway-sessions.ts` — canal `sessions`, compteur `sessionGeneration`, titulaire par joueur, signal `gateway.session_opened`, règle `sessionIsReplacedBy`. **C'est ma proposition** : celle de Yao, prévue par la fiche, n'existait pas.
+5. **Authentification des appels internes** (D-093) : secret partagé et HMAC-SHA256, même construction que pour le portefeuille ; `internal-auth.ts` fixe les quatre en-têtes et le texte signé. Choix pris sans Mariam ni Yao, qui n'ont pas commencé ; il se rediscute s'ils y trouvent un obstacle.
+6. **`npm run test:integration`** : les deux passes tournent toujours (`scripts/test-integration.sh`, D-094 point 7).
+7. `PLAN.md` (état de la vague 0, tableau des écarts, fiches J3-Y1, J3-M1, J3-K2, J3-A1, J3-S1, J3-S2), `ARCHITECTURE.md` (§5.5, §8.1, §8.10 et §8.11 nouveaux, §9.3), `CONVENTIONS.md` §8, `README.md`, `CHANGELOG.md`.
+
+**Ce que Koffi a employé est-il au contrat ?** `ENGINE_FAILOVER` : oui, depuis le jalon 1 (`ROUND_VOID_REASONS`, et la contrainte de la base). `ROUND_LEFT_OPEN` : oui depuis aujourd'hui ; **personne ne la lève encore** — c'est au service de mises (J3-M1), pas au moteur, et Koffi ne l'emploie que dans son texte. Clé du verrou : portée au contrat aujourd'hui. Les six codes nouveaux de refus de démarrage sont des codes du moteur, pas du contrat : leur place est `RUNBOOK.md` (Koffi, J5-K1). **Ce qui manque et que je n'ajoute pas :** une alerte « plus de moteur actif » (constat K-2 ci-dessous) — à proposer par Koffi et Mariam.
+
+**Relecture de J3-CK1 et J3-K1** (lecture de `redis/recovery.ts`, `redis/active-lock.ts`, `redis/startup.ts`, `engine-candidate.ts`, la reprise dans `round-machine.ts`, et de l'application des événements côté mises ; je n'ai rien corrigé). Verdict : **acceptées avec réserves** (D-094).
+
+*Bloquant.* Aucun.
+
+*Les deux questions de la mission.*
+- **Une reprise peut-elle révéler une graine alors qu'une mise ou un encaissement de la manche peut encore être accepté ?** Une mise, oui, pendant le court instant où l'invalidation est écrite dans Redis et pas encore appliquée par le service de mises. **Un gain, non.** Le seul qui décide un encaissement est le moteur, et le nouveau refuse tout sur une manche invalidée ; l'ancien ne peut plus rien écrire (verrou et époque changent dans le même geste, et sa diffusion passe par le même script) ; le service de mises applique dans l'ordre et tient pour anomalie, sans paiement, un encaissement sur une manche invalidée (`engine-events.ts`, `#cashoutDecided`) ; la mise acceptée dans l'intervalle est remboursée par l'invalidation ou annulée par le refus du moteur, jamais les deux (table `ENGINE_EVENT_BET_EFFECTS`, `engine.bet_refused` sur `REFUNDED` : sans effet). **Lu, pas exécuté par moi sur ce scénario précis ; non vérifié par le testeur** → J3-S2.
+- **`BET_NOT_FOUND` pour un encaissement relu pendant une reprise.** Sans effet sur l'argent, faux pour le joueur. Tranché par D-094 point 3 : refus qui parle de la manche (`ROUND_NOT_RUNNING` ou `CASHOUT_TOO_LATE`). Koffi, J3-K2.
+
+*À corriger — Koffi, J3-K2.*
+- **K-1.** Deux chemins mènent au rôle de moteur actif : le candidat (verrou) et l'époque fournie (`takeEpochAndReadPosition`), qui ignore le verrou. Mélangés, ils se destituent l'un l'autre et invalident deux manches. En exploitation : le candidat seul (D-094 point 4).
+- **K-2.** Un secours qui prend le verrou puis refuse de démarrer (`STARTUP_REFUSED` : chaîne ou sel qui ne correspondent pas, curseurs incohérents) a déjà pris l'époque. Si le moteur en place n'était que lent, il est destitué et **il ne reste aucun moteur**, une manche ouverte, des mises débitées, et aucune alerte (`ROUND_LEFT_OPEN` ne peut pas se lever : aucune manche ne s'ouvre). Contrôle à blanc avant de demander le verrou ; sortie en erreur du processus ; alerte à proposer avec Mariam (D-094 point 5). **C'est le constat le plus sérieux de cette relecture ; il ne bloque pas la vague 1, il bloque la mise en ligne.**
+- **K-3.** Encaissement pendant une reprise : D-094 point 3.
+- **K-4.** `active-lock.ts` lit `REDIS_KEYS.engineActiveLock` (D-091) ; avec les constantes de flux déjà à ta fiche (`STREAM_PAYLOAD_FIELD`, `ENGINE_CONSUMER_GROUP`, `ENGINE_CONSUMER_NAME` sont encore redéfinies dans `scripts.ts`).
+- **K-5.** Secours à prouver sur deux processus réels, l'actif tué puis figé (`SIGSTOP`) et relâché. Avec Seydou.
+
+*Remarques — Koffi.*
+- **K-6.** `readStartupPosition` fait sept lectures qui ne sont pas un instantané. C'est sans danger pour ce que le moteur écrit (l'époque est prise, plus personne n'écrit ses clés) ; ce ne l'est que tant que personne d'autre ne peut écrire dans `engine-events` : cela repose sur les droits Redis de D-091, pas encore en place.
+- **K-7.** La durée d'une bascule a été mesurée sur de petites manches. La lecture du flux grandit avec le nombre d'événements de la manche (deux par mise au moins) : à mesurer avec des milliers de mises (J5-S3, J5-S4). Le renouvellement du verrou démarre avant cette lecture : bien.
+- **K-8.** Vie du verrou de 3 s : un moteur ralenti plus de 3 s est destitué et sa manche invalidée. Valeur de départ acceptée, à régler sur mesure (D-094 point 9).
+- **K-9.** Bien vu et bien fait : une transition n'est plus coupée entre deux lots ; la graine de la manche reprise sort dans le lot qui l'invalide et pas avant ; « une époque brûlée » est écrit là où il faut.
+- **K-10.** J3-CK1 : le critère « dix exécutions vertes » n'est pas tenu (9 sur 10), et tu l'as écrit. L'échec restant n'est pas chez toi.
+
+*À corriger — Mariam, J3-M1.*
+- **M-1.** `ROUND_LEFT_OPEN` : à lever (déjà à ta fiche), et à constater absente dans les scénarios de reprise.
+- **M-2.** `findVoidedRounds` lit la page puis les totaux, en deux requêtes : c'est le bon ordre, et le schéma en dépend désormais (D-090). Ne pas l'inverser, ou passer à un seul instantané.
+- **M-3.** `event-order.integration.test.ts`, « the transaction that applies an event is interrupted… » : dernier obstacle connu à une suite stable (EC-55).
+- **M-4.** Avec Koffi : qui alerte quand il n'y a plus de moteur actif ? Le service de mises voit une manche ouverte sans événement du moteur.
+- **M-5.** `RUNBOOK.md` §5, ligne « Moteur tué pendant une manche » : à récrire avec Koffi **après** la confirmation de Seydou. Je n'y ai pas touché.
+
+*Pour Yao, J3-Y1.* Le contrat de session (D-092) et la signature des appels (D-093) t'attendent ; dis au journal ce qui ne convient pas avant de coder. Pendant une bascule, un encaissement reçoit `SERVICE_UNAVAILABLE` (ton délai), puis un refus ; la manche est remboursée.
+
+**Vérifié.** Depuis la racine, machine à 2 processeurs.
+- `npm run lint`, `npm run build` : réussis.
+- `npm test -w @shivala/protocol` (équivalent : `vitest run packages/protocol`) : 29 fichiers, **1 224 réussis**.
+- `npm run test:integration` (PostgreSQL 16 et Redis 7 locaux, une exécution, sur l'arbre qui porte les cinq changements de contrat) : passe parallèle **361 réussis, 1 échec attendu** ; seconde passe **16 sur 16** ; les deux passes lancées par la nouvelle commande, code de sortie 0. Infrastructure arrêtée ensuite.
+- `npm run typecheck` : **échoue, en un seul endroit**, `tests/src/contracts/secrecy.test.ts` ligne 1107 (`REVIEWED_KEYS` : il manque `engineActiveLock` et `sessionGeneration`). Les neuf autres espaces de travail et la racine passent.
+- `npm test` : **5 échecs, tous dans `tests/src/contracts/`, tous attendus** ; 2 360 réussis, 3 échecs attendus, 16 à faire (2 324 réussis avant J3-A0).
+
+**Pour Seydou — liste exacte, à traiter avant la vague 1.** Je n'ai modifié aucun de ces fichiers.
+
+| Fichier | Essai | Pourquoi il échoue | Ce qu'il faut examiner |
+| --- | --- | --- | --- |
+| `spec-coverage.test.ts` | « D-055, D-056, D-058 to D-060: the alerts these decisions require all have a stable code » | Liste figée de 15 codes ; il y en a 19 | Les quatre codes de D-080 |
+| `spec-coverage.test.ts` | « EC-36 — A-1 across gateway instances… » (`it.fails`) | Réussit : `REDIS_PUBSUB_CHANNELS` a une clé `sessions` | Le contrat `gateway-sessions.ts` ; l'écart reste ouvert jusqu'à l'essai à deux passerelles |
+| `closing-decisions.test.ts` | « EC-47 — a page of the log should not be able to list a round twice… » (`it.fails`) | Réussit : le schéma refuse les deux cas | Clôture de EC-47 (b) |
+| `closing-decisions.test.ts` | « FACTS — what the schema of the log does not enforce » | Ses trois constats sont devenus faux (doublon, ordre croissant, plus d'entrées que le total : refusés) | À retourner en constats de refus |
+| `secrecy.test.ts` | « Redis: five keys, three streams and one broadcast channel… » | Sept clés au lieu de cinq ; deux canaux au lieu d'un. **Même cause que l'erreur de typage** (ligne 1107) | `engineActiveLock` (identifiant opaque d'un processus), `sessionGeneration` (compteur), canal `sessions` ; **et `shivala:session:owner:<joueur>`, clé par joueur absente de `REDIS_KEYS`**, que ta liste ne verra pas d'elle-même |
+
+À confirmer aussi, comme prévu : EC-52 (deux essais), EC-53, EC-50 (a), EC-54, EC-41 (6), passés en `it` par le coordinateur.
+
+**Non vérifié.**
+- Rien de D-092 ni de D-093 n'est exécuté contre un service : ce sont des contrats, avec leurs essais de schéma et de règle ; la passerelle n'existe pas.
+- Le raisonnement de D-094 point 2 (graine révélée, mise encore acceptée) : lecture du code seulement.
+- Le secours sur deux processus réels ; dix exécutions de suite de la suite d'intégration (une seule ici).
+- PostgreSQL 17 et Docker : toujours aucun environnement.
+
+**En suspens.** La racine est rouge (`typecheck`, `npm test`) jusqu'au passage de Seydou, pour la seule raison ci-dessus : c'est ce que la fiche prévoyait (« dans la même vague »), et je le redis parce que cela bloque l'intégration. EC-36 reste ouvert (contrat écrit, rien d'essayé ; même jeton qui se reconnecte : Q-13). `RUNBOOK.md` §5 dit encore « non couvert ».
+
+**Demandes aux autres.** Seydou : tableau ci-dessus, puis fiche J3-S1 (« Ajout J3-A0 »). Koffi : K-1 à K-5 (fiche J3-K2). Mariam : M-1 à M-5 (fiche J3-M1), vérification des signatures (D-093). Yao : D-092, D-093 (fiche J3-Y1). Coordinateur : ne pas fusionner cette branche dans `main` avant le passage de Seydou ; l'intégrer dans `j3/integration` avec lui.
+
+**Questions pour le décideur produit.**
+- **Q-27 (nouvelle) — quand on arrête volontairement le moteur, que devient la manche en cours ?** Aujourd'hui, elle est annulée et remboursée, et elle s'ajoute au journal public des manches invalidées (c'est la règle 3 de D-056, écrite quand la bascule n'existait pas). Chaque mise à jour du moteur annulerait donc une manche. *Recommandation : un arrêt volontaire attend la fin de la manche, n'en ouvre pas d'autre, puis passe la main ; seule une vraie panne annule une manche. L'arrêt immédiat reste possible en urgence et s'inscrit comme aujourd'hui.*
+- Rappel, sans numéro nouveau : **Q-13** (jeton de session) conditionne maintenant deux choses de J3-Y1 — la durée de la session et le cas du joueur évincé qui se reconnecte avec le même jeton.
+

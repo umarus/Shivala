@@ -16,6 +16,22 @@ Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **versio
 - **Une session entre plusieurs passerelles (D-092, EC-36).** Nouveau fichier `src/internal/gateway-sessions.ts` : canal `REDIS_PUBSUB_CHANNELS.sessions` (`'shivala:pubsub:sessions'`), compteur `REDIS_KEYS.sessionGeneration` (`'shivala:session:generation'`), clé par joueur `sessionOwnerKey(playerId)` (préfixe `SESSION_OWNER_KEY_PREFIX`), `sessionHolderSchema`, signal `gateway.session_opened` (`gatewaySessionOpenedSchema`, `gatewaySessionSignalSchema`), règle `sessionIsReplacedBy`, valeurs de départ `SESSION_HOLDER_DEFAULTS`, exemples. Aucun message client ↔ serveur ne change (`session.replaced` et le code 4001 existaient). Le signal n'est pas un message durable : il n'entre pas dans `INTERNAL_MESSAGE_CATALOG`.
 - **Authentification des appels entre nos services (D-093, D-060 point 2).** Nouveau fichier `src/internal/internal-auth.ts` : quatre en-têtes (`INTERNAL_AUTH_HEADERS` : `x-shivala-key-id`, `-timestamp`, `-nonce`, `-signature`), `INTERNAL_AUTH_SCHEME` (`'shivala-internal-v1'`), `buildInternalSigningText` (le texte signé, sept lignes), fenêtre de 30 s, mémoire des nonces de 90 s, secret de 256 bits au moins. Le paquet ne contient aucune cryptographie : la signature HMAC-SHA256 est calculée par l'appelant et vérifiée par l'appelé (J3-Y1, J3-M1).
 
+**À la charge du testeur après ces ajouts** (liste exacte au journal, entrée du 2026-12-02) : cinq essais de `tests/src/contracts/` et une erreur de typage (`secrecy.test.ts`, liste des clés Redis examinées) échouent tant que Seydou n'a pas mis ses listes figées à jour.
+
+### Moteur
+
+- **Reprise après une panne, verrou et secours (Koffi, J3-K1, 2026-12-01 ; relus par D-094).** Un moteur qui démarre invalide la manche laissée en `BETTING` ou `RUNNING` (`ENGINE_FAILOVER`, graine révélée, mises remboursées), mène à `SETTLED` une manche laissée en `CRASHED`, puis ouvre la suivante. Verrou `shivala:engine:active-lock` (3 s, renouvelé chaque seconde) et secours (`createEngineCandidate`). Corrige EC-52 et EC-53 (à confirmer par le testeur). Suites d'essai du moteur isolées (J3-CK1, EC-55).
+
+### Outillage
+
+- `npm run test:integration` lance toujours ses deux passes (`scripts/test-integration.sh`) et échoue si l'une échoue (D-094).
+
+### Défauts connus et limites
+
+- Racine rouge (`typecheck`, `npm test`) jusqu'à la mise à jour des listes du testeur : voir ci-dessus.
+- Un secours qui prend le verrou puis refuse de démarrer peut laisser le jeu sans moteur, sans alerte (D-094 point 5, J3-K2).
+- Rien de la session entre passerelles (D-092) ni de l'authentification interne (D-093) n'est mis en œuvre : contrats seulement.
+
 ## 0.2.0 — 2026-12-01 — Moteur, mises, portefeuille simulé, base (jalon 2)
 
 Relecture de clôture du 2026-12-01 (J2-A2, D-078 à D-089). **À la fin de ce jalon, une manche complète se joue entre le moteur, le service de mises, le portefeuille simulé et la base, pilotée par des tests, sans passerelle ni navigateur.** Contrats à la clôture : **protocole version 6** ; contrat portefeuille `1.0.0-draft.2` ; schéma de base : migrations `0001` à `0010`.
