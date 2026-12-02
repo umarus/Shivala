@@ -1,7 +1,8 @@
 import * as v from 'valibot';
 
 /**
- * Stable codes of the operational alerts the decisions require (D-049, D-050, D-055 to D-060, D-064 to D-066).
+ * Stable codes of the operational alerts the decisions require (D-049, D-050, D-055 to D-060,
+ * D-064 to D-066, D-080).
  * An alert is raised for the operator, never shown to a player. Same rule as the error codes:
  * a code is never renamed nor reused with another meaning.
  *
@@ -52,6 +53,29 @@ export const OPERATIONAL_ALERTS = {
    * written again: its round cannot close (D-064).
    */
   BET_SUBMISSION_UNANSWERED: 'THRESHOLD',
+  /**
+   * An entry of a durable stream was set aside: no `payload` field, a value that is not JSON,
+   * or a message that does not match the schema of its stream (D-078, D-080). Either one of
+   * our services is at fault or the entry was written by a stranger (D-060). Raised by the
+   * bets service for `engine-events`; the engine has no alert channel and exposes a counter
+   * per stream, on which the same alert is raised.
+   */
+  STREAM_ENTRY_REJECTED: 'IMMEDIATE',
+  /**
+   * A debit was refused `PLAYER_NOT_FOUND` although the player holds a valid session (D-050),
+   * or the answer to a debit could not be read (D-049).
+   */
+  WALLET_DEBIT_ANOMALY: 'IMMEDIATE',
+  /**
+   * The game configuration of the database is incoherent or holds an unusable row: it is not
+   * published to the engine, which keeps the previous one (D-080, D-085).
+   */
+  GAME_CONFIG_NOT_PUBLISHED: 'IMMEDIATE',
+  /**
+   * A round opens while an earlier round is neither closed nor voided (D-080, EC-52): the
+   * takeover of D-086 did not happen or did not finish. Money may be held on the earlier round.
+   */
+  ROUND_LEFT_OPEN: 'IMMEDIATE',
 } as const satisfies Record<string, 'IMMEDIATE' | 'THRESHOLD'>;
 
 export type OperationalAlertCode = keyof typeof OPERATIONAL_ALERTS;

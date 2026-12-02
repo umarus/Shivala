@@ -68,6 +68,11 @@ export const STREAM_CONSUMER_GROUPS = {
 export const REDIS_PUBSUB_CHANNELS = {
   /** Engine and bets service -> gateways. Payload: `BroadcastEnvelope`. */
   broadcast: 'shivala:pubsub:broadcast',
+  /**
+   * Gateways -> gateways: "this player connected here" (D-092, EC-36). Payload:
+   * `GatewaySessionSignal` (`gateway-sessions.ts`). Published and read by the gateways only.
+   */
+  sessions: 'shivala:pubsub:sessions',
 } as const;
 
 export const REDIS_KEYS = {
@@ -79,8 +84,9 @@ export const REDIS_KEYS = {
   chainCursor: 'shivala:engine:chain-cursor',
   /**
    * Epoch of the active engine (D-059): an integer counter, incremented by the engine that
-   * takes the active lock. Every durable write of an engine is conditional on this key still
-   * holding its own epoch.
+   * takes the active lock (`engineActiveLock`), in the same atomic step. Every durable write of
+   * an engine is conditional on this key still holding its own epoch. Written by the account
+   * of the engine alone (D-091).
    */
   engineEpoch: 'shivala:engine:epoch',
   /**
@@ -88,4 +94,22 @@ export const REDIS_KEYS = {
    * (`EngineEventCursor`, D-058). Advanced atomically with the append.
    */
   engineEventCursor: 'shivala:engine:event-cursor',
+  /**
+   * Lock of the active engine (D-059 E-1, D-091; J3-K1). Value: an opaque identifier of the
+   * engine process that holds it, nothing else. It is the ONLY key of the engine that expires:
+   * its holder renews it while it works, and a standby takes it when its life has ended.
+   * Taking the lock and incrementing `engineEpoch` are ONE atomic step; the lock decides who
+   * may try, the epoch decides who can write.
+   *
+   * Redis rights (D-060, D-091): this key and `engineEpoch` are written by the account of the
+   * engine and by NO other account — not the bets service, not the gateway. Whoever can delete
+   * the lock or write the epoch deposes the active engine, and the round in progress is voided.
+   */
+  engineActiveLock: 'shivala:engine:active-lock',
+  /**
+   * Counter of the connections accepted by the gateways, every player together (D-092): the
+   * value a connection takes is its generation. Written by the gateways only. The session of
+   * one player is under `sessionOwnerKey(playerId)` (`gateway-sessions.ts`).
+   */
+  sessionGeneration: 'shivala:session:generation',
 } as const;
