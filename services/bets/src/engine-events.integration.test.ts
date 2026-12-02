@@ -113,6 +113,34 @@ describe('bets service: application of the engine events of the placement (J2-M3
     expect(h.alerts).toMatchObject([{ code: 'REGISTERED_BET_COUNT_MISMATCH', context: { roundId, engine: 4, bets: 1 } }]);
   });
 
+  describe('ROUND_LEFT_OPEN (D-080, EC-52): a round opens while an earlier one is neither settled nor voided', () => {
+    const leftOpen = () => h.alerts.filter((alert) => alert.code === 'ROUND_LEFT_OPEN').map((alert) => alert.context);
+
+    it('raises the alert, once, naming the round left open with its state and the round that opened; the new round is recorded all the same', async () => {
+      // The engine died in RUNNING with a stake debited (EC-52), and a new engine opens the next round without voiding it.
+      const { roundId: left, betId } = await acceptedBet();
+      await h.engine.startRound();
+      const next = await h.engine.openRound();
+      expect(leftOpen()).toMatchObject([{ roundId: left, state: 'RUNNING', openedRoundId: next }]);
+      expect((await h.pool.query(`SELECT state FROM rounds WHERE id = $1`, [next])).rows).toEqual([{ state: 'BETTING' }]);
+      expect(await bet(betId)).toMatchObject({ status: 'ACTIVE' });
+      // The round after that: `left` is not reported again by this process, `next` is reported in its turn.
+      const third = await h.engine.openRound();
+      expect(leftOpen()).toMatchObject([{ roundId: left }, { roundId: next, state: 'BETTING', openedRoundId: third }]);
+    });
+
+    it('stays silent in the ordinary chain of rounds: a settled round, a voided round, then the next one', async () => {
+      await acceptedBet();
+      await h.engine.startRound();
+      await h.engine.crashRound(150);
+      await eventually(async () => (await h.pool.query<{ state: string }>(`SELECT state FROM rounds`)).rows.map((row) => row.state), (states) => states.every((state) => state === 'SETTLED'));
+      await h.engine.openRound();
+      await h.engine.voidRound();
+      await h.engine.openRound();
+      expect(leftOpen()).toEqual([]);
+    });
+  });
+
   it('applies the ten engine events: the outcome of a round no longer stops the application (J2-M4)', () => {
     const outcomeTypes = (Object.keys(ENGINE_EVENT_EXAMPLES) as EngineEvent['type'][]).filter((type) => !(PLACEMENT_ENGINE_EVENT_TYPES as readonly string[]).includes(type));
     expect(outcomeTypes.sort()).toEqual([...OUTCOME_ENGINE_EVENT_TYPES].sort());

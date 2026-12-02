@@ -32,6 +32,7 @@ Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée 
 | `0008_engine-event-lookup-by-event-id.sql` | index sur `engine_events_applied (event_id)` | Rien de plus : permet au service de mises de retrouver, depuis n'importe quelle réplique, le refus d'annulation (`engine.cancel_refused`) d'une mise sans parcourir une table jamais purgée (J2-M3) |
 | `0009_payout-within-exposure.sql` | contrainte `bets_payout_within_exposure` ; commentaire de `wallet_tx.status` | Un gain ne dépasse jamais l'exposition comptée pour la mise dans le plafond de la manche (D-031, D-070) ; le commentaire dit ce que `REFUSED` veut dire depuis D-070 point 6, l'en-tête de `0004` ne se modifiant pas (J2-M4) |
 | `0010_config-notice-cap-audit-and-roles.sql` | `game_config_notice_verdicts` ; rôles `shivala_owner`, `shivala_bets`, `shivala_config`, `shivala_readonly` | **Au plus quatre changements en attente par clé liée** (le cinquième est refusé, contrainte `game_config_pending_changes_cap`, D-071) ; `valid_from` ramené à la milliseconde avant le contrôle du préavis ; **chaque insertion dans `game_config` laisse sa ligne `audit_log`** (`game_config.inserted` : clé, valeur, les deux instants, compte de connexion), écrite par la base ; un verdict par changement, donné une fois, jamais accepté pour un changement qui laisse moins de 24 heures, tracé dans `audit_log` ; tous les objets appartiennent à `shivala_owner`, les droits des autres rôles sont donnés colonne par colonne |
+| `0011_bets-service-reads-the-migration-ledger.sql` | — | `GRANT SELECT ON migrations TO shivala_bets` : le processus du service de mises vérifie, avant de servir, que le schéma est celui de son code (J3-M1). Lecture seule : il ne peut ni écrire le registre ni appliquer une migration |
 
 Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
 
@@ -70,6 +71,25 @@ Quatre rôles de groupe, **sans connexion et sans mot de passe** (aucun secret d
 
 `npm run seed:dev -w @shivala/db` insère dans `game_config` les seize clés avec les **valeurs de test, fictives** de `GAME-RULES.md` §5.1 et §5.2 (`seeds/dev-game-config.sql`, auteur `dev-seed: TEST VALUES - FICTITIOUS (D-038)`). Ce n'est pas une migration : la commande refuse de s'exécuter si `NODE_ENV=production`, et ne touche pas une clé qui a déjà une ligne.
 
+### Configuration de DÉMONSTRATION du jeu (J3-M1)
+
+`npm run seed:demo -w @shivala/db` installe dans `game_config` les seize clés avec des **valeurs de démonstration** (`seeds/demo-game-config.sql`, auteur `demo-seed: DEMONSTRATION VALUES - NOT PRODUCT DECISIONS (D-038, D-098)`), pour que le joueur de démonstration « Jon Do » puisse jouer en développement. **Ce ne sont pas des décisions produit** : les limites du jeu ne sont pas tranchées (D-038).
+
+| Paramètre | Valeur de démonstration |
+| --- | --- |
+| Mise | de **100** à **100 000** XOF (`minBet`, `maxBet`) |
+| Emplacements par joueur | **2** (`slotsPerPlayer`) |
+| Gain maximal par mise | **5 000 000** XOF (`maxPayoutPerBet`) |
+| Multiplicateur maximal | **1 000,00x** (`maxMultiplierCents` = 100 000) |
+| Exposition maximale d'une manche | **50 000 000** XOF (`maxRoundExposure`) |
+| Marge de la maison | **3 %** (`houseEdgeBps` = 300) |
+| Rythme | **6 s** de mises, **3 s** de pause après l'arrêt ; 2,00x atteint en 11,6 s environ (`bettingDurationMs`, `crashedDurationMs`, `growthRatePerMs` = 0,00006) |
+| Technique | `syncIntervalMs` 1 000, `betIntakeGuardMs` 200, `engineFailoverMaxMs` 10 000, `creditAlertAfterMs` 180 000, `requestsPerSecondLimit` 10, `currency` XOF |
+
+Ce sont, exprès, les valeurs de `TEST_GAME_CONFIG` (celles avec lesquelles tournent tous les essais du moteur et du service de mises) ; un essai contrôle que les deux fichiers de données portent les mêmes valeurs.
+
+La commande **refuse de s'exécuter**, avant toute connexion, hors `NODE_ENV=development|test` **et** `BET360_INTEGRATION_MODE=simulated`. C'est une insertion ordinaire : les déclencheurs de `game_config` s'appliquent, aucun rôle ni préavis n'est contourné (la première ligne d'une clé n'est pas un changement) ; une clé qui a déjà une ligne n'est pas touchée. Hors développement, la configuration s'installe par l'insertion contrôlée (rôle `shivala_config`, préavis de 24 heures sur les cinq clés liées), jamais par cette commande.
+
 ### Tests
 
 - `npm test -w @shivala/db` : tests sans base (nommage des migrations, miroir des énumérations contre le SQL, jeu de données).
@@ -98,6 +118,7 @@ Depuis la racine du dépôt :
 | `npm run migrate -w @shivala/db` | Applique, dans l'ordre, les migrations en attente. Ne fait rien si la base est à jour. |
 | `npm run migrate:status -w @shivala/db` | Liste chaque migration : `applied`, `pending`, `MODIFIED`, `MISSING FILE`. Lecture seule : ne crée rien. |
 | `npm run seed:dev -w @shivala/db` | Insère le jeu de données de développement de `game_config` (valeurs de test). Refuse `NODE_ENV=production`. |
+| `npm run seed:demo -w @shivala/db` | Insère la configuration de **démonstration** de `game_config`. Refuse hors `NODE_ENV=development\|test` avec `BET360_INTEGRATION_MODE=simulated`. |
 | `npm test -w @shivala/db` | Tests unitaires (sans base). |
 
 Codes de sortie : `0` réussite ; `1` échec d'exécution ou conflit (migration appliquée modifiée ou supprimée) ; `2` configuration absente ou invalide.

@@ -1,6 +1,7 @@
 import { SIMULATED_PLATFORM_API } from '@shivala/protocol/simulated';
 
 import { WALLET_SIGNATURE_MIN_SECRET_BYTES } from '../contract/signature.js';
+import { SIMULATOR_DEV_WALLET_KEY } from '../dev-wallet-key.js';
 import { createSimulatedPlatform } from './platform.js';
 import type { SimulatedPlatform } from './platform.js';
 import { buildSimulatedWallet, resolveSimulatedSettings } from './simulated-wallet.js';
@@ -74,11 +75,7 @@ export function createSimulatedBet360(options: SimulatedBet360Options): Simulate
 // Starting the simulator from the environment (development)
 // ---------------------------------------------------------------------------
 
-/** Published development key of the wallet API, used when `WALLET_HMAC_KEY` is not set. NOT A SECRET. */
-export const SIMULATOR_DEV_WALLET_KEY = {
-  keyId: 'game-crash-dev',
-  secret: 'dev-only-not-a-secret:shivala-simulated-wallet-api:v1',
-} as const;
+export { SIMULATOR_DEV_WALLET_KEY };
 
 export const SIMULATOR_DEFAULT_PORT = 8082;
 

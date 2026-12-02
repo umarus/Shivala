@@ -13,7 +13,160 @@ Valide et enregistre les mises, applique les décisions du moteur, tient les éc
 | J2-M3 | Placement et annulation des mises, API HTTP interne (`placeBet`, `cancelBet`, `playerState`), reprise après arrêt | Fait |
 | J2-M4 | Encaissements, gains, file des crédits, clôture et invalidation d'une manche, lecture du flux du moteur, `recentRounds`, `voidedRounds` ; premier essai réel avec le moteur | Fait |
 | J2-M5 | Configuration du jeu : lecture de `game_config`, verdict du préavis de 24 heures sur les cinq clés liées, publication au moteur par Redis, `drawParameterSchedule`, refus de démarrer ; service connecté sous un rôle non propriétaire ; annulation de sûreté après un débit refusé (EC-50 a) ; attente brève d'une manche tout juste annoncée (EC-54) | Fait |
-| J3-M1 | Processus (assemblage, journal, alertes, mesures : il appelle `config.start()` avant de servir), authentification interne, publication de `feed.bet` et de `feed.cashout` (pseudo masqué, R-8), accès du service client à l'état des gains à verser | À faire |
+| J3-M1 | Processus (assemblage, journal, alertes, mesures : il appelle `config.start()` avant de servir), authentification interne (D-093), publication de `feed.bet` et de `feed.cashout` (pseudo masqué **provisoire**, R-8), accès du service client à l'état des gains à verser, alertes `ROUND_LEFT_OPEN` et `STREAM_ENTRY_REJECTED` | Fait (2026-12-02) ; restes listés en fin de section « Ce que J3-M1 livre » |
+
+## Lancer le service (J3-M1)
+
+Trois commandes, depuis la racine du dépôt. Elles sont exécutées telles quelles par l'essai `src/process.exclusive.integration.test.ts`.
+
+```sh
+# Réglages communs du développement (infrastructure locale : `npm run dev:infra` ou `scripts/dev-infra-local.sh up`)
+export NODE_ENV=development BET360_INTEGRATION_MODE=simulated
+export DATABASE_URL='postgres://shivala:dev-only-not-a-secret@127.0.0.1:5432/shivala_dev' REDIS_URL='redis://127.0.0.1:6379'
+
+npm run migrate -w @shivala/db                      # une fois : le schéma
+npm run seed:demo -w @shivala/db                    # une fois : la configuration de DÉMONSTRATION du jeu (db/README.md)
+npm run simulator -w @shivala/wallet-connector      # terminal 1 : Bet360 simulé (portefeuille, plateforme, Jon Do), 127.0.0.1:8082
+npm run start -w @shivala/bets                      # terminal 2 : service de mises, 127.0.0.1:8081
+```
+
+`npm run start` compile les paquets dont il dépend puis lance `node dist/main.js` ; `npm run start:built -w @shivala/bets` relance sans recompiler. Le processus écrit une ligne JSON par événement sur sa sortie ; il est prêt à la ligne `"event":"process_started"` (ou quand `GET /healthz` répond `{"status":"ok"}`). **SIGTERM** ou **SIGINT** : il cesse d'accepter, termine les requêtes en cours, arrête le lecteur du flux, attend ce qu'il a en vol, ferme ses connexions, sort avec le code 0 (`"event":"process_stopped"`). Un arrêt, propre ou non, ne perd rien : tout ce que le service doit est en base et repris par `recover()` au démarrage suivant.
+
+Codes de sortie : `0` arrêt propre ; `2` **refus de démarrer** (le message nomme la variable ou la condition, jamais une valeur) ; `1` autre échec.
+
+### Variables d'environnement
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `NODE_ENV` | — (absent = environnement réel) | `development` ou `test` : développement. Toute autre valeur : règles strictes |
+| `BET360_INTEGRATION_MODE` | `real` | `simulated` : portefeuille simulé ; **refusé hors développement** (D-097) |
+| `DATABASE_URL` | — obligatoire | PostgreSQL. Hors développement : un compte membre de `shivala_bets` seulement (D-075), sinon refus |
+| `REDIS_URL` | — obligatoire | Redis (flux, diffusion, file des crédits) |
+| `BETS_HOST`, `BETS_PORT` | `127.0.0.1`, `8081` | Adresse d'écoute de l'API interne. `BETS_PORT=0` : port libre (essais) |
+| `WALLET_BASE_URL` | mode simulé : `http://127.0.0.1:8082` ; mode réel : obligatoire, `https://` | Adresse du portefeuille |
+| `WALLET_KEY_ID`, `WALLET_HMAC_KEY` | mode simulé : la clé de développement **publiée** du simulateur (`game-crash-dev`) ; mode réel : obligatoires | Clé de signature des appels au portefeuille (texte, 32 octets au moins). Une valeur `dev-only-not-a-secret…` est refusée hors développement |
+| `BETS_INTERNAL_AUTH_KEYS` | développement : absent = **appels non authentifiés** (avertissement au journal) ; ailleurs : obligatoire | Clés de la passerelle : `identifiant=secret`, plusieurs séparées par une virgule (D-093). Secret : texte, 32 octets au moins, sans virgule |
+| `BETS_OPS_AUTH_KEYS` | absent | Clés de l'exploitation et du service client (routes `/ops/v1/…`), même format, **autres secrets** |
+| `BETS_MIGRATIONS` | développement : `apply` ; ailleurs : `verify` | `apply` : applique les migrations en attente (refusé hors développement) ; `verify` : refuse de démarrer si une migration est en attente, modifiée ou absente |
+| `BETS_CREDIT_QUEUE` | `bullmq` | `bullmq` : file BullMQ des crédits (D-007) ; `local` : relance en processus |
+| `BETS_INSTANCE_ID` | `bets-<pid>` | Nom de la réplique dans le groupe de lecture du flux du moteur : distinct par réplique |
+| `BETS_FEED_DISPLAY_NAMES` | mode simulé : `{"sim-jon-do":"Jon Do"}` ; sinon `{}` | **Provisoire (R-8)** : pseudo par joueur, objet JSON. Un joueur sans pseudo n'apparaît pas dans le fil public |
+| `BETS_FEED_NAME_VISIBLE_CHARS` | `3` | **Provisoire (R-8)** : nombre de caractères du pseudo montrés avant `***` |
+| `LOG_LEVEL` | `info` | `info`, `warn`, `error`, `silent` |
+
+Les paramètres du **jeu** (durées, limites, marge) ne sont pas des variables : ils vivent dans `game_config` (D-030).
+
+### Jouer en tant que Jon Do, à la main
+
+```sh
+# Un jeton de session pour Jon Do (5 minutes ; un jeton neuf avant chaque connexion) :
+curl -s -X POST http://127.0.0.1:8082/sim/session -H 'content-type: application/json' -d '{"playerId":"sim-jon-do","sessionId":null}'
+# Son solde, lu au portefeuille simulé (appel signé par la clé de développement publiée) :
+npm run balance -w @shivala/wallet-connector          # ou : … -- sim-jon-do
+# L'état de ses mises, vu du service de mises (D-073 : `balance` y est le dernier solde connu, `null` avant tout mouvement) :
+curl -s -X POST http://127.0.0.1:8081/internal/v1/players/state -d '{"playerId":"sim-jon-do"}'
+# Les mesures :
+curl -s http://127.0.0.1:8081/ops/v1/measures
+```
+
+Les deux derniers appels sont écrits sans signature : ils passent tant que `BETS_INTERNAL_AUTH_KEYS` est absent (développement). Miser et encaisser demandent une manche ouverte par le **moteur** (processus : J3-K2) et passent par la **passerelle** (J3-Y1) ; l'essai d'intégration joue ces deux rôles.
+
+### Appel signé (D-093, `@shivala/protocol` `internal-auth.ts`)
+
+Quatre en-têtes ; la signature est le HMAC-SHA256, en hexadécimal minuscule précédé de `v1=`, du texte de **sept lignes** jointes par `\n` (sans retour final) : `shivala-internal-v1`, identifiant de clé, horodatage (ms), valeur à usage unique, méthode, cible (chemin et requête tels qu'envoyés), SHA-256 hexadécimal des octets exacts du corps (de la chaîne vide s'il n'y en a pas).
+
+```sh
+# Service lancé avec : BETS_INTERNAL_AUTH_KEYS='gateway-dev=dev-only-not-a-secret:gateway-to-bets:v1'
+KEY_ID='gateway-dev'; SECRET='dev-only-not-a-secret:gateway-to-bets:v1'     # valeur de développement, PAS un secret
+TARGET='/internal/v1/players/state'; BODY='{"playerId":"sim-jon-do"}'
+TS=$(($(date +%s) * 1000)); NONCE=$(openssl rand -hex 16)
+BODY_SHA=$(printf '%s' "$BODY" | openssl dgst -sha256 -r | cut -d' ' -f1)
+SIG=$(printf 'shivala-internal-v1\n%s\n%s\n%s\nPOST\n%s\n%s' "$KEY_ID" "$TS" "$NONCE" "$TARGET" "$BODY_SHA" | openssl dgst -sha256 -hmac "$SECRET" -r | cut -d' ' -f1)
+curl -s -X POST "http://127.0.0.1:8081$TARGET" -d "$BODY" \
+  -H "x-shivala-key-id: $KEY_ID" -H "x-shivala-timestamp: $TS" -H "x-shivala-nonce: $NONCE" -H "x-shivala-signature: v1=$SIG"
+```
+
+En TypeScript, `signInternalCall({ keyId, secret, method, target, body })` de `src/internal-auth.ts` rend les quatre en-têtes (essais et outils de ce paquet ; la passerelle a sa propre mise en œuvre, J3-Y1). Exemple chiffré vérifié par `src/internal-auth.test.ts`, qui écrit les sept lignes à la main.
+
+Ce que le service vérifie, **dans cet ordre, sur les octets reçus et avant de lire le corps comme du JSON** : les quatre en-têtes présents une fois et bien formés, clé connue ; signature (comparaison en temps constant) ; horodatage à ± 30 s de son horloge ; couple (clé, valeur à usage unique) pas déjà accepté depuis 90 s ; route permise à cette clé. Tout échec : **`401 {"error":"UNAUTHENTICATED"}`**, sans détail ; la cause est au journal (`internal_call_refused`, avec son code : `HEADER_MISSING_OR_MALFORMED`, `KEY_UNKNOWN`, `SIGNATURE_INVALID`, `TIMESTAMP_OUT_OF_WINDOW`, `NONCE_REPLAYED`, `ROUTE_NOT_ALLOWED`) ; rien n'est appliqué. `GET /healthz` est la seule route sans clé.
+
+Deux points pour qui appelle : signer **les octets envoyés** (pas une nouvelle sérialisation du même objet), et tirer une valeur à usage unique neuve à **chaque envoi**, rejeu d'un même `requestId` compris — un rejeu avec les mêmes en-têtes est refusé `401`.
+
+## Ce que J3-M1 livre
+
+| Fichier (`src/`) | Rôle |
+| --- | --- |
+| `main.ts` | Point d'entrée : lance `startBetsProcess(process.env)`, arrêt sur SIGTERM et SIGINT, codes de sortie |
+| `process.ts` | L'assemblage et son ordre : environnement jugé → migrations → `config.start()` → groupe de lecture → `recover()` → boucles → API. Journal en lignes JSON |
+| `process-config.ts` | Lecture et jugement de l'environnement, sans rien ouvrir : chaque refus a un code stable (`PROCESS_CONFIG_REFUSALS`) et un essai |
+| `internal-auth.ts` | `InternalCallVerifier` (côté appelé de D-093) et `signInternalCall` |
+| `http.ts` | Les six routes du contrat, authentifiées ; `GET /healthz` ; les routes d'exploitation `BETS_OPS_API` |
+| `metrics.ts` | Mesures : `readBetsMeasures`, ratios en points de base entiers, compteur d'alertes |
+| `feed.ts` | Pseudo masqué du fil public, **provisoire** (R-8) |
+
+### Ordre d'un démarrage, et pourquoi
+
+1. **L'environnement est jugé** avant toute connexion (verrous de D-097 compris : mode simulé hors développement, secret de développement hors développement, absence de secret interne hors développement).
+2. **Migrations** appliquées (développement) ou **vérifiées** : le service lit le registre (`migrations`, droit de lecture donné à `shivala_bets` par la migration `0011`) et refuse de servir sur un schéma qui n'est pas celui de son code.
+3. **`config.start()`** : conditions de D-072 et D-075, puis la configuration du jeu est remise au moteur — qui ne démarre pas sans elle (D-030, D-085).
+4. **Le groupe de lecture du flux du moteur est créé avant `recover()`** (D-078, D-085) : `recover()` réécrit des `bets.bet_placed`, et la réponse du moteur ne doit pas arriver sur un flux où personne n'est inscrit.
+5. **`recover()`**, puis la boucle de fond et le lecteur.
+6. **L'API écoute en dernier.**
+
+Plusieurs processus tournent sur la même base et le même Redis (répliques) : rien d'un jeu n'est en mémoire. Deux répliques qui reçoivent la même demande rejouée enregistrent une seule mise (essai, `http.integration.test.ts`).
+
+### Routes d'exploitation (`BETS_OPS_API`) — jamais des routes de la passerelle
+
+| Route | Contenu |
+| --- | --- |
+| `GET /healthz` | `{"status":"ok"}` : le processus sert. Sans clé |
+| `GET /ops/v1/measures` | Les mesures (ci-dessous) |
+| `GET /ops/v1/refused-credits` | D-066 : l'état des gains dont le crédit a été refusé, validé par `refusedCreditsReportSchema` |
+| `POST /ops/v1/refused-credits/payouts` | D-066 : inscrit le versement fait par le service client (`{ txId, paidBy, paymentReference }`). Une fois : un second envoi, ou un gain qui n'est pas dû, répond `409 {"error":"NOT_OWED"}`. Aucun second crédit n'est émis |
+
+Elles demandent une clé de `BETS_OPS_AUTH_KEYS` ; une clé de la passerelle y reçoit `401`, et l'inverse.
+
+### Mesures (`GET /ops/v1/measures`)
+
+Deux sources, séparées dans la réponse. `money` est lu **en base**, en une requête : même réponse depuis toute réplique, après tout redémarrage. `process` est compté **en mémoire de la réplique** depuis son démarrage : à sommer entre répliques par qui collecte (J5).
+
+| Mesure | Champ |
+| --- | --- |
+| Exposition de la manche en cours, et sa part du plafond | `money.currentRound.exposure`, `maxExposure`, `money.exposureUseBps` |
+| Mises et montant misés de la manche en cours | `money.currentRound.bets`, `stakes` |
+| Mises annulées de la manche, et le plus grand nombre pour un même joueur | `money.currentRound.cancelledBets`, `maxCancelledBetsOfOnePlayer` |
+| RTP glissant (gains / mises des mises soldées des 100 dernières manches arrêtées) | `money.rtpBps`, `money.window` |
+| Manches invalidées : nombre total, proportion glissante | `money.voidedRoundsTotal`, `money.voidedProportionBps` |
+| Crédits en attente : nombre, montant, âge du plus ancien | `money.pendingCredits` |
+| Gains à verser par le service client, et en retard (D-066) | `money.refusedCredits` |
+| Débits sur la liste à surveiller (W-5, D-057) | `money.unresolvedDebits` |
+| Position dans le flux du moteur | `money.engineCursor` |
+| Appels au portefeuille : nombre par issue, durée totale et maximale par appel | `process.wallet` |
+| Alertes levées, par code | `process.alerts` |
+
+Les ratios sont des **points de base entiers** (1 pb = 0,01 %), arrondis vers le bas : `20000` = 200 %. Une mesure n'est jamais une consigne : rien ici n'arrête une manche ni ne refuse une mise.
+
+### Alertes
+
+Une alerte est une ligne du journal de niveau `error`, événement `alert`, champ `alert` = son code (`OPERATIONAL_ALERTS`), et un compteur des mesures. L'acheminer vers une personne est un travail de déploiement (J5). `BETS_LOCAL_ALERTS` est vide : tous les codes viennent du contrat (D-090).
+
+- **`ROUND_LEFT_OPEN`** (D-080, EC-52) : à l'application de `engine.round_opened`, toute autre manche qui n'est ni `SETTLED` ni invalidée est signalée (manche, état, indice de chaîne, manche qui vient de s'ouvrir), une fois par manche et par processus. La nouvelle manche n'est pas arrêtée.
+- **`STREAM_ENTRY_REJECTED`** (D-078, D-080) : une entrée du flux `engine-events` sans champ `payload`, non JSON ou refusée par le schéma n'est pas un message : journalisée (noms de champs seulement), signalée une fois, **acquittée** et écartée — elle ne reste plus en attente. Si elle tenait une position, l'alerte `ENGINE_EVENT_GAP` signale l'événement manquant.
+
+### Fil public (`feed.bet`, `feed.cashout`) — **R-8 non tranchée, choix provisoires**
+
+- **Format :** les trois premiers caractères du pseudo, puis `***` — « Jon Do » donne **« Jon\*\*\* »**. Réglable (`BETS_FEED_NAME_VISIBLE_CHARS`).
+- **Source :** une table pseudo par joueur donnée au processus (`BETS_FEED_DISPLAY_NAMES`). En mode simulé elle contient le compte de démonstration du contrat simulé. **L'API interne ne porte aucun pseudo** : pour un vrai joueur il faudra que la passerelle le transmette (champ à ajouter à `placeBetRequestSchema`, demande à Awa) ou qu'une autre source soit décidée.
+- Un joueur sans pseudo n'apparaît pas dans le fil : un `playerId` n'est jamais publié. `feed.bet` part quand la mise devient `ACTIVE`.
+
+### Reste de J3-M1, non fait dans cette session
+
+- (D-084 point 7) `ENGINE_EVENT_ANOMALY` quand une mise `CASHED` porte un multiplicateur supérieur au point d'arrêt révélé.
+- (D-084 point 10) refus, hors développement, de `clockAdvanceMs` non nul et de `beforeEngineEventStep` : le processus ne les passe ni ne les expose, mais les classes ne les refusent pas encore.
+- (D-085 point 3) refus à l'insertion de `maxBet > maxPayoutPerBet` et de `minBet > maxBet` à un instant futur ; (D-085 point 6) réglages d'argent de `BetsSettings` obligatoires.
+- (D-084 point 11) retrait de la réexportation du portefeuille simulé par l'entrée principale de `@shivala/wallet-connector`.
+- (EC-57) bornage des attentes sur une manche inconnue ; (D-094 point 5) qui alerte quand il n'y a plus de moteur actif.
+- Durée de garde et emplacement du dernier solde connu (D-073) : toujours en mémoire par réplique.
 
 ## Ce que J2-M3 livre
 
@@ -147,19 +300,16 @@ Le service se connecte avec un compte membre de `shivala_bets` et de rien d'autr
 
 ## Limites connues
 
-- **Aucun processus.** Le lecteur du flux, la file BullMQ, la diffusion Redis et le service existent et sont essayés ensemble (`real-engine.integration.test.ts`), mais rien ne les assemble en un programme qui démarre : J3-M1. Par défaut le service relance les crédits en processus (`LocalCreditDispatcher`) ; `BullCreditDispatcher` se branche par `creditDispatcher`.
-- **Configuration du jeu.** `GameConfigService` existe et est essayé avec le vrai moteur, mais aucun processus ne l'appelle encore : `config.start()` avant de servir, puis la boucle du service (`config` dans `BetsServiceDependencies`), c'est J3-M1. Sans la clé `REDIS_KEYS.gameConfig` le moteur refuse de démarrer (`GAME_CONFIG_MISSING`).
 - **Préavis et purge des horodatages.** Un changement doit être lu par un service en marche avant que PostgreSQL purge son horodatage de validation (gel des anciennes transactions, des millions de transactions plus tard en réglage courant) ; sinon il est écarté et doit être réannoncé. Reproduit sur une instance jetable le 2026-12-01 (journal).
 - **Cohérence de `minBet` avec `maxBet`.** `minBet` n'est pas soumis au préavis : un `minBet` au-dessus du `maxBet` en vigueur n'est pas refusé à l'insertion ; la configuration n'est alors plus publiée (alerte) jusqu'à une ligne qui la rétablit. Pendant ce temps le calendrier public reste juste pour les cinq clés liées.
 - **Annulation de sûreté (EC-50 a).** Elle rend sa mise au joueur dont le débit appliqué a été lu comme refusé. Elle ne détecte pas le croisement : le portefeuille répond `OK` à l'annulation d'un débit inconnu comme à celle d'un débit appliqué (D-051). Le rapprochement quotidien reste le seul constat (J3-M2). Le cas inverse — un `OK` croisé — était déjà refusé par le client (`txId` répété).
 - **Attente d'une manche inconnue (EC-54).** Une mise sur un identifiant de manche qui n'existe pas attend `unknownRoundWaitMs` avant son refus, sans rien enregistrer : quelques lectures de la base par requête. La limite de débit par joueur est à la passerelle (J3-Y1).
 - **Solde connu d'un joueur.** Tenu en mémoire par réplique (dernière réponse du portefeuille) : `null` après un redémarrage ou sur une réplique qui n'a jamais parlé au portefeuille pour ce joueur (D-073).
 - **Alertes « une fois ».** `CREDIT_PENDING_TOO_LONG`, `REFUSED_CREDIT_PAYOUT_OVERDUE`, réponse de crédit illisible et `ENGINE_EVENT_GAP` sont levées une fois par objet **et par processus** : un redémarrage ou une autre réplique les relève. Les alertes d'un refus et d'une requête rejetée, elles, sont levées une seule fois quel que soit le nombre de répliques (l'écriture en base arbitre).
-- **Entrée de flux illisible ou en conflit.** Jamais acquittée : elle reste dans la liste d'attente du groupe et est relue à chaque tour. Au-delà de quelques centaines d'entrées de ce genre, les lectures ralentissent ; une personne doit les traiter (`RUNBOOK.md`, J5).
-- **`feed.cashout`.** Publié seulement si un pseudo masqué est fourni (`maskPlayerName`) ; sa source reste une question produit (R-8).
-- **`feed.bet`.** Le service signale la mise devenue `ACTIVE` (`BetActivationListener`), mais ne publie pas le message : il lui faut le pseudo masqué, dont le format et la source restent une question produit (R-8, J3-M1).
+- **Entrée de flux en conflit.** Jamais acquittée : elle reste dans la liste d'attente du groupe et est relue à chaque tour. Au-delà de quelques centaines d'entrées de ce genre, les lectures ralentissent ; une personne doit les traiter (`RUNBOOK.md`, J5). Une entrée **illisible**, elle, est acquittée et signalée depuis J3-M1 (`STREAM_ENTRY_REJECTED`).
+- **Mémoire des valeurs à usage unique (D-093).** Propre à chaque réplique : un appel rejoué vers une autre réplique dans la fenêtre de 30 s est accepté — sans effet, toute route d'argent étant idempotente par `requestId`.
+- **Pseudo du fil public.** Format et source provisoires (R-8) ; aucun vrai joueur n'a de pseudo tant que l'API interne n'en porte pas.
 - **W-2 entre répliques.** Une réplique ne sait pas si une autre a une tentative de débit en cours : elle attend alors `debitAttemptBoundMs` avant d'annuler. L'intervalle entre le comptage d'une tentative et son envoi sur le réseau n'est couvert que par cette marge.
-- **Authentification interne.** Aucune (D-060 : exigée avant la mise en ligne, J3-M1).
 
 ## Interdits
 
@@ -169,7 +319,8 @@ Le service se connecte avec un compte membre de `shivala_bets` et de rien d'autr
 
 ## Commandes
 
-- `npm test -w @shivala/bets` : tests unitaires (tables de données, validation, calculs).
-- `npm run test:integration` (racine, `DATABASE_URL` et `REDIS_URL`) : le service réel sur PostgreSQL **sous un compte membre de `shivala_bets`**, le vrai client signé contre le portefeuille simulé, les flux Redis, la file BullMQ ; le moteur est la doublure (`testing/engine-double.ts`), sauf dans `real-engine.integration.test.ts` et `config.integration.test.ts`, qui font tourner le **vrai moteur** de `@shivala/engine` (dépendance de test) sous un nom de connexion Redis à eux (`bets-it-engine`, EC-55). Chaque test a sa propre base, clonée de celle du fichier.
+- `npm run start -w @shivala/bets` : lance le service (voir « Lancer le service »). `npm run start:built -w @shivala/bets` : sans recompiler.
+- `npm test -w @shivala/bets` : tests unitaires (tables de données, validation, calculs, configuration du processus, authentification interne).
+- `npm run test:integration` (racine, `DATABASE_URL` et `REDIS_URL`) : le service réel sur PostgreSQL **sous un compte membre de `shivala_bets`**, le vrai client signé contre le portefeuille simulé, les flux Redis, la file BullMQ ; le moteur est la doublure (`testing/engine-double.ts`), sauf dans `real-engine.integration.test.ts`, `jon-do.integration.test.ts`, `config.integration.test.ts` et `process.exclusive.integration.test.ts` (les **processus** lancés par leurs commandes npm, seconde passe), qui font tourner le **vrai moteur** de `@shivala/engine` (dépendance de test) sous un nom de connexion Redis à eux (`bets-it-engine`, EC-55). Chaque test a sa propre base, clonée de celle du fichier.
 
 Exploitation (démarrage, changement d'un réglage, gain dont le crédit est refusé, reprise après panne) : `docs/RUNBOOK.md`. Tâches : `docs/PLAN.md` (J2-M*, J3-M*).

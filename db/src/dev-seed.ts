@@ -41,3 +41,41 @@ export async function seedDevelopmentGameConfig(options: DevSeedOptions): Promis
     await client.end();
   }
 }
+
+// ---------------------------------------------------------------------------
+// Demonstration configuration (J3-M1): the values Jon Do plays with
+// ---------------------------------------------------------------------------
+
+/** `db/seeds/demo-game-config.sql`, resolved from `db/src/` as well as from `db/dist/`. */
+export const DEMO_GAME_CONFIG_SEED_FILE = fileURLToPath(new URL('../seeds/demo-game-config.sql', import.meta.url));
+
+/** Why the demonstration configuration is not installed: `null` when it may be. The two keys of D-097. */
+export function demoSeedRefusal(env: Readonly<Record<string, string | undefined>>): string | null {
+  const nodeEnv = env['NODE_ENV'];
+  if (nodeEnv !== 'development' && nodeEnv !== 'test') return 'NODE_ENV must be "development" or "test"';
+  if (env['BET360_INTEGRATION_MODE'] !== 'simulated') return 'BET360_INTEGRATION_MODE must be "simulated"';
+  return null;
+}
+
+/**
+ * Installs the DEMONSTRATION configuration of `game_config` (`seeds/demo-game-config.sql`):
+ * values chosen by the team for the demonstration player, NOT product decisions (D-038),
+ * labelled as such in `changed_by`. Refuses to run outside development with the simulated
+ * Bet360, before any connection. An ordinary insertion: no trigger, role or notice is
+ * bypassed. Idempotent: a key that already has a row is left alone. Returns the rows inserted.
+ */
+export async function seedDemonstrationGameConfig(options: DevSeedOptions): Promise<number> {
+  const refusal = demoSeedRefusal(options.env);
+  if (refusal !== null) {
+    throw new DevSeedRefusedError(`The demonstration game configuration is for development with the simulated Bet360 only: ${refusal}.`);
+  }
+  const sql = await readFile(DEMO_GAME_CONFIG_SEED_FILE, 'utf8');
+  const client = new pg.Client({ connectionString: options.connectionString, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS });
+  await client.connect();
+  try {
+    const result = await client.query(sql);
+    return result.rowCount ?? 0;
+  } finally {
+    await client.end();
+  }
+}

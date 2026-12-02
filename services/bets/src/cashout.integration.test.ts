@@ -55,8 +55,10 @@ describe('bets service: cashouts, gains and delivery of the credits (J2-M4)', ()
 
       // `bet.cashed` leaves at the decision with the last balance the wallet gave (after the
       // debit: the game adds nothing to it, D-062); `balance.updated` follows the credit.
-      await eventually(() => h.broadcasts.length, (count) => count === 3);
+      await eventually(() => h.broadcasts.length, (count) => count === 4);
       expect(h.broadcasts).toEqual([
+        // The bet became ACTIVE: the public feed says so, under the masked name (J3-M1).
+        { audience: { kind: 'ALL' }, message: { type: 'feed.bet', roundId, player: 'P***1', amount: 1_500 } },
         { audience: { kind: 'PLAYER', playerId: TEST_PLAYER }, message: { type: 'bet.cashed', betId, roundId, requestId: 'cashout-req-1', kind: 'MANUAL', multiplier: 237, payout: 3_555, balance: START_BALANCE - 1_500 } },
         { audience: { kind: 'ALL' }, message: { type: 'feed.cashout', roundId, player: 'P***1', amount: 1_500, multiplier: 237, payout: 3_555 } },
         {
@@ -291,8 +293,14 @@ describe('bets service: cashouts, gains and delivery of the credits (J2-M4)', ()
       await h.engine.crashRound(400);
 
       // D-025: the round is settled as soon as the gains are RECORDED; a slow wallet does not stop the game.
+      // The engine double is `SETTLED` the instant it EMITS `engine.round_settled`; the service
+      // applies that event a moment later. The fact to wait for is therefore the round of the
+      // DATABASE (EC-55, TEST-REPORT §13: reading it right after the engine's own state fell
+      // on `CRASHED` under load). What is then affirmed is a state, not a duration: the round
+      // is settled WHILE both gains are still undelivered — the wallet is still down.
       await eventually(() => h.engine.roundState(), (state) => state === 'SETTLED');
-      expect((await h.pool.query(`SELECT state FROM rounds WHERE id = $1`, [roundId])).rows).toEqual([{ state: 'SETTLED' }]);
+      await eventually(async () => (await h.pool.query<{ state: string }>(`SELECT state FROM rounds WHERE id = $1`, [roundId])).rows[0]?.state, (state) => state === 'SETTLED');
+      expect([(await readWalletTx(h.pool, deriveTxId(first, 'CREDIT')))?.status, (await readWalletTx(h.pool, deriveTxId(second, 'CREDIT')))?.status]).toEqual(['PENDING', 'PENDING']);
       await eventually(async () => (await readWalletTx(h.pool, deriveTxId(first, 'CREDIT')))?.attempts ?? 0, (attempts) => attempts >= 3);
       expect(h.balanceOf()).toBe(START_BALANCE - 2_500);
       expect(await readBet(h.pool, first)).toMatchObject({ status: 'CASHED', payout: 3_000 });

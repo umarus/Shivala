@@ -54,11 +54,42 @@ Ce qu'il garantit :
 
 **Compte rendu de chaque appel** (`WalletClientObserver.onCall`) : appel, `txId`, issue, code, raison de l'issue inconnue, cause d'une réponse illisible, statut HTTP, durée (horloge monotone), **noms** des champs ignorés, et `immediateAlert` (réponse `200` illisible sur un appel d'argent : à alerter tout de suite, D-049). Jamais de jeton, de corps, de solde ni de signature. `createWalletCallRecorder()` fournit des compteurs en mémoire (issues par appel, durées, champs ignorés, alertes immédiates). Brancher le journal et l'alerte `WALLET_MOVEMENT_REFUSED` sur ce port est le travail de J2-M3 et J2-M4.
 
+## Bet360 simulé : plateforme, portefeuille, compte « Jon Do » (J3-M0, D-096 à D-098)
+
+**Simulation de développement. Argent fictif. Rien de ceci n'engage Bet360** (`docs/INTEGRATION-SIMULEE.md`).
+
+```sh
+NODE_ENV=development BET360_INTEGRATION_MODE=simulated npm run simulator -w @shivala/wallet-connector
+```
+
+La commande compile puis lance `dist/simulated/cli.js` : **un** processus, **un** serveur sur `127.0.0.1` (port `8082`), qui sert à la fois le portefeuille simulé (les cinq appels signés de `WALLET-API.md`) et la plateforme simulée (`POST /sim/session`, non signée). Elle affiche les deux adresses, la clé acceptée et la commande `curl` d'un jeton ; **elle n'écrit jamais un jeton**. SIGTERM ou SIGINT l'arrête. Vérifiée par l'essai `services/bets/src/process.exclusive.integration.test.ts`, qui lance cette commande.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `NODE_ENV` | — | Doit valoir `development` ou `test` |
+| `BET360_INTEGRATION_MODE` | — | Doit valoir `simulated` |
+| `WALLET_CONNECTOR_PORT` | `8082` | Port d'écoute (`0` : port libre) |
+| `WALLET_KEY_ID`, `WALLET_HMAC_KEY` | clé de développement publiée `game-crash-dev` (`SIMULATOR_DEV_WALLET_KEY`) | Clé de signature acceptée par le portefeuille simulé ; 32 octets au moins |
+| `SIM_SESSION_KEY_ID`, `SIM_SESSION_KEY_SECRET` | clé de développement publiée `dev-sim-bet360-1` | Clé qui signe les jetons simulés ; les deux ou aucune ; seule une clé de développement est acceptée |
+
+```sh
+# Un jeton pour Jon Do :
+curl -s -X POST http://127.0.0.1:8082/sim/session -H 'content-type: application/json' -d '{"playerId":"sim-jon-do","sessionId":null}'
+# Son solde (appel signé au portefeuille simulé, clé de développement publiée) :
+npm run balance -w @shivala/wallet-connector
+```
+
+`npm run balance -w @shivala/wallet-connector [-- <playerId>]` lit `WALLET_BASE_URL` (défaut `http://127.0.0.1:8082`), `WALLET_KEY_ID` et `WALLET_HMAC_KEY` (défaut : la clé de développement publiée), appelle `GET /balance` avec le vrai client signé et écrit une ligne JSON : `{"playerId":"sim-jon-do","balance":5000000}` (XOF entiers). Outil de développement : il refuse de tourner hors `NODE_ENV=development|test` avec `BET360_INTEGRATION_MODE=simulated`.
+
+**Verrous (D-097).** Le portefeuille simulé **et** la plateforme refusent d'être créés dès que `listSimulationStartRefusals` rend un motif : `NODE_ENV` autre que `development` ou `test` (absent compris), mode absent ou `real`, clé qui ne s'appelle pas `dev-sim-…`, secret qui ne commence pas par `dev-only-not-a-secret`, compte qui ne s'appelle pas `sim-…`. La commande sort alors avec le code 1 et nomme les motifs. Écoute sur `127.0.0.1` seulement.
+
+**Compte Jon Do** (`sim-jon-do`, 5 000 000 XOF) : créé au démarrage, en mémoire. **Redémarrer le simulateur remet le solde à 5 000 000 et efface la mémoire des mouvements** : à faire entre deux manches, sur une base de développement réinitialisée (`INTEGRATION-SIMULEE.md` §B.3). `resetDemoAccount()` (fonction, jamais une route) ramène le solde sans effacer cette mémoire.
+
 ## Portefeuille simulé (J2-M2)
 
 Entrée séparée du paquet depuis J2-M4 (demande de la relecture de la vague 1) : `import { createSimulatedWallet } from '@shivala/wallet-connector/simulated'`. L'entrée principale le réexporte encore, le temps que les tests de `tests/` et de `services/bets` changent d'import ; elle cessera de le faire ensuite, pour qu'un service ne puisse pas l'embarquer par mégarde.
 
-`src/simulated/` : `createSimulatedWallet({ keys, nowMs })` — serveur Fastify qui implémente le contrat `1.0.0-draft.2`. **Pour les tests et le développement uniquement : il refuse d'être créé si `NODE_ENV=production`.** Ses commandes de test sont des appels de fonction, jamais des routes HTTP.
+`src/simulated/` : `createSimulatedWallet({ keys, nowMs })` — serveur Fastify qui implémente le contrat `1.0.0-draft.2`. **Pour les tests et le développement uniquement : il refuse d'être créé hors `NODE_ENV=development|test` avec `BET360_INTEGRATION_MODE=simulated` (D-097).** Ses commandes de test sont des appels de fonction, jamais des routes HTTP.
 
 Ce qu'il fait comme un portefeuille :
 

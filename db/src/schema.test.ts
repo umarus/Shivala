@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { DevSeedRefusedError, DEV_GAME_CONFIG_SEED_FILE, seedDevelopmentGameConfig } from './dev-seed.js';
+import { DEMO_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, DEV_GAME_CONFIG_SEED_FILE, demoSeedRefusal, seedDemonstrationGameConfig, seedDevelopmentGameConfig } from './dev-seed.js';
 import { MIGRATIONS_DIRECTORY, SCHEMA_OWNER_ROLE } from './migrator.js';
 import {
   APPEND_ONLY_TABLES,
@@ -164,6 +164,34 @@ describe('development data set of game_config (J2-M1)', () => {
     expect(new Set(keys).size).toBe(16);
     for (const key of DB_NOTICE_BOUND_CONFIG_KEYS) {
       expect(keys).toContain(key);
+    }
+  });
+
+  it('DEMONSTRATION configuration (J3-M1): sixteen keys, the very values of the development data set, labelled as demonstration values', async () => {
+    const values = (sql: string) => Object.fromEntries([...sql.matchAll(/^\s+\('([A-Za-z]+)',\s+'([^']+)'\),?$/gm)].map((match) => [match[1], match[2]]));
+    const demo = await readFile(DEMO_GAME_CONFIG_SEED_FILE, 'utf8');
+    expect(demo).toContain("'demo-seed: DEMONSTRATION VALUES - NOT PRODUCT DECISIONS (D-038, D-098)'");
+    expect(Object.keys(values(demo))).toHaveLength(16);
+    expect(values(demo)).toEqual(values(await readFile(DEV_GAME_CONFIG_SEED_FILE, 'utf8')));
+    // What the demonstration says it is: stake of 100 to 100 000 XOF, two slots.
+    expect(values(demo)).toMatchObject({ minBet: '100', maxBet: '100000', slotsPerPlayer: '2', maxPayoutPerBet: '5000000', maxRoundExposure: '50000000', houseEdgeBps: '300' });
+  });
+
+  it('DEMONSTRATION configuration: refuses to run, before any connection, unless NODE_ENV is development or test AND the Bet360 integration is simulated', async () => {
+    expect(demoSeedRefusal({ NODE_ENV: 'development', BET360_INTEGRATION_MODE: 'simulated' })).toBeNull();
+    expect(demoSeedRefusal({ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' })).toBeNull();
+    const refused: Record<string, string | undefined>[] = [
+      { NODE_ENV: 'production', BET360_INTEGRATION_MODE: 'simulated' },
+      { NODE_ENV: 'staging', BET360_INTEGRATION_MODE: 'simulated' },
+      { BET360_INTEGRATION_MODE: 'simulated' },
+      { NODE_ENV: 'development' },
+      { NODE_ENV: 'development', BET360_INTEGRATION_MODE: 'real' },
+      {},
+    ];
+    for (const env of refused) {
+      expect(demoSeedRefusal(env), JSON.stringify(env)).not.toBeNull();
+      // The connection string points nowhere: reaching the network would fail differently.
+      await expect(seedDemonstrationGameConfig({ connectionString: 'postgres://nobody@127.0.0.1:1/none', env }), JSON.stringify(env)).rejects.toBeInstanceOf(DevSeedRefusedError);
     }
   });
 

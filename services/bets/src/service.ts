@@ -34,7 +34,7 @@ import { betExposure, forcedCashoutCents } from './money.js';
 import { BetNotifier } from './notifier.js';
 import type { AlertSink, BetActivationListener, BetsAlert, BetsBroadcaster, BetsEventSink, BetsLogger, BetsSettings, PlayerNameMasker, WallClock } from './ports.js';
 import { DEFAULT_BETS_SETTINGS, silentLogger, systemWallClock } from './ports.js';
-import { balanceUpdatedMessage, publishCashout, publishValidated, silentBroadcaster } from './publications.js';
+import { balanceUpdatedMessage, feedBetMessage, publishCashout, publishValidated, silentBroadcaster } from './publications.js';
 import type { RollbackRunReport } from './rollbacks.js';
 import { RollbackWorker } from './rollbacks.js';
 import type { BetRow, NewBet, RoundRow } from './store.js';
@@ -131,7 +131,7 @@ export interface BetsServiceDependencies {
   readonly drainEngineEvents?: () => Promise<void>;
   /** Broadcast to the gateways (`bet.cashed`, `balance.updated`, `feed.cashout`). Default: publishes nothing. */
   readonly broadcaster?: BetsBroadcaster;
-  /** Masked nickname of a player for the public feed (R-8, open). Without it no `feed.cashout` is published. */
+  /** Masked nickname of a player for the public feed (R-8, open; `feed.ts`). Without it neither `feed.bet` nor `feed.cashout` is published. */
   readonly maskPlayerName?: PlayerNameMasker;
   /**
    * What relaunches the pending credits (`BullCreditDispatcher` in production, D-007).
@@ -262,7 +262,14 @@ export class BetsService {
       notifier: this.#notifier,
       alerts: this.#alerts,
       logger: this.#logger,
-      ...(deps.activation === undefined ? {} : { activation: deps.activation }),
+      activation: {
+        onBetActive: (bet) => {
+          deps.activation?.onBetActive(bet);
+          // `feed.bet` (D-053): published once the bet is ACTIVE, when the player has a public name (R-8, provisional).
+          const maskedName = this.#maskPlayerName?.(bet.playerId) ?? null;
+          if (maskedName !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, feedBetMessage(bet, maskedName));
+        },
+      },
       onRollbackRecorded: () => {
         this.#sendRollbacksSoon();
       },
