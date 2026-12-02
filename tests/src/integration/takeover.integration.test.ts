@@ -1,4 +1,5 @@
 import type { EngineEvent, GameConfig, PlaceBetRequest, PlaceBetResponse } from '@shivala/protocol';
+import { recentRoundsResponseSchema, validate, voidedRoundsResponseSchema } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { basisPointsToHouseEdge } from '../fairness/fairness-adapter.js';
@@ -128,6 +129,10 @@ describe('J3-S0 — attacks on the takeover of an interrupted round (EC-52, EC-5
       chainLength: CHAIN_LENGTH,
       withoutEngine: true,
       betsNodes: 1,
+      // J2-M5 verified on the way: the bets service runs under a login that is only a member of
+      // `shivala_bets` (D-085). Everything it does in these scenarios — refunds of a voided round,
+      // credits, closures — it does with those rights and no more.
+      betsUnderRestrictedRole: true,
       ...(options.readers === false ? { readers: false } : {}),
     });
     const b = bench;
@@ -407,6 +412,26 @@ describe('J3-S0 — attacks on the takeover of an interrupted round (EC-52, EC-5
     if (openBets.rows.length > 0) {
       problems.push(`bets left open in closed rounds: ${JSON.stringify(openBets.rows)}`);
     }
+    // ---- EC-34: what the database archived is what the engine announced, round by round
+    const archived = await b.pool.query<{ id: string; chain_index: string; seed_hash: string; opened_ms: string }>(`SELECT id, chain_index, seed_hash, floor(extract(epoch FROM opened_at) * 1000)::bigint AS opened_ms FROM rounds`);
+    const rowOf = new Map(archived.rows.map((row) => [row.id, row]));
+    for (const round of opened.filter((each) => closed.includes(each.roundId))) {
+      const row = rowOf.get(round.roundId);
+      if (row === undefined || Number(row.chain_index) !== round.chainIndex || row.seed_hash !== round.seedHash || Number(row.opened_ms) !== round.openedAtMs) {
+        problems.push(`round ${round.roundId}: the database row ${JSON.stringify(row ?? null)} is not the round the engine announced (chain index ${String(round.chainIndex)}, opened at ${String(round.openedAtMs)})`);
+      }
+    }
+    const recent = await b.bets.recentRounds({ limit: 50 });
+    if (!validate(recentRoundsResponseSchema, recent).ok) {
+      problems.push('the page of recentRounds served by the bets service does not match its schema');
+    }
+    for (const view of recent.rounds) {
+      const round = opened.find((each) => each.roundId === view.roundId);
+      const end = voidedOf.get(view.roundId) ?? crashedOf.get(view.roundId);
+      if (round === undefined || end === undefined || view.chainIndex !== round.chainIndex || view.openedAtMs !== round.openedAtMs || view.seedHash !== round.seedHash || view.seed !== end.seed || view.crashPointCents !== end.crashPointCents) {
+        problems.push(`recentRounds: the archived round ${view.roundId} is not what the engine published`);
+      }
+    }
     const alerts: Record<string, number> = {};
     for (const alert of b.alerts) {
       alerts[alert.code] = (alerts[alert.code] ?? 0) + 1;
@@ -481,6 +506,14 @@ describe('J3-S0 — attacks on the takeover of an interrupted round (EC-52, EC-5
         expect(result.lost).toBeGreaterThan(0);
       }
       expect(survivor.lines.some((line) => line.startsWith('STOPPED'))).toBe(false);
+      // EC-47 (b) at run time: the public log of voided rounds served by the REAL bets service
+      // after these takeovers is a page the contract of D-090 accepts — each voided round once,
+      // by decreasing chain index, with totals that cover it — and it lists exactly my rounds.
+      const log = await b.bets.voidedRounds({ limit: 50, beforeChainIndex: null });
+      expect(validate(voidedRoundsResponseSchema, log).ok).toBe(true);
+      expect(log.rounds.map((round) => round.roundId)).toEqual([...result.voided].reverse().map((each) => each.roundId));
+      expect(log.totals.roundsVoided).toBe(result.voided.length);
+      expect(log.rounds.every((round) => round.reason === 'ENGINE_FAILOVER' && round.seed === b.chain.seedAt(round.chainIndex))).toBe(true);
       expect(s.keyScans).toBeGreaterThan(50);
       expect(s.keySightings).toBeGreaterThan(0);
       // No alert says the takeover left a round open (nobody raises ROUND_LEFT_OPEN yet: see spec-coverage).

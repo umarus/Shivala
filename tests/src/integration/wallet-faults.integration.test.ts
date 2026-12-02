@@ -225,6 +225,26 @@ describe('J2-S1 (d) — the wallet fails while the game is played', () => {
       expect(b.wallet.ledger.balanceOf(ALICE)).toBe(94_000);
     }
     expect(b.wallet.ledger.balanceOf(BRUNO)).toBe(50);
+    // J3-S0 — confirmation of the closure (the test was flipped from `it.fails` by the
+    // coordinator, body unchanged; what follows is added so that the proof is not one balance).
+    // The stake came back by ONE rollback of the exact amount, nothing was credited, the bet
+    // the wallet never debited moved nothing, and the engine never played a refused bet.
+    const applied = [...movementsByBet(b.wallet).values()];
+    expect(applied.every((entry) => entry.credit.length === 0)).toBe(true);
+    if (alice?.outcome === 'REJECTED') {
+      expect(applied).toEqual([{ debit: [6_000], credit: [], rollback: [6_000] }]);
+    }
+    await b.tap.refresh();
+    const registered = new Set(b.tap.events('engine.bet_registered').map((event) => event.betId));
+    for (const answer of [alice, bruno]) {
+      if (answer?.outcome === 'REJECTED' && answer.betId !== null) {
+        expect(registered.has(answer.betId)).toBe(false);
+      }
+    }
+    // A player who could not pay never plays: BRUNO read the OK of ALICE and is NOT accepted.
+    expect(bruno?.outcome).toBe('REJECTED');
+    const stillOpen = await b.pool.query<{ status: string }>(`SELECT status FROM bets WHERE status IN ('PENDING', 'ACTIVE')`);
+    expect(stillOpen.rows).toEqual([]);
   }, QUIET_SERVER_WAIT_MS + 30_000);
 
   it('a credit the wallet refuses for good: not replayed, the bet stays CASHED, two alerts, the gain is listed as owed (D-062, D-066) — and a credit lost, garbled or rejected is replayed until it is paid once', async () => {

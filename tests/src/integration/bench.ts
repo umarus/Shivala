@@ -188,12 +188,20 @@ export interface BenchOptions {
    * them the events through `courier` (out of order, duplicated, to several instances).
    */
   readonly readers?: boolean;
+  /**
+   * J3-S0 — `true`: the bets services connect to PostgreSQL under a LOGIN that is only a member
+   * of the group role `shivala_bets` (D-075, D-085), as in production, instead of the
+   * super-user of the bench. The bench itself keeps its super-user connection to OBSERVE.
+   */
+  readonly betsUnderRestrictedRole?: boolean;
 }
 
 export interface Bench {
   readonly config: GameConfig;
   readonly redisUrl: string;
   readonly databaseUrl: string;
+  /** The URL the bets services connect with: the same, or the restricted login (`betsUnderRestrictedRole`). */
+  readonly betsDatabaseUrl: string;
   /** Connection of the bench itself: observation, and the commands of the gateway it plays. */
   readonly redis: Redis;
   readonly pool: pg.Pool;
@@ -276,36 +284,14 @@ export async function connectBenchEngineRedis(url: string): Promise<Redis> {
   return redis;
 }
 
-/** Longest time a bench waits for the Redis server to be quiet; every test of the bench adds it to its timeout. */
-export const QUIET_SERVER_WAIT_MS = 300_000;
-
 /**
- * `true` while a test of ANOTHER file is using the Redis server in a way that the traffic of
- * this bench would break (EC-55): a connection in `MONITOR` mode, or an engine of the engine
- * package (connection name `shivala-engine`). `CLIENT LIST` is server-wide and read-only.
+ * J3-S0 (2026-12-02): the workaround of EC-55 is REMOVED. Until J3-CK1 a bench waited here for
+ * the Redis server to be "quiet" (no connection in `MONITOR`, no engine named `shivala-engine`),
+ * up to five minutes, because suites of the engine package acted on the whole server. Those
+ * suites now run alone in the exclusive pass (D-088); nothing waits any more. The constant is
+ * kept at 0 so that the timeout of each test still reads "what it waited for + its own time".
  */
-async function serverIsBusy(redis: Redis): Promise<boolean> {
-  const clients = String(await redis.client('LIST')).split('\n');
-  return clients.some((line) => /\sname=shivala-engine\s/.test(line) || /\scmd=monitor\s/.test(line) || /\sflags=[A-Za-z]*O/.test(line));
-}
-
-/** Waits until the server has been quiet for a second and a half, or `QUIET_SERVER_WAIT_MS` at most. */
-export async function waitForQuietServer(redis: Redis): Promise<number> {
-  const startedAt = performance.now();
-  let quietSince: number | null = null;
-  while (performance.now() - startedAt < QUIET_SERVER_WAIT_MS) {
-    if (await serverIsBusy(redis)) {
-      quietSince = null;
-    } else {
-      quietSince ??= performance.now();
-      if (performance.now() - quietSince >= 1_500) {
-        break;
-      }
-    }
-    await pause(100);
-  }
-  return performance.now() - startedAt;
-}
+export const QUIET_SERVER_WAIT_MS = 0;
 
 export function fictitiousChain(label: string, length: number): SeedChain {
   const origin = createHash('sha256').update(`j2-s1 fictitious chain: ${label}`).digest('hex');
@@ -323,8 +309,6 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     return connection;
   };
   const redis = connect();
-  // Not while a test of another file listens to the whole server (EC-55).
-  await waitForQuietServer(redis);
   await redis.flushdb();
 
   // --- database: a clone of the migrated database of the test file ---
@@ -346,6 +330,24 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     return created;
   };
   const pool = newPool();
+  let restrictedLogin: string | null = null;
+  let betsDatabaseUrl = databaseUrl.toString();
+  if (options.betsUnderRestrictedRole === true) {
+    restrictedLogin = `s1_bets_${randomBytes(6).toString('hex')}`;
+    const password = randomBytes(12).toString('hex');
+    const login = restrictedLogin;
+    await withAdmin((admin) => admin.query(`CREATE ROLE "${login}" LOGIN PASSWORD '${password}' IN ROLE shivala_bets`));
+    const restricted = new URL(databaseUrl);
+    restricted.username = login;
+    restricted.password = password;
+    betsDatabaseUrl = restricted.toString();
+  }
+  const newBetsPool = (): pg.Pool => {
+    const created = new pg.Pool({ connectionString: betsDatabaseUrl, max: 4 });
+    created.on('error', () => undefined);
+    pools.push(created);
+    return created;
+  };
 
   // --- wallet ---
   const secret = randomBytes(32);
@@ -396,6 +398,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     config,
     redisUrl,
     databaseUrl: databaseUrl.toString(),
+    betsDatabaseUrl,
     redis,
     pool,
     wallet,
@@ -448,11 +451,11 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
 
     async startBetsNode(nodeName, overrides = {}) {
       const nodeRedis = connect();
-      const nodePool = newPool();
+      const nodePool = newBetsPool();
       // The reader is created after the service (it applies through it) and used by it (drain).
       const holder: { reader: RedisEngineEventReader | null } = { reader: null };
-      // On the manual clock the bench may hold the engine still for minutes (quiet server, EC-55):
-      // a request then waits for its answer as long as needed instead of giving up after 8 s.
+      // On the manual clock the test decides when time passes: a request waits for its answer
+      // for a minute instead of giving up after 8 s of real time.
       const settings = { ...FAST_BETS_SETTINGS, ...(manualClock === null ? {} : { answerTimeoutMs: QUIET_SERVER_WAIT_MS + 60_000 }), ...options.betsSettings, ...overrides.settings };
       const service = new BetsService({
         pool: nodePool,
@@ -526,17 +529,8 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
     },
 
     async until(what, done, timeoutMs = 15_000) {
-      let deadline = performance.now() + timeoutMs;
-      let checkedAt = 0;
+      const deadline = performance.now() + timeoutMs;
       for (;;) {
-        // On the manual clock the bench can simply hold still while another file listens to
-        // the whole server (EC-55); the time spent waiting is not counted.
-        if (manualClock !== null && performance.now() - checkedAt > 150) {
-          if (await serverIsBusy(redis)) {
-            deadline += await waitForQuietServer(redis);
-          }
-          checkedAt = performance.now();
-        }
         await bench.pump();
         if (await done()) {
           return;
@@ -607,6 +601,10 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
         connection.disconnect();
       }
       await withAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`));
+      if (restrictedLogin !== null) {
+        const login = restrictedLogin;
+        await withAdmin((admin) => admin.query(`DROP ROLE IF EXISTS "${login}"`)).catch(() => undefined);
+      }
     },
   };
 

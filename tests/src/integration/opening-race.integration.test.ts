@@ -1,3 +1,5 @@
+import { performance } from 'node:perf_hooks';
+
 import type { PlaceBetResponse } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -72,7 +74,48 @@ describe('J2-S1 — a bet placed the instant a round is announced (EC-54)', () =
   }, QUIET_SERVER_WAIT_MS + 60_000);
 
   it('EC-54 CLOSED (J2-M5) — a bet placed as soon as `round.betting` is received is never refused ROUND_NOT_FOUND', async () => {
+    // J3-S0: flipped from `it.fails` by the coordinator, body unchanged; confirmed for ONE
+    // bets service in the process of the caller, 12 rounds. The measure by WebSocket over
+    // 1 000 rounds (D-083) stays to be done in J3-S1, and the load in J5-S4.
     const { first } = await fastBets();
     expect(first.filter((answer) => answer === 'ROUND_NOT_FOUND')).toEqual([]);
+  }, QUIET_SERVER_WAIT_MS + 60_000);
+
+  it('J3-S0 — what the wait of D-083 costs: a bet for a round that never existed is refused ROUND_NOT_FOUND after the wait, nothing recorded nor debited; and 150 such requests at once do not make a real bet miss its round', async () => {
+    bench = await startBench({ config: CONFIG, players: { [PLAYER]: 1_000_000 }, clock: 'REAL', chainLabel: 'opening-race-flood', chainLength: 64 });
+    const b = bench;
+    const bogus = (index: number): Promise<PlaceBetResponse> =>
+      b.bets.placeBet({ requestId: `bogus-${String(index)}`, playerId: PLAYER, roundId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, slot: 1, amount: 500, autoCashoutCents: null });
+    const startedAt = performance.now();
+    const alone = await bogus(0);
+    const aloneMs = performance.now() - startedAt;
+    expect(alone).toMatchObject({ outcome: 'REJECTED', code: 'ROUND_NOT_FOUND' });
+    // The refusal comes after the wait (400 ms by default), not at once: the price of EC-54.
+    expect(aloneMs).toBeGreaterThanOrEqual(350);
+    expect(aloneMs).toBeLessThan(3_000);
+
+    // A flood of unknown rounds sent the instant a round is announced, and one real bet with it.
+    const before = b.tap.broadcast.filter((entry) => entry.message.type === 'round.betting').length;
+    let announced: string | undefined;
+    while (announced === undefined) {
+      const seen = b.tap.broadcast.filter((entry) => entry.message.type === 'round.betting')[before];
+      announced = seen?.message.type === 'round.betting' ? seen.message.roundId : undefined;
+      if (announced === undefined) {
+        await pause(1);
+      }
+    }
+    const floodAt = performance.now();
+    const flood = Array.from({ length: 150 }, (_, index) => bogus(index + 1));
+    const real = await b.bets.placeBet({ requestId: 'real-in-flood', playerId: PLAYER, roundId: announced, slot: 1, amount: 500, autoCashoutCents: null });
+    const realMs = performance.now() - floodAt;
+    const answers = await Promise.all(flood);
+    const floodMs = performance.now() - floodAt;
+    process.stderr.write(`[J3-S0 EC-54 flood] ${JSON.stringify({ aloneMs: Math.round(aloneMs), real: real.outcome === 'ACCEPTED' ? 'ACCEPTED' : real.code, realMs: Math.round(realMs), floodMs: Math.round(floodMs), flood: answers.length })}\n`);
+    expect(answers.every((answer) => answer.outcome === 'REJECTED' && answer.code === 'ROUND_NOT_FOUND')).toBe(true);
+    expect(real.outcome === 'ACCEPTED' ? 'ACCEPTED' : real.code).toBe('ACCEPTED');
+    // Nothing of the unknown rounds was recorded or debited: one bet, one debit.
+    const rows = await b.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM bets`);
+    expect(rows.rows[0]?.n).toBe(1);
+    expect(b.wallet.ledger.movements().filter((movement) => movement.type === 'DEBIT')).toHaveLength(1);
   }, QUIET_SERVER_WAIT_MS + 60_000);
 });

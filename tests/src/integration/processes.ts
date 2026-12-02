@@ -131,7 +131,7 @@ export function startEngineProcess(bench: Bench, engineEpoch: number | 'LOCK', o
 export function startBetsProcess(bench: Bench, name: string): Promise<ServiceProcess> {
   return start('bets', {
     REDIS_URL: bench.redisUrl,
-    DATABASE_URL: bench.databaseUrl,
+    DATABASE_URL: bench.betsDatabaseUrl,
     S1_CHANNEL: bench.channel,
     S1_NAME: name,
     S1_WALLET_URL: bench.walletAccess.baseUrl,
