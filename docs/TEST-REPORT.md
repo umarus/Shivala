@@ -828,3 +828,201 @@ Les deux échecs attendus sont EC-21 et EC-57. Avant ces cinq-là : une exécuti
 
 **On peut construire la vague 1 (J3-K2, J3-M1, J3-Y1) sur cette base.** La reprise après panne tient l'argent et le secret dans tout ce que je lui ai fait subir, sur des processus réellement tués, et l'affirmation d'Awa sur la fenêtre de révélation est prouvée, pas seulement lue. Trois choses ne doivent pas se perdre dans la vague : K-2 (plus aucun moteur, sans alerte) et les deux alertes sans émetteur, qui bloquent la mise en ligne ; EC-57, à traiter dans J3-M1 et J3-Y1 pendant que le code de placement est ouvert ; et le contrat de session, à amender par Yao **avant** de coder (compteur perdu). EC-36 ne sera fermé que par un essai à deux passerelles.
 
+
+## 14. L'argent par la vraie porte — passerelle, simulation Bet360, lancement, client (J3-S1, J4-S1 ; 2026-12-02)
+
+Branche `j3/seydou-s1`, après l'assemblage du chemin jouable (J3-K2, J3-M0, J3-M1, J3-Y1 à Y3, J4, `npm run play`). PostgreSQL 16.15 et Redis 7.0.15 locaux, machine à 2 processeurs, Node 22.23. « Vérifié » garde son sens : par un essai que j'ai écrit et exécuté. Je n'ai modifié que `tests/`, ce document et mon entrée au journal.
+
+**Ce qui change dans la méthode.** Jusqu'ici mes essais appelaient le service de mises comme le ferait la passerelle. Ici ils entrent **comme un joueur** : un jeton demandé à `POST /sim/session`, une WebSocket vers la passerelle, des messages du protocole, rien d'autre. Le moteur, le service de mises et la passerelle tournent en **processus**, chacun depuis son point d'entrée (`main.ts`), réglés par variables d'environnement seulement (`tests/src/integration/stack.ts`) ; le Bet360 simulé est le vrai (`createSimulatedBet360`). Les appels internes sont signés (D-093).
+
+**Mes livres.** Ils sont tenus **à partir de ce qu'un joueur reçoit**, message par message, selon les règles de `PROTOCOL.md` (§5.3, §6.9 : un `bet.cashed` peut arriver après `round.crashed` ; `balance.updated` et `state.sync` disent le sort d'une mise). Après chaque scénario, le solde de chaque compte est compté **cinq fois** et doit donner un seul nombre : (1) mes livres ; (2) le portefeuille, interrogé par son API signée ; (3) le portefeuille, lu dans sa mémoire ; (4) la base, depuis `bets` ; (5) la base, depuis `wallet_tx`. S'y ajoute le solde que `state.sync` affiche au joueur qui le demande.
+
+### 14.1 Listes figées, réexaminées sur le fond
+
+| Essai | Ce qui avait changé | Verdict | Ce que l'essai exige maintenant |
+| --- | --- | --- | --- |
+| `spec-coverage` — codes d'alerte | Vingtième code, `SIMULATED_TOKEN_PRESENTED` (D-097) | Accepté : un sens, un émetteur, `IMMEDIATE` | Vingt codes, et ce code immédiat |
+| `spec-coverage` — codes que personne ne lève | `ROUND_LEFT_OPEN`, `STREAM_ENTRY_REJECTED` levés (J3-M1), le vingtième par la passerelle | Liste vide, **et durcie** : chacun des trois est le `code` d'une alerte levée par le service qui possède le fait, pas seulement un mot dans un fichier | Constat ajouté : le seul émetteur de `SIMULATED_TOKEN_PRESENTED` ne peut pas tourner aujourd'hui (verrou 7) |
+| `closing-decisions` — aucune commande n'invalide une manche | Septième message client, `session.open` | Accepté : `protocolVersion`, `token`, rien qui nomme une manche | Sept messages ; les champs des quatre messages qui ne déplacent rien |
+| `idempotency` — messages qui déplacent de l'argent | `session.open`, qui ne déplace rien | Accepté, **prouvé à l'exécution** (§14.2 : ouvrir, rouvrir, évincer ne bouge aucun solde) | Trois déplacent, trois lisent, un ouvre |
+| `idempotency` — un message client ne nomme jamais un joueur | Un champ `token` | **Durci, pas assoupli.** `token` est permis dans `session.open` et nulle part ailleurs ; la famille de champs interdits est élargie (`name`, `bearer`, `auth`, `key`, `signature`) ; un `token` glissé dans tout autre message est refusé | Deux essais nouveaux : `session.open` ne peut rien porter à côté du jeton (joueur, session, manche, montant) ; aucun message serveur, aucun enregistrement de session, aucune demande interne n'a de champ où un jeton pourrait revenir |
+| `documents` — version du protocole | Version 7 | Acceptée après examen (ci-dessus) | `7`, et la section 3.6 |
+| `documents` — `CHANGELOG.md` et README disent la version courante | Ils disent « version 6 » | **Défaut réel : EC-58.** L'essai garde ce que J2-A2 avait corrigé ; la version courante devient un `it.fails` | — |
+| `documents` — EC-56 | README corrigé par Awa | **EC-56 fermé, confirmé** | Vingt codes, les trois fichiers, l'entrée `simulated` |
+
+**Deux réponses demandées.** *`session.open` peut-il nommer un autre joueur que celui du jeton ?* Non : au contrat, le message est strict et n'a que trois champs ; à l'exécution, un `session.open` qui ajoute `playerId`, `sessionId` ou `onBehalfOf` est refusé en entier (4002), et un second `session.open` sur une session ouverte — avec le jeton valide d'un autre compte — reçoit `INVALID_MESSAGE` sans changer le joueur de la session. Un contenu de jeton récrit pour un autre joueur sous la signature du premier est refusé. **Limite, voulue (D-097) :** en mode simulé, quiconque signe avec la clé publiée entre comme n'importe quel compte `sim-…` ; je l'ai fait. *Le jeton peut-il fuir ?* Je ne l'ai trouvé nulle part : §14.2. Il n'est pas à usage unique : §14.6.
+
+**Constat.** La version 7 est employée par tous les clients et **n'est pas validée par Awa** ; le document le dit à trois endroits (« à valider par la relecture d'Awa »). L'essai de EC-41 (1), qui cherche les mots « à valider par Awa », ne le voit pas : un essai le dit désormais.
+
+**Ligne de `bench.ts` (D-097) : confirmée.** `env: { NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' }` est exactement ce que le verrou demande ; le banc ne crée que le portefeuille simulé, sans plateforme, et ses joueurs ne passent pas par le contrôle des comptes `sim-…`. Rien à reprendre.
+
+### 14.2 Scénarios par WebSocket, sur la pile réelle
+
+`front-door.exclusive.integration.test.ts` (24 essais dont un `it.fails`, 85 s), sept comptes (`sim-jon-do` et six comptes `sim-…` de 500 à 250 000 F), manches rapides (0,7 s de mises). Chaque essai finit par le compte à cinq voix de **tous** les comptes.
+
+| Scénario | Résultat |
+| --- | --- |
+| Jon Do ouvre une session | `state.sync` : 5 000 000 F, lus au portefeuille ; aucun mouvement |
+| Mise de 10 000, encaissement **automatique** à 1,01x | Solde annoncé à l'acceptation : avant − 10 000 ; `bet.cashed` `AUTO`, 1,01x, 10 100 F ; solde final + 100. Manche arrêtée sous la cible : mise perdue, rien d'autre |
+| Encaissement **manuel**, demande envoyée trois fois (deux pendant la course, une après) | Multiplicateur décidé par le serveur, strictement sous le point d'arrêt ; gain = mise × multiplicateur arrondi vers le bas (ma formule) ; **un seul crédit** ; toutes les réponses disent le même gain |
+| Mise non encaissée | Un débit, aucun crédit ; un encaissement après l'arrêt est refusé |
+| Mise annulée avant la fermeture, annulation rejouée | `DEBIT` puis `ROLLBACK`, solde revenu ; second envoi sans effet ; une mise annulée ne s'encaisse pas |
+| `bet.place` envoyé cinq fois (même `requestId`), puis une sixième après la manche | **Une mise, un débit**, cinq fois la même réponse ; autre demande sur l'emplacement : `SLOT_TAKEN` |
+| Deux emplacements dans une manche | Deux mises, mouvements distincts |
+| Montants et manches refusés | `AMOUNT_BELOW_MIN`, `AMOUNT_ABOVE_MAX`, `ROUND_NOT_FOUND` (manche inconnue : arrêtée à la passerelle, EC-57), mise pendant la course ou après : refusée ; solde inchangé |
+| Compte de 500 F | 1 000 F : `INSUFFICIENT_FUNDS`, rien débité ; mise de 500 : solde 0 ; puis 100 F refusés |
+| **Encaisser ou annuler la mise d'un autre joueur** | `BET_NOT_FOUND` aux deux (comme si elle n'existait pas) ; rien n'est envoyé à Jon sur la mise d'Awa ; Awa encaisse la sienne avec **le même `requestId`** que Jon venait d'employer : son refus à lui ne lui est pas servi à elle |
+| 33 trames mal formées (pas du JSON, types faux, montant négatif, décimal, 1e30, `playerId` ajouté, `balance` et `payout` ajoutés, `__proto__`, clé en double, messages du serveur renvoyés, commande interne du moteur, binaire, 5 000 crochets…) | `INVALID_MESSAGE` à chacune, session conservée, **aucun franc bougé**, aucune trame hors protocole reçue |
+| Trame de 17 Kio | Fermeture 1009, passerelle intacte |
+| 120 mises d'un coup | `RATE_LIMITED`, puis fermeture 4003 ; au plus une mise prise, comptée juste |
+| **Reconnexion en pleine course** | `state.sync` nomme la mise `ACTIVE` et le solde du portefeuille ; encaissement sur la nouvelle connexion : payé une fois |
+| **Coupure juste après `bet.place`, avant toute réponse** (0, 2, 8, 25, 80 ms) | La mise est prise à chaque fois ; le joueur revenu en est informé ; son solde est juste. Voir le constat C-2 |
+| **Deux connexions du même compte** | La première reçoit `session.replaced` puis 4001 ; la mise placée sur la première est annoncée à la seconde et encaissée par elle ; **le client évincé qui revient avec son jeton est refusé (4002), son remplaçant reste** |
+| Dix connexions du même compte à la fois | Une survit, neuf fermées (4001 ou 4002), la survivante fonctionne |
+| **38 jetons refusés** : périmé de dix minutes, d'une seconde, émis dans le futur, vie d'un jour, signé par une autre clé, par la clé du portefeuille, par une clé vide, signature modifiée d'un chiffre, en majuscules, absente, à zéros, contenu d'Awa sous la signature de Jon, champ ajouté, compte inexistant, joueur non `sim-…`, autre devise, autre émetteur, autre clé, sans expiration, jeton de référence de la documentation, deux ou quatre parties, autre préfixe, JWT `alg: none`, vide, nombre, `null`, objet, tableau, espace ou saut de ligne autour, doublé, 5 000 caractères | **Tous refusés de la même façon** : `error` / `UNAUTHENTICATED`, fermeture 4002. Le jeton témoin dont ils dérivent est accepté |
+| Premier message qui n'est pas `session.open` ; silence ; autre version ; jeton dans l'adresse | 4002 ; 4002 après le délai ; 4005 sans message (versions 6, 8, 1, 999) ; refusé avant toute WebSocket |
+| Compte bloqué | À l'ouverture : `PLAYER_BLOCKED`, 4002 ; bloqué en cours de session : mise refusée, rien débité |
+| **Manche invalidée** (moteur arrêté en pleine course, puis relancé) | `round.voided` / `ENGINE_FAILOVER` ; mise de 30 000 F **remboursée au franc** ; un encaissement automatique décidé avant l'arrêt est conservé (+40 F) ; les clients restent connectés ; le jeu reprend |
+
+**Le jeton ne laisse aucune trace.** À la fin du fichier, les 39 jetons obtenus ou fabriqués (texte entier, et signature seule) sont cherchés dans : toutes les clés de Redis, de tout type, flux compris ; tout ce qui a été publié sur **tous** les canaux Pub/Sub pendant le fichier ; la sortie de **tous** les processus, passerelle en niveau `debug` ; toutes les colonnes de toutes les tables. **Aucune occurrence**, et rien qui ait la forme `shsim1.…`. Le journal de la passerelle nomme en revanche la session, le joueur et le motif du refus, ce qui est son rôle.
+
+**EC-36 à l'exécution : deux passerelles** (`relaunch-and-two-gateways.exclusive.integration.test.ts`). Deux processus de passerelle sur le même Redis : le téléphone est sur A, l'ordinateur se connecte à B → le téléphone est évincé (4001) sans délai mesurable ; son ancien jeton est refusé par A **et** par B ; la mise placée par A est encaissée et annoncée par B ; vingt connexions alternées entre A et B : une seule session vivante 6,5 s après. **EC-36 : fermé à l'exécution**, dans les limites écrites de D-096 (deux horloges ; un client qui redemande un jeton neuf en boucle).
+
+### 14.3 Simulation par la passerelle
+
+`front-door-simulation.exclusive.integration.test.ts`. Personne n'y connaît un point d'arrêt d'avance. Chaque compte, au hasard (graine 20261202, rejouable) : mise sur un ou deux emplacements, avec ou sans cible, annulation, encaissement manuel, demande envoyée deux fois, connexion perdue en pleine course, second écran. De temps en temps un service est **arrêté puis relancé en pleine manche**.
+
+| | Exécution longue | Exécution de la suite (défaut) |
+| --- | --- | --- |
+| Manches jouées (dans la base) | **300** (588, dont 5 invalidées) | 25 (49, dont 1) |
+| Comptes | 12 (Jon Do et onze `sim-p…`) | 8 |
+| Durée | 984 s | 80 s |
+| `bet.place` envoyés (+ rejeux du même `requestId`) | 4 321 (+ 1 106) | 245 (+ 77) |
+| Mises acceptées ; refusées | **3 670** ; 651 `INSUFFICIENT_FUNDS` | 221 ; 24 |
+| Sort des mises en base | 1 823 perdues, 1 468 encaissées, 1 010 annulées ou refusées, 20 remboursées | 111, 78, 55, 1 |
+| Annulations ; encaissements demandés | 359 ; 2 346 | 31 ; 131 |
+| Reconnexions en pleine course ; seconds écrans | 161 ; 106 | 5 ; 3 |
+| Redémarrages en pleine manche : moteur, passerelle, mises | 5, 7, 3 | 1, 0, 1 |
+| Débits ; crédits ; annulations de débit au portefeuille | **17 108 300 F ; 13 094 786 F ; 1 638 200 F** | 1 048 100 ; 426 325 ; 264 300 |
+| Mises conservées ; gains ; net des joueurs | 15 470 100 F ; 13 094 786 F ; −2 375 314 F | 783 800 ; 426 325 ; −357 475 |
+| **Écart entre les cinq comptes, et avec le solde affiché** | **0 F sur les 12 comptes** | 0 F sur les 8 |
+| Manches vérifiées contre leur graine (SHA-256 = empreinte annoncée ; point d'arrêt recalculé) | 573 | 47 |
+| `bet.cashed` reçu **après** `round.crashed` | 15 | 2 |
+| Mises dont aucun message n'a dit le sort au joueur revenu | **62** (constat C-3) | 0 |
+
+Aussi contrôlé sur chaque exécution : au plus un débit, un crédit, une annulation par mise, jamais crédit et annulation ensemble ; chaque gain en base = mise × multiplicateur arrondi vers le bas ; aucun encaissement au-dessus du point d'arrêt de sa manche ; aucune mise perdue dont la cible automatique était atteinte ; aucun message contradictoire sur une mise ; aucune trame hors protocole ; la somme des soldes = soldes de départ − débits + crédits + annulations.
+
+**Le net des joueurs n'est pas un RTP** : les comportements sont tirés au hasard (un tiers des mises n'est jamais encaissé). Le RTP se mesure au §10.
+
+### 14.4 Verrous de la simulation (D-097) : 57 tentatives réelles, aucun succès
+
+`simulation-locks.exclusive.integration.test.ts`. Chaque tentative lance le **vrai point d'entrée**, avec un PostgreSQL et un Redis qui fonctionnent, pour que le verrou soit la seule chose qui puisse l'arrêter. Un refus doit : finir le processus avec un code non nul, ne rien laisser en écoute, nommer son motif, ne citer aucun secret.
+
+| Verrou | Ce que j'ai essayé | Résultat |
+| --- | --- | --- |
+| 1 — deux réglages | **Simulateur** : `NODE_ENV` valant `production`, absent, vide, `staging`, `Development`, `development ` (espace), `dev`, `production,development` ; mode absent, `real`, `SIMULATED`, `simulated ` (espace), `true`. **Service de mises** : `simulated` en production, sans `NODE_ENV`, en `staging` ; mode `Simulated`. **Passerelle** : production entièrement et vraisemblablement réglée, puis `simulated` ; sans `NODE_ENV` | **Tous refusés** (17 + 4 + 2) |
+| 2 — la plateforme n'écoute que la machine locale | Appel sur chaque autre adresse de la machine | Aucune réponse |
+| 4 — seule une clé de développement signe | Simulateur et passerelle avec une clé de nom réel, un secret réel, l'un sans l'autre | Refusés (4 + 2) |
+| 5 — un jeton `shsim1.` ne vaut rien en mode réel | Passerelle relancée en mode `real`, puis en production, sur le même Redis, le même service de mises et le même portefeuille simulé, et un jeton valide présenté | **Aucune porte** : la passerelle ne démarre pas, la WebSocket est refusée. Le refus du jeton lui-même en mode réel n'est donc atteignable que dans les essais de Yao (vérificateur factice) : je les ai lus, pas refaits |
+| 6 — pas de clé ni de secret de développement hors développement | Service de mises en production : clé publiée du portefeuille (http puis https), secret publié de la passerelle, aucune clé interne ; passerelle en production : clé de session publiée, secret publié du portefeuille, secret interne publié, clé nommée `dev-sim-…`, aucun secret | Refusés (5 + 6) |
+| 7 — pas de mode réel sans vérificateur réel | Passerelle : production réglée en mode `real` ; mode absent ; développement en mode `real` ; développement sans mode ; `test` sans mode | Refusés (5) : `REAL_SESSION_VERIFIER_MISSING` |
+| Portefeuille simulé en mode réel | Service de mises en production ou en développement, mode `real`, pointé sur le portefeuille simulé (http) avec ses clés | Refusé : `INSECURE_WALLET_URL` |
+| Autour | Moteur en production avec une chaîne en fichier, jetable, ou le coffre (inexistant) ; réglages de démonstration écrits en production, en mode réel, sans mode | Refusés (5 + 4) ; `game_config` reste vide |
+
+**Aucun verrou ne cède.** Trois choses à savoir, qui ne sont pas des contournements :
+- `NODE_ENV=test` vaut « développement » (voulu, D-085) : un environnement d'essai hébergé qui porterait cette valeur accepterait la simulation.
+- **`scripts/play.sh` tourne lui-même les deux clés** (`NODE_ENV=development`, mode simulé), quel que soit l'environnement du terminal, et travaille sur le `DATABASE_URL` et le `REDIS_URL` qu'il y trouve : **EC-62**.
+- Sous `npm run play`, l'API interne du service de mises accepte des appels **non signés** (aucune clé réglée) : sur la machine, n'importe quel programme mise pour Jon Do par le port 8081 sans passer par la passerelle. Développement, boucle locale, argent fictif : dit, pas compté comme défaut.
+
+### 14.5 Le lancement : `npm run play`, exécuté comme le fera le propriétaire du produit
+
+Sans `DATABASE_URL`, depuis la racine. Joué en tant que Jon Do par les adresses du client (port 5273), arrêté de quatre façons, relancé cinq fois.
+
+| Geste | Constaté |
+| --- | --- |
+| `npm run play` | « Le jeu est prêt » en moins de 100 s (PostgreSQL et Redis déjà démarrés). Jon Do : 5 000 000 F. Mise de 10 000, automatique à 1,01x : 10 100 F, solde affiché et portefeuille 5 000 100 F |
+| **Ctrl+C** (signal au groupe, comme un terminal), **en pleine manche**, deux mises de 10 000 et 5 000 F actives | Tout s'arrête en moins de 6 s ; **aucun processus restant**, ports 8080, 8081, 8082 et 5273 fermés. PostgreSQL et Redis restent, comme l'en-tête du script le dit |
+| Relance | Fonctionne. La manche interrompue est **invalidée** (`ENGINE_FAILOVER`), les deux mises `REFUNDED`. **Jon Do a de nouveau 5 000 000 F** : ni 5 000 100 (son gain a disparu), ni 4 985 100 |
+| Le portefeuille simulé tué pendant une manche, Jon encaisse 20 000 F à 1,00x | Le script arrête tout de lui-même en 2 s (aucun processus restant). À la relance : le crédit en attente est **refusé** par le nouveau portefeuille, qui ne connaît pas le débit ; alertes `WALLET_MOVEMENT_REFUSED` et `CREDIT_REFUSED_PAYOUT_DUE` : la base garde un gain de 20 000 F « dû au joueur » ; solde 5 000 000 F |
+| `SIGTERM` au script seul ; fermeture du terminal (`SIGHUP` au groupe) | Tout s'arrête, aucun processus restant |
+| `SIGTERM` à l'enveloppe `sh -c` de npm (et non au script) | Rien ne s'arrête : il faut viser le script. Sans objet pour qui tape Ctrl+C |
+| Un second `npm run play` pendant que le premier tourne | Le second affiche « Le jeu est prêt » (c'est le premier qui répond), puis « Un service s'est arrêté » et « Tout est arrêté. » — alors que le jeu tourne toujours ; il a vidé les journaux du premier |
+
+**Ce qu'un non-spécialiste verrait de surprenant.**
+1. **Son solde revient à 5 000 000 F à chaque lancement** ; gains et pertes de la séance précédente disparaissent (le portefeuille simulé vit en mémoire). La base, elle, s'en souvient : les livres du jeu et le portefeuille ne s'accordent plus dès la deuxième séance (**EC-60**).
+2. **Une manche en cours à l'arrêt est « annulée » à la relance**, mises remboursées — dans la base ; au portefeuille il ne se passe rien, puisqu'il a déjà tout oublié.
+3. Après Ctrl+C, le dernier message est **« Un service s'est arrêté. Regardez .play/logs/. »**, code de sortie 1 : on croit à une panne (**EC-61**).
+4. **PostgreSQL et Redis continuent de tourner** (ports 5432 et 6379) après « Tout est arrêté. » ; seule la lecture du script apprend qu'il faut `npm run dev:infra:local:down`, qui efface aussi les données (**EC-61**).
+5. **La commande de solde affichée ne marche pas telle quelle** : `npm run balance -w @shivala/wallet-connector` finit par `SimulatorConfigError` dans un terminal neuf (**EC-59**).
+6. Les journaux de `.play/logs/` sont **écrasés à chaque lancement** : après un incident, relancer détruit la trace.
+7. Le bouton « Encaisser » annonce un gain **approché** (« ≈ 5 500 F ») ; le gain payé est celui du serveur (5 550 F dans mon essai) : c'est juste, et à savoir.
+
+### 14.6 Le client dans un navigateur (J4-S1, première passe)
+
+`tests/browser/client-vs-server.mjs` : Chromium sans écran (`playwright-core`), la page servie par `npm run play`, **toutes les WebSocket de la page passant par le script**, qui enregistre chaque trame dans les deux sens et peut couper le lien. **24 contrôles, 24 réussis**, aucune erreur dans la console.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Solde à l'ouverture | Écran = `state.sync` = portefeuille : 5 000 000 F |
+| Première trame ; jeton | `session.open`, version 7 ; un jeton demandé avant chaque connexion (3 sur 3), jamais deux fois le même ; rien dans l'adresse, la page, un témoin ou le stockage du navigateur |
+| Mise de 10 000, automatique à 1,10x | Montant et cible envoyés = saisis ; solde à l'écran = celui de `bet.accepted` (4 990 000) ; « Encaissement automatique à 1,10x : 11 000 F » = `bet.cashed` (110, 11 000) ; solde final = portefeuille |
+| Encaissement manuel | Bouton : « ≈ 5 500 F » au clic ; serveur : 1,11x, 5 550 F ; écran ensuite : « Encaissé à 1,11x : 5 550 F ». **L'écran affiche ce que le serveur a décidé** |
+| Le client ne décide rien | Aucune trame de la page ne porte de solde, de gain, de multiplicateur ou de joueur ; mise au-dessus du maximum : bouton désactivé, et forcé il n'envoie rien ; solde récrit à la main (99 999 999) : remplacé par celui du serveur au message suivant |
+| Lien coupé juste après `bet.place` | « Reconnexion… », jeton **neuf**, nouvelle connexion sans geste du joueur ; la mise, prise par le serveur, est affichée ; « Perdu : 2 000 F » ; solde = portefeuille |
+| Lien coupé pendant la course, mise active | De retour en 450 ms ; `state.sync` : mise `ACTIVE`, manche `RUNNING` ; le bouton d'encaissement est là ; « Encaissé à 1,06x : 3 180 F » = serveur ; solde = portefeuille |
+
+**Non fait** (reste de J4-S1) : gabarits mobiles, client évincé (4001) à l'écran, manche invalidée à l'écran, `bet.cashed` perdu puis `state.request`, page rechargée en pleine manche, vérification d'équité contre l'archive réelle, longue séance, autres navigateurs. Le script n'est pas dans `npm test` : il lui faut la pile lancée et un navigateur.
+
+### 14.7 Constats qui ne sont pas des écarts
+
+| N° | Constat |
+| --- | --- |
+| C-1 | **Un jeton n'est pas à usage unique.** Tant qu'il n'a pas expiré (5 minutes), le même jeton rouvre une session dès que la précédente est fermée (trois fois de suite dans mon essai). Seule une session **encore ouverte** le rend « trop ancien ». Écrit dans `INTEGRATION-SIMULEE.md` §A.2 comme une demande à Bet360 : c'est la bonne place, et cela reste à obtenir |
+| C-2 | **Mise prise après la coupure.** Quand la connexion tombe dans les millisecondes qui suivent `bet.place`, la mise peut être créée après le `state.sync` de la reconnexion (vu à 0 et 2 ms, une exécution sur quatre). Le protocole demande au client de rejouer sa demande (§2.3) ; le client de J4 est informé (§14.6). **Une page rechargée à cet instant ne sait plus rien de sa demande** : la mise court, et rien ne l'annonce avant le `state.sync` suivant |
+| C-3 | **Pas de mémoire personnelle au-delà d'une manche (suite de EC-27).** `state.sync` dit le sort des mises de la manche en cours et de la précédente. Un joueur absent plus longtemps n'apprend par aucun message ce qu'est devenue sa mise — perdue, ou encaissée automatiquement : 62 mises sur 3 670 dans la simulation longue (manches de 2 s, un redémarrage ou une coupure une manche sur deux). Son solde est juste. À décider par le produit : un historique personnel |
+| C-4 | `bet.cashed` arrive parfois **après** `round.crashed` (15 fois sur 1 468). Conforme (§5.3) ; le client de J4 l'affiche bien |
+| C-5 | Une version de protocole mal formée dans `session.open` (0, texte) donne 4002, pas 4005 : le message n'est pas valide. Sans conséquence |
+
+### 14.8 Écarts nouveaux
+
+| N° | Gravité | Constat | Reproduction | Propriétaire |
+| --- | --- | --- | --- | --- |
+| **EC-58** | Mineur (documentation) | `CHANGELOG.md` et le README de `@shivala/protocol` disent « version 6 » et ne nomment pas `session.open`, qui change la façon dont **tout** client se connecte. Demandé par Yao au coordinateur le 2026-12-02 | `documents.test.ts` : `it.fails` « EC-58 » | Awa, coordinateur |
+| **EC-59** | Mineur | La commande de solde qu'affiche `npm run play` échoue telle quelle (`SimulatorConfigError` : il lui faut les deux variables que le script n'exporte que pour ses enfants) ; elle reconstruit aussi deux paquets pendant que le jeu tourne | `launcher.test.ts` : `it.fails` « EC-59 » ; à la main, §14.5 | Coordinateur (script) ou Mariam (commande) |
+| **EC-60** | **Moyen — démonstration ; aucun argent réel** | `npm run play` relance un portefeuille simulé **vide** sur une base et un Redis **conservés**. Dès la deuxième séance : solde de Jon Do revenu à 5 000 000 F quand la base dit 4 995 140 F ; remboursement enregistré `SUCCEEDED` sans aucun mouvement ; crédit en attente refusé, avec l'alerte « gain dû au joueur ». `INTEGRATION-SIMULEE.md` §B.3 dit qu'un redémarrage du simulateur se fait « sur une base de développement réinitialisée » : le script ne le fait pas. Deux issues : repartir d'une base et d'un Redis vides à chaque lancement, ou faire durer le compte de Jon Do | `relaunch-and-two-gateways…` : `it.fails` « EC-60 », et l'essai de constats qui le précède | Coordinateur, Mariam ; Awa tranche |
+| **EC-61** | Mineur | Fin de `npm run play` trompeuse : « Un service s'est arrêté » et code 1 après un arrêt voulu ; rien ne dit que PostgreSQL et Redis tournent encore ; un second lancement annonce « prêt » puis « tout est arrêté » à tort et vide les journaux du premier ; journaux écrasés à chaque lancement | `launcher.test.ts` : `it.fails` « EC-61 » | Coordinateur |
+| **EC-62** | **Moyen** | `scripts/play.sh` force le mode développement et la simulation, puis applique les migrations, écrit les réglages de démonstration et lance les services sur **n'importe quels** `DATABASE_URL` et `REDIS_URL` trouvés dans le terminal. Avec les variables d'un vrai environnement : des mises d'argent fictif et des réglages de démonstration dans une vraie base, la configuration du jeu récrite dans un vrai Redis. **Lu dans le script, pas essayé sur un vrai environnement.** Les verrous de D-097 n'y peuvent rien : c'est le script qui tourne les deux clés | `launcher.test.ts` : `it.fails` « EC-62 » | Coordinateur |
+| **EC-63** | Mineur (écritures comptables, aucun argent) | Un débit **refusé** par le portefeuille (`INSUFFICIENT_FUNDS`) laisse dans `wallet_tx` une annulation `SUCCEEDED` du montant de la mise, alors que rien n'a bougé. Qui additionne les lignes abouties trouve 1 000 F de trop par mise refusée (651 fois dans la simulation longue). Le statut `NOT_APPLICABLE` existe | `front-door…` : `it.fails` « EC-63 » | Mariam |
+
+### 14.9 État des écarts au 2026-12-02 (soir)
+
+| État | Écarts |
+| --- | --- |
+| **Fermés, confirmés par moi dans cette passe** | EC-56 ; **EC-36 à l'exécution** (deux passerelles ; client évincé qui revient) ; EC-57 pour la part de la passerelle (une mise sur une manche jamais annoncée ne part pas) |
+| **Vérifiés pour la première fois par la vraie porte, sans écart** | EC-27 (joueur connecté, ou revenu dans la manche suivante : informé ; au-delà : C-3) ; EC-52, EC-53 (moteur arrêté en pleine manche, par la passerelle) ; EC-50 (d) **en simulation seulement** |
+| **Toujours ouverts** | EC-21 (P-3) ; EC-57 côté service de mises ; EC-55 (§14.10) ; EC-50 (d) avec le vrai jeton ; EC-12 ; EC-51 ; EC-43 au contrat ; EC-30, EC-44, EC-25, EC-33, EC-34 pour l'archive servie au joueur : non vérifiés par la passerelle (J3-S2) |
+| **Nouveaux** | EC-58, EC-59, EC-61, EC-63 (mineurs) ; **EC-60, EC-62** (moyens) |
+
+### 14.10 Commandes de la racine, et stabilité (EC-55)
+
+Arbre final, depuis la racine :
+
+| Commande | Résultat |
+| --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | Réussis |
+| `npm test` | 137 fichiers, **2 953 réussis, 6 échecs attendus** (EC-43, EC-50 au contrat du portefeuille, EC-58, EC-59, EC-61, EC-62), 16 à faire. **Les 7 échecs de mon arrivée ont disparu** |
+| `npm run test:integration` | **Code 0.** Passe parallèle : 38 fichiers, 381 réussis, 2 échecs attendus (EC-21, EC-57), 74 s. Seconde passe : 9 fichiers, 134 réussis, 2 échecs attendus (EC-60, EC-63), 546 s |
+
+Mes quatre fichiers nouveaux sont tous en seconde passe (ils diffusent sur les vrais canaux Pub/Sub) : `front-door` (85 s), `front-door-simulation` (80 s), `simulation-locks` (42 s), `relaunch-and-two-gateways` (30 s). La seconde passe dure donc environ neuf minutes.
+
+**EC-55 reste ouvert** : une seule exécution entière dans cette passe, verte. `front-door` a tourné sept fois de suite sans échec après mise au point, `simulation-locks` deux fois, les deux autres deux fois.
+
+**Un piège du banc commun, trouvé à mes dépens.** Deux exécutions d'intégration **en même temps sur le même PostgreSQL** se détruisent : au démarrage, chacune supprime les bases d'essai « laissées par une exécution interrompue », donc celles de l'autre, qui tourne encore. Ma première simulation longue s'est figée ainsi (manche restée `CRASHED`, base disparue). Sans effet sur les agents qui ont chacun leur PostgreSQL ; à écrire dans `CONVENTIONS.md` §8 (Awa).
+
+### 14.11 Avis
+
+**La démonstration peut être montrée.** Par la vraie porte — jeton, WebSocket, passerelle, moteur, service de mises, portefeuille simulé, tous en processus — je n'ai pas réussi à faire perdre, gagner ou dupliquer un franc : 3 670 mises et 17 millions de francs de débits sur 300 manches, quinze redémarrages de service en pleine manche, 267 coupures et seconds écrans, et **0 F d'écart** sur douze comptes comptés cinq fois. Aucun des 38 jetons faux n'ouvre de session, le jeton ne se retrouve nulle part, aucun des 57 démarrages interdits n'aboutit, et l'écran du client affiche ce que le serveur a décidé.
+
+**À dire au propriétaire du produit avant qu'il joue** : son solde repart de 5 000 000 F à chaque lancement (EC-60) ; le message de fin après Ctrl+C n'est pas une panne (EC-61) ; pour lire son solde, la commande affichée ne suffit pas (EC-59) ; ne pas lancer deux fois ; ne pas lancer avec les variables d'un autre environnement dans le terminal (EC-62).
+
+**Ce qui manque avant de vraies mises** n'a pas changé de nature, et rien de ce que j'ai fait ici ne le lève : le **vrai jeton** de Bet360 et sa vérification (Q-13 ; tout ce que j'ai prouvé sur le jeton vaut pour le jeton simulé) ; **P-3** (EC-21 : un débit appliqué après son annulation) ; un jeton à usage unique ou une garantie de Bet360 (C-1) ; les limites du jeu, qui sont des valeurs de démonstration (D-038) ; le coffre des graines (aucun n'existe : le moteur ne démarre pas hors développement) ; les comptes Redis et l'authentification des flux (EC-30, J3-A1) ; la validation de la version 7 par Awa ; la reprise des écritures comptables (EC-63) ; les essais de charge et de longue durée (J5) ; et, pour le joueur, de quoi savoir ce qu'est devenue une mise après une absence (C-3).

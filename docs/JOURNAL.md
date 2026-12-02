@@ -2580,3 +2580,48 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 - **Partie jouée par le coordinateur, pile réelle, navigateur Chromium sans écran, en tant que Jon Do :** 5 000 000 F ; mise 1 000, encaissement à 1,10x (+1 100) ; mise 1 000, encaissement à 1,11x (+1 110) ; solde affiché 5 000 210 F, solde du portefeuille simulé 5 000 210 F. Aucune erreur console. Arrêt puis relance de la pile sur les mêmes données : les manches reprennent.
 - Vérifié : `typecheck`, `lint`, `build` réussis ; `npm run test:integration` code 0 (381 réussis et 2 échecs attendus ; seconde passe 49/49) ; `npm test` 2 937 réussis, 3 échecs attendus, **7 échecs, tous dans `tests/src/contracts/`** : les listes figées du testeur, dépassées par la version 7 du protocole (5) et par le vingtième code d'alerte (2). À reprendre par Seydou, sur le fond (un message client porte désormais un champ `token`).
 - Non fait, à ne pas perdre : validation de la version 7 par Awa ; `CHANGELOG.md` et README du protocole (version 7) ; `.env.example` (`WALLET_HMAC_KEY` trop court, `SEED_CHAIN_SOURCE`) ; vérification du client par Seydou (J4-S1) et de la passerelle (J3-S1, J3-S2) ; J3-M2, J3-M3, J3-A1 (Docker), clôtures J3 et J4, jalon 5. Q-27, R-8, Q-7 et les valeurs chiffrées restent des décisions du propriétaire du produit ; les valeurs en place sont de démonstration.
+
+## 2026-12-02 — Seydou — J3-S1 : l'argent par la vraie porte ; verrous de la simulation ; `npm run play` ; première passe du client (J4-S1)
+
+**Fait.** Branche `j3/seydou-s1`. Je n'ai touché que `tests/`, `docs/TEST-REPORT.md` (§14, nouveau) et cette entrée. Aucun code d'un autre n'est modifié.
+
+1. **Listes figées** (`tests/src/contracts/`) : les sept essais sont repris après examen de chaque ajout, sans rien affaiblir. `session.open` porte un jeton : l'essai « un message client ne nomme jamais un joueur » est **durci** (un seul champ `token`, dans un seul message ; rien à côté ; aucun champ de retour côté serveur). EC-56 fermé et confirmé. Un des sept était un vrai défaut : `CHANGELOG.md` et le README du protocole disent encore « version 6 » (**EC-58**). La ligne de `bench.ts` changée par le coordinateur est **confirmée**.
+2. **Un banc qui entre par la porte** (`tests/src/integration/stack.ts`) : le moteur, le service de mises et la passerelle lancés en **processus** depuis leur `main.ts`, appels internes signés, Bet360 simulé réel ; mes essais sont des joueurs (jeton de `POST /sim/session`, WebSocket). Mes livres sont tenus depuis les messages reçus et comparés au portefeuille (API et mémoire) et à la base (`bets`, `wallet_tx`), plus le solde de `state.sync`.
+3. **Quatre fichiers d'intégration**, tous en seconde passe : `front-door` (24 essais : le parcours de Jon Do, refus, vol de mise, trames mal formées, reconnexions, deux connexions, 38 jetons faux, fuite du jeton, manche invalidée), `front-door-simulation` (25 manches dans la suite ; 300 à la demande), `simulation-locks` (57 tentatives), `relaunch-and-two-gateways` (EC-36 sur deux passerelles ; relance sur une base conservée).
+4. **`npm run play` exécuté à la main** : joué, arrêté de quatre façons (dont en pleine manche), relancé cinq fois, lancé deux fois à la fois, portefeuille tué en pleine manche. `tests/src/contracts/launcher.test.ts` garde les constats et les défauts.
+5. **Le client dans Chromium sans écran** (`tests/browser/client-vs-server.mjs`) contre la pile de `npm run play` : toutes les WebSocket de la page passent par le script, qui compare l'écran, les trames et le portefeuille.
+
+**Résultats, en chiffres** (détail : `TEST-REPORT.md` §14).
+- **Simulation par la passerelle** : 300 manches jouées (588 en base, 5 invalidées), 12 comptes, 4 321 `bet.place` et 1 106 rejeux, **3 670 mises acceptées**, 17 108 300 F de débits, 13 094 786 F de crédits, 1 638 200 F d'annulations ; 161 reconnexions en pleine course, 106 seconds écrans, 15 redémarrages de service en pleine manche ; **écart : 0 F sur les 12 comptes**, comptés cinq fois ; 573 manches vérifiées contre leur graine.
+- **Jetons** : 38 jetons faux, tous refusés de la même façon (4002) ; aucun jeton retrouvé dans Redis, sur les canaux Pub/Sub, dans les journaux (passerelle en `debug`) ni en base.
+- **Verrous de D-097** : 57 démarrages interdits tentés sur les vrais points d'entrée, **aucun n'aboutit**.
+- **Client** : 24 contrôles sur 24 ; l'écran affiche le solde, le gain et le multiplicateur que le serveur a décidés ; après coupure, jeton neuf et reconnexion sans geste du joueur.
+
+**Vérifié.** Depuis la racine, PostgreSQL 16.15 et Redis 7.0.15 locaux (arrêtés ensuite), machine à 2 processeurs.
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussis.
+- `npm test` : 137 fichiers, **2 953 réussis, 6 échecs attendus** (EC-43, EC-50 au contrat du portefeuille, EC-58, EC-59, EC-61, EC-62), 16 à faire. Les 7 échecs de mon arrivée ont disparu.
+- `npm run test:integration` : **code 0**. Passe parallèle 381 réussis et 2 échecs attendus (EC-21, EC-57) ; seconde passe 9 fichiers, 134 réussis et 2 échecs attendus (EC-60, EC-63), 546 s.
+
+**Non vérifié.**
+- Le refus d'un jeton `shsim1.` par une passerelle **qui tourne** en mode réel : aucune ne peut démarrer dans ce mode (verrou 7) ; seuls les essais de Yao, sur un vérificateur factice, le couvrent — lus, pas refaits.
+- **EC-62 sur un vrai environnement** : lu dans le script, pas essayé.
+- `npm run play` sur une machine vierge (sans `dist/`, sans PostgreSQL démarré, sur un Mac) : les miens tournaient déjà.
+- Le reste de J4-S1 (mobile, éviction et manche invalidée à l'écran, page rechargée, équité contre l'archive, longue séance) et tout J3-S2 (injection dans les flux, EC-30 ; EC-25, EC-34 pour l'archive ; appels internes forgés contre le processus).
+- La simulation longue n'a tourné qu'une fois entière ; la limite de débit de la passerelle n'y est pas atteinte par conception.
+
+**Écarts nouveaux** (`TEST-REPORT.md` §14.8).
+- **EC-58** (mineur ; Awa, coordinateur) : `CHANGELOG.md` et README du protocole en retard d'une version.
+- **EC-59** (mineur ; coordinateur ou Mariam) : la commande de solde affichée par `npm run play` échoue telle quelle.
+- **EC-60** (moyen, démonstration ; coordinateur, Mariam, Awa) : chaque lancement remet un portefeuille simulé vide sur une base conservée — solde de Jon Do revenu à 5 000 000 F, livres et portefeuille en désaccord.
+- **EC-61** (mineur ; coordinateur) : fin du lancement trompeuse (« Un service s'est arrêté » après Ctrl+C, PostgreSQL et Redis laissés sans le dire, second lancement, journaux écrasés).
+- **EC-62** (moyen ; coordinateur) : `play.sh` force le mode développement sur n'importe quels `DATABASE_URL` et `REDIS_URL`.
+- **EC-63** (mineur ; Mariam) : annulation `SUCCEEDED` enregistrée pour un débit refusé.
+
+**Demandes aux autres.**
+- **Coordinateur.** EC-59, EC-61, EC-62 dans `scripts/play.sh` ; EC-60 avec Mariam (le plus simple : `npm run play` repart d'une base et d'un Redis vides, et le dit). La seconde passe de `npm run test:integration` dure maintenant neuf minutes. **Ne jamais lancer deux exécutions d'intégration sur le même PostgreSQL** : chacune supprime les bases de l'autre (§14.10).
+- **Mariam.** EC-63 ; EC-60 côté simulateur si le compte doit durer. Constat : sous `npm run play` l'API interne n'est pas signée (aucune clé réglée par le script).
+- **Yao.** Rien à reprendre dans la passerelle. Deux constats pour `PROTOCOL.md` : C-2 (mise créée après le `state.sync` de la reconnexion : une page rechargée ne la voit pas) et C-5 (version mal formée : 4002, pas 4005).
+- **Inès.** Le client tient dans tout ce que je lui ai fait (§14.6). Pour J4-I6 : mon script `tests/browser/client-vs-server.mjs` se relance en une commande. À regarder : page rechargée juste après une mise (C-2).
+- **Awa.** EC-58 ; valider la version 7 (le document dit « à valider » à trois endroits) ; EC-60 à trancher ; `CONVENTIONS.md` §8 : le piège des deux exécutions simultanées ; C-1 (jeton réutilisable pendant 5 minutes) à garder en tête de la demande à Bet360.
+
+**Questions pour le décideur produit.** Une nouvelle : **faut-il que le joueur puisse voir ce que sont devenues ses mises après une absence de plus d'une manche** (C-3 : aujourd'hui aucun message ne le lui dit ; son solde est juste) ? Rappels : la simulation ne lève aucune condition de mise en ligne ; Q-27, R-8, Q-7 et les limites du jeu restent à lui.

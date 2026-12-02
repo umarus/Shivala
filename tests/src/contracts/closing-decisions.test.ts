@@ -312,9 +312,17 @@ describe('D-056 — public log of voided rounds', () => {
       'state.request',
       'parameters.request',
       'voided.request',
+      // J3-S1 — protocol 7: the first frame of a connection. It carries a version and an
+      // opaque token, and nothing that names a round.
+      'session.open',
     ]);
     const reading = CLIENT_MESSAGE_CATALOG.filter((descriptor) => !descriptor.movesMoney);
-    expect(reading.map((descriptor) => walkSchema(descriptor.schema, descriptor.type).fieldNames)).toEqual([['type'], ['type'], ['beforeChainIndex', 'limit', 'type']]);
+    expect(reading.map((descriptor) => walkSchema(descriptor.schema, descriptor.type).fieldNames)).toEqual([
+      ['type'],
+      ['type'],
+      ['beforeChainIndex', 'limit', 'type'],
+      ['protocolVersion', 'token', 'type'],
+    ]);
     expect(Object.keys(ENGINE_COMMAND_EXAMPLES)).toEqual(['gateway.cashout_requested']);
     expect(Object.keys(BETS_INTERNAL_API).filter((name) => /void|abort|cancelRound/i.test(name))).toEqual(['voidedRounds']);
     expect(BETS_INTERNAL_API.voidedRounds).toEqual({ method: 'POST', path: '/internal/v1/rounds/voided' });

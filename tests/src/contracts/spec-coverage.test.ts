@@ -9,6 +9,7 @@ import {
   GAME_CONFIG_KEYS,
   INTERNAL_MESSAGE_CATALOG,
   OPERATIONAL_ALERT_CODES,
+  OPERATIONAL_ALERTS,
   REDIS_KEYS,
   REDIS_PUBSUB_CHANNELS,
   ROUND_STATES,
@@ -439,30 +440,50 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
         'REGISTERED_BET_COUNT_MISMATCH',
         'ROUND_LEFT_OPEN',
         'ROUND_VOIDED',
+        // J3-S1 — twentieth code (D-097). Examined: IMMEDIATE, one meaning (a `shsim1.` token
+        // shown to a service that is not in simulated mode), one raiser (the session verifier
+        // of the gateway). Its context carries a count, never the token (next tests, and
+        // tests/src/integration/gateway-locks.exclusive.integration.test.ts).
+        'SIMULATED_TOKEN_PRESENTED',
         'STALE_ENGINE_EPOCH',
         'STREAM_ENTRY_REJECTED',
         'WALLET_DEBIT_ANOMALY',
         'WALLET_MOVEMENT_REFUSED',
       ].sort(),
     );
+    expect(OPERATIONAL_ALERTS.SIMULATED_TOKEN_PRESENTED).toBe('IMMEDIATE');
     // An alert code is never shown to a player: none of them is an error code of the protocol.
     const shown: readonly string[] = ERROR_CODES;
     expect(OPERATIONAL_ALERT_CODES.filter((code) => shown.includes(code))).toEqual([]);
   });
 
-  it('J3-S0 — a code in the contract is not an alert: which codes no service raises today (ROUND_LEFT_OPEN, STREAM_ENTRY_REJECTED)', () => {
+  it('J3-S0, J3-S1 — a code in the contract is not an alert: every one of the twenty codes is now named by the production source of a service', () => {
     // Every code of the contract is looked for, quoted, in the production sources of the four
     // services (test files excluded). A code nobody mentions cannot be raised: the alert exists
-    // on paper only. Today that is true of two of the four codes of D-090, and of no other.
-    // ROUND_LEFT_OPEN is the alert of EC-52 ("a round opens while an earlier one is neither
-    // closed nor voided"): until J3-M1 raises it, a takeover that did not happen is silent.
+    // on paper only. J3-S0 found two such codes (ROUND_LEFT_OPEN, STREAM_ENTRY_REJECTED); J3-M1
+    // raises both, and the gateway raises the twentieth: the list is empty, and must stay so.
     const servicesDirectory = fileURLToPath(new URL('../../../services/', import.meta.url));
-    const sources = readdirSync(servicesDirectory, { recursive: true, encoding: 'utf8' })
-      .filter((file) => /[\\/]src[\\/]/.test(file) && file.endsWith('.ts') && !/\.test\.ts$|[\\/]testing[\\/]/.test(file))
-      .map((file) => readFileSync(join(servicesDirectory, file), 'utf8'));
+    const files = readdirSync(servicesDirectory, { recursive: true, encoding: 'utf8' }).filter(
+      (file) => /[\\/]src[\\/]/.test(file) && file.endsWith('.ts') && !/\.test\.ts$|[\\/]testing[\\/]/.test(file),
+    );
+    const sources = files.map((file) => ({ file, text: readFileSync(join(servicesDirectory, file), 'utf8') }));
     expect(sources.length).toBeGreaterThan(40);
-    const neverRaised = OPERATIONAL_ALERT_CODES.filter((code) => !sources.some((source) => source.includes(`'${code}'`)));
-    expect([...neverRaised].sort()).toEqual(['ROUND_LEFT_OPEN', 'STREAM_ENTRY_REJECTED']);
+    const neverRaised = OPERATIONAL_ALERT_CODES.filter((code) => !sources.some((source) => source.text.includes(`'${code}'`)));
+    expect([...neverRaised].sort()).toEqual([]);
+    // Stronger than "mentioned" for the three codes that changed state: each is the `code` of
+    // an alert RAISED (a call, not a comment or a type), and by the service that owns the fact.
+    const raisers = (code: string): string[] =>
+      sources.filter((source) => new RegExp(`code: '${code}'`).test(source.text)).map((source) => source.file.split(/[\\/]/)[0] ?? '');
+    expect([...new Set(raisers('ROUND_LEFT_OPEN'))]).toEqual(['bets']);
+    expect([...new Set(raisers('STREAM_ENTRY_REJECTED'))]).toContain('bets');
+    expect([...new Set(raisers('SIMULATED_TOKEN_PRESENTED'))]).toEqual(['gateway']);
+  });
+
+  it('J3-S1 — FACT: the only raiser of SIMULATED_TOKEN_PRESENTED cannot run today (the gateway refuses to start in real mode, D-097 point 7); the bets service and the wallet never see a session token', () => {
+    // Not a defect: it is the lock of point 7. But the alert is, today, raised by no RUNNING
+    // process; it will be the day a real verifier exists. This test changes state that day.
+    const gatewayMain = readFileSync(fileURLToPath(new URL('../../../services/gateway/src/session-verifier.ts', import.meta.url)), 'utf8');
+    expect(gatewayMain).toMatch(/input\.mode === 'real'[\s\S]{0,120}REAL_SESSION_VERIFIER_MISSING/);
   });
 });
 

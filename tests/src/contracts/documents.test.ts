@@ -116,7 +116,9 @@ describe('PROTOCOL.md against the exported contract', () => {
   it('the document states the protocol version the code exports, and what each version since the first changed', () => {
     // J2-S1: versions 4, 5 and 6 were examined field by field (secrecy.test.ts) before this
     // number was accepted here.
-    expect(PROTOCOL_VERSION).toBe(6);
+    // J3-S1: version 7 examined the same way (idempotency.test.ts: one message, one opaque
+    // token, no field that names a player; front-door integration tests for the running proof).
+    expect(PROTOCOL_VERSION).toBe(7);
     expect(protocolDoc).toContain(`Version du protocole : **${String(PROTOCOL_VERSION)}**`);
     for (let version = 2; version <= PROTOCOL_VERSION; version += 1) {
       expect(protocolDoc, `version ${String(version)}`).toMatch(new RegExp(`### 3\\.${String(version - 1)} Version ${String(version)} `));
@@ -145,31 +147,51 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(section).toMatch(/nouveau `requestId`/);
   });
 
-  it('EC-41 (6) CLOSED (J2-A2), confirmed by the tester (J3-S0) — CHANGELOG.md and the README of @shivala/protocol state the current protocol version', () => {
-    // J3-S0: flipped from `it.fails` by the coordinator, body unchanged; read again and kept.
-    // It proves the VERSION is stated, nothing more: the next test covers what J3-A0 added.
+  it('EC-41 (6) CLOSED (J2-A2), confirmed by the tester (J3-S0) — CHANGELOG.md names every contract addition of J3-A0, and neither file announces changes "not yet made"', () => {
+    // J3-S1: the half of this test that asked for the CURRENT version is the next one (EC-58):
+    // version 7 arrived and the two files were not followed. What J2-A2 fixed stays fixed.
     const changelog = readRootFile('CHANGELOG.md');
     const readme = readRootFile('packages/protocol/README.md');
-    expect(changelog).toContain(`protocole version ${String(PROTOCOL_VERSION)}`);
+    expect(changelog).toContain('protocole version 6');
     expect(changelog).not.toMatch(/Changements? annoncés?, pas encore faits?/);
     expect(readme).not.toContain('Protocole version 1');
-    expect(readme).toContain(`Protocole version ${String(PROTOCOL_VERSION)}`);
     // The changelog names every contract addition of J3-A0 (D-090 to D-093).
     for (const name of ['engineActiveLock', 'sessionGeneration', 'sessionOwnerKey', 'gateway.session_opened', 'INTERNAL_AUTH_HEADERS', 'ROUND_LEFT_OPEN', 'voidedRoundsTotalsSchema']) {
       expect(changelog, name).toContain(name);
     }
   });
 
-  it.fails('EC-56 — the README of @shivala/protocol should describe src/shared and src/internal as they are after J3-A0: nineteen alert codes, gateway-sessions.ts, internal-auth.ts', () => {
-    // Same defect as EC-41 (6), one contract change later: the README still says "quinze codes"
-    // and "réservés […] à l'ouverture du jalon 3", and does not list the two files J3-A0 added.
-    // A developer of J3-Y1 or J3-M1 who reads the README first does not find the session
-    // contract nor the signature of internal calls. Owner: Awa (author of J3-A0).
+  it.fails('EC-58 — CHANGELOG.md and the README of @shivala/protocol should state protocol version 7 and name `session.open` (same defect as EC-41 (6), one version later)', () => {
+    // Version 7 changes how EVERY client connects (first frame, token). The two files a
+    // developer reads first still say "version 6" and do not name the message. Asked by Yao
+    // to the coordinator on 2026-12-02; not done. Minor, documentation. Owner: Awa / coordinator.
+    const changelog = readRootFile('CHANGELOG.md');
     const readme = readRootFile('packages/protocol/README.md');
-    expect(Object.keys(OPERATIONAL_ALERTS)).toHaveLength(19);
-    expect(readme).not.toMatch(/quinze codes/);
+    expect(changelog).toContain(`protocole version ${String(PROTOCOL_VERSION)}`);
+    expect(readme).toContain(`Protocole version ${String(PROTOCOL_VERSION)}`);
+    expect(changelog).toContain('session.open');
+    expect(readme).toContain('session.open');
+  });
+
+  it('J3-S1 — FACT: version 7 is in use by every client and is not validated by the architect yet; the document says so in three places', () => {
+    // Not a defect of the document, which is honest. It is a state to close (J3-A1): this test
+    // fails the day the mention disappears, and must then be replaced by the decision number.
+    // (The check of EC-41 (1), above, looks for the words "à valider par Awa": version 7 is
+    // written "à valider par la relecture d'Awa" and does not trip it. Said here so that nobody
+    // reads EC-41 (1) as "nothing awaits validation".)
+    expect(protocolDoc.match(/à valider par la relecture d'Awa/g)?.length).toBe(3);
+    expect(protocolDoc).toMatch(/### 3\.6 Version 7 \(J3-Y1\) — à valider/);
+  });
+
+  it('EC-56 CLOSED (Awa, 2026-12-02), confirmed by the tester (J3-S1) — the README of @shivala/protocol describes src/shared and src/internal: twenty alert codes, gateway-sessions.ts, internal-auth.ts, session-admission.ts and the separate simulated entry', () => {
+    const readme = readRootFile('packages/protocol/README.md');
+    expect(Object.keys(OPERATIONAL_ALERTS)).toHaveLength(20);
+    expect(readme).not.toMatch(/quinze codes|dix-neuf codes/);
+    expect(readme).toContain('vingt codes');
     expect(readme).toContain('`gateway-sessions.ts`');
     expect(readme).toContain('`internal-auth.ts`');
+    expect(readme).toContain('`session-admission.ts`');
+    expect(readme).toContain('@shivala/protocol/simulated');
   });
 });
 
