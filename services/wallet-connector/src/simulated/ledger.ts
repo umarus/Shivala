@@ -1,5 +1,7 @@
 import { deriveTxId } from '@shivala/protocol';
 import type { PlayerId, TxId } from '@shivala/protocol';
+import { SIMULATED_INTEGRATION_DEFAULTS } from '@shivala/protocol/simulated';
+import type { DemoAccount, SimulatedIntegrationSettings } from '@shivala/protocol/simulated';
 
 import type {
   BalanceRequest,
@@ -44,15 +46,38 @@ export type UnknownDebitRollbackMode = (typeof UNKNOWN_DEBIT_ROLLBACK_MODES)[num
 export const LATE_DEBIT_MODES = ['REFUSED', 'APPLIED'] as const;
 export type LateDebitMode = (typeof LATE_DEBIT_MODES)[number];
 
+/**
+ * The provisional answers of the simulator to P-1, P-2 and P-3 (D-098): the settings of the
+ * contract `simulatedIntegrationSettingsSchema`, less the life of a token, which belongs to
+ * the platform. Their values and defaults are those of the contract (a test proves it).
+ */
 export interface SimulatedWalletSettings {
+  /** P-3, first half (D-051). */
   unknownDebitRollback: UnknownDebitRollbackMode;
+  /** P-3, second half (D-051, gap EC-21). */
   lateDebit: LateDebitMode;
+  /** P-1 — the object returned as `limits` by `POST /session/validate`. The game carries it and reads no field of it. */
+  sessionLimits: SimulatedIntegrationSettings['sessionLimits'];
+  /** P-2 — one balance of real money: a stake is debited from it, a gain credited to it in full. The only value. */
+  stakeFunding: SimulatedIntegrationSettings['stakeFunding'];
 }
 
 export const DEFAULT_SIMULATED_WALLET_SETTINGS: Readonly<SimulatedWalletSettings> = Object.freeze({
-  unknownDebitRollback: 'OK_WITHOUT_MOVEMENT',
-  lateDebit: 'REFUSED',
+  unknownDebitRollback: SIMULATED_INTEGRATION_DEFAULTS.unknownDebitRollback,
+  lateDebit: SIMULATED_INTEGRATION_DEFAULTS.lateDebit,
+  sessionLimits: SIMULATED_INTEGRATION_DEFAULTS.sessionLimits,
+  stakeFunding: SIMULATED_INTEGRATION_DEFAULTS.stakeFunding,
 });
+
+/**
+ * What the ledger asks about a token it did not register itself: the player a valid simulated
+ * session token names, or the refusal of `POST /session/validate`. Given by the simulated
+ * wallet (`session-token.ts`); the ledger holds no cryptography.
+ */
+export type SessionTokenReader = (
+  token: string,
+  nowMs: number,
+) => { readonly ok: true; readonly playerId: PlayerId } | { readonly ok: false; readonly code: 'SESSION_INVALID' | 'SESSION_EXPIRED' };
 
 /** One movement actually applied to a balance. What a reconciliation would read. */
 export interface SimulatedMovement {
@@ -113,9 +138,48 @@ export class SimulatedWalletLedger {
   /** Debit `txId`s whose rollback was remembered although no debit was applied (D-051). */
   readonly #cancelledBeforeApplied = new Set<TxId>();
   readonly #movements: SimulatedMovement[] = [];
+  /** Demonstration accounts (D-098), by player: what `ensureDemoAccount` created or found. */
+  readonly #demoAccounts = new Map<PlayerId, DemoAccount>();
+  readonly #readSessionToken: SessionTokenReader | null;
 
-  constructor(settings: Readonly<SimulatedWalletSettings> = DEFAULT_SIMULATED_WALLET_SETTINGS) {
-    this.settings = { ...settings };
+  constructor(settings: Readonly<Partial<SimulatedWalletSettings>> = DEFAULT_SIMULATED_WALLET_SETTINGS, readSessionToken: SessionTokenReader | null = null) {
+    this.settings = { ...DEFAULT_SIMULATED_WALLET_SETTINGS, ...settings };
+    this.#readSessionToken = readSessionToken;
+  }
+
+  // --- Demonstration accounts (D-098) ---------------------------------------
+
+  /**
+   * Creation of a demonstration account, IDEMPOTENT: an account that does not exist is created
+   * with its opening balance; an account that exists keeps its balance. Returns `true` when it
+   * created the account.
+   */
+  ensureDemoAccount(account: DemoAccount): boolean {
+    assertAmount(account.openingBalance, 'opening balance');
+    this.#demoAccounts.set(account.playerId, { ...account });
+    if (this.#players.has(account.playerId)) {
+      return false;
+    }
+    this.#players.set(account.playerId, { balance: account.openingBalance, blocked: false });
+    return true;
+  }
+
+  /**
+   * Reset of a demonstration account: its balance returns to the opening balance. THE MEMORY
+   * OF THE `txId` IS KEPT: a movement replayed afterwards still receives its first answer and
+   * moves nothing. The list of movements is kept too; the reset itself is not a movement.
+   */
+  resetDemoAccount(playerId: PlayerId): void {
+    const account = this.#demoAccounts.get(playerId);
+    const player = this.#players.get(playerId);
+    if (account === undefined || player === undefined) {
+      throw new RangeError('simulated wallet: not a demonstration account');
+    }
+    player.balance = account.openingBalance;
+  }
+
+  demoAccounts(): readonly DemoAccount[] {
+    return [...this.#demoAccounts.values()].map((account) => ({ ...account }));
   }
 
   // --- Test control: players and sessions -----------------------------------
@@ -162,20 +226,32 @@ export class SimulatedWalletLedger {
 
   validateSession(request: SessionValidateRequest, nowMs: number): SessionValidateResponse {
     const session = this.#sessions.get(request.token);
-    if (session === undefined) {
-      return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
+    let playerId: PlayerId;
+    if (session !== undefined) {
+      // A token registered by a test (`setSession`).
+      if (session.expiresAtMs !== null && nowMs >= session.expiresAtMs) {
+        return { outcome: 'REFUSED', code: 'SESSION_EXPIRED' };
+      }
+      playerId = session.playerId;
+    } else {
+      // A token of the simulated platform (D-096): signed, alive, and of a demonstration account.
+      const read = this.#readSessionToken?.(request.token, nowMs) ?? ({ ok: false, code: 'SESSION_INVALID' } as const);
+      if (!read.ok) {
+        return { outcome: 'REFUSED', code: read.code };
+      }
+      if (!this.#demoAccounts.has(read.playerId)) {
+        return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
+      }
+      playerId = read.playerId;
     }
-    if (session.expiresAtMs !== null && nowMs >= session.expiresAtMs) {
-      return { outcome: 'REFUSED', code: 'SESSION_EXPIRED' };
-    }
-    const player = this.#players.get(session.playerId);
+    const player = this.#players.get(playerId);
     if (player === undefined) {
       return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
     }
     if (player.blocked) {
       return { outcome: 'REFUSED', code: 'PLAYER_BLOCKED' };
     }
-    return { outcome: 'OK', playerId: session.playerId, currency: 'XOF', limits: {} };
+    return { outcome: 'OK', playerId, currency: 'XOF', limits: this.settings.sessionLimits };
   }
 
   balance(request: BalanceRequest): BalanceResponse {

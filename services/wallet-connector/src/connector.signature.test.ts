@@ -223,22 +223,32 @@ describe('a rejected debit is not "nothing was done" (J2-M2 addition J2-A1; D-06
 });
 
 describe('simulated wallet: for tests and development only', () => {
-  it('refuses to start when NODE_ENV is production', () => {
+  it('refuses to start outside development, and reads the environment of the process when none is given (D-097)', () => {
     const keys = { [TEST_KEY_ID]: randomBytes(32) };
-    expect(() => createSimulatedWallet({ keys, env: { NODE_ENV: 'production' } })).toThrow(SimulatedWalletForbiddenError);
-    const previous = process.env['NODE_ENV'];
-    process.env['NODE_ENV'] = 'production';
-    try {
-      // Without an explicit environment it reads the one of the process.
-      expect(() => createSimulatedWallet({ keys })).toThrow(SimulatedWalletForbiddenError);
-    } finally {
-      if (previous === undefined) {
-        delete process.env['NODE_ENV'];
+    expect(() => createSimulatedWallet({ keys, env: { NODE_ENV: 'production', BET360_INTEGRATION_MODE: 'simulated' } })).toThrow(SimulatedWalletForbiddenError);
+    const previous = { nodeEnv: process.env['NODE_ENV'], mode: process.env['BET360_INTEGRATION_MODE'] };
+    const restore = (name: string, value: string | undefined): void => {
+      if (value === undefined) {
+        delete process.env[name];
       } else {
-        process.env['NODE_ENV'] = previous;
+        process.env[name] = value;
       }
+    };
+    try {
+      process.env['NODE_ENV'] = 'production';
+      process.env['BET360_INTEGRATION_MODE'] = 'simulated';
+      expect(() => createSimulatedWallet({ keys })).toThrow(SimulatedWalletForbiddenError);
+      process.env['NODE_ENV'] = 'test';
+      delete process.env['BET360_INTEGRATION_MODE'];
+      // The simulation is never a default: a development environment is not enough.
+      expect(() => createSimulatedWallet({ keys })).toThrow(SimulatedWalletForbiddenError);
+      process.env['BET360_INTEGRATION_MODE'] = 'simulated';
+      expect(() => createSimulatedWallet({ keys })).not.toThrow();
+    } finally {
+      restore('NODE_ENV', previous.nodeEnv);
+      restore('BET360_INTEGRATION_MODE', previous.mode);
     }
-    expect(() => createSimulatedWallet({ keys, env: { NODE_ENV: 'development' } })).not.toThrow();
+    expect(() => createSimulatedWallet({ keys, env: { NODE_ENV: 'development', BET360_INTEGRATION_MODE: 'simulated' } })).not.toThrow();
   });
 
   it('exposes no HTTP route to drive it: faults and balances are set by function calls only', async () => {

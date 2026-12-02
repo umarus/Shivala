@@ -7,5 +7,18 @@ export * from './contract/index.js';
 // J2-M2: signed HTTP client of the contract, and its report port (journal, measures, alerts).
 export * from './client/index.js';
 
-// J2-M2: simulated wallet, for tests and development only (refuses NODE_ENV=production).
-export * from './simulated/index.js';
+// J2-M2: simulated wallet, for tests and development only (D-097: it refuses to be created
+// outside NODE_ENV=development|test with BET360_INTEGRATION_MODE=simulated).
+// J3-M0: the simulated Bet360 PLATFORM (session tokens, `POST /sim/session`) is NOT exported
+// here: `@shivala/wallet-connector/simulated` only.
+export * from './simulated/ledger.js';
+export { SimulatedWalletForbiddenError } from './simulated/guards.js';
+export { createSimulatedWallet } from './simulated/simulated-wallet.js';
+export type {
+  ReceivedWalletRequest,
+  SimulatedAnswer,
+  SimulatedFault,
+  SimulatedFaultRule,
+  SimulatedWallet,
+  SimulatedWalletOptions,
+} from './simulated/simulated-wallet.js';
