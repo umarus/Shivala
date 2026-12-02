@@ -11,3 +11,4 @@ export * from './examples.js';
 export * from './gateway-sessions.js';
 export * from './internal-auth.js';
 export * from './round-snapshot.js';
+export * from './session-admission.js';

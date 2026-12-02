@@ -2,7 +2,7 @@ import * as v from 'valibot';
 
 /**
  * Stable codes of the operational alerts the decisions require (D-049, D-050, D-055 to D-060,
- * D-064 to D-066, D-080).
+ * D-064 to D-066, D-080, D-097).
  * An alert is raised for the operator, never shown to a player. Same rule as the error codes:
  * a code is never renamed nor reused with another meaning.
  *
@@ -76,6 +76,14 @@ export const OPERATIONAL_ALERTS = {
    * takeover of D-086 did not happen or did not finish. Money may be held on the earlier round.
    */
   ROUND_LEFT_OPEN: 'IMMEDIATE',
+  /**
+   * A token of the SIMULATED Bet360 platform, or a token signed by a simulation key, was
+   * presented to a service that is not in simulated mode (D-097). The token is refused like
+   * any invalid token; the alert says that somebody holds development material and tries it
+   * here, or that a client is pointed at the wrong environment. Raised by the gateway, at most
+   * once a minute per process, with the count since the last one.
+   */
+  SIMULATED_TOKEN_PRESENTED: 'IMMEDIATE',
 } as const satisfies Record<string, 'IMMEDIATE' | 'THRESHOLD'>;
 
 export type OperationalAlertCode = keyof typeof OPERATIONAL_ALERTS;
