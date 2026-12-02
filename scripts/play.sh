@@ -105,7 +105,7 @@ npm run seed:demo -w @shivala/db >"$LOGS/seed-demo.log" 2>&1 || fail "réglages 
 
 if [ ! -f "$SEED_CHAIN_FILE" ]; then
   echo "     Chaîne de graines de démonstration…"
-  npm run seed-chain:demo -w @shivala/engine -- --out "$SEED_CHAIN_FILE" >"$LOGS/seed-chain.log" 2>&1 || fail "chaîne de graines non créée. Voir $LOGS/seed-chain.log"
+  node services/engine/dist/process/seed-chain-main.js --out "$SEED_CHAIN_FILE" >"$LOGS/seed-chain.log" 2>&1 || fail "chaîne de graines non créée. Voir $LOGS/seed-chain.log"
 fi
 
 echo "3/7  Bet360 simulé (portefeuille, jetons, compte Jon Do)…"
