@@ -1,7 +1,7 @@
 import { Backdrop, TRACK } from './backdrop.js';
 import { BULL_FRONT, BULL_REAR, FOOTFALL, blendBull, brakePose, drawBull, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
 import type { BullPose } from './bull.js';
-import { clamp01, css, frac, groundShadow, hash, lerp, mix, rgb, smooth } from './kit.js';
+import { FIGURE_UNITS, clamp01, css, frac, groundShadow, hash, lerp, mix, rgb, smooth } from './kit.js';
 import type { Ctx, Point, Quality, Rgb } from './kit.js';
 import type { ScenePhase } from './model.js';
 import {
@@ -139,8 +139,12 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   const runnerStride = runnerStrideAt(elapsed) + (racing ? runnerCadenceAt(elapsed) * carry : 0);
 
   const groundY = h * TRACK;
-  const heroX = w * 0.66;
   const runnerSize = h * RUNNER_SIZE;
+  // The runner stands right of the middle, with room ahead of him for the tumble on a narrow phone.
+  const heroX = Math.min(w * 0.68, w - h * 0.47);
+  // Before the start the bull waits near the left edge, however wide the scene is.
+  const unit = (h * BULL_SIZE) / FIGURE_UNITS;
+  const startGap = Math.max(START_NOSE_GAP, (heroX - w * 0.13) / h - HEEL_ROOM - (BULL_FRONT * unit * FAR_SCALE) / h);
   const dustColor = mix(DUST_DAY, DUST_DUSK, menace.dusk);
   const breathColor = mix(BREATH_DAY, BREATH_DUSK, menace.dusk);
 
@@ -187,9 +191,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   }
 
   // --- The bull: where it is and what it does.
-  const unit = (h * BULL_SIZE) / 100;
   let settle = racing ? settleAt(elapsed) : 0;
-  let noseGap = racing ? noseGapAt(elapsed, level) : START_NOSE_GAP;
+  let noseGap = racing ? noseGapAt(elapsed, level, startGap) : startGap;
   let bullPose: BullPose;
   let breathBeat = bullStride;
   let breathDrift = 0.05 + 0.03 * effort;
@@ -199,9 +202,9 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     bullPose = gallopPose(bullStride, 0.35 + 0.65 * (level / 3));
     hoofDust = menace.dust * settle;
   } else if (input.phase === 'CRASHED' && stopped !== null) {
-    // The bull closes the gap, shoves the runner, brakes, then stands and blows.
+    // The bull closes the gap, shoves the runner, brakes short of him, then stands and blows.
     const lunge = smooth(stopped / IMPACT_MS);
-    noseGap = lerp(noseGap, -0.05, lunge) - 0.1 * smooth((stopped - IMPACT_MS) / 520);
+    noseGap = lerp(noseGap, 0.025, lunge) - 0.02 * smooth((stopped - IMPACT_MS) / 520);
     settle = Math.max(settle, lunge);
     sinceImpact = stopped - IMPACT_MS;
     const braking = smooth(sinceImpact / 140);
@@ -244,7 +247,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     runnerPose = tumble.pose;
     roll = tumble.done >= 1 ? 0 : tumble.roll;
     hop = tumble.hop;
-    tumbled = tumble.travel * (runnerSize / 100);
+    tumbled = tumble.travel * (runnerSize / FIGURE_UNITS);
     runnerX = heroX + tumbled;
     capOn = stopped < IMPACT_MS;
   } else if (input.phase === 'VOIDED' && stopped !== null) {
@@ -270,7 +273,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     if (scrape < 0.62 && hoof !== undefined) scenery.puff(ctx, hoof[0] - h * 0.03 * frac(scrape * 3.2), bullGround - h * 0.012, h * (0.02 + 0.03 * frac(scrape * 3.2)), dustColor, 0.7 * (1 - frac(scrape * 3.2)));
   }
 
-  if (!capOn) drawFallenCap(ctx, heroX + tumbled * 0.5, groundY, runnerSize, full);
+  if (!capOn) drawFallenCap(ctx, heroX + runnerSize * 0.2, groundY, runnerSize, sinceImpact / 420, full);
   if (input.phase === 'RUNNING') {
     // A little dust under each landing foot.
     for (const offset of [0, 0.5]) {

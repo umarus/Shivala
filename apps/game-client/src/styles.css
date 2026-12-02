@@ -1070,7 +1070,13 @@ button:disabled {
 
   .seed {
     position: static;
-    margin-top: 6px;
+    margin-top: 3px;
+  }
+
+  /* Small enough to stay clear of the horns of the bull once it has stopped. */
+  .seed button {
+    padding: 2px 7px;
+    font-size: 10px;
   }
 
   .panels {

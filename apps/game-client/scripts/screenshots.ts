@@ -180,30 +180,61 @@ async function play(label: string, viewport: { width: number; height: number }, 
 }
 
 /**
- * The four sceneries (2x, 10x, 100x thresholds), on one long race: start the scripted server
- * with SCRIPTED_FORCED_CRASH_POINTS=20000 and run with SCENE_TIERS=1.
+ * The chase at each tier of menace (below 2x, between 2x and 10x, beyond 10x, beyond 100x) and
+ * its end, on one long race, in both viewports: start the scripted server with
+ * SCRIPTED_FORCED_CRASH_POINTS=12000,12000,12000,12000 and run with SCENE_TIERS=1.
  */
-async function tiers(): Promise<void> {
-  log('\n== paliers ==');
+async function tiers(label: string, viewport: { width: number; height: number }, mobile: boolean): Promise<void> {
+  log(`\n== poursuite ${label} (${viewport.width} x ${viewport.height}) ==`);
   const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, locale: 'fr-FR' });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, locale: 'fr-FR' });
   await context.addInitScript(() => window.localStorage.setItem('cavale.quality', 'full'));
   const page = await context.newPage();
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+  const shot = async (name: string): Promise<void> => {
+    await page.screenshot({ path: path.join(out, `poursuite-${label}-${name}.jpg`), type: 'jpeg', quality: 88 });
+    log(`  saved docs/poursuite-${label}-${name}.jpg at ${(await page.textContent('[data-role="multiplier"]')) ?? '-'}`);
+  };
   await page.goto(url);
+  // A whole betting window, then the race from its start.
   await phase(page, 'RUNNING', 120_000);
-  const stage = page.locator('[data-role="stage"]');
+  await phase(page, 'BETTING', 120_000);
+  await page.waitForTimeout(1_500);
+  await shot('1-attente');
+  await phase(page, 'RUNNING', 30_000);
   let waited = 0;
-  for (const [index, atMs] of [4_000, 14_000, 42_000, 82_000].entries()) {
+  for (const [name, atMs] of [['2-sous-2x', 4_300], ['3-entre-2x-et-10x', 21_000], ['4-au-dela-de-10x', 46_000], ['5-au-dela-de-100x', 78_300]] as const) {
     await page.waitForTimeout(atMs - waited);
     waited = atMs;
-    await stage.screenshot({ path: path.join(out, `paliers-${index + 1}.jpg`), type: 'jpeg', quality: 86 });
-    log(`  saved docs/paliers-${index + 1}.jpg at ${(await page.textContent('[data-role="multiplier"]')) ?? '?'}`);
+    await shot(name);
+    // The multiplier stays readable at every tier: large, and in the scene.
+    const size = await page.evaluate(() => {
+      const node = document.querySelector<HTMLElement>('[data-role="multiplier"]');
+      const stage = document.querySelector<HTMLElement>('[data-role="stage"]');
+      if (node === null || stage === null) return null;
+      const box = node.getBoundingClientRect();
+      const frame = stage.getBoundingClientRect();
+      return { height: box.height, inside: box.left >= frame.left && box.right <= frame.right && box.top >= frame.top && box.bottom <= frame.bottom };
+    });
+    if (size === null || size.height < 40 || !size.inside) throw new Error(`multiplier not readable at ${name}: ${JSON.stringify(size)}`);
   }
+  await phase(page, 'CRASHED', 30_000);
+  await page.waitForTimeout(450);
+  await shot('6-fin-bouscule');
+  await page.waitForTimeout(1_500);
+  await shot('7-fin-assis');
+  for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);
+  if (consoleErrors.length > 0) throw new Error(`console errors: ${consoleErrors.join(' | ')}`);
   await browser.close();
 }
 
 if (process.env['SCENE_TIERS'] === '1') {
-  await tiers();
+  await tiers('bureau', { width: 1280, height: 800 }, false);
+  await tiers('mobile-360', { width: 360, height: 740 }, true);
 } else {
   await play('bureau', { width: 1280, height: 800 }, false);
   await play('mobile-360', { width: 360, height: 740 }, true);

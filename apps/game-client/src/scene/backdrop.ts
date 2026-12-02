@@ -448,12 +448,9 @@ export class Backdrop {
       ctx.globalAlpha = 1;
       return;
     }
-    ctx.fillStyle = css(color, Math.min(1, alpha) * 0.3);
+    ctx.fillStyle = css(color, Math.min(1, alpha) * 0.38);
     ctx.beginPath();
-    ctx.arc(x, y, radius * 0.72, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x, y, radius * 0.44, 0, TAU);
+    ctx.arc(x, y, radius * 0.66, 0, TAU);
     ctx.fill();
   }
 

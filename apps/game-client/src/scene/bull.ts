@@ -1,4 +1,4 @@
-import { DEG, TAU, clamp01, css, lerp, limb, loop, mix, rgb, swing, turn } from './kit.js';
+import { FIGURE_UNITS, DEG, TAU, clamp01, css, lerp, limb, loop, mix, rgb, swing, turn } from './kit.js';
 import type { Ctx, Point, Rgb, Tones } from './kit.js';
 
 /**
@@ -71,7 +71,7 @@ export function standPose(timeMs: number): BullPose {
     plant: [1, 1, 1, 1],
     pitch: 0,
     lift: 0,
-    head: (-16 + 2.5 * breath) * DEG,
+    head: (-7 + 2.5 * breath) * DEG,
     tail: 0.15,
     sway: Math.sin(timeMs / 700) * 0.6,
   };
@@ -410,7 +410,7 @@ function tail(ctx: Ctx, pose: BullPose, detail: boolean): void {
  */
 export function drawBull(ctx: Ctx, x: number, groundY: number, size: number, pose: BullPose, look: BullLook, timeMs: number): { nostril: Point; hoof: readonly Point[] } {
   const rig = bullRig(pose);
-  const scale = size / 100;
+  const scale = size / FIGURE_UNITS;
   ctx.save();
   ctx.translate(x, groundY);
   ctx.scale(scale, scale);

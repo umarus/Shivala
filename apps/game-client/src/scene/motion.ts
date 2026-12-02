@@ -134,7 +134,10 @@ export function menaceAt(tierProgress: number): Menace {
   };
 }
 
-/** Distance of the muzzle at the very start of a race, before the bull settles in the chase. */
+/**
+ * Smallest distance of the muzzle at the very start of a race, before the bull settles in the
+ * chase. A wide scene starts it farther (see the renderer): it waits at the far left.
+ */
 export const START_NOSE_GAP = 0.62;
 const SETTLE_MS = 1_400;
 
@@ -149,14 +152,14 @@ export function settleAt(elapsedMs: number): number {
  * the bull lunges every few seconds: a fixed rhythm, the same in every round. It never reaches
  * zero during a race: only `round.crashed` closes the gap.
  */
-export function noseGapAt(elapsedMs: number, tierProgress: number): number {
+export function noseGapAt(elapsedMs: number, tierProgress: number, startGap = START_NOSE_GAP): number {
   const t = elapsedMs / 1_000;
   const rest = menaceAt(tierProgress).noseGap;
   const breathing = rest * (0.07 * Math.sin(t * 1.3) + 0.04 * Math.sin(t * 0.47 + 1));
   const cycle = (t + 2.2) % 5.6;
   const lunge = cycle < 1.1 ? Math.sin((cycle / 1.1) * Math.PI) : 0;
   const settled = settleAt(elapsedMs);
-  return START_NOSE_GAP + (rest - START_NOSE_GAP) * settled + (breathing - rest * 0.28 * lunge) * settled;
+  return startGap + (rest - startGap) * settled + (breathing - rest * 0.28 * lunge) * settled;
 }
 
 /**

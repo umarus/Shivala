@@ -1,4 +1,4 @@
-import { DEG, LIGHT, TAU, clamp01, lerp, limb, loop, smooth, swing, turn } from './kit.js';
+import { FIGURE_UNITS, DEG, LIGHT, TAU, clamp01, lerp, limb, loop, smooth, swing, turn } from './kit.js';
 import type { Ctx, Point, Tones } from './kit.js';
 
 /**
@@ -19,7 +19,7 @@ const TOE = 9.8;
 const TORSO = 30.5; // hip to shoulder
 const UPPER_ARM = 16.5;
 const FOREARM = 14.5;
-const HEAD = 100 / 7.5; // height of the head
+const HEAD = FIGURE_UNITS / 7.5; // height of the head
 
 export interface RunnerPose {
   /** Chest, radians from the vertical, positive leaning forward. */
@@ -167,7 +167,7 @@ export function sitPose(timeMs: number): RunnerPose {
   const breath = Math.sin(timeMs / 380);
   return {
     lean: (-13 + 1.6 * breath) * DEG,
-    thigh: [115 * DEG, 100 * DEG],
+    thigh: [115 * DEG, 101 * DEG],
     knee: [61 * DEG, 29 * DEG],
     foot: [-4 * DEG, 0],
     shoulder: [(64 + breath) * DEG, (52 + breath) * DEG],
@@ -195,7 +195,7 @@ export interface Tumble {
 }
 
 /** Distance (local units) the runner is pushed forward by the tumble. */
-export const TUMBLE_TRAVEL = 80;
+export const TUMBLE_TRAVEL = 74;
 
 /**
  * End of the round: the bull reaches him, he is shoved, rolls once in the dust and ends up
@@ -581,16 +581,21 @@ function head(ctx: Ctx, rig: RunnerRig, pose: RunnerPose, look: RunnerLook): voi
 /** Draws the runner: far limbs first, then pack and chest, head, near limbs. */
 export function drawRunner(ctx: Ctx, x: number, groundY: number, size: number, pose: RunnerPose, look: RunnerLook, roll = 0, hop = 0): RunnerRig {
   const rig = runnerRig(pose);
-  const scale = size / 100;
+  const scale = size / FIGURE_UNITS;
   ctx.save();
   ctx.translate(x, groundY);
   ctx.scale(scale, scale);
   if (roll !== 0 || hop !== 0) {
-    // The tumble turns the whole body around its middle.
-    const pivot = rig.hip[1] - 6;
-    ctx.translate(0, pivot - hop);
+    // The tumble turns the whole body around its middle, and never through the ground.
+    const pivot: Point = [0, rig.hip[1] - 6];
+    const joints: readonly Point[] = [rig.head, rig.shoulder, rig.hip, ...rig.knee, ...rig.toe, ...rig.heel, ...rig.elbow, ...rig.hand];
+    let lowest = -Infinity;
+    for (const joint of joints) lowest = Math.max(lowest, turn(pivot, [joint[0] - pivot[0], joint[1] - pivot[1]], roll)[1]);
+    // Joints are centres: leave the thickness of a limb, except at the very start and end, on his feet.
+    const margin = 6 * Math.min(1, roll, Math.max(0, TAU - roll));
+    ctx.translate(0, pivot[1] - hop - Math.max(0, lowest + margin));
     ctx.rotate(roll);
-    ctx.translate(0, -pivot);
+    ctx.translate(0, -pivot[1]);
   }
   ctx.lineJoin = 'round';
   arm(ctx, rig, 1, look.detail);
@@ -603,13 +608,16 @@ export function drawRunner(ctx: Ctx, x: number, groundY: number, size: number, p
   return rig;
 }
 
-/** The cap lying on the trail after the tumble. */
-export function drawFallenCap(ctx: Ctx, x: number, groundY: number, size: number, detail: boolean): void {
-  const scale = size / 100;
+/** The cap knocked off by the tumble: `fall` 0 leaving the head, 1 lying on the trail. */
+export function drawFallenCap(ctx: Ctx, x: number, groundY: number, size: number, fall: number, detail: boolean): void {
+  const scale = size / FIGURE_UNITS;
+  const u = clamp01(fall);
+  // From the height of the head down to the ground, a short arc backwards.
+  const height = (1 - u) * (1 - u) * 86 + Math.sin(u * Math.PI) * 10;
   ctx.save();
-  ctx.translate(x, groundY - 1.2 * scale);
+  ctx.translate(x - (1 - u) * 26 * scale, groundY - (1.2 + height) * scale);
   ctx.scale(scale, scale);
-  ctx.rotate(0.12);
+  ctx.rotate(0.12 - (1 - u) * 2.4);
   capShape(ctx, detail);
   ctx.restore();
 }

@@ -8,6 +8,9 @@ export type Quality = 'full' | 'light';
 export type Point = readonly [number, number];
 export type Rgb = readonly [number, number, number];
 
+/** A figure (runner, bull) is drawn in a local space this many units tall. */
+export const FIGURE_UNITS = 100;
+
 export const TAU = Math.PI * 2;
 export const DEG = Math.PI / 180;
 
