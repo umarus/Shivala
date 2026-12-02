@@ -2689,3 +2689,9 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 **Non vérifié.** Aucun vrai téléphone ; aucun autre navigateur que Chromium ; le mouvement n'a été jugé qu'image par image (planches et captures), pas en vidéo.
 
 **Limites connues.** Le galop est construit, pas relevé sur un animal filmé : crédible phase par phase, mais un œil de cavalier y verra un galop « de synthèse » (antérieurs très repliés, suspension un peu longue). Les masses de la cuisse et de l'épaule restent des lobes lisibles plutôt qu'une musculature peinte ; pas de texture de poil. Le pied du coureur couvre la bonne distance en moyenne sur l'appui, pas à vitesse constante. Si la cadence du taureau sort de ce que ses pattes couvrent (52 à 84 unités par appui), le sabot glisse un peu : cela n'arrive pas avec le taux de croissance d'essai, je ne l'ai pas vérifié pour d'autres taux. En attente sur téléphone, la croupe du taureau est coupée par le bord gauche. La capture « bousculé » montre la tête du taureau contre le coureur roulé, sans contact dessiné des cornes.
+
+## 2026-12-02 — Coordination : intégration de `j4/ines-taureau-2` (taureau plus réaliste, casque de sport)
+
+- Retour du propriétaire du produit : « j'aime bien l'image », puis « on peut rendre le taureau plus réaliste et le coureur qu'il ait un casque » ; casque choisi : casque de sport.
+- Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 991 réussis, 3 échecs attendus. Rendu regardé par le coordinateur sur les captures et la planche du galop (`apps/game-client/docs/taureau-galop.jpg`), pas rejoué sur la pile réelle.
+- À valider par le propriétaire du produit : la piste défile moins vite aux gros multiplicateurs (1,2 à 2,4 hauteurs de scène par seconde au lieu de 1,25 à 4,2), prix de la suppression du glissement des pieds.
