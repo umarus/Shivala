@@ -248,7 +248,8 @@ describe('D-055 — 24-hour notice for a change of the house edge or of the maxi
     expect(walkSchema(drawParameterScheduleRequestSchema, 'request').fieldNames).toEqual([]);
   });
 
-  it.todo('EC-46 (a) — J2-M5 / J2-S1: the database refuses a fifth pending change of a key bound by the notice (no migration imposes it at the time of J2-S1)');
+  // DONE by execution (J3-S0): tests/src/integration/config-notice-roles.integration.test.ts — migration 0010 refuses the fifth pending change of each of the five bound keys, under a race too.
+  // Was the todo: "EC-46 (a) — J2-M5 / J2-S1: the database refuses a fifth pending change of a key bound by the notice (no migration imposes it at the time of J2-S1)"
 
   it('EC-46 (b), closed by D-071 — a finished round carries what lets a player check it against the schedule: the instant it was opened', () => {
     // Without it nobody outside can tell that the edge of round N was the one in force when
