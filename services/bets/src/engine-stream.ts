@@ -31,8 +31,10 @@ import { payloadOfStreamEntry } from './redis-events.js';
  *  - entries a replica read and never acknowledged — it stopped, or it is stuck — are taken
  *    over after `engineEventClaimIdleMs` (`XAUTOCLAIM`), so no event waits for a dead reader.
  *
- * An entry that is not a valid engine event is never acknowledged and never applied: it is
- * logged once (field names only). If it stood for a position, the gap alert reports it.
+ * An entry that is not a valid engine event — no `payload` field, a value that is not JSON, a
+ * message the schema refuses — is NOT A MESSAGE (D-078): it is never applied; it is logged
+ * once (field names only), reported once (`STREAM_ENTRY_REJECTED`, D-080), acknowledged and
+ * so set aside. If it stood for a position, the gap alert reports the missing event (O-9).
  *
  * The group is created by the engine when it takes its epoch, from the first event; this
  * reader creates it the same way when it starts first (`ensureGroup`).
@@ -59,7 +61,7 @@ export interface PumpReport {
   readonly applied: number;
   /** Entries acknowledged during this turn. */
   readonly acknowledged: number;
-  /** Entries left unacknowledged: ahead of the cursor, in conflict, or not valid. */
+  /** Entries left unacknowledged: ahead of the cursor, or in conflict. */
   readonly held: number;
 }
 
@@ -76,7 +78,7 @@ type StreamItems = readonly (readonly [id: string, fields: string[] | null])[];
 export class RedisEngineEventReader {
   readonly #options: EngineEventReaderOptions;
   readonly #count: number;
-  /** Entries known not to be valid events: logged once, never acknowledged. */
+  /** Entries known not to be valid events: logged and reported once, even if their acknowledgement must be sent again. */
   readonly #invalid = new Set<string>();
   /** Entries in conflict already handed to `apply` (kept in the database): not applied again at each turn. */
   readonly #conflicts = new Set<string>();
@@ -192,7 +194,8 @@ export class RedisEngineEventReader {
     }
 
     const ordered = [...entries.values()].filter((entry): entry is Entry & { event: EngineEvent } => entry.event !== null).sort((a, b) => a.event.seq - b.event.seq || a.event.engineEpoch - b.event.engineEpoch);
-    const acknowledge: string[] = [];
+    // D-078: what is not a message is set aside — acknowledged, never applied.
+    const acknowledge: string[] = [...entries.values()].filter((entry) => entry.event === null).map((entry) => entry.id);
     let applied = 0;
     let earliestEarly: number | null = null;
     for (const entry of ordered) {
@@ -246,7 +249,9 @@ export class RedisEngineEventReader {
     }
     if (!this.#invalid.has(id)) {
       this.#invalid.add(id);
+      if (this.#invalid.size > 10_000) this.#invalid.clear();
       this.#options.logger.error('engine_event_rejected', { id, problem });
+      this.#options.alerts.raise({ code: 'STREAM_ENTRY_REJECTED', context: { stream: REDIS_STREAMS.engineEvents, id, problem } });
     }
     return { id, event: null };
   }

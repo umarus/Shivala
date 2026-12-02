@@ -13,12 +13,13 @@ import type { CREDIT_REFUSAL_CODES, DEBIT_REFUSAL_CODES, ROLLBACK_REFUSAL_CODES,
  */
 
 /**
- * Alerts of this service that have no code in `OPERATIONAL_ALERTS` yet. Asked of Awa (journal,
- * J2-M3): D-050 requires an alert for a debit refused `PLAYER_NOT_FOUND` and names no code.
+ * Alerts of this service that have no code in `OPERATIONAL_ALERTS`: NONE since J3-A0 (D-090) —
+ * every code is read from the contract. The list is kept, empty, so that a code added here
+ * without the contract is visible at once.
  */
-export const BETS_LOCAL_ALERTS = ['WALLET_DEBIT_ANOMALY', 'GAME_CONFIG_NOT_PUBLISHED'] as const;
+export const BETS_LOCAL_ALERTS = [] as const satisfies readonly string[];
 export type BetsLocalAlertCode = (typeof BETS_LOCAL_ALERTS)[number];
-export type BetsAlertCode = OperationalAlertCode | BetsLocalAlertCode;
+export type BetsAlertCode = OperationalAlertCode;
 
 // ---------------------------------------------------------------------------
 // debit

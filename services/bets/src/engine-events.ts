@@ -139,6 +139,8 @@ export class EngineEventApplier {
   readonly #deps: EngineEventApplierDependencies;
   /** One application at a time in this process; the cursor row serialises the replicas (O-2). */
   #queue: Promise<unknown> = Promise.resolve();
+  /** Rounds already reported by `ROUND_LEFT_OPEN`. */
+  readonly #leftOpenReported = new Set<string>();
 
   constructor(deps: EngineEventApplierDependencies) {
     this.#deps = deps;
@@ -270,6 +272,17 @@ export class EngineEventApplier {
       await client.query('ROLLBACK TO SAVEPOINT round_opened');
       return ANOMALY;
     }
+
+    // D-080, EC-52: a round opens while an earlier one is neither settled nor voided — the
+    // takeover of D-086 did not happen or did not finish, and stakes may be held on it.
+    // Reported once per round left open and per process; the new round is not stopped.
+    const left = await client.query<{ id: string; state: string; chain_index: string }>(`SELECT id, state, chain_index FROM rounds WHERE id <> $1 AND NOT voided AND state <> 'SETTLED' ORDER BY chain_index`, [event.roundId]);
+    for (const row of left.rows) {
+      if (this.#leftOpenReported.has(row.id)) continue;
+      this.#leftOpenReported.add(row.id);
+      after.alerts.push({ code: 'ROUND_LEFT_OPEN', context: { roundId: row.id, state: row.state, chainIndex: Number(row.chain_index), openedRoundId: event.roundId, seq: event.seq } });
+    }
+    if (this.#leftOpenReported.size > 10_000) this.#leftOpenReported.clear();
 
     // D-071: the round is archived as the engine opened it; the five keys bound by the notice
     // are cross-checked with `game_config` at `openedAtMs`. A value ahead of its entry into

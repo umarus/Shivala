@@ -34,6 +34,11 @@ export function feedCashoutMessage(cashout: AppliedCashout, maskedName: string):
   return { type: 'feed.cashout', roundId: cashout.bet.roundId, player: maskedName, amount: cashout.bet.amount, multiplier: cashout.multiplierCents, payout: cashout.payout };
 }
 
+/** `feed.bet`: someone placed a bet. Carries a masked nickname, never a `playerId`. */
+export function feedBetMessage(bet: { readonly roundId: string; readonly amount: number }, maskedName: string): unknown {
+  return { type: 'feed.bet', roundId: bet.roundId, player: maskedName, amount: bet.amount };
+}
+
 /** `balance.updated`: the wallet applied a credit or a rollback; `balance` is the one of that very answer. */
 export function balanceUpdatedMessage(cause: 'CREDIT' | 'ROLLBACK', balance: number, bet: BetView): unknown {
   return {

@@ -13,14 +13,15 @@ import {
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
 } from '@shivala/protocol';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fastify } from 'fastify';
 import * as v from 'valibot';
 
+import type { InternalCallVerifier } from './internal-auth.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
 import type { BetsService } from './service.js';
-import { OutcomeUnknownError } from './service.js';
+import { OutcomeUnknownError, RefusedCreditPayoutError } from './service.js';
 
 /**
  * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7): `placeBet`, `cancelBet`,
@@ -35,48 +36,109 @@ import { OutcomeUnknownError } from './service.js';
  * - `200`: the answer of the route, valid against its schema — an expected refusal included
  *   (`outcome: 'REJECTED'`);
  * - `400`: the body does not match the schema of the route. A defect of the caller;
+ * - `401`: the call is not authenticated (D-093). No detail: the cause is in the log;
  * - `503`: the outcome is not known yet. The caller replays the same request;
  * - `500`: unexpected failure. Same meaning for the caller: outcome unknown, replay.
  * No answer carries an internal message, a stack trace or a code of the wallet (D-050).
  *
- * Authentication between internal services is required before going live (D-060) and is not
- * part of this task (J3-M1): this server must only listen on the internal network.
+ * AUTHENTICATION (D-060, D-093; `internal-auth.ts`). With a verifier, every route but the
+ * liveness probe checks the signature of the call on the RAW BYTES of the body, before the
+ * body is read as JSON; a call that fails is answered 401 and nothing is applied. Without a
+ * verifier — development only, the process refuses it elsewhere — the calls are not
+ * authenticated and the server must only listen on the local machine.
+ *
+ * OPERATIONS (`BETS_OPS_API`), never routes of the gateway: the measures (SPEC §9), and the
+ * access of customer service to the gains whose credit was refused (D-066). A key of the
+ * gateway cannot call them; a key of operations cannot call the routes of the gateway.
  */
 
 /** Bodies of the non-200 answers. The gateway reads the status, never this text. */
 export const BETS_HTTP_ERRORS = {
   400: { error: 'INVALID_REQUEST' },
+  401: { error: 'UNAUTHENTICATED' },
+  409: { error: 'NOT_OWED' },
   500: { error: 'INTERNAL_ERROR' },
   503: { error: 'OUTCOME_UNKNOWN' },
 } as const;
 
+/** Liveness probe: says that the process serves, and nothing else. Never authenticated. */
+export const BETS_HEALTH_PATH = '/healthz';
+
+/** Operations routes (J3-M1): measures, and the state of the gains to pay by hand (D-066). */
+export const BETS_OPS_API = {
+  measures: { method: 'GET', path: '/ops/v1/measures' },
+  refusedCredits: { method: 'GET', path: '/ops/v1/refused-credits' },
+  recordRefusedCreditPayout: { method: 'POST', path: '/ops/v1/refused-credits/payouts' },
+} as const;
+
+const opsText = (max: number) => v.pipe(v.string(), v.minLength(1), v.maxLength(max));
+/** Body of `recordRefusedCreditPayout`: the gain paid, who paid it, and the reference of the payment at Bet360. */
+export const recordRefusedCreditPayoutRequestSchema = v.strictObject({ txId: opsText(128), paidBy: opsText(128), paymentReference: opsText(256) });
+
 export interface BetsHttpServerOptions {
   readonly logger?: BetsLogger;
+  /** Verifier of the signature of the incoming calls (D-093). Absent: NO authentication — development only. */
+  readonly auth?: InternalCallVerifier;
+  /** Source of `BETS_OPS_API.measures`. Absent: the route answers 404. */
+  readonly measures?: () => Promise<unknown>;
 }
 
 type AnySchema = v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>;
 
+const EMPTY_BODY = new Uint8Array(0);
+
 export function createBetsHttpServer(service: BetsService, options: BetsHttpServerOptions = {}): FastifyInstance {
   const logger = options.logger ?? silentLogger;
+  const auth = options.auth;
   const app = fastify({ logger: false, bodyLimit: 16 * 1024 });
+
+  // The body is kept as the bytes received: the signature is checked on them BEFORE anything
+  // reads them as JSON (D-093), whatever content type the caller declared.
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => {
+    done(null, body);
+  });
+  const rawBody = (request: FastifyRequest): Uint8Array => (request.body instanceof Uint8Array ? request.body : EMPTY_BODY);
+
+  if (auth !== undefined) {
+    app.addHook('preHandler', async (request, reply) => {
+      if (request.routeOptions.url === BETS_HEALTH_PATH) return;
+      const verdict = auth.verify({ headers: request.headers, method: request.method, target: request.url, body: rawBody(request) });
+      if (verdict.ok) return;
+      // The path of a registered route only: nothing a stranger wrote reaches the log.
+      logger.warn('internal_call_refused', { reason: verdict.reason, path: request.routeOptions.url ?? 'unknown' });
+      await reply.code(401).send(BETS_HTTP_ERRORS[401]);
+    });
+  }
+
+  const answer = async (reply: FastifyReply, path: string, respond: () => Promise<unknown>): Promise<unknown> => {
+    try {
+      return await reply.code(200).send(await respond());
+    } catch (error) {
+      if (error instanceof OutcomeUnknownError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
+      if (error instanceof RefusedCreditPayoutError) return reply.code(409).send(BETS_HTTP_ERRORS[409]);
+      logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
+      return reply.code(500).send(BETS_HTTP_ERRORS[500]);
+    }
+  };
 
   const route = <TRequest extends AnySchema, TResponse extends AnySchema>(
     path: string,
     requestSchema: TRequest,
-    responseSchema: TResponse,
-    handle: (request: v.InferOutput<TRequest>) => Promise<v.InferOutput<TResponse>>,
+    responseSchema: TResponse | null,
+    handle: (request: v.InferOutput<TRequest>) => Promise<unknown>,
   ): void => {
     app.post(path, async (request, reply: FastifyReply) => {
-      const parsed = v.safeParse(requestSchema, request.body);
-      if (!parsed.success) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
+      let body: unknown;
       try {
-        // The answer is checked against the contract before it leaves: never a shape of our own.
-        return await reply.code(200).send(v.parse(responseSchema, await handle(parsed.output)));
-      } catch (error) {
-        if (error instanceof OutcomeUnknownError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
-        logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
-        return reply.code(500).send(BETS_HTTP_ERRORS[500]);
+        body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody(request)));
+      } catch {
+        return reply.code(400).send(BETS_HTTP_ERRORS[400]);
       }
+      const parsed = v.safeParse(requestSchema, body);
+      if (!parsed.success) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
+      // The answer is checked against the contract before it leaves: never a shape of our own.
+      return answer(reply, path, async () => (responseSchema === null ? handle(parsed.output) : v.parse(responseSchema, await handle(parsed.output))));
     });
   };
 
@@ -87,7 +149,14 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API.voidedRounds.path, voidedRoundsRequestSchema, voidedRoundsResponseSchema, (body) => service.voidedRounds(body));
   route(BETS_INTERNAL_API.drawParameterSchedule.path, drawParameterScheduleRequestSchema, drawParameterScheduleResponseSchema, () => service.drawParameterSchedule());
 
-  // A body that is not JSON, or too large: the same 400 as a body of the wrong shape.
+  // Operations.
+  app.get(BETS_HEALTH_PATH, (_request, reply) => reply.code(200).send({ status: 'ok' }));
+  const measures = options.measures;
+  if (measures !== undefined) app.get(BETS_OPS_API.measures.path, (_request, reply) => answer(reply, BETS_OPS_API.measures.path, measures));
+  app.get(BETS_OPS_API.refusedCredits.path, (_request, reply) => answer(reply, BETS_OPS_API.refusedCredits.path, () => service.refusedCreditsReport()));
+  route(BETS_OPS_API.recordRefusedCreditPayout.path, recordRefusedCreditPayoutRequestSchema, null, (body) => service.recordRefusedCreditPayout(body));
+
+  // A body that is too large, or any other refusal of the HTTP layer: the same 400 as a body of the wrong shape.
   app.setErrorHandler((error, _request, reply) => {
     const status = typeof (error as { statusCode?: unknown }).statusCode === 'number' ? (error as { statusCode: number }).statusCode : 500;
     if (status >= 400 && status < 500) return reply.code(400).send(BETS_HTTP_ERRORS[400]);

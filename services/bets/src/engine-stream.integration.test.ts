@@ -204,7 +204,7 @@ describe('bets service: reader of the engine events stream, consumer group `bets
     expect(h.alerts).toHaveLength(1);
   });
 
-  it('an entry that is not an engine event in the field `payload` (the former `event` layout, or a broken message) is never applied and never acknowledged', async () => {
+  it('an entry that is not an engine event in the field `payload` (the former `event` layout, or a broken message) is never applied: it is set aside — acknowledged — and reported once by STREAM_ENTRY_REJECTED (D-078, D-080)', async () => {
     const reader = newReader(h.service, 'bets-a');
     await reader.ensureGroup();
     h.engine.holdDelivery();
@@ -214,12 +214,16 @@ describe('bets service: reader of the engine events stream, consumer group `bets
     await redis.xadd(STREAM, '*', 'event', JSON.stringify(opened));
     await redis.xadd(STREAM, '*', STREAM_PAYLOAD_FIELD, '{"type":"engine.round_opened","seq":1');
     await redis.xadd(STREAM, '*', STREAM_PAYLOAD_FIELD, JSON.stringify({ ...opened, crashPointCents: 250 }));
-    for (let turn = 0; turn < 3; turn += 1) expect(await reader.pump()).toMatchObject({ applied: 0, acknowledged: 0, held: 3 });
+    expect(await reader.pump()).toMatchObject({ read: 3, applied: 0, acknowledged: 3, held: 0 });
+    for (let turn = 0; turn < 2; turn += 1) expect(await reader.pump()).toMatchObject({ read: 0, applied: 0, acknowledged: 0, held: 0 });
     expect(await cursorSeq()).toBe(0);
-    expect(await pendingCount()).toBe(3);
+    expect(await pendingCount()).toBe(0);
     // Reported once per entry, with the names of the fields only.
     expect(logged.filter((line) => line.event === 'engine_event_rejected')).toHaveLength(3);
-    expect(JSON.stringify(logged)).not.toContain('250');
+    const rejected = h.alerts.filter((alert) => alert.code === 'STREAM_ENTRY_REJECTED');
+    expect(rejected.map((alert) => alert.context['problem'])).toEqual(['no payload field', 'payload is not JSON', 'schema: crashPointCents']);
+    expect(rejected.every((alert) => alert.context['stream'] === STREAM)).toBe(true);
+    expect(JSON.stringify([logged, h.alerts])).not.toContain('250');
 
     // The real entry then applies.
     await writeToStream(opened);

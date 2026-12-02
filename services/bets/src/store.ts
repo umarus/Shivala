@@ -668,3 +668,88 @@ export async function insertRefusedCreditPayout(db: Queryable, txId: string, pai
 export async function appendAuditLog(db: Queryable, action: string, payload: Readonly<Record<string, string | number | null>>): Promise<void> {
   await db.query(`INSERT INTO audit_log (actor, action, payload) VALUES ('bets-service', $1, $2)`, [action, JSON.stringify(payload)]);
 }
+
+// --- measures (J3-M1) ----------------------------------------------------------
+
+/** What the measures read in the database, in ONE statement (one snapshot). Amounts in XOF. */
+export interface MoneyMeasuresRow {
+  readonly asOfMs: number;
+  /** The most recent round recorded, whatever its state; `null` before the first round. */
+  readonly currentRound: { readonly roundId: string; readonly state: string; readonly voided: boolean; readonly exposure: number; readonly maxExposure: number; readonly stakes: number; readonly bets: number; readonly cancelledBets: number; readonly maxCancelledBetsOfOnePlayer: number } | null;
+  /** Over the last `windowRounds` rounds whose outcome is recorded (crashed or voided). */
+  readonly window: { readonly rounds: number; readonly voidedRounds: number; readonly stakes: number; readonly payouts: number };
+  readonly voidedRoundsTotal: number;
+  readonly pendingCredits: { readonly count: number; readonly amount: number; readonly oldestAgeMs: number | null };
+  readonly refusedCredits: { readonly due: number; readonly dueAmount: number; readonly overdue: number };
+  /** Debits whose outcome was never learnt (W-5): the list the reconciliation reads first (D-057). */
+  readonly unresolvedDebits: number;
+  readonly engineCursor: { readonly engineEpoch: number; readonly lastSeq: number };
+}
+
+const MONEY_MEASURES_SQL = `
+WITH latest AS (
+  SELECT r.id, r.state, r.voided, e.exposure, e.max_exposure
+    FROM rounds r JOIN round_exposure e ON e.round_id = r.id
+   ORDER BY r.chain_index DESC LIMIT 1
+), recent AS (
+  SELECT id, voided FROM rounds WHERE voided OR state IN ('CRASHED', 'SETTLED') ORDER BY chain_index DESC LIMIT $1
+), cancelled AS (
+  SELECT b.player_id, count(*) AS n FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status = 'CANCELLED' GROUP BY b.player_id
+), due AS (
+  SELECT c.amount, c.payout_due_at FROM refused_credits c WHERE NOT EXISTS (SELECT 1 FROM refused_credit_payouts p WHERE p.tx_id = c.tx_id)
+)
+SELECT
+  floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS as_of_ms,
+  (SELECT id FROM latest) AS round_id,
+  (SELECT state FROM latest) AS round_state,
+  (SELECT voided FROM latest) AS round_voided,
+  (SELECT exposure FROM latest) AS round_exposure,
+  (SELECT max_exposure FROM latest) AS round_max_exposure,
+  (SELECT coalesce(sum(b.amount), 0) FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_stakes,
+  (SELECT count(*) FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_bets,
+  (SELECT coalesce(sum(n), 0) FROM cancelled) AS round_cancelled,
+  (SELECT coalesce(max(n), 0) FROM cancelled) AS round_cancelled_max,
+  (SELECT count(*) FROM recent) AS window_rounds,
+  (SELECT count(*) FROM recent WHERE voided) AS window_voided,
+  (SELECT coalesce(sum(b.amount), 0) FROM bets b JOIN recent r ON r.id = b.round_id WHERE b.status IN ('CASHED', 'LOST')) AS window_stakes,
+  (SELECT coalesce(sum(b.payout), 0) FROM bets b JOIN recent r ON r.id = b.round_id WHERE b.status = 'CASHED') AS window_payouts,
+  (SELECT count(*) FROM rounds WHERE voided) AS voided_total,
+  (SELECT count(*) FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending,
+  (SELECT coalesce(sum(amount), 0) FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending_amount,
+  (SELECT floor(extract(epoch FROM clock_timestamp() - min(created_at)) * 1000)::bigint FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_oldest_age_ms,
+  (SELECT count(*) FROM due) AS refused_due,
+  (SELECT coalesce(sum(amount), 0) FROM due) AS refused_due_amount,
+  (SELECT count(*) FROM due WHERE payout_due_at < clock_timestamp()) AS refused_overdue,
+  (SELECT count(*) FROM wallet_tx WHERE type = 'DEBIT' AND status = 'UNRESOLVED') AS debits_unresolved,
+  (SELECT engine_epoch FROM engine_event_cursor) AS engine_epoch,
+  (SELECT last_seq FROM engine_event_cursor) AS last_seq`;
+
+/** The measures the database holds (the same answer from any replica). `windowRounds`: size of the sliding window. */
+export async function readMoneyMeasures(db: Queryable, windowRounds: number): Promise<MoneyMeasuresRow> {
+  const { rows } = await db.query<Record<string, string | boolean | null>>(MONEY_MEASURES_SQL, [windowRounds]);
+  const row = rows[0] ?? {};
+  const n = (name: string): number => Number(row[name] ?? 0);
+  return {
+    asOfMs: n('as_of_ms'),
+    currentRound:
+      typeof row['round_id'] !== 'string'
+        ? null
+        : {
+            roundId: row['round_id'],
+            state: String(row['round_state']),
+            voided: row['round_voided'] === true,
+            exposure: n('round_exposure'),
+            maxExposure: n('round_max_exposure'),
+            stakes: n('round_stakes'),
+            bets: n('round_bets'),
+            cancelledBets: n('round_cancelled'),
+            maxCancelledBetsOfOnePlayer: n('round_cancelled_max'),
+          },
+    window: { rounds: n('window_rounds'), voidedRounds: n('window_voided'), stakes: n('window_stakes'), payouts: n('window_payouts') },
+    voidedRoundsTotal: n('voided_total'),
+    pendingCredits: { count: n('credits_pending'), amount: n('credits_pending_amount'), oldestAgeMs: row['credits_oldest_age_ms'] === null || row['credits_oldest_age_ms'] === undefined ? null : n('credits_oldest_age_ms') },
+    refusedCredits: { due: n('refused_due'), dueAmount: n('refused_due_amount'), overdue: n('refused_overdue') },
+    unresolvedDebits: n('debits_unresolved'),
+    engineCursor: { engineEpoch: n('engine_epoch'), lastSeq: n('last_seq') },
+  };
+}
