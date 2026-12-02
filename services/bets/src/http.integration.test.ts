@@ -261,7 +261,7 @@ describe('bets service: internal HTTP API gateway -> bets (J2-M3)', () => {
       expect((await read()).currentRound).toMatchObject({ stakes: 2_000, bets: 1, cancelledBets: 1, maxCancelledBetsOfOnePlayer: 1, exposure: 6_000 });
       await h.engine.startRound();
       // The credit of the gain waits while the wallet does not answer: it shows in the measures.
-      h.wallet.injectFault({ call: 'credit', times: 1_000, fault: { kind: 'NO_RESPONSE', effect: 'NOT_APPLIED', connection: 'CLOSED' } });
+      h.wallet.injectFault({ call: 'credit', times: 1_000, fault: { kind: 'NO_RESPONSE', effect: 'NOT_APPLIED', connection: 'CUT' } });
       await h.engine.decideCashout(cashed, { multiplierCents: 300, kind: 'AUTO' });
       await eventually(read, (money) => money.pendingCredits.count === 1);
       expect((await read()).pendingCredits).toMatchObject({ count: 1, amount: 6_000 });

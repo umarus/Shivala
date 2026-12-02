@@ -29,6 +29,7 @@ import type { SimulationSigningKey } from './guards.js';
 import { DEFAULT_SIMULATED_WALLET_SETTINGS, LATE_DEBIT_MODES, UNKNOWN_DEBIT_ROLLBACK_MODES } from './ledger.js';
 import { createSimulatedPlatform } from './platform.js';
 import { signSimulatedSessionToken, verifySimulatedSessionToken } from './session-token.js';
+import { readDemoBalance } from './balance.js';
 import { SIMULATOR_DEV_WALLET_KEY, SimulatorConfigError, createSimulatedBet360, startSimulatorFromEnv } from './simulated-bet360.js';
 import type { SimulatedBet360, SimulatedBet360Options } from './simulated-bet360.js';
 import { createSimulatedWallet, resolveSimulatedSettings } from './simulated-wallet.js';
@@ -439,6 +440,18 @@ describe('J3-M0 (5) — guards of D-097: the simulation is never created outside
     const client = new HttpWalletClient({ baseUrl: running.walletBaseUrl, keyId: SIMULATOR_DEV_WALLET_KEY.keyId, secret: new TextEncoder().encode(SIMULATOR_DEV_WALLET_KEY.secret), observer: createWalletCallRecorder(), allowInsecureHttp: true });
     expect(await client.getBalance({ playerId: JON })).toEqual({ outcome: 'OK', balance: 5_000_000 });
     client.close();
+
+    // The development tool `npm run balance`: the same balance, read with the same published key.
+    const toolEnv = { NODE_ENV: 'development', BET360_INTEGRATION_MODE: 'simulated', WALLET_BASE_URL: running.walletBaseUrl };
+    expect(await readDemoBalance(toolEnv)).toEqual({ playerId: 'sim-jon-do', balance: 5_000_000 });
+    expect(await readDemoBalance(toolEnv, 'sim-jon-do')).toEqual({ playerId: 'sim-jon-do', balance: 5_000_000 });
+    await expect(readDemoBalance(toolEnv, 'sim-nobody')).rejects.toThrow('REFUSED PLAYER_NOT_FOUND');
+    // It reads a SIMULATED wallet only, and says nothing of a key when the key is wrong.
+    await expect(readDemoBalance({ ...toolEnv, NODE_ENV: 'production' })).rejects.toBeInstanceOf(SimulatorConfigError);
+    await expect(readDemoBalance({ ...toolEnv, BET360_INTEGRATION_MODE: 'real' })).rejects.toBeInstanceOf(SimulatorConfigError);
+    const wrongKey = await readDemoBalance({ ...toolEnv, WALLET_KEY_ID: 'game-crash-dev', WALLET_HMAC_KEY: 'fictitious-wrong-secret-0123456789abcdef' }).catch((error: unknown) => error);
+    expect(wrongKey).toBeInstanceOf(Error);
+    expect((wrongKey as Error).message).not.toContain('fictitious-wrong-secret');
 
     await expect(startSimulatorFromEnv({ ...dev, NODE_ENV: 'production' })).rejects.toBeInstanceOf(SimulatedWalletForbiddenError);
     await expect(startSimulatorFromEnv({ NODE_ENV: 'development', WALLET_CONNECTOR_PORT: '0' })).rejects.toBeInstanceOf(SimulatedWalletForbiddenError);

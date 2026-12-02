@@ -55,6 +55,7 @@ describe('cashoutPayout: floor(amount x multiplier / 100), capped by the maximum
       state ^= state << 5;
       return (state >>> 0) % bound;
     };
+    const broken: Record<string, number | null>[] = [];
     for (let i = 0; i < 200_000; i += 1) {
       const amount = 100 + next(99_901);
       const maxMultiplierCents = 101 + next(100_000);
@@ -63,13 +64,20 @@ describe('cashoutPayout: floor(amount x multiplier / 100), capped by the maximum
       const limit = Math.min(maxMultiplierCents, target ?? maxMultiplierCents, forcedCashoutCents(amount, maxPayoutPerBet));
       const multiplierCents = 100 + next(limit - 99);
       const payout = cashoutPayout(amount, multiplierCents, maxPayoutPerBet);
-      expect(Number.isSafeInteger(payout)).toBe(true);
-      // amount x multiplier, compared without any division: payout x 100 <= amount x multiplierCents.
-      expect(BigInt(payout) * 100n <= BigInt(amount) * BigInt(multiplierCents)).toBe(true);
-      expect(payout).toBeLessThanOrEqual(maxPayoutPerBet);
-      expect(payout).toBeGreaterThanOrEqual(amount);
-      expect(payout).toBeLessThanOrEqual(betExposure(amount, target, { maxPayoutPerBet, maxMultiplierCents }));
+      // Plain comparisons, and ONE assertion after the loop: a million calls to `expect` took
+      // longer than the timeout of a test on a loaded machine (the test then failed on its
+      // duration, not on a payout). The first case that breaks a property is reported in full.
+      const holds =
+        Number.isSafeInteger(payout) &&
+        // amount x multiplier, compared without any division: payout x 100 <= amount x multiplierCents.
+        BigInt(payout) * 100n <= BigInt(amount) * BigInt(multiplierCents) &&
+        payout <= maxPayoutPerBet &&
+        payout >= amount &&
+        payout <= betExposure(amount, target, { maxPayoutPerBet, maxMultiplierCents });
+      if (!holds) broken.push({ amount, multiplierCents, maxPayoutPerBet, maxMultiplierCents, target, payout });
+      if (broken.length > 0) break;
     }
+    expect(broken).toEqual([]);
   });
 });
 
