@@ -75,7 +75,7 @@ describe('scene model (J4-I3)', () => {
     expect(Object.values(sceneModel(a, T0 + 5_000))).not.toContain(undefined);
   });
 
-  it('changes scenery at 2x, 10x and 100x, from the elapsed time alone', () => {
+  it('raises the menace at 2x, 10x and 100x, from the elapsed time alone', () => {
     expect([100, 199, 200, 999, 1_000, 9_999, 10_000, 50_000].map(tierOf)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
     expect(tierProgress(0, GROWTH)).toBe(0);
     expect(tierProgress(elapsedMsToReach(200, GROWTH) + 800, GROWTH)).toBeCloseTo(0.5, 5);
