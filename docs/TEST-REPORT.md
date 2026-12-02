@@ -858,7 +858,7 @@ Branche `j3/seydou-s1`, après l'assemblage du chemin jouable (J3-K2, J3-M0, J3-
 
 ### 14.2 Scénarios par WebSocket, sur la pile réelle
 
-`front-door.exclusive.integration.test.ts` (24 essais, 85 s), sept comptes (`sim-jon-do` et six comptes `sim-…` de 500 à 250 000 F), manches rapides (0,7 s de mises). Chaque essai finit par le compte à cinq voix de **tous** les comptes.
+`front-door.exclusive.integration.test.ts` (24 essais dont un `it.fails`, 85 s), sept comptes (`sim-jon-do` et six comptes `sim-…` de 500 à 250 000 F), manches rapides (0,7 s de mises). Chaque essai finit par le compte à cinq voix de **tous** les comptes.
 
 | Scénario | Résultat |
 | --- | --- |
@@ -1002,3 +1002,27 @@ Sans `DATABASE_URL`, depuis la racine. Joué en tant que Jon Do par les adresses
 | **Vérifiés pour la première fois par la vraie porte, sans écart** | EC-27 (joueur connecté, ou revenu dans la manche suivante : informé ; au-delà : C-3) ; EC-52, EC-53 (moteur arrêté en pleine manche, par la passerelle) ; EC-50 (d) **en simulation seulement** |
 | **Toujours ouverts** | EC-21 (P-3) ; EC-57 côté service de mises ; EC-55 (§14.10) ; EC-50 (d) avec le vrai jeton ; EC-12 ; EC-51 ; EC-43 au contrat ; EC-30, EC-44, EC-25, EC-33, EC-34 pour l'archive servie au joueur : non vérifiés par la passerelle (J3-S2) |
 | **Nouveaux** | EC-58, EC-59, EC-61, EC-63 (mineurs) ; **EC-60, EC-62** (moyens) |
+
+### 14.10 Commandes de la racine, et stabilité (EC-55)
+
+Arbre final, depuis la racine :
+
+| Commande | Résultat |
+| --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | Réussis |
+| `npm test` | 137 fichiers, **2 953 réussis, 6 échecs attendus** (EC-43, EC-50 au contrat du portefeuille, EC-58, EC-59, EC-61, EC-62), 16 à faire. **Les 7 échecs de mon arrivée ont disparu** |
+| `npm run test:integration` | **Code 0.** Passe parallèle : 38 fichiers, 381 réussis, 2 échecs attendus (EC-21, EC-57), 74 s. Seconde passe : 9 fichiers, 134 réussis, 2 échecs attendus (EC-60, EC-63), 546 s |
+
+Mes quatre fichiers nouveaux sont tous en seconde passe (ils diffusent sur les vrais canaux Pub/Sub) : `front-door` (85 s), `front-door-simulation` (80 s), `simulation-locks` (42 s), `relaunch-and-two-gateways` (30 s). La seconde passe dure donc environ neuf minutes.
+
+**EC-55 reste ouvert** : une seule exécution entière dans cette passe, verte. `front-door` a tourné sept fois de suite sans échec après mise au point, `simulation-locks` deux fois, les deux autres deux fois.
+
+**Un piège du banc commun, trouvé à mes dépens.** Deux exécutions d'intégration **en même temps sur le même PostgreSQL** se détruisent : au démarrage, chacune supprime les bases d'essai « laissées par une exécution interrompue », donc celles de l'autre, qui tourne encore. Ma première simulation longue s'est figée ainsi (manche restée `CRASHED`, base disparue). Sans effet sur les agents qui ont chacun leur PostgreSQL ; à écrire dans `CONVENTIONS.md` §8 (Awa).
+
+### 14.11 Avis
+
+**La démonstration peut être montrée.** Par la vraie porte — jeton, WebSocket, passerelle, moteur, service de mises, portefeuille simulé, tous en processus — je n'ai pas réussi à faire perdre, gagner ou dupliquer un franc : 3 670 mises et 17 millions de francs de débits sur 300 manches, quinze redémarrages de service en pleine manche, 267 coupures et seconds écrans, et **0 F d'écart** sur douze comptes comptés cinq fois. Aucun des 38 jetons faux n'ouvre de session, le jeton ne se retrouve nulle part, aucun des 57 démarrages interdits n'aboutit, et l'écran du client affiche ce que le serveur a décidé.
+
+**À dire au propriétaire du produit avant qu'il joue** : son solde repart de 5 000 000 F à chaque lancement (EC-60) ; le message de fin après Ctrl+C n'est pas une panne (EC-61) ; pour lire son solde, la commande affichée ne suffit pas (EC-59) ; ne pas lancer deux fois ; ne pas lancer avec les variables d'un autre environnement dans le terminal (EC-62).
+
+**Ce qui manque avant de vraies mises** n'a pas changé de nature, et rien de ce que j'ai fait ici ne le lève : le **vrai jeton** de Bet360 et sa vérification (Q-13 ; tout ce que j'ai prouvé sur le jeton vaut pour le jeton simulé) ; **P-3** (EC-21 : un débit appliqué après son annulation) ; un jeton à usage unique ou une garantie de Bet360 (C-1) ; les limites du jeu, qui sont des valeurs de démonstration (D-038) ; le coffre des graines (aucun n'existe : le moteur ne démarre pas hors développement) ; les comptes Redis et l'authentification des flux (EC-30, J3-A1) ; la validation de la version 7 par Awa ; la reprise des écritures comptables (EC-63) ; les essais de charge et de longue durée (J5) ; et, pour le joueur, de quoi savoir ce qu'est devenue une mise après une absence (C-3).
