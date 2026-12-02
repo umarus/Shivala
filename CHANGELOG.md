@@ -11,6 +11,7 @@ Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **versio
 **Ouverture du jalon 3 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, J3-A0, 2026-12-02, D-090 à D-094).** Un commit par changement. Changement **incompatible** signalé par ◆.
 
 - **Quatre codes d'alerte (D-080).** `OPERATIONAL_ALERTS` reçoit `STREAM_ENTRY_REJECTED`, `WALLET_DEBIT_ANOMALY`, `GAME_CONFIG_NOT_PUBLISHED` et `ROUND_LEFT_OPEN`, tous `IMMEDIATE` : dix-neuf codes. Aucun code retiré ni renommé. Le service de mises levait déjà les deux du milieu sous ces noms (`BETS_LOCAL_ALERTS`, à vider par Mariam en J3-M1).
+- ◆ **Une page de `voidedRounds` est cohérente à elle seule (EC-47 b, D-090).** `voidedRoundsResponseSchema` refuse désormais : une manche deux fois, un ordre autre que `chainIndex` strictement décroissant, plus d'entrées que `totals.roundsVoided`. Mêmes règles que `recentRounds` et que le message `voided.rounds`. Nouveau : `voidedRoundsTotalsSchema` (le schéma des totaux, extrait ; `voidedRoundsResponseSchema.entries` existe toujours). Incompatible pour qui produisait une page incohérente : le service de mises n'en produit pas (page lue par `chain_index` décroissant, totaux lus ensuite).
 
 ## 0.2.0 — 2026-12-01 — Moteur, mises, portefeuille simulé, base (jalon 2)
 

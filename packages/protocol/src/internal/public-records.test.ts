@@ -13,6 +13,7 @@ import {
   voidedRoundViewSchema,
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
+  voidedRoundsTotalsSchema,
 } from './bets-api.js';
 import { BETS_API_EXAMPLES, VOIDED_ROUND_EXAMPLE } from './examples.js';
 
@@ -60,10 +61,37 @@ describe('public log of voided rounds (D-056)', () => {
     expect(validate(voidedRoundsRequestSchema, { limit: VOIDED_ROUNDS_PAGE_MAX + 1, beforeChainIndex: null }).ok).toBe(false);
     expect(validate(voidedRoundsRequestSchema, { limit: 10 }).ok).toBe(false);
     expect(validate(voidedRoundsRequestSchema, { limit: 10, beforeChainIndex: -1 }).ok).toBe(false);
-    const full = Array.from({ length: VOIDED_ROUNDS_PAGE_MAX }, () => VOIDED_ROUND_EXAMPLE);
+    // A full page: 50 distinct rounds, most recent first.
+    const entry = (rank: number) => ({ ...VOIDED_ROUND_EXAMPLE, roundId: `r-voided-${String(rank)}`, chainIndex: 1_000 - rank });
+    const full = Array.from({ length: VOIDED_ROUNDS_PAGE_MAX }, (_, rank) => entry(rank));
     const totals = { roundsRecorded: 1_000, roundsVoided: 60 };
     expect(validate(voidedRoundsResponseSchema, { rounds: full, totals }).ok).toBe(true);
-    expect(validate(voidedRoundsResponseSchema, { rounds: [...full, VOIDED_ROUND_EXAMPLE], totals }).ok).toBe(false);
+    expect(validate(voidedRoundsResponseSchema, { rounds: [...full, entry(VOIDED_ROUNDS_PAGE_MAX)], totals }).ok).toBe(false);
+  });
+
+  it('a page is coherent by itself: a round once, strictly decreasing chain index, never more entries than the total (EC-47 b, D-090)', () => {
+    const recent = VOIDED_ROUND_EXAMPLE;
+    const older = { ...recent, roundId: 'r-older', chainIndex: recent.chainIndex - 1 };
+    const accepts = (rounds: readonly unknown[], roundsVoided = 2): boolean =>
+      validate(voidedRoundsResponseSchema, { rounds, totals: { roundsRecorded: 43, roundsVoided } }).ok;
+    expect(accepts([recent, older])).toBe(true);
+    // Voided rounds are rarely neighbours in the chain: a gap between two entries is the rule.
+    expect(accepts([recent, { ...older, chainIndex: 0 }])).toBe(true);
+    expect(accepts([recent, recent])).toBe(false);
+    expect(accepts([recent, { ...older, roundId: recent.roundId }])).toBe(false);
+    expect(accepts([recent, { ...older, chainIndex: recent.chainIndex }])).toBe(false);
+    expect(accepts([older, recent])).toBe(false);
+    expect(accepts([recent], 0)).toBe(false);
+    expect(accepts([recent, older], 1)).toBe(false);
+    expect(accepts([recent], 1)).toBe(true);
+    expect(accepts([], 0)).toBe(true);
+  });
+
+  it('keeps what the client protocol builds on: the entries of the answer and the schema of the totals', () => {
+    expect(Object.keys(voidedRoundsResponseSchema.entries).sort()).toEqual(['rounds', 'totals']);
+    expect(voidedRoundsResponseSchema.entries.totals).toBe(voidedRoundsTotalsSchema);
+    expect(validate(voidedRoundsTotalsSchema, { roundsRecorded: 3, roundsVoided: 4 }).ok).toBe(false);
+    expect(validate(voidedRoundsTotalsSchema, { roundsRecorded: 4, roundsVoided: 4 }).ok).toBe(true);
   });
 
   it('publishes the totals, which must be coherent', () => {

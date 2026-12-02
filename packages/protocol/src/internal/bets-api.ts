@@ -297,21 +297,46 @@ export const voidedRoundViewSchema = v.strictObject({
 });
 export type VoidedRoundView = v.InferOutput<typeof voidedRoundViewSchema>;
 
+/** Rounds recorded and rounds voided since the seed chain was put in service (D-056). */
+export const voidedRoundsTotalsSchema = v.pipe(
+  v.strictObject({
+    roundsRecorded: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    roundsVoided: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  }),
+  v.check((totals) => totals.roundsVoided <= totals.roundsRecorded, 'roundsVoided cannot exceed roundsRecorded'),
+);
+export type VoidedRoundsTotals = v.InferOutput<typeof voidedRoundsTotalsSchema>;
+
 /**
  * Most recent first. Only rounds whose voiding is recorded (`engine.round_voided` applied).
  * `totals` covers every round recorded since the seed chain was put in service, so that the
  * share of voided rounds is public too.
+ *
+ * A page is coherent by itself (EC-47 b, D-090), like a page of `recentRounds` and like the
+ * `voided.rounds` message built from it: a round is listed once, by strictly decreasing
+ * `chainIndex`, and a page never holds more entries than the published number of voided
+ * rounds. The log only grows: whoever builds a page reads the entries FIRST and the totals
+ * AFTER (or both in one snapshot), so that a round voided in between cannot make an honest
+ * page look incoherent.
  */
-export const voidedRoundsResponseSchema = v.strictObject({
-  rounds: v.pipe(v.array(voidedRoundViewSchema), v.maxLength(VOIDED_ROUNDS_PAGE_MAX)),
-  totals: v.pipe(
-    v.strictObject({
-      roundsRecorded: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-      roundsVoided: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-    }),
-    v.check((totals) => totals.roundsVoided <= totals.roundsRecorded, 'roundsVoided cannot exceed roundsRecorded'),
+export const voidedRoundsResponseSchema = v.pipe(
+  v.strictObject({
+    rounds: v.pipe(v.array(voidedRoundViewSchema), v.maxLength(VOIDED_ROUNDS_PAGE_MAX)),
+    totals: voidedRoundsTotalsSchema,
+  }),
+  v.check(
+    ({ rounds }) => new Set(rounds.map((round) => round.roundId)).size === rounds.length,
+    'voidedRounds lists a round once (EC-47)',
   ),
-});
+  v.check(
+    ({ rounds }) => rounds.every((round, index) => index === 0 || round.chainIndex < (rounds[index - 1]?.chainIndex ?? 0)),
+    'voidedRounds lists rounds by strictly decreasing chainIndex (EC-47)',
+  ),
+  v.check(
+    ({ rounds, totals }) => rounds.length <= totals.roundsVoided,
+    'voidedRounds: more entries than the published number of voided rounds (EC-47)',
+  ),
+);
 export type VoidedRoundsResponse = v.InferOutput<typeof voidedRoundsResponseSchema>;
 
 // --- Announced changes of the keys bound by the notice (D-055, D-063) ---
