@@ -40,11 +40,11 @@ export const pause = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-export async function eventually(what: string, done: () => boolean | Promise<boolean>, timeoutMs = 4_000): Promise<void> {
+export async function eventually(what: string | (() => string), done: () => boolean | Promise<boolean>, timeoutMs = 4_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (await done()) return;
-    if (Date.now() > deadline) throw new Error(`not reached after ${String(timeoutMs)} ms: ${what}`);
+    if (Date.now() > deadline) throw new Error(`not reached after ${String(timeoutMs)} ms: ${typeof what === 'string' ? what : what()}`);
     await pause(5);
   }
 }
@@ -294,7 +294,7 @@ export class TestClient {
   /** The next message of this type the test has not consumed yet. */
   async next<TType extends ServerMessage['type']>(type: TType, timeoutMs = 4_000): Promise<Extract<ServerMessage, { type: TType }>> {
     let found: ServerMessage | undefined;
-    await eventually(`a ${type} message (received: ${this.received.map((message) => message.type).join(', ')}; close: ${String(this.closeCode)})`, () => {
+    await eventually(() => `a ${type} message (received: ${this.received.map((message) => message.type).join(', ')}; close: ${String(this.closeCode)})`, () => {
       const index = this.received.findIndex((message, at) => at >= this.#cursor && message.type === type);
       if (index < 0) return false;
       found = this.received[index];
