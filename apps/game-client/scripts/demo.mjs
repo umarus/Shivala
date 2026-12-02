@@ -1,13 +1,14 @@
 // Standalone demonstration: starts the scripted server (port 5274) and the client (port 5273).
 // Stop with Ctrl+C. Nothing else is needed: no gateway, no PostgreSQL, no Redis.
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout } from 'node:timers';
-import { fileURLToPath, URL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const viteBin = fileURLToPath(new URL('../bin/vite.js', import.meta.resolve('vite')));
+const viteBin = path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js');
 
 const children = [
   spawn(process.execPath, ['scripts/run-ts.mjs', 'dev-server/main.ts'], { cwd: root, stdio: 'inherit' }),
