@@ -24,3 +24,12 @@ export function createSystemClock(): Clock {
     wallClockMs: (): number => Date.now(),
   });
 }
+
+/**
+ * ISO 8601 text of a wall-clock time (log lines, file headers). Formatting only: the time
+ * itself was read from a `Clock`. Kept here so that this file stays the only one of the
+ * engine that touches `Date` (CONVENTIONS §5).
+ */
+export function isoTimestamp(wallClockMs: number): string {
+  return new Date(wallClockMs).toISOString();
+}

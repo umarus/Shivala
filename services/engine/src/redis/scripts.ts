@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { BETS_CONSUMER_GROUP, REDIS_KEYS, REDIS_PUBSUB_CHANNELS, REDIS_STREAMS } from '@shivala/protocol';
+import { BETS_CONSUMER_GROUP, ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, REDIS_KEYS, REDIS_PUBSUB_CHANNELS, REDIS_STREAMS, STREAM_PAYLOAD_FIELD } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
 import type { EngineOutput } from '../output.js';
@@ -19,12 +19,11 @@ import type { EngineOutput } from '../output.js';
  * anything but what the state machine has already let out (SPEC §3).
  */
 
-/** Field of a stream entry that holds the message, as JSON. Same name on the three streams. */
-export const STREAM_PAYLOAD_FIELD = 'payload';
-
-/** Consumer group and consumer name of the engine on the two streams it reads. */
-export const ENGINE_CONSUMER_GROUP = 'engine';
-export const ENGINE_CONSUMER_NAME = 'active-engine';
+/**
+ * Field of a stream entry that holds the message, consumer group and consumer name of the
+ * engine: constants of the contract (`@shivala/protocol`, D-078), re-exported for this workspace.
+ */
+export { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, STREAM_PAYLOAD_FIELD };
 
 /** The streams the engine reads, by the code that names them in an acknowledgement. */
 export const INPUT_STREAMS = {

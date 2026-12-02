@@ -25,7 +25,7 @@ function codeOf(engineEpoch: number, raw: RawStartupState): string {
 
 describe('start-up position of the engine (PLAN J2-K3; D-030, D-058, D-059)', () => {
   it('nothing in Redis but a configuration: a new chain and a new stream', () => {
-    expect(resolveStartupPosition(1, EMPTY)).toEqual({ engineEpoch: 1, lastEventSeq: 0, nextChainIndex: 0, initialConfig: configSnapshot(), interruptedRound: null });
+    expect(resolveStartupPosition(1, EMPTY)).toEqual({ engineEpoch: 1, lastEventSeq: 0, nextChainIndex: 0, initialConfig: configSnapshot(), interruptedRound: null, lastRoundSeedHash: null });
   });
 
   it('a restarted engine continues at lastSeq + 1 and at the seed after the chain cursor', () => {

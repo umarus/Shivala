@@ -4,6 +4,7 @@ import {
   engineEventCursorSchema,
   engineEventSchema,
   gameConfigSnapshotSchema,
+  publicRoundSnapshotSchema,
   REDIS_KEYS,
   REDIS_STREAMS,
   validate,
@@ -53,6 +54,13 @@ export interface StartupPosition {
    * Public facts only.
    */
   readonly interruptedRound: InterruptedRound | null;
+  /**
+   * Fingerprint published for the last round opened (the one the chain cursor names), read from
+   * the public state; `null` or absent when no round was ever opened. The engine that starts
+   * checks its seed chain against it (`SEED_CHAIN_MISMATCH`): a chain that is not the one in
+   * use would break the sequence of fingerprints without anybody noticing (J3-K2).
+   */
+  readonly lastRoundSeedHash?: string | null;
 }
 
 function parseJson(raw: string): unknown {
@@ -126,7 +134,16 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
   // against the public state and the chain cursor it wrote in the same batches.
   const interruptedRound = resolveInterruptedRound(raw.lastRoundTail, raw.roundSnapshot, chainCursor);
 
-  return { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value, interruptedRound };
+  // The fingerprint of the last round opened: what the seed chain of this engine must reproduce.
+  let lastRoundSeedHash: string | null = null;
+  if (chainCursor !== null && raw.roundSnapshot !== null) {
+    const snapshot = validate(publicRoundSnapshotSchema, parseJson(raw.roundSnapshot));
+    if (snapshot.ok && snapshot.value.roundId === chainCursor.roundId) {
+      lastRoundSeedHash = snapshot.value.seedHash;
+    }
+  }
+
+  return { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value, interruptedRound, lastRoundSeedHash };
 }
 
 function lastPayloadOf(reply: unknown): string | null {
@@ -151,6 +168,10 @@ function lastPayloadOf(reply: unknown): string | null {
  * good, and nobody else can be playing it.
  */
 export async function readStartupPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
+  return resolveStartupPosition(engineEpoch, await readRawStartupState(redis));
+}
+
+async function readRawStartupState(redis: Redis): Promise<RawStartupState> {
   const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry, roundSnapshot, lastRoundTail] = await Promise.all([
     redis.get(REDIS_KEYS.gameConfig),
     redis.get(REDIS_KEYS.engineEventCursor),
@@ -160,15 +181,38 @@ export async function readStartupPosition(redis: Redis, engineEpoch: number): Pr
     redis.get(REDIS_KEYS.roundSnapshot),
     readLastRoundTail(redis),
   ]);
-  return resolveStartupPosition(engineEpoch, {
-    gameConfig,
-    eventCursor,
-    chainCursor,
-    eventStreamLength,
-    lastEventPayload: lastPayloadOf(lastEntry),
-    roundSnapshot,
-    lastRoundTail,
-  });
+  return { gameConfig, eventCursor, chainCursor, eventStreamLength, lastEventPayload: lastPayloadOf(lastEntry), roundSnapshot, lastRoundTail };
+}
+
+/**
+ * `STILL`: nothing was written to the engine events while the position was read, so what was
+ * read is one consistent view, and `position` is where an engine that took the NEXT epoch now
+ * would start. `MOVING`: an engine wrote meanwhile; what was read proves nothing either way.
+ */
+export type StartupProbe = { readonly status: 'STILL'; readonly position: StartupPosition } | { readonly status: 'MOVING' };
+
+/**
+ * DRY RUN of the start-up, READ-ONLY (D-094 point 5, K-2): everything `readStartupPosition`
+ * will check once the epoch is taken, checked BEFORE it is taken, under the epoch this engine
+ * would get. A candidate that would refuse to start must not take the lock: taking it deposes
+ * the engine in place, and nobody would be left to play.
+ *
+ * The reads are not one snapshot. The cursor of the engine events is therefore read before and
+ * after them: every transition of a round advances it in the batch that writes the event, the
+ * public state and the chain cursor (`scripts.ts`), and it never goes back. Unchanged, nothing
+ * moved in between. Throws `EngineStartupError` when the engine would refuse to start.
+ */
+export async function probeStartupPosition(redis: Redis): Promise<StartupProbe> {
+  const [epoch, cursorBefore] = await Promise.all([redis.get(REDIS_KEYS.engineEpoch), redis.get(REDIS_KEYS.engineEventCursor)]);
+  const raw = await readRawStartupState(redis);
+  const cursorAfter = await redis.get(REDIS_KEYS.engineEventCursor);
+  if (cursorBefore !== cursorAfter || raw.eventCursor !== cursorBefore) {
+    return { status: 'MOVING' };
+  }
+  if (epoch !== null && !/^\d{1,15}$/.test(epoch)) {
+    throw new EngineStartupError('EPOCH_KEY_INVALID', 'the epoch Redis holds is not a number');
+  }
+  return { status: 'STILL', position: resolveStartupPosition(Number(epoch ?? '0') + 1, raw) };
 }
 
 /** Takes the supplied epoch (it must be strictly above the one Redis holds), then reads the position. */

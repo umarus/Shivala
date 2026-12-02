@@ -270,7 +270,8 @@ describe('RoundMachine — openedAtMs, published since protocol version 4, says 
 describe('RoundMachine — the public surface offers no way to question the outcome (SPEC §3)', () => {
   it('exposes exactly these members: no deadline, no planned duration, no access to the round object', () => {
     const members = Object.getOwnPropertyNames(RoundMachine.prototype).sort();
-    expect(members).toEqual(['abortRound', 'constructor', 'handle', 'roundSnapshot', 'start', 'status', 'tick', 'toJSON']);
+    // `requestStopAfterRound` takes nothing and returns whether the machine is halted: public (Q-27 setting).
+    expect(members).toEqual(['abortRound', 'constructor', 'handle', 'requestStopAfterRound', 'roundSnapshot', 'start', 'status', 'tick', 'toJSON']);
     const transcript = new Transcript();
     const machine = new RoundMachine(
       { clock: new ManualClock(), seedSource: scriptedSeedSource([FILLER_SEED]), roundIds: createSequentialRoundIdSource(), output: transcript.sink },
@@ -311,6 +312,8 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'ENGINE_CONNECTION_NAME',
       'ENGINE_CONSUMER_GROUP',
       'ENGINE_CONSUMER_NAME',
+      'ENGINE_ENV_VARIABLES',
+      'EXIT_CODES',
       'EngineCandidate',
       'EngineInvariantError',
       'EngineRuntime',
@@ -332,6 +335,8 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'createSystemClock',
       'createSystemScheduler',
       'driveRounds',
+      'readEngineProcessConfig',
+      'runEngineProcess',
       'silentLogger',
     ]);
   });

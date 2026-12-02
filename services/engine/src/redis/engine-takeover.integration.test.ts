@@ -274,7 +274,7 @@ describe('engine killed in BETTING or RUNNING, a new engine under the next epoch
       { type: 'engine.bet_refused', betId: 'b-delivered', roundId, code: 'BETTING_CLOSED' },
       { type: 'engine.bet_refused', betId: 'b-unread', roundId, code: 'BETTING_CLOSED' },
     ]);
-    expect((await broadcasts()).slice(messagesBefore)).toEqual([{ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-delivered', code: 'BET_NOT_FOUND' }]);
+    expect((await broadcasts()).slice(messagesBefore)).toEqual([{ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-delivered', code: 'ROUND_NOT_RUNNING' }]);
     expect((await admin.xpending(REDIS_STREAMS.betsEvents, ENGINE_CONSUMER_GROUP))[0]).toBe(0);
     expect((await admin.xpending(REDIS_STREAMS.engineCommands, ENGINE_CONSUMER_GROUP))[0]).toBe(0);
 

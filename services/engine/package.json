@@ -8,12 +8,20 @@
       "@shivala/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@shivala/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. services/engine/src/",
+    "start": "node --env-file-if-exists=../../.env dist/process/main.js",
+    "start:dev": "node --disable-warning=ExperimentalWarning --experimental-transform-types --conditions=@shivala/source --env-file-if-exists=../../.env --import ../../tools/simulation/ts-loader.mjs src/process/main.ts",
+    "seed-chain:demo": "node --disable-warning=ExperimentalWarning --experimental-transform-types --conditions=@shivala/source --env-file-if-exists=../../.env --import ../../tools/simulation/ts-loader.mjs src/process/seed-chain-main.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {

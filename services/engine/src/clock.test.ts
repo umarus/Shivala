@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { createSystemClock } from './clock.js';
+import { createSystemClock, isoTimestamp } from './clock.js';
 import { ManualClock } from './testing/manual-clock.js';
 
 const SRC = import.meta.dirname;
@@ -40,6 +40,10 @@ describe('engine clock (CONVENTIONS §5)', () => {
       .filter((path) => /\bset(Timeout|Interval|Immediate)\b/.test(readFileSync(path, 'utf8')))
       .map((path) => path.slice(SRC.length + 1));
     expect(offenders).toEqual(['scheduler.ts']);
+  });
+
+  it('formats a wall-clock time as ISO 8601, without reading any clock', () => {
+    expect(isoTimestamp(1_893_456_000_005)).toBe('2030-01-01T00:00:00.005Z');
   });
 
   it('manual clock: moves only by hand, fractions included, and never backwards', () => {

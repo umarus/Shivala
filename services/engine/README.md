@@ -6,7 +6,7 @@
 
 Horloge du jeu. Fait tourner le cycle `BETTING → RUNNING → CRASHED → SETTLED`, tire le point d'arrêt à la création de la manche (via `@shivala/fairness`) et le garde en mémoire jusqu'à `CRASHED`. Un seul processus actif, un second en secours.
 
-## État (2026-12-01)
+## État (2026-12-02)
 
 | Tâche | Contenu | État |
 | --- | --- | --- |
@@ -14,8 +14,121 @@ Horloge du jeu. Fait tourner le cycle `BETTING → RUNNING → CRASHED → SETTL
 | J2-K2 | Arbitrage des encaissements (manuel, automatique, gain maximal) | **Faite** |
 | J2-K3 | Adaptateurs Redis, écriture conditionnelle, battement de synchronisation, assemblage | **Faite** |
 | J3-CK1 | Essais qui agissent sur tout le serveur Redis isolés dans une seconde passe (D-088, EC-55) | **Faite** |
-| J3-K1 | Reprise de la manche interrompue (EC-52, EC-53) ; moteur actif et secours sous verrou | **Faite**, à confirmer par le testeur |
-| J3-K2 | Processus, source de la chaîne, mesures | À faire |
+| J3-K1 | Reprise de la manche interrompue (EC-52, EC-53) ; moteur actif et secours sous verrou | **Faite**, confirmée par le testeur (J3-S0) |
+| J3-K2 | Processus du moteur, chaîne de démonstration, contrôle à blanc avant le verrou, mesures | **Faite** (section « Processus du moteur ») ; restes listés en fin de section |
+
+## Processus du moteur (J3-K2)
+
+### Lancer le moteur
+
+Depuis la racine du dépôt, **en développement** (`NODE_ENV=development` ou `test`) :
+
+```bash
+# 1. Une fois : la chaîne de graines de démonstration (fichier ignoré par git, lisible par son seul propriétaire).
+NODE_ENV=development npm run seed-chain:demo -w @shivala/engine
+#    -> écrit services/engine/seed-chain.demo.json et affiche chemin, longueur, engagement public.
+#    Options : -- --out <fichier seed-chain*.json ou *.seed> --length <nombre de manches, 100 000 par défaut>
+
+# 2. Le moteur (sources TypeScript, sans construction préalable).
+NODE_ENV=development REDIS_URL=redis://127.0.0.1:6379 PUBLIC_SALT=dev-public-salt-not-for-production \
+  SEED_CHAIN_SOURCE=file SEED_CHAIN_FILE=seed-chain.demo.json \
+  npm run start:dev -w @shivala/engine
+
+#    Variante sur les fichiers construits (après `npm run build`) : npm run start -w @shivala/engine
+```
+
+- npm lance ces commandes **dans `services/engine/`** : un chemin relatif (`SEED_CHAIN_FILE`, `--out`) part de ce dossier.
+- Les deux commandes de lancement lisent aussi le fichier `.env` de la racine s'il existe ; une variable de l'environnement l'emporte sur le fichier.
+- Le moteur ne joue que si **le service de mises tourne** : c'est lui qui publie la configuration du jeu dans Redis (sans elle le moteur attend, `standby_without_game_config`) et qui clôt chaque manche (`bets.round_closed`), sans quoi la suivante ne s'ouvre pas.
+- Arrêt : `SIGTERM` ou `SIGINT` (Ctrl-C). Un second signal arrête sans attendre.
+
+### Variables d'environnement
+
+Le processus ne lit rien d'autre (`ENGINE_ENV_VARIABLES`, `src/process/config.ts`). Les paramètres du jeu ne sont pas ici : ils viennent de la configuration publiée dans Redis.
+
+| Variable | Obligatoire | Valeur |
+| --- | --- | --- |
+| `NODE_ENV` | — | `development` ou `test` : développement. Toute autre valeur, **absente comprise**, est stricte (D-085) |
+| `REDIS_URL` | Oui | `redis://…` ou `rediss://…`. Jamais journalisée |
+| `PUBLIC_SALT` | Oui | Sel public de la chaîne (D-041) |
+| `SEED_CHAIN_SOURCE` | Oui, **sans valeur par défaut** | `file` (développement) : fichier de `seed-chain:demo`, survit à un redémarrage. `ephemeral` (développement) : chaîne jetable, perdue avec le processus — **Redis neuf à chaque lancement**, sinon le moteur refuse de démarrer. `vault` : coffre de secrets, seule source hors développement ; **aucun coffre n'est mis en œuvre** (interface `SeedVault`), le processus refuse donc de démarrer (`SEED_VAULT_NOT_AVAILABLE`) |
+| `SEED_CHAIN_FILE` | Avec `file` | Chemin du fichier de chaîne |
+| `SEED_CHAIN_LENGTH` | Non | Avec `ephemeral` : nombre de manches (10 000) |
+| `LOG_LEVEL` | Non | `debug`, `info` (défaut), `warn`, `error` |
+| `ENGINE_STOP_MODE` | Non | `immediate` (défaut, **règle en vigueur**) ou `after-round` — voir « Arrêt » |
+| `ENGINE_STOP_TIMEOUT_MS` | Non | Avec `after-round` : attente maximale de la fin de la manche (120 000) |
+| `ENGINE_METRICS_INTERVAL_MS` | Non | Cadence de la ligne `engine_metrics` (10 000 ; 0 = aucune ; minimum 100) |
+| `ENGINE_LOCK_LIFE_MS`, `ENGINE_LOCK_RENEW_INTERVAL_MS`, `ENGINE_LOCK_ACQUIRE_INTERVAL_MS` | Non | Réglages du verrou (3 000, 1 000, 500 ; D-094 point 9). Les mêmes sur tous les processus |
+
+### Ce que fait le processus
+
+`environnement → configuration → chaîne de graines → Redis → candidat` (`src/process/engine-process.ts`, exécutable `src/process/main.ts`).
+
+- **Un seul chemin vers le rôle actif (D-094 point 4, K-1).** Le processus est toujours un **candidat** (`createEngineCandidate`) : secours, contrôle à blanc, prise du verrou — et de l'époque avec lui —, reprise de la manche laissée, puis des manches en continu. `createEngineRuntime` (époque fournie) est réservé aux essais : il refuse de tourner hors développement (`SUPPLIED_EPOCH_FORBIDDEN_OUTSIDE_DEVELOPMENT`), avant de toucher Redis.
+- **Jamais de verrou pour rien (D-094 point 5, K-2).** Avant de demander le verrou, le candidat vérifie **en lecture seule** tout ce que le démarrage vérifiera (`probeStartupPosition`, `checkStartup` : configuration, curseurs, manche laissée, chaîne et sel) — dès son lancement, quel que soit le détenteur du verrou, puis chaque fois qu'il trouve le verrou libre. Un refus : le candidat se termine avec le code, **sans avoir pris ni verrou ni époque** ; le moteur en place n'est pas destitué. La lecture n'est pas un instantané : le curseur des événements est lu avant et après, et s'il a bougé la lecture ne prouve rien (elle est refaite au tour suivant). Le contrôle est refait une fois le verrou pris ; s'il échoue alors (l'état de Redis a changé entre les deux), le verrou est rendu aussitôt et la ligne `engine_startup_refused` porte `lockTaken: true` : un moteur a pu être destitué, il faut regarder.
+- **Chaîne qui n'est pas celle en usage : refusée même sans manche en cours** (`SEED_CHAIN_MISMATCH`) : l'empreinte publiée pour la dernière manche ouverte doit être celle que donne la chaîne à cet indice.
+- **Il se termine, il ne boucle pas.** Quoi qui arrête le candidat, le processus rend ce qu'il tient, dit pourquoi et sort avec un code. Le relancer est le rôle de ce qui le supervise (`npm run dev`, l'orchestrateur). **Un processus qui n'est pas relancé laisse le jeu sans moteur** : voir « Plus de moteur actif ».
+
+| Code de sortie | Sens | À faire |
+| --- | --- | --- |
+| 0 | Arrêt demandé (`SIGTERM`, `SIGINT`) | — |
+| 64 | Configuration refusée, ou chaîne illisible (`engine_config_refused`, `engine_seed_chain_refused` : code et **nom** de la variable) | Corriger l'environnement |
+| 65 | Le moteur ne doit pas démarrer sur ce que contient Redis (`engine_must_not_start` : code du refus, `lockTaken`) | Une personne regarde ; ne pas relancer en boucle |
+| 69 | Redis ne répond pas au lancement | Relancer |
+| 70 | Le moteur s'est arrêté de lui-même : destitué (`STALE_EPOCH`), verrou perdu (`LOCK_LOST`), écriture refusée, erreur interne (`engine_stopped_by_itself`) | Relancer : le processus redevient candidat |
+
+### Arrêt (Q-27 : **non tranchée**, c'est un réglage)
+
+- `ENGINE_STOP_MODE=immediate` — **défaut, règle en vigueur** (D-056 règle 3, D-094 point 8) : le moteur s'arrête, rend le verrou ; la manche en cours est invalidée par le moteur actif suivant (`ENGINE_FAILOVER`), ses mises remboursées. Sans secours ni relance, elle reste ouverte jusqu'au prochain lancement.
+- `ENGINE_STOP_MODE=after-round` — l'autre réponse possible à Q-27 : le moteur mène la manche en cours jusqu'à `SETTLED`, n'en ouvre pas d'autre (`requestStopAfterRound`, arrêt `STOP_REQUESTED`), puis rend le verrou ; rien n'est invalidé. Passé `ENGINE_STOP_TIMEOUT_MS`, ou au second signal, l'arrêt est celui de `immediate`. Il a besoin du service de mises (c'est lui qui clôt la manche).
+
+Changer de règle le jour où Q-27 est tranchée, c'est changer la valeur par défaut de `stopMode` dans `src/process/config.ts` (ou la variable dans le déploiement) : aucun autre code.
+
+### Journal
+
+Une ligne JSON par événement sur la sortie standard : `{"ts","level","service":"engine","event",…}`. Le contexte ne porte que des identifiants, des états, des compteurs et des codes : **ni graine ni point d'arrêt, à aucun moment** — pas même après la fin de la manche. Tout accès à la chaîne est journalisé (`seed_chain_loaded` : source, longueur, engagement public) ; chaque graine tirée l'est par son indice (`round_opened`, `round_taken_over`).
+
+### Mesures (`engine_metrics`, à cadence constante)
+
+| Champ | Sens | Critère |
+| --- | --- | --- |
+| `role`, `holdsLock`, `engineEpoch` | Qui est ce processus (D-094 point 5) | Un parc où aucun processus ne dit `role: "ACTIVE", holdsLock: true` n'a **pas de moteur actif** |
+| `eventLoopDelayP50Ms`, `…P99Ms`, `…MaxMs` | Retard de la boucle d'événements (au-delà des 10 ms d'échantillonnage) | — |
+| `tickCount`, `tickP99Ms`, `tickMaxMs` | Durée d'un tour de sondage de la machine | 99e centile ≤ 5 ms (D-086 point 1) |
+| `cashoutDecisionCount`, `…P99Ms`, `…MaxMs` | De l'arrivée, dans le processus, de la réponse de Redis qui porte une demande d'encaissement à la fin de son arbitrage | Jamais plus de 50 ms (D-086 point 1) |
+| `rejectedBetsEntries`, `rejectedCommandEntries` | Entrées de flux non valides, acquittées et écartées, par flux, depuis le démarrage (D-080) | 0 |
+| `clockAheadOfRedisMs` | Horloge murale du moteur moins celle du serveur Redis | Le moteur ne lit aucune base : l'écart avec l'horloge de la **base** (D-071) est celui-ci plus l'écart Redis / base, que le service de mises peut mesurer |
+
+Les centiles portent sur les 4 096 dernières mesures de l'intervalle ; le compte et le maximum sont exacts.
+
+### Plus de moteur actif : ce qui alerte (proposition, D-094 point 5)
+
+Le moteur ne peut pas lever lui-même une alerte quand il n'existe plus. Trois signaux, du plus proche au plus sûr :
+1. la dernière ligne d'un processus qui sort autrement que sur demande est `engine_process_exiting` au niveau `error` (avec `exitCode`, `reason`) ; `engine_startup_refused` avec `lockTaken: true` dit qu'un moteur a pu être destitué ;
+2. plus aucune ligne `engine_metrics` avec `role: "ACTIVE", holdsLock: true` ;
+3. **côté service de mises ou passerelle** : plus de `sync.heartbeat` sur la diffusion pendant plus de la durée de bascule annoncée (`engineFailoverMaxMs`, 10 s). C'est le seul signal qui ne dépend pas d'un moteur vivant : proposé à Mariam et Awa comme code d'alerte au contrat (`ENGINE_HEARTBEAT_MISSING`), **non ajouté** — le contrat n'est pas à moi.
+
+### Mémoire des réponses d'encaissement (D-086 point 2)
+
+Par manche, le moteur garde la réponse de 200 000 demandes d'encaissement (`joueur + mise + requestId`) et de 10 000 refus de mises d'une autre manche. Au-delà, une demande **rejouée** est réarbitrée : si la mise a déjà été encaissée, elle reçoit `BET_NOT_ACTIVE` alors que l'encaissement a réussi. Aucun argent n'en dépend (le gain passe par l'événement durable). Dimension : une entrée pèse de l'ordre de 150 octets, soit environ 30 Mo au plafond ; 200 000 demandes distinctes dans une manche supposent, à 10 demandes par seconde et par joueur, plus de joueurs que le pic attendu n'en donne — **à reprendre avec le pic réel** (J5-S4), qui n'est pas connu.
+
+### Preuves
+
+| Fichier | Ce qu'il prouve |
+| --- | --- |
+| `process/engine-process.exclusive.integration.test.ts` (seconde passe, **processus réels lancés par les lignes de commande de `package.json`**, Redis réel, signaux réels) | La commande `seed-chain:demo` (fichier en 0600, jamais remplacé, refusée hors développement) ; le moteur joue au moins trois manches, journalise en JSON, s'arrête sur `SIGTERM` avec le code 0 en moins de 5 s, verrou rendu ; **aucune graine de la chaîne dans ses journaux, et rien de la manche en cours ni des suivantes dans Redis** ; relancé sur le même fichier, il invalide la manche laissée ; `after-round` ne laisse rien à invalider ; deux processus, l'actif tué par `SIGKILL`, manche ouverte par le secours en moins de 10 s (mesuré) ; processus à une autre chaîne à côté d'un moteur sain : sortie 65, ni verrou ni époque ; sept refus de configuration ; Redis injoignable |
+| `redis/engine-standby.integration.test.ts` | Contrôle à blanc : refus sans verrou ni époque ; à côté d'un moteur sain, qui continue sous la même époque ; état changé entre le contrôle et le verrou (`lockTaken: true`) ; arrêt qui finit la manche, et son délai |
+| `engine-startup-check.test.ts` | `checkStartup` refuse ce que le démarrage refuse, dans chaque état laissé ; autre chaîne sans manche en cours ; époque fournie refusée hors développement |
+| `round-machine.takeover.test.ts` | Encaissement pendant une reprise : `ROUND_NOT_RUNNING` ou `CASHOUT_TOO_LATE`, jamais `BET_NOT_FOUND` (D-094 point 3) ; arrêt après la manche |
+| `process/config.test.ts`, `process/json-logger.test.ts`, `process/seed-chain-store.test.ts`, `metrics.test.ts` | Configuration et ses refus ; format du journal ; fichier de chaîne, coffre, commande ; statistiques |
+
+### Restes de J3-K2
+
+- **EC-51** (`verify-round -h` en position de valeur) : le code est dans `packages/fairness`, hors de ce dossier pour cette passe.
+- **`@shivala/engine/testing`** existe (`ManualClock`, `MemoryOutput`, `MemoryLogger`, `RoundCloser`, `driveRounds`) ; l'entrée principale exporte encore ces cinq noms, marqués dépréciés, tant que le service de mises, les essais et la simulation n'ont pas changé leurs imports.
+- **Secours figé (`SIGSTOP`) puis relâché sur deux processus de ce point d'entrée** : banc de Seydou (son essai existe sur son propre lanceur ; à rejouer sur `start:dev`).
+- **10 000 cibles identiques** (D-086 point 1) : mesuré en J2 (56 à 75 ms), non remesuré ici ; l'étalement n'est pas mis en œuvre (J5-S4).
+- **Coffre de secrets réel**, alerte « plus de moteur actif » au contrat, `RUNBOOK.md` (codes de refus, codes de sortie) : J5-K1.
 
 ## Machine à états (J2-K1)
 
@@ -150,7 +263,7 @@ Un moteur qui démarre — époque fournie ou prise avec le verrou, peu importe 
 - **Le moteur ne déplace aucun argent.** Il écrit les événements ; le service de mises les applique (remboursement des mises encore actives, encaissements confirmés conservés) et réécrit `bets.round_closed` jusqu'à `engine.round_settled`.
 - **Ce qui fait foi : ce qui a été écrit.** Une décision d'encaissement écrite avant l'arrêt reste acquise ; une transition ou une décision restée dans la mémoire du moteur arrêté n'a jamais existé.
 - **D'où vient l'état laissé.** De la fin du flux des événements (`readLastRoundTail`, lecture seule), recoupée avec l'état public et le curseur de chaîne, écrits dans les mêmes lots. S'ils se contredisent, le moteur ne démarre pas : `ROUND_STATE_MISMATCH`, `ROUND_SNAPSHOT_INVALID`, `EVENT_STREAM_UNREADABLE`, `EVENT_STREAM_NOT_CONTIGUOUS`, `EVENT_STREAM_INCONSISTENT`, `LAST_ROUND_UNREADABLE`. Si la chaîne de graines ou le sel fournis ne sont pas ceux de la manche interrompue : `INTERRUPTED_ROUND_SEED_MISMATCH`, `INTERRUPTED_ROUND_OUTCOME_MISMATCH`. Rien n'est écrit dans ces cas.
-- **Les entrées laissées sans réponse** (lues par le moteur arrêté sans accusé, ou jamais lues) sont relues : une mise ou une annulation pour la manche reprise reçoit `BETTING_CLOSED`, une demande d'encaissement `BET_NOT_FOUND` (le moteur qui reprend ne connaît pas les mises de la manche : elles étaient dans la mémoire de l'autre).
+- **Les entrées laissées sans réponse** (lues par le moteur arrêté sans accusé, ou jamais lues) sont relues : une mise ou une annulation pour la manche reprise reçoit `BETTING_CLOSED`. **Tant que la manche vivante est une manche reprise, toute demande d'encaissement reçoit le même refus, qui parle de la manche** (D-094 point 3) : `ROUND_NOT_RUNNING` si elle a été laissée en `BETTING`, en `RUNNING` ou déjà invalidée, `CASHOUT_TOO_LATE` si elle a été laissée en `CRASHED` — jamais `BET_NOT_FOUND`. L'état de cette manche est public à cet instant : la réponse ne révèle rien.
 - **Idempotente.** L'invalidation est un seul lot atomique, sous condition d'époque et de numéro. Un moteur tué avant ce lot laisse la manche telle qu'il l'a trouvée ; tué après, il la laisse « invalidée, pas archivée », et son successeur ne l'invalide pas une seconde fois.
 - **Jamais la manche d'un moteur en fonction.** L'état laissé n'est lu qu'**après** la prise de l'époque : à cet instant plus aucune écriture d'une époque inférieure n'aboutit, la manche trouvée ne peut plus avancer. Un moteur dont l'époque n'est pas la plus récente ne démarre pas, ou n'écrit rien (`STALE_EPOCH`).
 - **Secret.** La seule graine révélée par une reprise est celle de la manche interrompue : la seule graine tirée avant `start()`, à l'indice de chaîne de l'événement d'ouverture de cette manche, et dont l'empreinte doit être celle publiée à cette ouverture. Elle sort dans le lot qui invalide la manche, pas avant ; aucune mise ni aucun encaissement de cette manche n'est plus décidé ensuite.
@@ -161,11 +274,11 @@ Un moteur qui démarre — époque fournie ou prise avec le verrou, peu importe 
 
 - **Prendre le verrou incrémente l'époque, dans le même script.** Le verrou dit qui peut essayer ; l'époque dit qui peut écrire. Un moteur figé plus longtemps que la vie de son verrou ne nuit pas en se réveillant : sa prochaine écriture est refusée (`STALE_EPOCH`), son prochain renouvellement échoue (`LOCK_LOST`), il s'arrête.
 - **Bascule mesurée :** moteur actif tué en `BETTING`, `RUNNING` ou `CRASHED`, le secours ouvre une manche 2,2 à 2,9 s après (réglages par défaut ; la borne est la vie du verrou plus un intervalle d'essai, soit 3,5 s, plus le délai de `bets.round_closed`).
-- **Arrêt propre** (`stop()`) : le moteur s'arrête, le verrou est rendu, le secours reprend aussitôt. La manche en cours est invalidée par le suivant, motif `ENGINE_FAILOVER` (D-056, règle 3).
+- **Arrêt propre** (`stop()`) : le moteur s'arrête, le verrou est rendu, le secours reprend aussitôt. La manche en cours est invalidée par le suivant, motif `ENGINE_FAILOVER` (D-056, règle 3). `stop({ finishRoundTimeoutMs })` finit d'abord la manche (Q-27, réglage du processus, inactif par défaut).
 - **Un candidat n'est actif qu'une fois.** Quand son moteur s'arrête (demande, destitution, erreur d'écriture, verrou perdu), il rend le verrou et se termine (`stopped`) : c'est le processus (J3-K2) qui décide de la suite, pas une boucle.
-- **Époque « brûlée » (D-078 point 5).** La configuration est lue **avant** la tentative : sans configuration valide, ni verrou ni époque ne sont pris. Tout autre refus de démarrer est constaté après la prise de l'époque : elle n'est alors utilisée par personne — sans conséquence, une époque n'a qu'à être supérieure à la précédente — et le verrou est rendu aussitôt (`STARTUP_REFUSED`).
+- **Époque « brûlée » (D-078 point 5), devenue l'exception (J3-K2).** La configuration, puis **tout ce que le démarrage vérifie**, sont contrôlés à blanc **avant** la tentative : un candidat qui refuserait de démarrer ne prend ni verrou ni époque (`STARTUP_REFUSED`, `lockTaken: false`). Une époque n'est prise pour rien que si l'état de Redis change entre ce contrôle et la prise du verrou ; le verrou est alors rendu aussitôt (`lockTaken: true`).
 - **Durée de vie.** Le verrou est la **seule** clé du moteur qui expire ; sa durée est une constante du processus, la même pour toutes les manches.
-- **Nom de la clé :** défini ici (`ENGINE_ACTIVE_LOCK_KEY`), pas encore dans `REDIS_KEYS` (demande à Awa). Qui peut supprimer cette clé ou écrire l'époque peut destituer le moteur actif : droits Redis du seul compte du moteur (D-060, J3-A1).
+- **Nom de la clé :** `REDIS_KEYS.engineActiveLock` du contrat (D-091) ; `ENGINE_ACTIVE_LOCK_KEY` en est un alias. Qui peut supprimer cette clé ou écrire l'époque peut destituer le moteur actif : droits Redis du seul compte du moteur (D-091, J3-A1).
 
 ### Temps et secret
 
@@ -195,10 +308,9 @@ Un moteur qui démarre — époque fournie ou prise avec le verrou, peu importe 
 
 ### Limites connues
 
-- **Mises de la manche reprise.** Le moteur qui reprend ne reconstruit pas le registre des mises de la manche interrompue : il n'en a pas besoin pour l'invalider ou la régler, mais une demande d'encaissement relue pour elle reçoit `BET_NOT_FOUND` et non `ROUND_NOT_RUNNING`. Aucun argent n'en dépend.
+- **Mises de la manche reprise.** Le moteur qui reprend ne reconstruit pas le registre des mises de la manche interrompue : il n'en a pas besoin pour l'invalider ou la régler. Une demande d'encaissement lue pendant ce temps reçoit un refus qui parle de la manche (D-094 point 3), le même pour toutes.
 - **Flux tronqué.** La reprise a besoin de l'événement d'ouverture de la dernière manche : la troncature de `engine-events` (D-079, J5-K1) ne doit jamais l'atteindre. S'il manque, le moteur ne démarre pas (`LAST_ROUND_UNREADABLE`).
-- **Secours, essais.** Le secours est prouvé dans un même processus, moteur « tué » par coupure de sa connexion et verrou laissé à expirer. Les mêmes scénarios sur des processus réels (`SIGKILL`, `SIGSTOP`) demandent le point d'entrée du processus : J3-K2, puis le testeur.
-- **Processus, source de la chaîne, mesures** : J3-K2.
+- **Secours, essais.** Prouvé dans un même processus (connexion coupée, verrou laissé à expirer), sur le banc du testeur (processus réels, `SIGKILL` et `SIGSTOP`, J3-S0) et sur le point d'entrée du processus (`SIGKILL`, J3-K2). `SIGSTOP` sur ce point d'entrée : au testeur.
 - **Erreur d'écriture** : arrêt, sans nouvelle tentative.
 
 ## Interdits
@@ -207,4 +319,4 @@ Un moteur qui démarre — époque fournie ou prise avec le verrou, peu importe 
 - Le point d'arrêt ne sort du processus (réseau, Redis, journaux) qu'à `CRASHED`.
 - Jamais `Date.now()` pour mesurer la course (règle ESLint active sur ce dossier) ; aucun minuteur réel dans la logique.
 
-Tâches : `docs/PLAN.md` (J2-K*, J3-CK1, J3-K*). Commandes : `npm test -w @shivala/engine` ; `npm run test:integration` (Redis).
+Tâches : `docs/PLAN.md` (J2-K*, J3-CK1, J3-K*). Commandes : `npm test -w @shivala/engine` ; `npm run test:integration` (Redis) ; `npm run start:dev -w @shivala/engine` ; `npm run seed-chain:demo -w @shivala/engine`.

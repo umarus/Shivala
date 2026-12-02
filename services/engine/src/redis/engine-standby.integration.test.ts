@@ -275,7 +275,7 @@ describe('active engine and standby (PLAN J3-K1)', () => {
     expect(waiting.candidate).toMatchObject({ role: 'ACTIVE', engineEpoch: 1 });
   }, 30_000);
 
-  it('a candidate whose engine must not start (another seed chain) gives the lock back at once: its epoch is used by nobody, and a sound standby takes over', async () => {
+  it('a candidate whose engine must not start (another seed chain) takes NEITHER the lock NOR an epoch: it ends with the code of the refusal, and a sound standby takes over (D-094 point 5, K-2)', async () => {
     const chain = takeoverChain(FAST, 'standby-refused');
     const first = await candidate(chain, QUICK);
     await first.candidate.active;
@@ -286,16 +286,121 @@ describe('active engine and standby (PLAN J3-K1)', () => {
 
     const unsound = await candidate(testChain(64, 'standby-another-chain'), QUICK);
     expect(await unsound.candidate.stopped).toBe('STARTUP_REFUSED');
-    expect(unsound.candidate).toMatchObject({ role: 'STOPPED', engineEpoch: 2, runtime: null, startupErrorCode: 'INTERRUPTED_ROUND_SEED_MISMATCH' });
+    expect(unsound.candidate).toMatchObject({ role: 'STOPPED', engineEpoch: null, runtime: null, holdsLock: false, startupErrorCode: 'INTERRUPTED_ROUND_SEED_MISMATCH' });
     expect(await unsound.candidate.active).toBeNull();
+    expect(unsound.logger.lines.find((line) => line.event === 'engine_startup_refused')).toEqual({
+      level: 'error',
+      event: 'engine_startup_refused',
+      context: { code: 'INTERRUPTED_ROUND_SEED_MISMATCH', engineEpoch: null, lockTaken: false },
+    });
+    // Nothing was taken, nothing was written: the lock is free, the epoch is the one of the dead engine.
     expect(await admin.exists(ENGINE_ACTIVE_LOCK_KEY)).toBe(0);
+    expect(await admin.get(REDIS_KEYS.engineEpoch)).toBe('1');
     expect(await readEngineEvents(admin)).toEqual(before);
 
     const sound = await candidate(chain, QUICK);
     expect(await sound.candidate.active).not.toBeNull();
-    expect(sound.candidate.engineEpoch).toBe(3);
+    expect(sound.candidate.engineEpoch).toBe(2);
     const events = await readEngineEvents(admin);
-    expect(events.at(before.length)).toMatchObject({ type: 'engine.round_voided', engineEpoch: 3, reason: 'ENGINE_FAILOVER' });
+    expect(events.at(before.length)).toMatchObject({ type: 'engine.round_voided', engineEpoch: 2, reason: 'ENGINE_FAILOVER' });
     expect(sequenceProblems(events)).toEqual([]);
   }, 60_000);
+
+  it('a candidate with another seed chain started NEXT TO a sound active engine never takes the lock and deposes nobody: the game goes on under the same epoch (PLAN J3-K2, K-2)', async () => {
+    const chain = testChain(500, 'standby-sound');
+    const bets = runBetsStandIn();
+    const active = await candidate(chain, QUICK);
+    await active.candidate.active;
+    await until('a round is open', () => bets.applied.some((event) => event.type === 'engine.round_opened'), 5_000);
+
+    // Whatever the state of the round at that instant, the fingerprint in the public state is not one of its chain.
+    const unsound = await candidate(testChain(500, 'standby-not-the-chain-in-use'), QUICK);
+    expect(await unsound.candidate.stopped).toBe('STARTUP_REFUSED');
+    expect(unsound.candidate).toMatchObject({ engineEpoch: null, holdsLock: false, runtime: null });
+    expect(['INTERRUPTED_ROUND_SEED_MISMATCH', 'SEED_CHAIN_MISMATCH']).toContain(unsound.candidate.startupErrorCode);
+
+    const settledBefore = bets.applied.filter((event) => event.type === 'engine.round_settled').length;
+    await until('the sound engine plays on', () => bets.applied.filter((event) => event.type === 'engine.round_settled').length >= settledBefore + 2, 30_000);
+    expect(await admin.get(ENGINE_ACTIVE_LOCK_KEY)).toBe(active.candidate.holderId);
+    expect(await admin.get(REDIS_KEYS.engineEpoch)).toBe('1');
+    expect(active.candidate).toMatchObject({ role: 'ACTIVE', holdsLock: true, stopReason: null });
+    const events = await readEngineEvents(admin);
+    expect(events.filter((event) => event.type === 'engine.round_voided')).toEqual([]);
+    expect(sequenceProblems(events)).toEqual([]);
+  }, 60_000);
+
+  it('what Redis holds changes between the dry run and the lock: the candidate gives the lock back at once, ends in error and SAYS that the lock had been taken (burnt epoch, D-078 point 5)', async () => {
+    const chain = testChain(500, 'standby-burnt');
+    const first = await candidate(chain, QUICK);
+    await first.candidate.active;
+    await until('a round is open', async () => (await admin.xlen(REDIS_STREAMS.engineEvents)) >= 1, 5_000);
+    kill(first);
+    await until('the lock of the dead engine ends', async () => (await admin.exists(ENGINE_ACTIVE_LOCK_KEY)) === 0, 10_000);
+    const before = await readEngineEvents(admin);
+
+    // The public state is damaged at the very instant the candidate claims the lock, after its dry run has passed.
+    const redis = await connectTestEngineRedis(IDENTITY);
+    opened.push(redis);
+    let damaged = false;
+    const treacherous = new Proxy(redis, {
+      get(target, property) {
+        if (property === 'eval') {
+          return async (...args: unknown[]): Promise<unknown> => {
+            if (!damaged && args.includes(ENGINE_ACTIVE_LOCK_KEY)) {
+              damaged = true;
+              await admin.set(REDIS_KEYS.roundSnapshot, 'not a public state');
+            }
+            return (target.eval as (...values: unknown[]) => Promise<unknown>)(...args);
+          };
+        }
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? (value as (...values: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    const logger = new MemoryLogger();
+    const late = createEngineCandidate({ redis: treacherous, seedChain: chain, publicSalt: TEST_PUBLIC_SALT, logger, tickIntervalMs: 5, readBlockMs: 50, ...QUICK });
+    candidates.push(late);
+    late.start();
+    expect(await late.stopped).toBe('STARTUP_REFUSED');
+    expect(late).toMatchObject({ role: 'STOPPED', engineEpoch: 2, runtime: null, holdsLock: false, startupErrorCode: 'ROUND_SNAPSHOT_INVALID' });
+    expect(logger.lines.map((line) => line.event)).toContain('standby_startup_check_passed');
+    expect(logger.lines.find((line) => line.event === 'engine_startup_refused')?.context).toEqual({ code: 'ROUND_SNAPSHOT_INVALID', engineEpoch: 2, lockTaken: true });
+    expect(await admin.exists(ENGINE_ACTIVE_LOCK_KEY)).toBe(0);
+    expect(await readEngineEvents(admin)).toEqual(before);
+  }, 60_000);
+
+  it('a stop that finishes the round first (Q-27, a setting): the round in progress is settled, none is opened, and the standby opens the next one without voiding anything', async () => {
+    const chain = testChain(500, 'standby-finish-round');
+    const bets = runBetsStandIn();
+    const patient = { lockLifeMs: 60_000, lockRenewIntervalMs: 1_000, lockAcquireIntervalMs: 100 };
+    const active = await candidate(chain, patient);
+    await active.candidate.active;
+    // The standby that will take over.
+    await candidate(chain, patient);
+    await until('a round is open', () => bets.applied.some((event) => event.type === 'engine.round_opened'), 5_000);
+
+    await active.candidate.stop({ finishRoundTimeoutMs: 60_000 });
+    expect(await active.candidate.stopped).toBe('STOPPED');
+    expect(active.logger.lines.find((line) => line.event === 'engine_round_finished_before_stop')?.context).toEqual({ finished: true, engineEpoch: 1 });
+    const left = await readEngineEvents(admin);
+    expect(left.at(-1)).toMatchObject({ type: 'engine.round_settled', engineEpoch: 1, voided: false });
+
+    await until('the standby opens a round', () => bets.applied.some((event) => event.type === 'engine.round_opened' && event.engineEpoch === 2), 10_000);
+    const events = await readEngineEvents(admin);
+    expect(events.at(left.length)).toMatchObject({ type: 'engine.round_opened', engineEpoch: 2 });
+    expect(events.filter((event) => event.type === 'engine.round_voided')).toEqual([]);
+    expect(sequenceProblems(events)).toEqual([]);
+  }, 90_000);
+
+  it('a stop that finishes the round first gives up after its time limit: the stop is then the ordinary one, and the successor voids the round', async () => {
+    const chain = testChain(500, 'standby-finish-timeout');
+    // No bets service: no round is ever closed, so the round in progress can never be settled.
+    const active = await candidate(chain, QUICK);
+    await active.candidate.active;
+    await until('a round is open', async () => (await admin.xlen(REDIS_STREAMS.engineEvents)) >= 1, 5_000);
+    await active.candidate.stop({ finishRoundTimeoutMs: 300 });
+    expect(await active.candidate.stopped).toBe('STOPPED');
+    expect(active.logger.lines.find((line) => line.event === 'engine_round_finished_before_stop')?.context).toMatchObject({ finished: false });
+    expect(await admin.exists(ENGINE_ACTIVE_LOCK_KEY)).toBe(0);
+  }, 30_000);
 });
