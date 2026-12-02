@@ -7,6 +7,7 @@ import { buildSeedChain, generateOriginSeed, SEED_HEX_LENGTH } from '@shivala/fa
 import type { SeedChain } from '@shivala/fairness';
 import { nodeHashProvider } from '@shivala/fairness/node';
 
+import { isoTimestamp } from '../clock.js';
 import type { EngineLogger } from '../logger.js';
 import { EngineStartupError } from '../seed-source.js';
 import { MAX_DEVELOPMENT_CHAIN_LENGTH } from './config.js';
@@ -85,7 +86,7 @@ export async function writeDemoSeedChainFile(file: string, length: number, nowMs
     format: DEMO_CHAIN_FORMAT,
     version: DEMO_CHAIN_VERSION,
     warning: 'DEMONSTRATION ONLY. Whoever reads this file knows every crash point of the chain. Never commit it, never use it with real money.',
-    createdAt: new Date(nowMs).toISOString(),
+    createdAt: isoTimestamp(nowMs),
     length,
     commitment: chain.commitment,
     originSeed,

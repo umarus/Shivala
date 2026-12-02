@@ -312,6 +312,8 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'ENGINE_CONNECTION_NAME',
       'ENGINE_CONSUMER_GROUP',
       'ENGINE_CONSUMER_NAME',
+      'ENGINE_ENV_VARIABLES',
+      'EXIT_CODES',
       'EngineCandidate',
       'EngineInvariantError',
       'EngineRuntime',
@@ -333,6 +335,8 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'createSystemClock',
       'createSystemScheduler',
       'driveRounds',
+      'readEngineProcessConfig',
+      'runEngineProcess',
       'silentLogger',
     ]);
   });

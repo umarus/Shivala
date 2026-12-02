@@ -25,6 +25,12 @@ export async function connectEngineRedis(url: string, options: { readonly connec
   });
   // Connection errors surface through the commands that fail; never an unhandled event.
   redis.on('error', () => undefined);
-  await redis.connect();
+  try {
+    await redis.connect();
+  } catch (error) {
+    // Nothing is left behind: a client that keeps trying would keep the process alive.
+    redis.disconnect();
+    throw error;
+  }
   return redis;
 }

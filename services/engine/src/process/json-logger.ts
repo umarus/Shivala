@@ -1,3 +1,4 @@
+import { isoTimestamp } from '../clock.js';
 import type { EngineLogger, LogContext } from '../logger.js';
 import type { LogLevel } from './config.js';
 
@@ -28,7 +29,7 @@ export function createJsonLogger(options: JsonLoggerOptions): EngineLogger {
     if (RANK[level] < threshold) {
       return;
     }
-    const line = { ...context, ts: new Date(options.nowMs()).toISOString(), level, service: 'engine', event };
+    const line = { ...context, ts: isoTimestamp(options.nowMs()), level, service: 'engine', event };
     // Head first, for people who read the lines; the context cannot shadow the four head fields.
     options.write(JSON.stringify(line, ['ts', 'level', 'service', 'event', ...Object.keys(context).filter((key) => !(key in HEAD))]));
   };

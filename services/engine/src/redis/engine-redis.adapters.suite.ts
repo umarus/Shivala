@@ -642,11 +642,16 @@ describe('engine on Redis — start-up: rather stop than guess (D-030, D-058)', 
     await expectRefusal('ROUND_STATE_MISMATCH', 7);
     expect(await admin.xlen(REDIS_STREAMS.engineEvents)).toBe(1);
 
-    // Consistent again: it starts, at the next seed and the next number.
+    // Consistent again, but the fingerprint of that last round is not the one this seed chain
+    // gives at its index: the chain is not the one in use (J3-K2).
     await admin.set(REDIS_KEYS.roundSnapshot, JSON.stringify(archived));
-    const engine = await startEngine({ engineEpoch: 8 });
+    await expectRefusal('SEED_CHAIN_MISMATCH', 8);
+
+    // The chain in use: it starts, at the next seed and the next number.
+    await admin.set(REDIS_KEYS.roundSnapshot, JSON.stringify({ ...archived, seedHash: testChain(200).seedHashAt(3) }));
+    const engine = await startEngine({ engineEpoch: 9 });
     expect(engine.runtime.position).toMatchObject({ lastEventSeq: 1, nextChainIndex: 4, interruptedRound: null });
-    expect((await readEngineEvents(admin)).at(-1)).toMatchObject({ type: 'engine.round_opened', seq: 2, chainIndex: 4, engineEpoch: 8 });
+    expect((await readEngineEvents(admin)).at(-1)).toMatchObject({ type: 'engine.round_opened', seq: 2, chainIndex: 4, engineEpoch: 9 });
   });
 });
 

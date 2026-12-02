@@ -18,10 +18,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   });
 }
 
+// Everything is closed by then (connections, timers): the process ends by itself, with this code.
 void engine.exited.then((exitCode) => {
   process.exitCode = exitCode;
-  // Everything is closed by now and the process ends by itself; this is the safety net.
-  setTimeout(() => {
-    process.exit(exitCode);
-  }, 5_000).unref();
 });
