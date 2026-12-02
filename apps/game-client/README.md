@@ -2,7 +2,7 @@
 
 **Propriétaire : Inès** · Spécification : `docs/SPEC.md` §10, §5, §9 · Protocole : `docs/PROTOCOL.md` (version 6) · Fiches : `docs/PLAN.md` J4-I1 à J4-I6.
 
-Écran de jeu web : un aventurier court dans la jungle, poursuivi par un animal ; le multiplicateur monte tant qu'il court. Le client **affiche ce que le serveur dit** : il ne calcule ni résultat, ni solde, ni gain confirmé.
+Écran de jeu web : un coureur fuit dans la jungle, poursuivi par **un seul animal, un taureau noir** ; le multiplicateur monte tant qu'il court. Le client **affiche ce que le serveur dit** : il ne calcule ni résultat, ni solde, ni gain confirmé.
 
 « Cavale » est un **nom provisoire** (question produit Q-7, ouverte). Tous les visuels sont dessinés en code (Canvas 2D) : aucune image, aucune police, aucun actif tiers, aucun élément repris d'un jeu existant.
 
@@ -54,6 +54,20 @@ Les variables `VITE_…_PROXY_TARGET` et `VITE_DEV_…` sont lues par le serveur
 
 Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un jeton neuf est demandé avant chaque connexion** ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
 
+## La scène (décision de design du 2026-12-02)
+
+Direction A, « réalisme illustré, plein jour » : planche de référence dans `docs/direction/`. Tout est tracé en code, rien n'est repris d'un jeu, d'un film ou d'une marque.
+
+- **Le coureur** (`src/scene/runner.ts`) : adulte aux proportions réelles (7,5 têtes), articulé (épaule, coude, hanche, genou, cheville) ; cycle de course en quatre temps (contact, appui, poussée, suspension), bras opposés aux jambes, buste et sac qui balancent ; volumes ombrés, lumière du haut à droite, ombre portée. Sa cadence suit la vitesse de la manche.
+- **Le taureau noir** (`src/scene/bull.ts`), seul poursuivant : garrot haut, encolure épaisse, tête basse, galop à quatre temps (postérieur, postérieur, antérieur, antérieur, suspension), queue, cornes claires, œil rouge, anneau, souffle par bouffées, poussière sous les sabots, reflet le long du dos pour qu'il se détache.
+- **Les paliers 2x, 10x et 100x ne changent pas d'animal** (`src/scene/motion.ts`, `menaceAt`) : le taureau se rapproche (0,50 → 0,37 → 0,25 → 0,15 hauteur de scène), galope plus vite, soulève plus de poussière, souffle plus fort ; le plein jour vire à une fin d'après-midi lourde ; au-delà de 10x la caméra tremble un peu (le multiplicateur, posé par-dessus le canevas, ne bouge pas).
+- **Fin de manche**, sans violence : le taureau arrive sur ses talons, le coureur est bousculé, roule une fois dans la poussière, se retrouve assis et le regarde ; le taureau freine avant lui et souffle. **Manche invalidée** : personne n'est rattrapé, tous deux s'arrêtent, message inchangé.
+- **Attente des mises** : le coureur trottine sur place puis regarde derrière lui ; le taureau, au loin, gratte le sol.
+- **Décor** (`src/scene/backdrop.ts`) : lointain pâle et adouci, troncs et canopée, fougères au bord de la piste, sol de terre, feuillages sombres au premier plan, rayons de lumière ; parallaxe. **Aucun flou n'est calculé pendant le jeu** : chaque plan est peint une fois dans un canevas hors écran, à la résolution de l'écran (les plans doux sont peints petits puis étirés une seule fois), et recopié point pour point à chaque image.
+- **Mode « Allégé »** : 30 images par seconde, un point par pixel CSS, quatre plans au lieu de huit, ni rayons ni premier plan ni tremblement, personnages en aplats, poussière réduite. Les paliers (distance, cadence, lumière) restent.
+
+Pendant la course, l'image ne dépend que du temps écoulé et du rythme public de la manche : rien ne peut trahir le point d'arrêt.
+
 ## Serveur scripté
 
 `dev-server/main.ts` (enveloppe HTTP + WebSocket) autour de `src/scripted/` (logique sans entrée/sortie, testée). Il tient lieu de plateforme simulée **et** de passerelle :
@@ -87,12 +101,12 @@ Ce n'est pas la passerelle : pas de portefeuille, pas de persistance, pas de lim
 | `src/game/controller.ts` | Envoi des demandes, rejeu au même `requestId`, mise « à confirmer », `state.request` |
 | `src/format/units.ts` | **Seul** module qui convertit centièmes ↔ affichage, et qui met en forme les montants |
 | `src/i18n/errors.ts` | Libellé français de chaque code d'erreur du protocole |
-| `src/scene/` | Scène : `model.ts` (quoi montrer, pur), `renderer.ts` et `characters.ts` (dessin), `view.ts` (canvas et textes) |
+| `src/scene/` | Scène : `model.ts` (quoi montrer, pur), `motion.ts` (vitesse, cadences, paliers de menace, purs), `runner.ts` (le coureur), `bull.ts` (le taureau), `backdrop.ts` (décor pré-rendu), `renderer.ts` (composition d'une image), `view.ts` (canvas et textes) |
 | `src/ui/` | Panneaux de mise (`panel-view.ts` décide, `panel.ts` dessine), page d'équité |
 | `src/fairness/explain.ts` | Recalcul d'une manche dans le navigateur avec `@shivala/fairness` |
 | `src/scripted/`, `dev-server/` | Serveur scripté |
 
-Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni ne multiplie par 100 ; aucun `requestId` construit hors de `request-id.ts` ; chaque code d'erreur du protocole a un libellé ; le gain affiché est celui de `bet.cashed` ; deux manches donnent les mêmes images jusqu'à l'arrêt de la première.
+Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni ne multiplie par 100 ; aucun `requestId` construit hors de `request-id.ts` ; chaque code d'erreur du protocole a un libellé ; le gain affiché est celui de `bet.cashed` ; deux manches donnent les mêmes images jusqu'à l'arrêt de la première ; le taureau reste derrière le coureur à tous les paliers tant que le serveur n'a pas arrêté la manche ; aucune foulée ne saute au passage d'un palier.
 
 ## Commandes
 
@@ -119,10 +133,20 @@ npm run dev -w @shivala/game-client
 npm run screenshots -w @shivala/game-client
 ```
 
-Captures : `docs/bureau-*.jpg`, `docs/mobile-360-*.jpg`. Les quatre décors (`docs/paliers-1.jpg` à `paliers-4.jpg`) se prennent sur une longue course : serveur scripté lancé avec `SCRIPTED_FORCED_CRASH_POINTS=20000`, puis `SCENE_TIERS=1 npm run screenshots -w @shivala/game-client`.
+Captures : `docs/bureau-*.jpg`, `docs/mobile-360-*.jpg`.
+
+**La poursuite à chaque palier** (`docs/poursuite-bureau-*.jpg`, `docs/poursuite-mobile-360-*.jpg` : attente, sous 2x, entre 2x et 10x, au-delà de 10x, au-delà de 100x, fin de manche) se prend sur une longue course, dans les deux gabarits ; le script contrôle aussi que le multiplicateur reste grand et dans la scène à chaque palier :
+
+```bash
+SCRIPTED_FORCED_CRASH_POINTS=$(node -e "console.log(Array(40).fill('12000').join(','))") npm run demo -w @shivala/game-client
+SCENE_TIERS=1 npm run screenshots -w @shivala/game-client
+```
+
+**Planche de la scène seule**, sans attendre 100x : `npm run scene-sheet -w @shivala/game-client` (client servi par Vite) dessine les moments choisis d'une manche directement avec `drawFrame` et donne le temps de dessin d'une image. Réglages : `SHEET_OUT` (dossier), `SHEET_SIZE` (`960x540`), `SHEET_QUALITY` (`full` ou `light`), `SHEET_ONLY` (filtre sur le nom).
 
 ## Ce qui n'est pas fait
 
 - Branchement sur la vraie passerelle (J4-I6) : attend la forme du premier message (version 7).
-- Mesure du mode allégé sur un vrai téléphone ; son (aucun son pour l'instant, donc « coupé par défaut ») ; visuels définitifs (designer).
+- Mesure du mode allégé sur un vrai téléphone ; son (aucun son pour l'instant, donc « coupé par défaut »).
+- Visuels : c'est du dessin vectoriel en code, pas une illustration peinte — aplats et ombres simples, pas de texture de pelage ni de visage détaillé ; à vitesse haute les pieds glissent un peu sur le sol (la piste défile plus vite que la foulée).
 - Page d'équité : le contrôle du préavis manche par manche (`mayRoundUseNoticeBoundChange`) et la pagination du journal des manches invalidées au-delà de 50.
