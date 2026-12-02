@@ -1,0 +1,281 @@
+import { seedHash } from '@shivala/fairness';
+import { openRoundIdOf } from '@shivala/protocol';
+import type { ServerMessage } from '@shivala/protocol';
+
+import { formatFrancs, formatMultiplier } from './format/units.js';
+import { GameController } from './game/controller.js';
+import type { FeedMessage } from './game/controller.js';
+import { errorLabel } from './i18n/errors.js';
+import { GameConnection } from './net/connection.js';
+import type { SocketLike } from './net/connection.js';
+import { newRequestId } from './net/request-id.js';
+import { firstFrameFor, gatewayUrlFor, readSessionSettings, requestSessionTicket } from './net/session.js';
+import { sceneModel, tierOf } from './scene/model.js';
+import { SceneView } from './scene/view.js';
+import { ServerClock } from './state/clock.js';
+import type { ConnectionStatus, GameState } from './state/store.js';
+import { FairnessDialog } from './ui/fairness.js';
+import { BetPanel } from './ui/panel.js';
+
+/** Entry of the game screen: wires the connection, the local state, the scene and the panels. */
+
+const settings = readSessionSettings(import.meta.env, window.location);
+const publicSalt = typeof import.meta.env['VITE_PUBLIC_SALT'] === 'string' ? import.meta.env['VITE_PUBLIC_SALT'] : 'shivala-test-public-salt-v1';
+
+function find<T extends HTMLElement>(role: string): T {
+  const element = document.querySelector<T>(`[data-role="${role}"]`);
+  if (element === null) throw new Error(`page: missing ${role}`);
+  return element;
+}
+
+function browserSocket(url: string): SocketLike {
+  const socket = new WebSocket(url);
+  const wrapped: SocketLike = {
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    send: (data) => socket.send(data),
+    close: (code) => socket.close(code),
+  };
+  socket.onopen = () => wrapped.onopen?.();
+  socket.onmessage = (event) => wrapped.onmessage?.({ data: event.data as unknown });
+  socket.onclose = (event) => wrapped.onclose?.({ code: event.code });
+  socket.onerror = () => wrapped.onerror?.();
+  return wrapped;
+}
+
+// A monotonic local clock expressed as a wall time: the display never jumps with the system clock.
+const clock = new ServerClock(() => performance.timeOrigin + performance.now());
+
+const connectionRef: { current: GameConnection | null } = { current: null };
+const controller = new GameController({
+  send: (message) => connectionRef.current?.send(message) ?? false,
+  reconnectNow: () => connectionRef.current?.reconnectNow(),
+  clock,
+  newRequestId,
+  hashOfSeed: (seed) => seedHash(seed),
+  openRoundIdOf,
+});
+
+const fairness = new FairnessDialog(find<HTMLDialogElement>('fairness'), {
+  history: () => controller.state.history,
+  defaultSalt: publicSalt,
+  requestParameters: () => controller.requestParameters(),
+  requestVoided: () => controller.requestVoidedRounds(null),
+});
+
+function onServerMessage(message: ServerMessage): void {
+  if (message.type === 'parameters.schedule') fairness.showParameters(message);
+  if (message.type === 'voided.rounds') fairness.showVoided(message);
+  controller.handleServerMessage(message);
+}
+
+const connection = new GameConnection({
+  requestTicket: (previousSessionId) => requestSessionTicket(settings, (url, init) => fetch(url, init), previousSessionId),
+  openSocket: (ticket) => browserSocket(gatewayUrlFor(settings, ticket)),
+  firstFrame: (ticket) => firstFrameFor(settings, ticket),
+  setTimeout: (callback, ms) => window.setTimeout(callback, ms),
+  clearTimeout: (handle) => window.clearTimeout(handle as number),
+  jitter: () => Math.random(),
+  onStatus: (status) => controller.handleConnectionStatus(status),
+  onMessage: onServerMessage,
+  onTicket: (ticket) => {
+    find('player').textContent = ticket.displayName;
+  },
+  onInvalidFrame: (error) => {
+    // Kept on the page for a developer to read; never shown to the player (PROTOCOL §2.5).
+    document.body.dataset['protocolFault'] = `${error.reason}:${error.type ?? '?'}:${error.issues.map((issue) => issue.path).join(',')}`;
+  },
+});
+connectionRef.current = connection;
+
+// ---------------------------------------------------------------------------
+// Scene
+// ---------------------------------------------------------------------------
+
+const QUALITY_KEY = 'cavale.quality';
+const storedQuality = window.localStorage.getItem(QUALITY_KEY);
+const slowDevice = window.matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.hardwareConcurrency ?? 8) <= 2;
+const scene = new SceneView(
+  find('stage'),
+  { round: () => controller.state.round, serverNow: () => clock.now() },
+  storedQuality === 'light' || storedQuality === 'full' ? storedQuality : slowDevice ? 'light' : 'full',
+);
+const qualityButton = find<HTMLButtonElement>('quality');
+const showQuality = (): void => {
+  qualityButton.setAttribute('aria-pressed', String(scene.quality === 'light'));
+};
+qualityButton.addEventListener('click', () => {
+  scene.setQuality(scene.quality === 'light' ? 'full' : 'light');
+  window.localStorage.setItem(QUALITY_KEY, scene.quality);
+  showQuality();
+});
+showQuality();
+
+// ---------------------------------------------------------------------------
+// Panels
+// ---------------------------------------------------------------------------
+
+const panels = [1, 2].map(
+  (slot) =>
+    new BetPanel(slot === 1 ? 1 : 2, {
+      place: (target, amount, autoCashout) => controller.placeBet(target, amount, autoCashout),
+      cancel: (target) => controller.cancelBet(target),
+      cashOut: (target) => controller.cashOut(target),
+      clearError: (target) => controller.clearError(target),
+    }),
+);
+find('panels').append(...panels.map((panel) => panel.element));
+
+// ---------------------------------------------------------------------------
+// Head-up display: balance, connection, history, messages
+// ---------------------------------------------------------------------------
+
+const STATUS_TEXT: Readonly<Record<ConnectionStatus, string>> = {
+  CONNECTING: 'Connexion…',
+  ONLINE: 'En ligne',
+  RECONNECTING: 'Reconnexion…',
+  REPLACED: 'Session ailleurs',
+  OUTDATED: 'Mise à jour requise',
+};
+
+const balanceElement = find('balance');
+const statusElement = find('status');
+const statusText = find('status-text');
+const historyElement = find('history');
+const roundIdElement = find('round-id');
+const seedElement = find('seed');
+const toasts = find('toasts');
+const notice = find('notice');
+const blocker = find('blocker');
+const blockerText = find('blocker-text');
+const blockerAction = find<HTMLButtonElement>('blocker-action');
+const feedList = find('feed');
+
+let noticeTimer = 0;
+let historyKey = '';
+let previous: GameState | null = null;
+
+function toast(text: string, tone: 'win' | 'info'): void {
+  const node = document.createElement('div');
+  node.className = `toast ${tone}`;
+  node.textContent = text;
+  toasts.append(node);
+  window.setTimeout(() => node.remove(), 3_200);
+}
+
+function renderHistory(state: GameState): void {
+  const key = state.history.map((entry) => entry.roundId).join(',');
+  if (key === historyKey) return;
+  historyKey = key;
+  historyElement.replaceChildren(
+    ...state.history.slice(0, 24).map((entry) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'history-chip';
+      chip.dataset['tier'] = entry.voided ? 'void' : String(tierOf(entry.crashPoint));
+      chip.textContent = entry.voided ? 'annulée' : formatMultiplier(entry.crashPoint);
+      chip.title = `Manche ${entry.roundId} — vérifier`;
+      chip.addEventListener('click', () => fairness.open(entry.roundId));
+      return chip;
+    }),
+  );
+  if (fairness.isOpen) fairness.refresh();
+}
+
+function render(state: GameState): void {
+  const balance = state.balance === null ? '—' : `${formatFrancs(state.balance)} CFA`;
+  if (balanceElement.textContent !== balance) {
+    balanceElement.textContent = balance;
+    balanceElement.classList.remove('flash');
+    void balanceElement.offsetWidth;
+    balanceElement.classList.add('flash');
+  }
+  statusElement.dataset['status'] = state.connection;
+  statusText.textContent = STATUS_TEXT[state.connection];
+  roundIdElement.textContent = state.round === null ? '' : `Manche ${state.round.roundId}`;
+  renderHistory(state);
+
+  // Revealed seed of the round that just stopped (SPEC §10), with a way to verify it.
+  const round = state.round;
+  const revealed = round !== null && round.seed !== null && (round.phase === 'CRASHED' || round.phase === 'VOIDED');
+  seedElement.hidden = !revealed;
+  if (revealed && round.seed !== null && seedElement.dataset['round'] !== round.roundId) {
+    seedElement.dataset['round'] = round.roundId;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Graine révélée : ${round.seed.slice(0, 10)}…${round.seed.slice(-6)} · vérifier`;
+    button.addEventListener('click', () => fairness.open(round.roundId));
+    seedElement.replaceChildren(button);
+  }
+
+  // A confirmed cashout: the payout announced by the server is shown and "put in safety".
+  if (previous !== null) {
+    for (const slot of [0, 1] as const) {
+      const now = state.slots[slot].bet ?? state.slots[slot].previous;
+      const before = previous.slots[slot].bet ?? previous.slots[slot].previous;
+      if (now !== null && now.status === 'CASHED' && now.payout !== null && (before?.betId !== now.betId || before.status !== 'CASHED')) {
+        toast(`+${formatFrancs(now.payout)}${now.multiplier === null ? '' : ` à ${formatMultiplier(now.multiplier)}`}`, 'win');
+      }
+      if (now !== null && now.status === 'REFUNDED' && before?.betId === now.betId && before.status !== 'REFUNDED') {
+        toast(`Remboursé : ${formatFrancs(now.amount)}`, 'info');
+      }
+    }
+  }
+
+  if (state.globalError !== null && state.globalError !== 'SESSION_REPLACED') {
+    notice.textContent = errorLabel(state.globalError);
+    notice.hidden = false;
+    window.clearTimeout(noticeTimer);
+    noticeTimer = window.setTimeout(() => {
+      notice.hidden = true;
+      controller.clearGlobalError();
+    }, 4_000);
+  }
+
+  const blocked = state.connection === 'REPLACED' || state.connection === 'OUTDATED';
+  blocker.hidden = !blocked;
+  if (state.connection === 'REPLACED') {
+    blockerText.textContent = 'Votre session est ouverte sur un autre appareil ou un autre onglet. Vos mises en cours ne sont pas touchées.';
+    blockerAction.textContent = 'Reprendre ici';
+  } else if (state.connection === 'OUTDATED') {
+    blockerText.textContent = 'Une nouvelle version du jeu est disponible. Rechargez la page pour continuer ; vos mises en cours ne sont pas touchées.';
+    blockerAction.textContent = 'Recharger';
+  }
+  previous = state;
+}
+
+blockerAction.addEventListener('click', () => {
+  if (controller.state.connection === 'OUTDATED') window.location.reload();
+  else connection.start();
+});
+
+controller.subscribe(render);
+controller.onFeed((message: FeedMessage) => {
+  const item = document.createElement('li');
+  if (message.type === 'feed.bet') {
+    item.textContent = `${message.player} mise ${formatFrancs(message.amount)}`;
+  } else {
+    item.className = 'win';
+    item.textContent = `${message.player} encaisse ${formatFrancs(message.payout)} à ${formatMultiplier(message.multiplier)}`;
+  }
+  feedList.prepend(item);
+  while (feedList.childElementCount > 12) feedList.lastElementChild?.remove();
+});
+
+find('open-fairness').addEventListener('click', () => fairness.open());
+
+// Live values (possible payout on « Encaisser ») follow the server clock at every frame.
+function tick(): void {
+  const state = controller.state;
+  const live = sceneModel(state.round, clock.now()).multiplierCents;
+  for (const panel of panels) panel.update(state, state.round?.phase === 'RUNNING' ? live : null);
+  window.requestAnimationFrame(tick);
+}
+
+render(controller.state);
+scene.start();
+tick();
+connection.start();
+if (new URLSearchParams(window.location.search).has('verification')) fairness.open();

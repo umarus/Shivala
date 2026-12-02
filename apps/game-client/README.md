@@ -1,22 +1,128 @@
-# @shivala/game-client — client de jeu
+# @shivala/game-client — client de jeu « Cavale »
 
-**Propriétaire : Inès** · Spécification : `docs/SPEC.md` §10, §5, §9 (poids, 3G).
+**Propriétaire : Inès** · Spécification : `docs/SPEC.md` §10, §5, §9 · Protocole : `docs/PROTOCOL.md` (version 6) · Fiches : `docs/PLAN.md` J4-I1 à J4-I6.
 
-## Rôle
+Écran de jeu web : un aventurier court dans la jungle, poursuivi par un animal ; le multiplicateur monte tant qu'il court. Le client **affiche ce que le serveur dit** : il ne calcule ni résultat, ni solde, ni gain confirmé.
 
-Écran de jeu web mobile : la course dans la jungle (un aventurier adulte poursuivi par des animaux). Affiche ce que le serveur annonce ; ne calcule aucun résultat.
+« Cavale » est un **nom provisoire** (question produit Q-7, ouverte). Tous les visuels sont dessinés en code (Canvas 2D) : aucune image, aucune police, aucun actif tiers, aucun élément repris d'un jeu existant.
 
-## À construire
+## Jouer tout de suite (démonstration autonome)
 
-- Connexion WebSocket, reconnexion, reprise par `state.sync`.
-- Scène pilotée par les événements ; multiplicateur animé depuis `startedAt` ; paliers 2x, 10x, 100x.
-- Panneaux de mise (deux emplacements) et d'encaissement en HTML par-dessus la scène.
-- Historique, page publique de vérification de l'équité.
-- Mode allégé, son coupé par défaut, moins de 1 Mo au premier chargement.
+Rien d'autre à lancer : ni passerelle, ni PostgreSQL, ni Redis.
 
-## Interdits
+```bash
+npm ci
+npm run demo -w @shivala/game-client
+# puis ouvrir http://127.0.0.1:5273/
+```
 
-- Aucun calcul de résultat ; rien dans le code ou l'animation ne peut trahir le point d'arrêt.
-- Univers, personnage et nom originaux : aucune reprise d'un jeu existant. Visuels provisoires en attendant le designer.
+`demo` lance deux processus : le **serveur scripté** (port 5274) et le client (Vite, port 5273). On joue en tant que **Jon Do** (`sim-jon-do`, 5 000 000 F CFA fictifs). Les deux se lancent aussi séparément :
 
-Le choix du moteur de rendu et de l'outil de construction est une tâche du jalon 4. Tâches : `docs/PLAN.md` (J4-I*). Commandes : `npm test -w @shivala/game-client`.
+```bash
+npm run dev:server -w @shivala/game-client   # serveur scripté, port 5274
+npm run dev -w @shivala/game-client          # client, port 5273
+```
+
+## Brancher le client sur la vraie pile (plateforme simulée + passerelle)
+
+Tout ce qui touche au jeton et à la connexion est dans **un seul module**, `src/net/session.ts`, réglé par des variables `VITE_…` (ligne de commande, ou fichier `apps/game-client/.env.local`).
+
+```bash
+VITE_PLATFORM_PROXY_TARGET=http://127.0.0.1:<port de la plateforme simulée> \
+VITE_GATEWAY_PROXY_TARGET=ws://127.0.0.1:<port de la passerelle><chemin éventuel> \
+npm run dev -w @shivala/game-client
+```
+
+Le navigateur ne parle qu'à sa propre origine : le serveur de développement (Vite) fait suivre `/sim` vers la plateforme simulée et `/ws` vers la passerelle. **Un seul port (5273) suffit donc pour jouer depuis une autre machine** ; dans ce cas ajouter `VITE_DEV_HOST=0.0.0.0` (et `VITE_DEV_ALLOWED_HOSTS=<nom d'hôte>` si la page est servie sous un nom de domaine).
+
+| Variable | Rôle | Défaut |
+| --- | --- | --- |
+| `VITE_PLATFORM_PROXY_TARGET` | Où Vite fait suivre `POST /sim/session` (la plateforme simulée n'écoute que sur 127.0.0.1 et n'envoie pas d'en-têtes CORS) | `http://127.0.0.1:5274` |
+| `VITE_GATEWAY_PROXY_TARGET` | Où Vite fait suivre le WebSocket `/ws` (le préfixe `/ws` est retiré ; un chemin écrit dans la cible est conservé) | `ws://127.0.0.1:5274` |
+| `VITE_PLATFORM_URL` | Adresse appelée par le navigateur pour obtenir un jeton | `/sim/session` (suivie par Vite) |
+| `VITE_GATEWAY_URL` | Adresse WebSocket ouverte par le navigateur ; à donner en entier pour une connexion directe, sans passer par Vite | `ws(s)://<origine de la page>/ws` (suivie par Vite) |
+| `VITE_TOKEN_TRANSPORT` | Comment le jeton est remis à la passerelle : `first-message` (premier message), `query` (paramètre d'URL, dépannage seulement), `none` | `first-message` |
+| `VITE_AUTH_MESSAGE_TEMPLATE` | Texte JSON du premier message ; `$TOKEN` et `$VERSION` sont remplacés | `{"type":"session.open","token":"$TOKEN","protocolVersion":$VERSION}` |
+| `VITE_TOKEN_QUERY_PARAM` | Nom du paramètre si `query` | `token` |
+| `VITE_PLAYER_ID` | Compte de démonstration demandé à la plateforme | `sim-jon-do` |
+| `VITE_PUBLIC_SALT` | Sel public proposé par défaut sur la page d'équité | `shivala-test-public-salt-v1` |
+| `VITE_DEV_PORT`, `VITE_DEV_HOST`, `VITE_DEV_ALLOWED_HOSTS` | Port, interface et noms d'hôte acceptés par Vite | `5273`, `127.0.0.1`, aucun |
+
+Les variables `VITE_…_PROXY_TARGET` et `VITE_DEV_…` sont lues par le serveur de développement (`npm run dev`, `npm run preview`) ; les autres sont figées dans le lot à la construction. Un lot servi sans Vite n'a pas de relais : lui donner `VITE_PLATFORM_URL` et `VITE_GATEWAY_URL` complets.
+
+**À aligner avec Yao (protocole version 7).** La façon de remettre le jeton n'est pas encore dans `PROTOCOL.md`. Le premier message par défaut (`session.open`) est une **hypothèse** : dès que la forme est fixée, régler `VITE_AUTH_MESSAGE_TEMPLATE` (ou la constante `DEFAULT_AUTH_MESSAGE_TEMPLATE`). Si la passerelle répond au premier message par un message nouveau, il faudra le client construit sur la version 7 de `@shivala/protocol` : un message que le client ne sait pas valider l'arrête (règle de `PROTOCOL.md` §3).
+
+Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un jeton neuf est demandé avant chaque connexion** ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
+
+## Serveur scripté
+
+`dev-server/main.ts` (enveloppe HTTP + WebSocket) autour de `src/scripted/` (logique sans entrée/sortie, testée). Il tient lieu de plateforme simulée **et** de passerelle :
+
+- parle le protocole client version 6 ; **chaque message reçu passe par `parseClientMessage`, chaque message émis par `parseServerMessage`** ;
+- joue des manches en boucle sur une **vraie chaîne de graines de test** (celle des vecteurs de `@shivala/fairness`) : la page d'équité les vérifie ;
+- un compte, Jon Do, 5 000 000 F fictifs en mémoire ; mises, annulations, encaissements manuels, automatiques et d'office ; idempotence par `requestId` ; `bet.cashed` porte le solde d'avant crédit, `balance.updated` le solde crédité, comme la vraie pile ;
+- une seconde connexion évince la première (`session.replaced`, fermeture 4001) ; jeton inconnu, expiré ou absent : `error` / `UNAUTHENTICATED`, fermeture 4002 ;
+- accepte le jeton en premier message (tout objet JSON qui a un champ `token`) ou dans l'URL (`?token=`).
+
+| Variable d'environnement | Rôle | Défaut |
+| --- | --- | --- |
+| `SCRIPTED_PORT`, `SCRIPTED_HOST` | Écoute | `5274`, `127.0.0.1` |
+| `SCRIPTED_VOID_EVERY` | Invalide une manche sur N, 2,5 s après le départ (0 : jamais) | `0` |
+| `SCRIPTED_FORCED_CRASH_POINTS` | Points d'arrêt imposés, en centièmes (`100,250`) : scénarios (arrêt à 1,00x…). **Ces manches échouent à la vérification d'équité, c'est voulu** | vide |
+| `SCRIPTED_BOTS` | Fil public de faux joueurs (`0` pour couper) | `1` |
+| `SCRIPTED_PAST_ROUNDS` | Manches présentées comme déjà jouées | `14` |
+| `SCRIPTED_TOKEN_LIFE_MS`, `SCRIPTED_AUTH_TIMEOUT_MS` | Durée d'un jeton ; attente du jeton | `300000`, `5000` |
+
+Ce n'est pas la passerelle : pas de portefeuille, pas de persistance, pas de limite de débit, aucun garde-fou de sécurité. Développement seulement.
+
+## Organisation du code
+
+| Fichier | Rôle |
+| --- | --- |
+| `src/net/session.ts` | **Le** module du jeton et de la connexion (réglages `VITE_…`) |
+| `src/net/connection.ts` | Vie de la connexion : jeton neuf, premier message, reconnexion, codes de fermeture ; rien n'entre sans `parseServerMessage` |
+| `src/net/request-id.ts` | Seule source des `requestId` (UUID version 4, générateur cryptographique) |
+| `src/state/store.ts` | État local, dérivé des seuls messages du serveur (fonction pure) |
+| `src/state/clock.ts` | Estimation de l'heure du serveur à partir de `serverTime` |
+| `src/game/controller.ts` | Envoi des demandes, rejeu au même `requestId`, mise « à confirmer », `state.request` |
+| `src/format/units.ts` | **Seul** module qui convertit centièmes ↔ affichage, et qui met en forme les montants |
+| `src/i18n/errors.ts` | Libellé français de chaque code d'erreur du protocole |
+| `src/scene/` | Scène : `model.ts` (quoi montrer, pur), `renderer.ts` et `characters.ts` (dessin), `view.ts` (canvas et textes) |
+| `src/ui/` | Panneaux de mise (`panel-view.ts` décide, `panel.ts` dessine), page d'équité |
+| `src/fairness/explain.ts` | Recalcul d'une manche dans le navigateur avec `@shivala/fairness` |
+| `src/scripted/`, `dev-server/` | Serveur scripté |
+
+Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni ne multiplie par 100 ; aucun `requestId` construit hors de `request-id.ts` ; chaque code d'erreur du protocole a un libellé ; le gain affiché est celui de `bet.cashed` ; deux manches donnent les mêmes images jusqu'à l'arrêt de la première.
+
+## Commandes
+
+```bash
+npm test -w @shivala/game-client        # essais (Vitest)
+npm run typecheck -w @shivala/game-client
+npm run build -w @shivala/game-client   # lot de production dans dist/
+npm run size -w @shivala/game-client    # échoue au-delà de 1 Mo au premier chargement (SPEC §9)
+npm run screenshots -w @shivala/game-client   # contrôle visuel, voir ci-dessous
+```
+
+## Contrôle visuel
+
+`scripts/screenshots.ts` joue en tant que Jon Do dans un Chromium sans tête (Playwright, avec le Chrome installé sur la machine : `CHROME_PATH`, défaut `/usr/bin/google-chrome`), en 1280 × 800 et en 360 × 740 tactile : mise, annulation, encaissement manuel et automatique, perte, manche invalidée, page d'équité. Il contrôle que le solde bouge au franc près, que rien ne déborde ni ne se chevauche, qu'aucune erreur n'apparaît dans la console, et enregistre les captures dans `docs/`.
+
+```bash
+# 1. serveur scripté avec un scénario répétable (une manche sur trois invalidée)
+SCRIPTED_VOID_EVERY=3 \
+SCRIPTED_FORCED_CRASH_POINTS=$(node -e "console.log(Array(40).fill('900,420,260').join(','))") \
+npm run dev:server -w @shivala/game-client
+# 2. client
+npm run dev -w @shivala/game-client
+# 3. contrôle
+npm run screenshots -w @shivala/game-client
+```
+
+Captures : `docs/bureau-*.jpg`, `docs/mobile-360-*.jpg`. Les quatre décors (`docs/paliers-1.jpg` à `paliers-4.jpg`) se prennent sur une longue course : serveur scripté lancé avec `SCRIPTED_FORCED_CRASH_POINTS=20000`, puis `SCENE_TIERS=1 npm run screenshots -w @shivala/game-client`.
+
+## Ce qui n'est pas fait
+
+- Branchement sur la vraie passerelle (J4-I6) : attend la forme du premier message (version 7).
+- Mesure du mode allégé sur un vrai téléphone ; son (aucun son pour l'instant, donc « coupé par défaut ») ; visuels définitifs (designer).
+- Page d'équité : le contrôle du préavis manche par manche (`mayRoundUseNoticeBoundChange`) et la pagination du journal des manches invalidées au-delà de 50.

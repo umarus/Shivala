@@ -1,0 +1,212 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+
+import { chromium } from 'playwright-core';
+import type { Page } from 'playwright-core';
+
+/**
+ * Visual check of the client against the scripted server (J4-I1 to J4-I6): plays as Jon Do in
+ * a headless Chromium, in a desktop and a 360 px viewport, checks that the balance moves
+ * exactly as the server says, and saves screenshots of each state of a round in `docs/`.
+ *
+ * Needs both servers running (`npm run demo -w @shivala/game-client`) and a Chrome/Chromium
+ * binary: CHROME_PATH, default /usr/bin/google-chrome. For repeatable pictures start the
+ * scripted server with SCRIPTED_VOID_EVERY=3 and SCRIPTED_FORCED_CRASH_POINTS="900,420,260,900,420,260,…"
+ * (round numbers divisible by 3 are voided; the others stop at 4,20x then 2,60x).
+ */
+
+const url = process.env['CLIENT_URL'] ?? 'http://127.0.0.1:5273/';
+const out = path.resolve(import.meta.dirname, '..', 'docs');
+const executablePath = process.env['CHROME_PATH'] ?? '/usr/bin/google-chrome';
+mkdirSync(out, { recursive: true });
+
+const log = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+const digits = (text: string | null): number => Number((text ?? '').replace(/\D/g, ''));
+
+async function phase(page: Page, name: string, timeout = 90_000): Promise<void> {
+  await page.waitForSelector(`[data-role="stage"][data-phase="${name}"]`, { timeout });
+}
+
+async function balance(page: Page): Promise<number> {
+  return digits(await page.textContent('[data-role="balance"]'));
+}
+
+function expectEqual(actual: number, expected: number, what: string): void {
+  if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
+  log(`  ok  ${what}: ${actual}`);
+}
+
+async function overlaps(page: Page): Promise<string[]> {
+  // Nothing may overflow the viewport horizontally, and the two panels must not overlap.
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    if (document.documentElement.scrollWidth > window.innerWidth) problems.push(`page wider than the viewport (${document.documentElement.scrollWidth} > ${window.innerWidth})`);
+    const boxes = [...document.querySelectorAll<HTMLElement>('.panel, .stage, .top, .history')].map((node) => ({ name: node.className, box: node.getBoundingClientRect() }));
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a === undefined || b === undefined) continue;
+        const x = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+        const y = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+        if (x > 1 && y > 1) problems.push(`${a.name} overlaps ${b.name}`);
+      }
+    }
+    for (const node of document.querySelectorAll<HTMLElement>('.panel *, .top *')) {
+      if (node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflow === 'visible' && node.children.length === 0) {
+        problems.push(`text overflows in ${node.className || node.tagName}: "${node.textContent?.slice(0, 30) ?? ''}"`);
+      }
+    }
+    return problems;
+  });
+}
+
+async function play(label: string, viewport: { width: number; height: number }, mobile: boolean): Promise<void> {
+  log(`\n== ${label} (${viewport.width} x ${viewport.height}) ==`);
+  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, locale: 'fr-FR' });
+  const page = await context.newPage();
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+  const shot = async (name: string): Promise<void> => {
+    await page.screenshot({ path: path.join(out, `${label}-${name}.jpg`), type: 'jpeg', quality: 86 });
+    log(`  saved docs/${label}-${name}.jpg`);
+  };
+  const tap = (selector: string): Promise<void> => (mobile ? page.tap(selector) : page.click(selector));
+
+  // The pictures show the full scene, whatever this machine would choose by default.
+  await context.addInitScript(() => window.localStorage.setItem('cavale.quality', 'full'));
+  await page.goto(url);
+  await page.waitForSelector('[data-role="status"][data-status="ONLINE"]', { timeout: 20_000 });
+
+  // --- Round A: bet on both slots, cash out slot 1 by hand, let slot 2 reach its automatic target.
+  // The scripted server voids one round out of three: start on the round after a voided one.
+  await page.waitForFunction(
+    () => {
+      const number = Number((document.querySelector('[data-role="round-id"]')?.textContent ?? '').replace(/\D/g, ''));
+      return number % 3 === 1 && document.querySelector('[data-role="stage"]')?.getAttribute('data-phase') === 'BETTING';
+    },
+    undefined,
+    { timeout: 120_000 },
+  );
+  const start = await balance(page);
+  log(`  balance at start: ${start}`);
+  await page.fill('.panel[data-slot="1"] [data-role="amount"]', '10000');
+  await page.fill('.panel[data-slot="2"] [data-role="amount"]', '2000');
+  await page.fill('.panel[data-slot="2"] [data-role="auto"]', '1,5');
+  await tap('.panel[data-slot="1"] [data-role="action"]');
+  await tap('.panel[data-slot="2"] [data-role="action"]');
+  await page.waitForSelector('.panel[data-slot="2"] [data-role="action"][data-tone="cancel"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="action"][data-tone="cancel"]');
+  expectEqual(await balance(page), start - 12_000, 'balance after two bets (10 000 + 2 000)');
+  await shot('1-mises');
+  for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);
+
+  await phase(page, 'RUNNING');
+  await page.waitForTimeout(3_500);
+  await shot('2-course');
+  await page.waitForFunction(() => document.querySelector('.panel[data-slot="2"] [data-role="status"]')?.textContent?.includes('1,50x') === true && document.querySelector('.panel[data-slot="2"] [data-role="status"]')?.getAttribute('data-tone') === 'win', undefined, { timeout: 30_000 });
+  await page.waitForFunction((expected) => Number((document.querySelector('[data-role="balance"]')?.textContent ?? '').replace(/\D/g, '')) === expected, start - 12_000 + 3_000, { timeout: 5_000 });
+  log('  ok  automatic cashout at 1,50x credited 3 000 (2 000 x 1,50)');
+  await tap('.panel[data-slot="1"] [data-role="action"][data-tone="cashout"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="status"][data-tone="win"]');
+  const status = (await page.textContent('.panel[data-slot="1"] [data-role="status"]')) ?? '';
+  const payout = digits(status.split(':')[1] ?? '');
+  log(`  manual cashout: "${status}"`);
+  await page.waitForFunction((expected) => Number((document.querySelector('[data-role="balance"]')?.textContent ?? '').replace(/\D/g, '')) === expected, start - 12_000 + 3_000 + payout, { timeout: 5_000 });
+  expectEqual(await balance(page), start - 12_000 + 3_000 + payout, 'balance after the manual cashout (server payout, not a local sum)');
+  await shot('3-encaisse');
+
+  await phase(page, 'CRASHED');
+  await page.waitForTimeout(900);
+  await shot('4-rattrape');
+  const afterA = await balance(page);
+
+  // --- Round B: bet, cancel, bet again, and lose.
+  await phase(page, 'BETTING');
+  await page.fill('.panel[data-slot="1"] [data-role="amount"]', '5000');
+  await tap('.panel[data-slot="1"] [data-role="action"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="action"][data-tone="cancel"]');
+  expectEqual(await balance(page), afterA - 5_000, 'balance after a bet of 5 000');
+  await tap('.panel[data-slot="1"] [data-role="action"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="action"][data-tone="bet"]');
+  expectEqual(await balance(page), afterA, 'balance after cancelling it');
+  await tap('.panel[data-slot="1"] [data-role="action"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="action"][data-tone="cancel"]');
+  await phase(page, 'CRASHED');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="status"][data-tone="loss"]');
+  expectEqual(await balance(page), afterA - 5_000, 'balance after losing 5 000');
+  await shot('5-perdu');
+
+  // --- Round C: voided by the scripted server; the bet is refunded.
+  await phase(page, 'BETTING');
+  await page.fill('.panel[data-slot="1"] [data-role="amount"]', '3000');
+  await tap('.panel[data-slot="1"] [data-role="action"]');
+  await page.waitForSelector('.panel[data-slot="1"] [data-role="action"][data-tone="cancel"]');
+  await phase(page, 'VOIDED');
+  await page.waitForTimeout(700);
+  await shot('6-annulee');
+  expectEqual(await balance(page), afterA - 5_000, 'balance after the refund of the voided round');
+
+  // --- A bound of the round (publicConfig) refused before sending, in French.
+  await phase(page, 'BETTING');
+  await page.fill('.panel[data-slot="2"] [data-role="amount"]', '250000');
+  await page.waitForSelector('.panel[data-slot="2"] [data-role="action"]:disabled');
+  await shot('8-saisie-refusee');
+  await page.fill('.panel[data-slot="2"] [data-role="amount"]', '500');
+
+  // --- Fairness page.
+  await tap('[data-role="open-fairness"]');
+  // Rounds whose crash point was imposed by the scenario cannot verify: open a genuine one.
+  await page.locator('.fair-row:has(.fair-ok)').first().click();
+  await page.waitForSelector('.fair-verdict.ok');
+  await page.waitForTimeout(400);
+  await shot('7-equite');
+  const verified = await page.locator('.fair-row .fair-ok').count();
+  const failed = await page.locator('.fair-row .fair-ko').count();
+  log(`  fairness list: ${verified} verified, ${failed} failed (rounds with an imposed crash point cannot verify)`);
+  await page.click('.fair-head button');
+
+  if (consoleErrors.length > 0) throw new Error(`console errors: ${consoleErrors.join(' | ')}`);
+  log('  ok  no error in the console');
+  await browser.close();
+}
+
+/**
+ * The four sceneries (2x, 10x, 100x thresholds), on one long race: start the scripted server
+ * with SCRIPTED_FORCED_CRASH_POINTS=20000 and run with SCENE_TIERS=1.
+ */
+async function tiers(): Promise<void> {
+  log('\n== paliers ==');
+  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, locale: 'fr-FR' });
+  await context.addInitScript(() => window.localStorage.setItem('cavale.quality', 'full'));
+  const page = await context.newPage();
+  await page.goto(url);
+  await phase(page, 'RUNNING', 120_000);
+  const stage = page.locator('[data-role="stage"]');
+  let waited = 0;
+  for (const [index, atMs] of [4_000, 14_000, 42_000, 82_000].entries()) {
+    await page.waitForTimeout(atMs - waited);
+    waited = atMs;
+    await stage.screenshot({ path: path.join(out, `paliers-${index + 1}.jpg`), type: 'jpeg', quality: 86 });
+    log(`  saved docs/paliers-${index + 1}.jpg at ${(await page.textContent('[data-role="multiplier"]')) ?? '?'}`);
+  }
+  await browser.close();
+}
+
+if (process.env['SCENE_TIERS'] === '1') {
+  await tiers();
+} else {
+  await play('bureau', { width: 1280, height: 800 }, false);
+  await play('mobile-360', { width: 360, height: 740 }, true);
+  log('\nAll visual checks passed.');
+}
+process.exit(0);
