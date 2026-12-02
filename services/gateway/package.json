@@ -14,13 +14,22 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. services/gateway/src/",
+    "start": "npm run build -w @shivala/protocol -w @shivala/wallet-connector -w @shivala/gateway && node dist/main.js",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@shivala/protocol": "*",
+    "@shivala/wallet-connector": "*",
     "ioredis": "^6.1.0",
+    "valibot": "^1.5.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@types/ws": "^8.18.2"
+    "@shivala/bets": "*",
+    "@shivala/engine": "*",
+    "@shivala/fairness": "*",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "pg": "^8.23.1"
   }
 }

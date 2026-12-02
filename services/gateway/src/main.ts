@@ -1,0 +1,153 @@
+import { HttpWalletClient } from '@shivala/wallet-connector';
+import { Redis } from 'ioredis';
+
+import { HttpBetsClient } from './bets-client.js';
+import { GatewayConfigError, readGatewayConfig } from './config.js';
+import type { GatewayConfig } from './config.js';
+import { Gateway } from './gateway.js';
+import type { GatewayLogger } from './logger.js';
+import { createJsonLogger, errorName } from './logger.js';
+import { createRedisGatewayPorts } from './redis-adapters.js';
+import { createSessionVerifier, listSessionVerifierStartRefusals } from './session-verifier.js';
+
+/**
+ * The gateway PROCESS: `npm run start -w @shivala/gateway` (README.md of this workspace).
+ * Configured by the environment, JSON journal on the standard output, clean stop on SIGTERM
+ * and SIGINT. Exit codes: 0 after a clean stop, 1 when it refuses to start or fails.
+ */
+export interface RunningGateway {
+  readonly gateway: Gateway;
+  readonly port: number;
+  stop(): Promise<void>;
+}
+
+export class GatewayStartRefusedError extends Error {
+  override readonly name = 'GatewayStartRefusedError';
+  readonly code: string;
+  constructor(code: string, detail: string) {
+    super(`${code}${detail === '' ? '' : `: ${detail}`}`);
+    this.code = code;
+  }
+}
+
+/** Builds and starts a gateway from a configuration. Exported so that a test starts the very assembly the process runs. */
+export async function startGateway(config: GatewayConfig, env: Readonly<Record<string, string | undefined>>, logger: GatewayLogger): Promise<RunningGateway> {
+  const simulatedKeys = config.simulatedSessionKey === null ? undefined : [config.simulatedSessionKey];
+  // D-097 point 7: no verifier of real tokens exists; in mode `real` the gateway does not start.
+  const refusals = listSessionVerifierStartRefusals({ mode: config.mode, env, ...(simulatedKeys === undefined ? {} : { simulatedKeys }) });
+  const first = refusals[0];
+  if (first !== undefined) throw new GatewayStartRefusedError(first.code, first.details.join(','));
+
+  const connect = async (name: string): Promise<Redis> => {
+    const redis = new Redis(config.redisUrl, { connectionName: name, lazyConnect: true, maxRetriesPerRequest: 2 });
+    redis.on('error', (error) => {
+      logger.warn('redis_error', { connection: name, error: errorName(error) });
+    });
+    await redis.connect();
+    return redis;
+  };
+  const redis = await connect('shivala-gateway');
+  const subscriber = await connect('shivala-gateway-sub');
+  const wallet = new HttpWalletClient({
+    baseUrl: config.walletBaseUrl,
+    keyId: config.walletKeyId,
+    secret: config.walletSecret,
+    allowInsecureHttp: config.development,
+    observer: {
+      onCall(report) {
+        if (report.outcome !== 'OK') logger.warn('wallet_call', { call: report.call, outcome: report.outcome, code: report.code, reason: report.unknownReason, status: report.httpStatus });
+      },
+    },
+  });
+  const gateway = new Gateway({
+    ...createRedisGatewayPorts({ redis, subscriber, ...(config.gatewayId === null ? {} : { gatewayId: config.gatewayId }) }),
+    wallet,
+    bets: new HttpBetsClient({ baseUrl: config.betsBaseUrl, keyId: config.internalKeyId, secret: config.internalSecret, timeoutMs: config.betsTimeoutMs, logger }),
+    verifier: createSessionVerifier({
+      mode: config.mode,
+      wallet,
+      ...(simulatedKeys === undefined ? {} : { simulatedKeys }),
+      alerts: {
+        raise(alert) {
+          logger.error('alert', { code: alert.code, ...alert.context });
+        },
+      },
+    }),
+    logger,
+    settings: config.settings,
+  });
+  let port: number;
+  try {
+    port = await gateway.listen(config.port, config.host);
+  } catch (error) {
+    wallet.close();
+    redis.disconnect();
+    subscriber.disconnect();
+    throw error;
+  }
+  let stopping: Promise<void> | null = null;
+  return {
+    gateway,
+    port,
+    stop() {
+      stopping ??= (async () => {
+        await gateway.close();
+        wallet.close();
+        await Promise.all([redis.quit().catch(() => undefined), subscriber.quit().catch(() => undefined)]);
+      })();
+      return stopping;
+    },
+  };
+}
+
+/** Entry of the process. Returns the exit code. */
+export async function main(env: Readonly<Record<string, string | undefined>>): Promise<number> {
+  let logger = createJsonLogger();
+  try {
+    const config = readGatewayConfig(env);
+    logger = createJsonLogger({ level: config.logLevel });
+    logger.info('gateway_starting', { mode: config.mode, development: config.development });
+    const running = await startGateway(config, env, logger);
+    return await new Promise<number>((resolve) => {
+      const stop = (signal: string): void => {
+        logger.info('gateway_stopping', { signal });
+        // A stop that hangs must not keep the process: the orchestrator would kill it anyway.
+        const forced = setTimeout(() => {
+          logger.error('gateway_stop_forced');
+          resolve(1);
+        }, 10_000);
+        forced.unref();
+        void running.stop().then(
+          () => {
+            resolve(0);
+          },
+          (error: unknown) => {
+            logger.error('gateway_stop_failed', { error: errorName(error) });
+            resolve(1);
+          },
+        );
+      };
+      process.once('SIGTERM', () => {
+        stop('SIGTERM');
+      });
+      process.once('SIGINT', () => {
+        stop('SIGINT');
+      });
+    });
+  } catch (error) {
+    if (error instanceof GatewayConfigError || error instanceof GatewayStartRefusedError) {
+      // The message of these two errors is built here and quotes no secret.
+      logger.error('gateway_start_refused', { code: error.code, detail: error.message });
+    } else {
+      logger.error('gateway_start_failed', { error: errorName(error) });
+    }
+    return 1;
+  }
+}
+
+// Run only when this file is the entry of the process (`node dist/main.js`), not when imported.
+if (process.argv[1] !== undefined && import.meta.filename === process.argv[1]) {
+  process.exitCode = await main(process.env);
+  // Nothing is left open after a clean stop; a refusal to start may leave a connection attempt behind.
+  if (process.exitCode !== 0) process.exit(process.exitCode);
+}
