@@ -11,6 +11,7 @@ import {
   ENGINE_EVENT_EXAMPLES,
   INTERNAL_MESSAGE_CATALOG,
   SERVER_MESSAGE_CATALOG,
+  SESSION_OPEN_TOKEN_MAX_LENGTH,
   WALLET_TX_TYPES,
   cancelBetRequestSchema,
   cancelBetResponseSchema,
@@ -19,7 +20,10 @@ import {
   parseClientMessage,
   parseTxId,
   placeBetRequestSchema,
+  sessionHolderSchema,
+  sessionOpenMessageSchema,
   validate,
+  verifiedSessionSchema,
 } from '@shivala/protocol';
 import { WALLET_API_EXAMPLES, WALLET_CALLS } from '@shivala/wallet-connector';
 import * as v from 'valibot';
@@ -55,7 +59,7 @@ const requiresKey = (accepts: (candidate: unknown) => boolean, example: Json, fi
 };
 
 describe('client -> server: money requests', () => {
-  it('my reading of which client messages move money matches the catalogue (three do, three only read)', () => {
+  it('my reading of which client messages move money matches the catalogue (three do, three only read, one opens the session)', () => {
     // bet.place -> debit; bet.cancel -> rollback; bet.cashout -> credit.
     // J2-S1: the three requests added since (protocol 2 and 4) read and move nothing; none has
     // a field for an amount, a bet or a transaction.
@@ -66,6 +70,11 @@ describe('client -> server: money requests', () => {
       ['state.request', false],
       ['parameters.request', false],
       ['voided.request', false],
+      // J3-S1 — protocol 7. `session.open` moves nothing: it is answered by `state.sync`, whose
+      // balance is READ at the wallet (D-073). Proven on the running stack by
+      // tests/src/integration/front-door.exclusive.integration.test.ts: opening, re-opening and
+      // evicting sessions leaves every balance and every table untouched.
+      ['session.open', false],
     ]);
     for (const descriptor of CLIENT_MESSAGE_CATALOG.filter((candidate) => !candidate.movesMoney)) {
       const names = Object.keys((descriptor.schema as { entries: Record<string, unknown> }).entries);
@@ -124,14 +133,60 @@ describe('client -> server: money requests', () => {
   // DONE by execution (J2-S1): tests/src/integration/idempotency.integration.test.ts and play.ts (replayed cancellation).
   // Was the todo: "EC-28 — J2-S1: bet.cancel replayed after success answers ACCEPTED with the same bet and sends no second rollback; replayed after a refusal, it reflect…"
 
-  it('a client message can never name a player: the identity comes from the session only', () => {
+  it('a client message can never name a player: the identity comes from the session only — and the session from ONE opaque token, in ONE message', () => {
     for (const descriptor of CLIENT_MESSAGE_CATALOG) {
       const names = walkSchema(descriptor.schema, descriptor.type).fieldNames;
-      expect(names.filter((name) => /player|account|user|session|token/i.test(name)), descriptor.type).toEqual([]);
-      for (const field of ['playerId', 'player', 'userId', 'accountId', 'onBehalfOf']) {
+      // J3-S1 — protocol 7 adds the one field of this family the contract may carry: `token`,
+      // in `session.open` and nowhere else. No message carries a second one, nor a field that
+      // could say WHO the token is for.
+      const identityFields = names.filter((name) => /player|account|user|session|token|name|bearer|auth|key|signature/i.test(name));
+      expect(identityFields, descriptor.type).toEqual(descriptor.type === 'session.open' ? ['token'] : []);
+      for (const field of ['playerId', 'player', 'userId', 'accountId', 'onBehalfOf', 'sessionId', 'displayName', 'currency', 'token2']) {
         const forged = { ...CLIENT_MESSAGE_EXAMPLES[descriptor.type], [field]: 'player-9999' };
         expect(parseClientMessage(forged).ok, `${descriptor.type} with ${field}`).toBe(false);
       }
+      // A token slipped into any other message is refused: a message that is logged or
+      // forwarded can therefore not carry one.
+      if (descriptor.type !== 'session.open') {
+        expect(parseClientMessage({ ...CLIENT_MESSAGE_EXAMPLES[descriptor.type], token: 'opaque' }).ok, `${descriptor.type} with a token`).toBe(false);
+      }
+    }
+  });
+
+  it('J3-S1 — session.open: the token is one bounded opaque text; the message cannot name a player, a round or an amount beside it', () => {
+    const base = CLIENT_MESSAGE_EXAMPLES['session.open'];
+    expect(parseClientMessage(base).ok).toBe(true);
+    expect(walkSchema(sessionOpenMessageSchema, 'session.open').fieldNames).toEqual(['protocolVersion', 'token', 'type']);
+    for (const token of [null, '', 42, true, [], {}, ['a'], { token: 'a' }, 'x'.repeat(SESSION_OPEN_TOKEN_MAX_LENGTH + 1)]) {
+      expect(parseClientMessage({ ...base, token }).ok, `token=${JSON.stringify(token).slice(0, 40)}`).toBe(false);
+    }
+    expect(parseClientMessage({ ...base, token: 'x'.repeat(SESSION_OPEN_TOKEN_MAX_LENGTH) }).ok).toBe(true);
+    // The reference token of the simulation fits, with room: the bound is the wallet's (4 096).
+    expect(SESSION_OPEN_TOKEN_MAX_LENGTH).toBe(4_096);
+    for (const protocolVersion of [null, '7', 7.5, -1, {}]) {
+      expect(parseClientMessage({ ...base, protocolVersion }).ok, `protocolVersion=${JSON.stringify(protocolVersion)}`).toBe(false);
+    }
+    expect(parseClientMessage({ type: 'session.open', token: base.token }).ok).toBe(false);
+    expect(parseClientMessage({ type: 'session.open', protocolVersion: base.protocolVersion }).ok).toBe(false);
+    for (const field of ['requestId', 'roundId', 'amount', 'betId', 'slot', 'balance']) {
+      expect(parseClientMessage({ ...base, [field]: 1 }).ok, field).toBe(false);
+    }
+  });
+
+  it('J3-S1 — no server message, internal message or Redis record of the contract has a field that could carry the token back', () => {
+    // The token goes one way: client -> gateway -> wallet (`POST /session/validate`). Nothing
+    // the gateway publishes, stores or sends to a client may have a field for it. The running
+    // proof (every Redis key, every channel, every log file, every table searched for the
+    // token) is tests/src/integration/front-door.exclusive.integration.test.ts.
+    for (const descriptor of SERVER_MESSAGE_CATALOG) {
+      expect(walkSchema(descriptor.schema, descriptor.type).fieldNames.filter((name) => /token|secret|signature|bearer/i.test(name)), descriptor.type).toEqual([]);
+    }
+    for (const [name, schema] of Object.entries({ sessionHolderSchema, verifiedSessionSchema })) {
+      expect(walkSchema(schema, name).fieldNames.filter((field) => /token|secret|signature|bearer/i.test(field)), name).toEqual([]);
+    }
+    // Bets internal API: the gateway forwards the player of the verified session, never the token.
+    for (const [name, schema] of Object.entries({ placeBetRequestSchema, cancelBetRequestSchema })) {
+      expect(walkSchema(schema, name).fieldNames.filter((field) => /token|session/i.test(field)), name).toEqual([]);
     }
   });
 
