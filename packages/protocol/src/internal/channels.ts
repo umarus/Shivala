@@ -68,6 +68,11 @@ export const STREAM_CONSUMER_GROUPS = {
 export const REDIS_PUBSUB_CHANNELS = {
   /** Engine and bets service -> gateways. Payload: `BroadcastEnvelope`. */
   broadcast: 'shivala:pubsub:broadcast',
+  /**
+   * Gateways -> gateways: "this player connected here" (D-092, EC-36). Payload:
+   * `GatewaySessionSignal` (`gateway-sessions.ts`). Published and read by the gateways only.
+   */
+  sessions: 'shivala:pubsub:sessions',
 } as const;
 
 export const REDIS_KEYS = {
@@ -101,4 +106,10 @@ export const REDIS_KEYS = {
    * the lock or write the epoch deposes the active engine, and the round in progress is voided.
    */
   engineActiveLock: 'shivala:engine:active-lock',
+  /**
+   * Counter of the connections accepted by the gateways, every player together (D-092): the
+   * value a connection takes is its generation. Written by the gateways only. The session of
+   * one player is under `sessionOwnerKey(playerId)` (`gateway-sessions.ts`).
+   */
+  sessionGeneration: 'shivala:session:generation',
 } as const;

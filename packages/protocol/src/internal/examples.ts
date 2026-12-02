@@ -20,6 +20,7 @@ import type { BetsEvent } from './bets-events.js';
 import type { EngineCommand } from './engine-commands.js';
 import type { EngineEvent } from './engine-events.js';
 import type { EngineEventCursor } from './event-order.js';
+import type { GatewaySessionSignal, SessionHolder } from './gateway-sessions.js';
 import type { ChainCursor, PublicRoundSnapshot } from './round-snapshot.js';
 
 /**
@@ -202,6 +203,19 @@ export const ENGINE_COMMAND_EXAMPLES = {
     gatewayReceivedAtMs: T0 + 17_552,
   },
 } as const satisfies { [TType in EngineCommand['type']]: Extract<EngineCommand, { type: TType }> };
+
+/** Session of a player across gateways (D-092): the holder, and the signal that announces it. */
+export const SESSION_HOLDER_EXAMPLE = {
+  playerId: PLAYER_ID,
+  generation: 1_204,
+  gatewayId: 'gw-7f3a9c1e',
+  connectionId: 'c-000318',
+  openedAtMs: T0 + 2_000,
+} as const satisfies SessionHolder;
+
+export const GATEWAY_SESSION_SIGNAL_EXAMPLES = {
+  'gateway.session_opened': { type: 'gateway.session_opened', ...SESSION_HOLDER_EXAMPLE },
+} as const satisfies { [TType in GatewaySessionSignal['type']]: Extract<GatewaySessionSignal, { type: TType }> };
 
 const COMMON_SNAPSHOT = {
   roundId: ROUND_ID,

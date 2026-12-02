@@ -8,4 +8,5 @@ export * from './engine-events.js';
 export * from './event-id.js';
 export * from './event-order.js';
 export * from './examples.js';
+export * from './gateway-sessions.js';
 export * from './round-snapshot.js';
