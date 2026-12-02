@@ -2363,3 +2363,9 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 **Ce qu'il faudra obtenir de Bet360 pour remplacer la simulation** (`INTEGRATION-SIMULEE.md` §C.1). (1) Le jeton : forme, vérification, durée, et six informations — joueur, devise, expiration, émission, session, pseudo. (2) Que faire d'une connexion ouverte à l'expiration ; comment obtenir un jeton neuf après une coupure. (3) Une garantie contre le va-et-vient de deux appareils d'un même compte. (4) Les réponses à P-1, P-2 et surtout **P-3**, et à Q-25. (5) Un environnement de test et un compte d'essai. (6) Le format réel de l'identifiant d'un joueur.
 
 **Questions pour le décideur produit.** Aucune nouvelle. Deux rappels. **La simulation ne lève aucune condition de mise en ligne** : le vrai jeton, P-3 (EC-21) et Q-25 attendent toujours Bet360, et c'est leur délai, pas le nôtre, qui fixera la date. **R-8** (format du pseudo masqué) devient la seule décision produit qui pèse encore sur le jalon 3 ; recommandation inchangée : trois premières lettres du pseudo suivies d'astérisques — « Jon*** ».
+
+## 2026-12-02 — Coordination : intégration du contrat d'intégration simulée (Awa, D-095 à D-098)
+
+- Décision du propriétaire du produit, mot pour mot : « simuler un contrat d'intégration avec un compte Jon Do qui à 5 000 000 de FCFA dans son compte pour ne pas que cela soit un point bloquant ».
+- Branche `j3/awa-sim` fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 457 réussis, 3 échecs attendus et **2 échecs connus** dans `tests/src/contracts/spec-coverage.test.ts` (liste figée à dix-neuf codes d'alerte, vingt désormais avec `SIMULATED_TOKEN_PRESENTED`). À mettre à jour par Seydou à son prochain passage, avec l'`it.fails` EC-56.
+- Agent suivant : Mariam, fiche J3-M0 (plateforme simulée et compte Jon Do), puis Yao (J3-Y1).
