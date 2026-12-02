@@ -351,7 +351,7 @@ export async function startBench(options: BenchOptions): Promise<Bench> {
 
   // --- wallet ---
   const secret = randomBytes(32);
-  const wallet = createSimulatedWallet({ keys: { [KEY_ID]: secret }, env: {}, ...(options.walletSettings === undefined ? {} : { settings: options.walletSettings }) });
+  const wallet = createSimulatedWallet({ keys: { [KEY_ID]: secret }, env: { NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' }, ...(options.walletSettings === undefined ? {} : { settings: options.walletSettings }) });
   for (const [playerId, balance] of Object.entries(options.players)) {
     wallet.ledger.setBalance(playerId, balance);
   }
