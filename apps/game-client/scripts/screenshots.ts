@@ -233,8 +233,10 @@ async function tiers(label: string, viewport: { width: number; height: number },
 }
 
 if (process.env['SCENE_TIERS'] === '1') {
-  await tiers('bureau', { width: 1280, height: 800 }, false);
-  await tiers('mobile-360', { width: 360, height: 740 }, true);
+  // SCENE_VIEWPORT=bureau or mobile-360 takes one of the two again, without the other.
+  const only = process.env['SCENE_VIEWPORT'];
+  if (only === undefined || only === 'bureau') await tiers('bureau', { width: 1280, height: 800 }, false);
+  if (only === undefined || only === 'mobile-360') await tiers('mobile-360', { width: 360, height: 740 }, true);
 } else {
   await play('bureau', { width: 1280, height: 800 }, false);
   await play('mobile-360', { width: 360, height: 740 }, true);

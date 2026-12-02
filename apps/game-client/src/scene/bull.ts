@@ -199,7 +199,7 @@ export function bullAir(pose: BullPose): number {
 // ---------------------------------------------------------------------------
 
 /** Where the legs hang from, in body units: hips, then the middle of the shoulder blades. */
-const ROOT: readonly Point[] = [[-45, -74], [-54, -74], [51, -74], [42, -74]];
+const ROOT: readonly Point[] = [[-45, -72.5], [-54, -72.5], [51, -74], [42, -74]];
 /** Bones of a hind leg (thigh, gaskin, cannon, pastern and hoof) and of a fore leg (arm, forearm, cannon, pastern and hoof). */
 const HIND_BONES = [25, 28.4, 21.2, 9.8] as const;
 const FORE_BONES = [28.3, 21, 16, 9.8] as const;
@@ -378,6 +378,7 @@ const HOOF_FAR = '#16130f';
 const HORN = '#efe6d0';
 const HORN_SHADE = '#b3a586';
 const HORN_TIP = '#3d342a';
+const HORN_FAR = '#958868';
 const MUZZLE = '#3d3e49';
 const RING = '#e0b23f';
 const EYE_RED = '#ff4a2e';
@@ -446,7 +447,7 @@ function glow(ctx: Ctx, x: number, y: number, rx: number, ry: number, angle: num
 
 /** The sheen of the coat for a daylight: a few shades are enough, so that its sprite is reused. */
 function sheenOf(dusk: number): Rgb {
-  return mix(SHEEN_DAY, SHEEN_DUSK, Math.round(clamp01(dusk) * 8) / 8);
+  return mix(SHEEN_DAY, SHEEN_DUSK, (Math.round(clamp01(dusk) * 8) / 8) * 0.55);
 }
 
 const SHADOW: Rgb = [3, 3, 6];
@@ -492,7 +493,7 @@ function hoofShape(ctx: Ctx, at: Point, tilt: number, far: boolean, hind: boolea
 /** Profile of a leg: [bone, place along it, width in front, width behind]. */
 type Girth = readonly [number, number, number, number];
 const HIND_GIRTH: readonly Girth[] = [
-  [0, 0, 15, 17], [0, 0.55, 14, 15.5], [1, 0, 11.5, 11], [1, 0.35, 8.6, 9], [1, 0.75, 5.2, 6.4],
+  [0, 0, 14, 16], [0, 0.55, 13.6, 15], [1, 0, 11.5, 11], [1, 0.35, 8.6, 9], [1, 0.75, 5.2, 6.4],
   [2, 0, 4.4, 7.6], [2, 0.2, 3.9, 4.8], [2, 0.6, 3.4, 3.7], [3, 0, 4.1, 4.8],
 ];
 const FORE_GIRTH: readonly Girth[] = [
@@ -595,10 +596,10 @@ function legShape(ctx: Ctx, rig: BullRig, i: number, look: BullLook): void {
     ctx.beginPath();
     trace(ctx, inset(edges.back, edges.front, 1.5), 3, edges.back.length - 1);
     ctx.stroke();
-    ctx.strokeStyle = css(sheen, 0.24);
-    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = css(sheen, 0.15);
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    trace(ctx, inset(edges.front, edges.back, 1.3), 3, edges.front.length - 1);
+    trace(ctx, inset(edges.front, edges.back, 1.3), 4, edges.front.length - 1);
     ctx.stroke();
     // Muscle: the thigh, or the arm.
     if (hind) {
@@ -727,10 +728,10 @@ function headShape(ctx: Ctx, pose: BullPose, angle: number, look: BullLook, time
   const upright = -HEAD_REST - (angle - HEAD_REST) * 0.25 + 0.22;
   // Far horn and far ear, behind the skull.
   ctx.save();
-  ctx.translate(12, -10.4);
-  ctx.rotate(upright + 0.14);
-  ctx.scale(0.95, 0.95);
-  horn(ctx, HORN_SHADE, HORN_SHADE, false);
+  ctx.translate(9.5, -10.8);
+  ctx.rotate(upright + 0.1);
+  ctx.scale(0.96, 0.96);
+  horn(ctx, HORN_FAR, HORN_FAR, false);
   ctx.restore();
   ctx.save();
   ctx.translate(-2, -8.4);
@@ -948,26 +949,19 @@ function paintFore(ctx: Ctx, sheen: Rgb): void {
   glow(ctx, -8, -87, 24, 5, 0, sheen, 0.34);
   // The edge of the shoulder blade.
   ctx.lineCap = 'round';
-  ctx.strokeStyle = css(SHADOW, 0.22);
-  ctx.lineWidth = 3.4;
+  ctx.strokeStyle = css(SHADOW, 0.15);
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(30, -100);
   ctx.bezierCurveTo(25, -84, 27, -66, 37, -52);
   ctx.stroke();
 }
 
-/** Volume of the hindquarters, which turn with the spine: flank, croup, haunch, hip bone. */
+/** Volume of the hindquarters, which turn with the spine: flank, croup, haunch. */
 function paintHind(ctx: Ctx, sheen: Rgb): void {
   glow(ctx, -34, -62, 9, 15, -0.15, SHADOW, 0.6);
   glow(ctx, -50, -88, 24, 8, 0, sheen, 0.5);
   glow(ctx, -60, -72, 15, 17, -0.2, sheen, 0.26);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = css(sheen, 0.2);
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.moveTo(-42, -84);
-  ctx.quadraticCurveTo(-37, -76, -38, -68);
-  ctx.stroke();
 }
 
 /** Where the two pictures of the shading sit, in body units: [x, y, width, height]. */
