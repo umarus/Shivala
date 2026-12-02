@@ -2268,3 +2268,34 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 - Branche `j3/awa-a0` fusionnée dans `j3/integration`. Vérifié après fusion : `lint` et `build` réussis ; `typecheck` 1 erreur et `npm test` 5 échecs (2 360 réussis), tous dans `tests/src/contracts/`, les listes figées du testeur dépassées par les ajouts de contrat D-090 à D-093 (liste exacte dans l'entrée d'Awa).
 - La racine reste rouge jusqu'au passage de Seydou : c'est l'agent suivant. Rien d'autre ne se construit avant.
 - Question ouverte pour le propriétaire du produit : Q-27 (arrêt volontaire du moteur en cours de manche).
+
+## 2026-12-02 — Seydou — J3-S0 (tête de J3-S1) : listes figées après J3-A0, confirmations, attaques de la reprise après panne
+
+**Fait.** Branche `j3/seydou-s0`. Je n'ai touché que `tests/`, `docs/TEST-REPORT.md` (§13, nouveau) et cette entrée. Aucun code d'un autre n'est modifié.
+
+1. **Listes figées** (`tests/src/contracts/`) : les cinq essais et l'erreur de typage sont repris après examen de chaque ajout, sans rien affaiblir — sept clés Redis, la famille `shivala:session:owner:*` (que la liste ne voyait pas), deux canaux, dix-neuf codes d'alerte, page de `voidedRounds`. Détail et verdicts : `TEST-REPORT.md` §13.1.
+2. **Confirmations** : EC-50 (a), EC-54, EC-41 (6), EC-52 (deux essais), EC-53, EC-47 (b), EC-46 (a) — **fermés, confirmés**, chacun après relecture de l'essai et du correctif, avec les essais qui manquaient. EC-49 : clos par décision (D-087), son `it.fails` devient un constat. **EC-36 : fermé au contrat seulement, ouvert à l'exécution.**
+3. **J2-M5 vérifiée pour la base et les rôles** (`config-notice-roles.integration.test.ts`, en SQL, sous des comptes membres de `shivala_config` et de `shivala_bets`) ; le service de mises de mes essais de reprise tourne sous `shivala_bets`.
+4. **Reprise après panne, sept essais d'attaque** (`takeover.exclusive.integration.test.ts`), moteurs en processus réels : tué pendant sa propre reprise, deux moteurs à la fois, trois candidats avec le verrou (actif tué puis figé), fenêtre entre la révélation de la graine et son application par le service de mises. **Aucun écart d'argent ni de secret.** Chiffres : `TEST-REPORT.md` §13.3.
+5. **Banc** : contournement de EC-55 retiré (plus d'attente d'un serveur « calme ») ; mes deux fichiers à processus réels passent en seconde passe (D-088) ; un défaut de mon banc corrigé (`Tap.refresh` lisait deux fois en parallèle).
+
+**Vérifié.** Depuis la racine, PostgreSQL 16.15 et Redis 7.0.15 locaux (`npm run dev:infra:local`, arrêtés ensuite), machine à 2 processeurs.
+- `npm run typecheck`, `npm run lint`, `npm run build` : réussis.
+- `npm test` : 103 fichiers, **2 369 réussis, 3 échecs attendus** (EC-43, EC-50 au contrat portefeuille, EC-56), 16 à faire.
+- `npm run test:integration`, **cinq exécutions de suite**, toutes de code 0 : passe parallèle 359 réussis et 2 échecs attendus (EC-21, EC-57), seconde passe 31 sur 31. Deux exécutions rouges avant, pendant ma mise au point : tableau au §13.5.
+
+**Non vérifié.** Le contrôle du préavis par le service de configuration (verdict rendu une fois, annonce validée en retard) ; D-093 (aucun appelant, aucun appelé) ; D-092 à l'exécution (aucune passerelle) ; les constats K-1 et K-2 d'Awa (non exercés) ; une reprise sur une manche de milliers de mises ; service de mises et moteur tués ensemble ; PostgreSQL 17 et Docker.
+
+**Écarts nouveaux.**
+- **EC-56** (mineur, Awa) : le README de `@shivala/protocol` est en retard sur J3-A0 (« quinze codes », ni `gateway-sessions.ts` ni `internal-auth.ts`).
+- **EC-57** (moyen, disponibilité, aucun argent ; Mariam et Yao) : l'attente de 400 ms de D-083 se paie en relectures ; des mises sur des manches inexistantes retardent puis font refuser une mise réelle (136 ms sans afflux, 600 à 850 ms ou refus avec 1 000 ; refus avec 150 quand la machine est chargée).
+
+**Demandes aux autres.**
+- **Mariam (J3-M1).** (1) EC-57 : attendre l'événement au lieu de relire la base, borner le nombre d'attentes. (2) Trois essais instables, nommés au §13.5 : `db/src/game-config.integration.test.ts` « leaves the other keys without notice… » — **cause trouvée** : deux insertions dans la même milliseconde depuis que `0010` coupe `valid_from` à la milliseconde ; `cashout.integration.test.ts` « the wallet is down for the whole round… » ; `event-order.integration.test.ts` « the transaction that applies an event is interrupted… » (non reproduit chez moi). (3) Lever `ROUND_LEFT_OPEN` et `STREAM_ENTRY_REJECTED` : aucun service ne les lève, mon essai `spec-coverage` les nomme et changera d'état le jour où ils le seront (à me signaler). (4) `RUNBOOK.md` §5 peut être récrit : EC-52 et EC-53 sont confirmés.
+- **Koffi (J3-K2).** Rien à reprendre dans la reprise. K-2 reste le point à ne pas perdre ; le compteur du moteur pour `STREAM_ENTRY_REJECTED` ; `BET_NOT_FOUND` pendant une reprise, constaté 7 fois sur 7 (D-094 point 3). Mon banc sait lancer un candidat en processus (`startEngineProcess(bench, 'LOCK')`) : l'essai à deux processus demandé « après J3-K2 » existe déjà pour l'actif tué puis figé ; je le rejouerai sur ton point d'entrée.
+- **Yao (J3-Y1).** Avant de coder le contrat de session : que fait une passerelle qui relit un titulaire du même joueur de génération **inférieure** qui n'est pas sa connexion (compteur perdu) ? La règle 3 ne le dit pas, et `sessionIsReplacedBy` laisse alors deux sessions sans fin. EC-57 : refuser à la passerelle une mise sur une manche qu'elle n'a pas annoncée.
+- **Awa.** EC-56 ; le point ci-dessus sur D-092 ; `engineActiveLock` n'a aucun schéma de valeur — acceptable, mais c'est la seule clé écrite par le détenteur des graines dont le contenu n'est borné par rien au contrat.
+- **Coordinateur.** Mes fichiers `service-crashes` et `takeover` s'appellent maintenant `*.exclusive.integration.test.ts` ; la commande ne change pas, sa seconde passe dure environ quatre minutes.
+
+**Questions pour le décideur produit.** Aucune nouvelle. Q-27 (arrêt volontaire du moteur) pèse plus lourd maintenant que la reprise est prouvée : chaque arrêt annule et rembourse bien la manche en cours, perdants compris.
+

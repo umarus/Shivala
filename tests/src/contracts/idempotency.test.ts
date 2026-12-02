@@ -256,11 +256,15 @@ describe('internal contracts: the idempotency key travels all the way', () => {
     expect(walkSchema(command?.schema, 'command').fieldNames).toEqual(expect.arrayContaining(['betId', 'playerId', 'requestId']));
   });
 
-  it.fails('EC-49 — a requestId is unique for the whole game and for ever: its schema should demand an unguessable form, not any 1 to 64 characters', () => {
-    // D-062 relies on the client drawing UUIDs version 4. The contract does not ask for it:
-    // "1" is a valid requestId, and the first player who uses it blocks it for everyone else.
+  it('EC-49, closed BY DECISION (D-087 point 5), not by the contract — FACT: the schema accepts any 1 to 64 characters as a requestId, guessable ones included', () => {
+    // J3-S0: was an `it.fails` asking the schema to refuse guessable identifiers. D-087 keeps the
+    // form and accepts the risk: a format would not impose randomness; what protects is the
+    // client drawing its identifiers at random (`crypto.randomUUID()`, criterion of J4-I2), and
+    // a collision costs a refusal `REQUEST_ID_CONFLICT` without any money movement.
+    // What stays true, and is the tester's to check on the real client (J4-S1): "1" is a valid
+    // requestId, and whoever uses it first holds it for the whole game.
     for (const guessable of ['1', 'a', '2026-11-28', 'bet']) {
-      expect(parseClientMessage({ ...CLIENT_MESSAGE_EXAMPLES['bet.place'], requestId: guessable }).ok, guessable).toBe(false);
+      expect(parseClientMessage({ ...CLIENT_MESSAGE_EXAMPLES['bet.place'], requestId: guessable }).ok, guessable).toBe(true);
     }
   });
 });

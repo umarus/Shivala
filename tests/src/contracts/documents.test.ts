@@ -6,6 +6,7 @@ import {
   CANCEL_REJECTION_CODES,
   CASHOUT_REJECTION_CODES,
   CLIENT_MESSAGE_CATALOG,
+  OPERATIONAL_ALERTS,
   PROTOCOL_VERSION,
   SERVER_MESSAGE_CATALOG,
   SERVER_MESSAGE_EXAMPLES,
@@ -144,12 +145,31 @@ describe('PROTOCOL.md against the exported contract', () => {
     expect(section).toMatch(/nouveau `requestId`/);
   });
 
-  it('EC-41 (6) CLOSED (J2-A2) — CHANGELOG.md and the README of @shivala/protocol describe the contracts as they are: current protocol version', () => {
+  it('EC-41 (6) CLOSED (J2-A2), confirmed by the tester (J3-S0) — CHANGELOG.md and the README of @shivala/protocol state the current protocol version', () => {
+    // J3-S0: flipped from `it.fails` by the coordinator, body unchanged; read again and kept.
+    // It proves the VERSION is stated, nothing more: the next test covers what J3-A0 added.
     const changelog = readRootFile('CHANGELOG.md');
     const readme = readRootFile('packages/protocol/README.md');
     expect(changelog).toContain(`protocole version ${String(PROTOCOL_VERSION)}`);
     expect(changelog).not.toMatch(/Changements? annoncés?, pas encore faits?/);
     expect(readme).not.toContain('Protocole version 1');
+    expect(readme).toContain(`Protocole version ${String(PROTOCOL_VERSION)}`);
+    // The changelog names every contract addition of J3-A0 (D-090 to D-093).
+    for (const name of ['engineActiveLock', 'sessionGeneration', 'sessionOwnerKey', 'gateway.session_opened', 'INTERNAL_AUTH_HEADERS', 'ROUND_LEFT_OPEN', 'voidedRoundsTotalsSchema']) {
+      expect(changelog, name).toContain(name);
+    }
+  });
+
+  it.fails('EC-56 — the README of @shivala/protocol should describe src/shared and src/internal as they are after J3-A0: nineteen alert codes, gateway-sessions.ts, internal-auth.ts', () => {
+    // Same defect as EC-41 (6), one contract change later: the README still says "quinze codes"
+    // and "réservés […] à l'ouverture du jalon 3", and does not list the two files J3-A0 added.
+    // A developer of J3-Y1 or J3-M1 who reads the README first does not find the session
+    // contract nor the signature of internal calls. Owner: Awa (author of J3-A0).
+    const readme = readRootFile('packages/protocol/README.md');
+    expect(Object.keys(OPERATIONAL_ALERTS)).toHaveLength(19);
+    expect(readme).not.toMatch(/quinze codes/);
+    expect(readme).toContain('`gateway-sessions.ts`');
+    expect(readme).toContain('`internal-auth.ts`');
   });
 });
 

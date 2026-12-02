@@ -29,7 +29,7 @@ export interface ServiceProcess {
   thaw(): void;
 }
 
-function start(role: 'engine' | 'bets', env: Record<string, string>): Promise<ServiceProcess> {
+function start(role: 'engine' | 'bets', env: Record<string, string>, awaitReady = true): Promise<ServiceProcess> {
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--experimental-transform-types', '--conditions=@shivala/source', '--import', LOADER, SCRIPT], {
     env: { ...process.env, ...env, S1_ROLE: role, NODE_ENV: 'test' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -39,6 +39,23 @@ function start(role: 'engine' | 'bets', env: Record<string, string>): Promise<Se
     child.once('exit', (code) => {
       resolve(code);
     });
+  });
+  const handle = (detail: string): ServiceProcess => ({
+    role,
+    child,
+    detail,
+    lines,
+    exited,
+    kill: async () => {
+      child.kill('SIGKILL');
+      await exited;
+    },
+    freeze: () => {
+      child.kill('SIGSTOP');
+    },
+    thaw: () => {
+      child.kill('SIGCONT');
+    },
   });
   return new Promise<ServiceProcess>((resolve, reject) => {
     let buffer = '';
@@ -55,24 +72,8 @@ function start(role: 'engine' | 'bets', env: Record<string, string>): Promise<Se
         lines.push(line);
         if (line.startsWith('READY')) {
           clearTimeout(timer);
-          resolve({
-            role,
-            child,
-            detail: line.slice('READY '.length),
-            lines,
-            exited,
-            kill: async () => {
-              child.kill('SIGKILL');
-              await exited;
-            },
-            freeze: () => {
-              child.kill('SIGSTOP');
-            },
-            thaw: () => {
-              child.kill('SIGCONT');
-            },
-          });
-        } else if (line.startsWith('FAILED')) {
+          resolve(handle(line.slice('READY '.length)));
+        } else if (line.startsWith('FAILED') && awaitReady) {
           clearTimeout(timer);
           reject(new Error(`the ${role} process failed to start: ${line}`));
         }
@@ -81,23 +82,56 @@ function start(role: 'engine' | 'bets', env: Record<string, string>): Promise<Se
     };
     child.stdout?.on('data', onText);
     child.stderr?.on('data', onText);
+    if (!awaitReady) {
+      // J3-S0: a process meant to die, or to fail, before it is ready. The caller reads `lines` and `exited`.
+      clearTimeout(timer);
+      resolve(handle(''));
+    }
   });
 }
 
-export function startEngineProcess(bench: Bench, engineEpoch: number): Promise<ServiceProcess> {
-  return start('engine', {
-    REDIS_URL: bench.redisUrl,
-    S1_CHANNEL: bench.channel,
-    S1_EPOCH: String(engineEpoch),
-    S1_CHAIN_LABEL: bench.chainLabel,
-    S1_CHAIN_LENGTH: String(bench.chainLength),
-  });
+/**
+ * J3-S0 — how an engine process of the bench takes the active role and, for the tests that
+ * kill an engine DURING its takeover, where it kills itself (`SIGKILL`, sent by the process to
+ * itself: nothing is flushed, nothing is finished).
+ */
+export interface EngineProcessOptions {
+  /**
+   * `before:N`: dies when it is about to send its N-th Redis script; `after:N`: dies the
+   * instant the reply to its N-th script arrives. With a supplied epoch, script 1 takes the
+   * epoch and script 2 is the first write of the engine (the takeover of the interrupted round).
+   */
+  readonly die?: `${'before' | 'after'}:${number}`;
+  /** `false`: do not wait for `READY` (the process is expected to die or to refuse to start). */
+  readonly awaitReady?: boolean;
+  /** Life of the active lock of a candidate, in milliseconds (default of the engine: 3 000). */
+  readonly lockLifeMs?: number;
+}
+
+/**
+ * `engineEpoch` a number: the engine takes that epoch (the path of J2). `'LOCK'`: the process is
+ * a CANDIDATE (`createEngineCandidate`, J3-K1): standby, then active when it gets the lock.
+ */
+export function startEngineProcess(bench: Bench, engineEpoch: number | 'LOCK', options: EngineProcessOptions = {}): Promise<ServiceProcess> {
+  return start(
+    'engine',
+    {
+      REDIS_URL: bench.redisUrl,
+      S1_CHANNEL: bench.channel,
+      S1_EPOCH: String(engineEpoch),
+      S1_CHAIN_LABEL: bench.chainLabel,
+      S1_CHAIN_LENGTH: String(bench.chainLength),
+      S1_DIE: options.die ?? '',
+      S1_LOCK_LIFE_MS: options.lockLifeMs === undefined ? '' : String(options.lockLifeMs),
+    },
+    options.awaitReady ?? true,
+  );
 }
 
 export function startBetsProcess(bench: Bench, name: string): Promise<ServiceProcess> {
   return start('bets', {
     REDIS_URL: bench.redisUrl,
-    DATABASE_URL: bench.databaseUrl,
+    DATABASE_URL: bench.betsDatabaseUrl,
     S1_CHANNEL: bench.channel,
     S1_NAME: name,
     S1_WALLET_URL: bench.walletAccess.baseUrl,

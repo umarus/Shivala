@@ -61,7 +61,11 @@ Dans `src/integration/`, exécutés par `npm run test:integration` (PostgreSQL e
 | `idempotency.integration.test.ts` | Rejeux en parallèle sur trois instances, événements relivrés, plafond par manche sous concurrence |
 | `wallet-faults.integration.test.ts` | Pannes du portefeuille (`SHIVALA_S1_FAULT_ROUNDS`), EC-21, EC-31, EC-50 |
 | `secrecy.integration.test.ts` | Secret du point d'arrêt à l'exécution et canal temporel (`SHIVALA_S1_SECRECY_ROUNDS`) |
-| `service-process.ts`, `processes.ts`, `service-crashes.integration.test.ts` | Services en processus réels, tués (`SIGKILL`) ou figés (`SIGSTOP`) ; deux moteurs ; EC-52, EC-53 |
+| `service-process.ts`, `processes.ts`, `service-crashes.exclusive.integration.test.ts`, `takeover.exclusive.integration.test.ts` (seconde passe, en série) | Services en processus réels, tués (`SIGKILL`) ou figés (`SIGSTOP`) ; deux moteurs ; EC-52, EC-53 |
 | `event-order.integration.test.ts` | Événements du moteur livrés dans le désordre à deux instances (`SHIVALA_S1_ORDER_ROUNDS`) |
-| `opening-race.integration.test.ts` | EC-54 |
+| `opening-race.integration.test.ts` | EC-54 ; coût de l'attente de D-083 et EC-57 (afflux de mises sur des manches inexistantes) |
+| `takeover.exclusive.integration.test.ts` (J3-S0) | Attaques de la reprise après panne du moteur : moteur tué pendant sa propre reprise, deux moteurs à la fois (époques fournies ; trois candidats et le verrou), mises et encaissements après la révélation de la graine (D-094 point 2), graines surveillées dans chaque clé, soldes au franc près. Service de mises sous un compte membre de `shivala_bets` |
+| `config-notice-roles.integration.test.ts` (J3-S0) | Vérification indépendante de J2-M5, en SQL : préavis et plafond de quatre changements par clé (EC-46 a), droits réels de `shivala_config` et de `shivala_bets` (D-085) |
+
+Les fichiers `*.exclusive.integration.test.ts` tournent seuls, dans la seconde passe (D-088) : ils lancent des processus réels et mesurent des durées réelles. Depuis J3-S0 le banc n'attend plus que le serveur Redis soit « calme » (contournement de EC-55 retiré).
 

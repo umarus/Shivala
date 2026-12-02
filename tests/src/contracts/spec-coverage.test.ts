@@ -9,10 +9,14 @@ import {
   GAME_CONFIG_KEYS,
   INTERNAL_MESSAGE_CATALOG,
   OPERATIONAL_ALERT_CODES,
+  REDIS_KEYS,
   REDIS_PUBSUB_CHANNELS,
   ROUND_STATES,
   SERVER_MESSAGE_CATALOG,
   SERVER_MESSAGE_EXAMPLES,
+  SESSION_HOLDER_DEFAULTS,
+  SESSION_HOLDER_EXAMPLE,
+  SESSION_OWNER_KEY_PREFIX,
   TERMINAL_BET_STATUSES,
   WALLET_TX_TYPES,
   WS_CLOSE_CODES,
@@ -21,14 +25,23 @@ import {
   clientMessageSchema,
   engineCommandSchema,
   engineEventSchema,
+  gatewaySessionSignalSchema,
   parseClientMessage,
   parseServerMessage,
   placeBetRequestSchema,
   playerStateResponseSchema,
   serverMessageSchema,
+  sessionHolderSchema,
+  sessionIsReplacedBy,
+  sessionOwnerKey,
+  validate,
 } from '@shivala/protocol';
 import { WALLET_API_EXAMPLES, WALLET_CALLS } from '@shivala/wallet-connector';
 import type { WalletClient } from '@shivala/wallet-connector';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
@@ -330,11 +343,58 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
     expect(WS_CLOSE_CODES.sessionReplaced).toBe(4001);
   });
 
-  it.fails('EC-36 — A-1 across gateway instances: no internal contract carries "this player connected elsewhere"', () => {
-    // SPEC §2 does not say the gateway is a single process; D-024 leaves the mechanism to J3-Y1.
-    // Today the only shared channel is the broadcast one, whose payload is a player message.
+  it('EC-36, closed AT THE CONTRACT only (D-092) — A-1 across gateway instances: an internal contract carries "this player connected elsewhere"', () => {
+    // J3-S0 (2026-12-02). Was the `it.fails` "no internal contract carries…": D-092 adds a
+    // channel, a counter, a per-player holder and one rule. Examined below; NOTHING of it is
+    // executed, no gateway exists: EC-36 stays OPEN AT RUN TIME (todo below, J3-Y1 / J3-S1).
     expect(Object.keys(REDIS_PUBSUB_CHANNELS)).toContain('sessions');
+    const holder = SESSION_HOLDER_EXAMPLE;
+    const accepted = (candidate: unknown): boolean => validate(sessionHolderSchema, candidate).ok;
+    expect(accepted(holder)).toBe(true);
+    // The signal carries the holder and nothing more; an unknown signal type is refused.
+    expect(validate(gatewaySessionSignalSchema, { type: 'gateway.session_opened', ...holder }).ok).toBe(true);
+    expect(validate(gatewaySessionSignalSchema, { type: 'gateway.session_closed', ...holder }).ok).toBe(false);
+    expect(validate(gatewaySessionSignalSchema, { type: 'gateway.session_opened', ...holder, token: 'x' }).ok).toBe(false);
+    // A generation is a positive integer: no tie can be forged with 0, a fraction or a string.
+    for (const generation of [0, -1, 1.5, '7', null, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(accepted({ ...holder, generation }), String(generation)).toBe(false);
+    }
+    // The whole rule: same player AND strictly higher generation. Never across players, never on a tie.
+    const mine = { playerId: holder.playerId, generation: 10 };
+    expect(sessionIsReplacedBy(mine, { playerId: holder.playerId, generation: 11 })).toBe(true);
+    expect(sessionIsReplacedBy(mine, { playerId: holder.playerId, generation: 10 })).toBe(false);
+    expect(sessionIsReplacedBy(mine, { playerId: holder.playerId, generation: 9 })).toBe(false);
+    expect(sessionIsReplacedBy(mine, { playerId: `${holder.playerId}x`, generation: 999 })).toBe(false);
+    // A holder outlives three re-reads, so a live connection never loses its key between two renewals.
+    expect(SESSION_HOLDER_DEFAULTS.lifeMs).toBeGreaterThanOrEqual(3 * SESSION_HOLDER_DEFAULTS.recheckMs);
+    // The per-player key can never be one of the fixed keys, whatever the player identifier.
+    for (const playerId of ['generation', ':generation', '*', 'a:b', '../x']) {
+      expect(Object.values(REDIS_KEYS) as string[]).not.toContain(sessionOwnerKey(playerId));
+      expect(sessionOwnerKey(playerId).startsWith(SESSION_OWNER_KEY_PREFIX)).toBe(true);
+    }
   });
+
+  it('EC-36 — FACTS: what the session contract (D-092) leaves open, on paper already', () => {
+    // (a) THE COUNTER IS THE WHOLE ORDER. If `sessionGeneration` is lost (Redis restarted without
+    // its data, key deleted), new connections take generations 1, 2, 3… while older connections
+    // hold higher ones. Rule 3 names three cases for the holder a gateway reads again (higher:
+    // evicted; its own: renewed; absent: written again). A holder of the same player with a
+    // LOWER generation that is not the connection itself is none of them: by the rule, the OLD
+    // connection is not replaced, and the new one is the holder — two sessions, with no end.
+    const oldConnection = { playerId: 'p-1', generation: 5_000 };
+    const holderAfterCounterLoss = { playerId: 'p-1', generation: 3 };
+    expect(sessionIsReplacedBy(oldConnection, holderAfterCounterLoss)).toBe(false);
+    expect(sessionIsReplacedBy(holderAfterCounterLoss, oldConnection)).toBe(true);
+    // (b) Characters Redis patterns give a meaning to are valid in a player identifier: the
+    // rights of D-091 must be written on the prefix, and nobody may build a pattern from an id.
+    for (const playerId of ['*', 'a?b', '[ab]', 'p:1']) {
+      expect(validate(sessionHolderSchema, { ...SESSION_HOLDER_EXAMPLE, playerId }).ok, playerId).toBe(true);
+    }
+    // (c) Second half of EC-36, unchanged (D-092 "not covered"): an evicted client that connects
+    // again with the same token takes a HIGHER generation and evicts its replacement. Q-13.
+  });
+
+  it.todo('EC-36 OPEN AT RUN TIME — J3-Y1 / J3-S1: two real gateways, a second connection of an account evicts the first one on the other gateway; signal lost: within recheckMs; counter lost: see FACTS (a)');
 
   it('A-2: request rate limit', () => {
     expect(GAME_CONFIG_KEYS).toContain('requestsPerSecondLimit');
@@ -371,17 +431,38 @@ describe('SPEC §8: every critical rule has the contract elements it needs', () 
         'ENGINE_EVENT_ANOMALY',
         'ENGINE_EVENT_GAP',
         'ENGINE_SEQUENCE_CONFLICT',
+        // J3-S0 — four codes reserved by D-080, in the contract since D-090. Examined: each has
+        // one meaning and one raiser named by D-080; whether anybody RAISES it is the next test.
+        'GAME_CONFIG_NOT_PUBLISHED',
         'LATE_DEBIT_REPORTED',
         'REFUSED_CREDIT_PAYOUT_OVERDUE',
         'REGISTERED_BET_COUNT_MISMATCH',
+        'ROUND_LEFT_OPEN',
         'ROUND_VOIDED',
         'STALE_ENGINE_EPOCH',
+        'STREAM_ENTRY_REJECTED',
+        'WALLET_DEBIT_ANOMALY',
         'WALLET_MOVEMENT_REFUSED',
       ].sort(),
     );
     // An alert code is never shown to a player: none of them is an error code of the protocol.
     const shown: readonly string[] = ERROR_CODES;
     expect(OPERATIONAL_ALERT_CODES.filter((code) => shown.includes(code))).toEqual([]);
+  });
+
+  it('J3-S0 — a code in the contract is not an alert: which codes no service raises today (ROUND_LEFT_OPEN, STREAM_ENTRY_REJECTED)', () => {
+    // Every code of the contract is looked for, quoted, in the production sources of the four
+    // services (test files excluded). A code nobody mentions cannot be raised: the alert exists
+    // on paper only. Today that is true of two of the four codes of D-090, and of no other.
+    // ROUND_LEFT_OPEN is the alert of EC-52 ("a round opens while an earlier one is neither
+    // closed nor voided"): until J3-M1 raises it, a takeover that did not happen is silent.
+    const servicesDirectory = fileURLToPath(new URL('../../../services/', import.meta.url));
+    const sources = readdirSync(servicesDirectory, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /[\\/]src[\\/]/.test(file) && file.endsWith('.ts') && !/\.test\.ts$|[\\/]testing[\\/]/.test(file))
+      .map((file) => readFileSync(join(servicesDirectory, file), 'utf8'));
+    expect(sources.length).toBeGreaterThan(40);
+    const neverRaised = OPERATIONAL_ALERT_CODES.filter((code) => !sources.some((source) => source.includes(`'${code}'`)));
+    expect([...neverRaised].sort()).toEqual(['ROUND_LEFT_OPEN', 'STREAM_ENTRY_REJECTED']);
   });
 });
 

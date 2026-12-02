@@ -6,6 +6,7 @@ import {
   ENGINE_COMMAND_EXAMPLES,
   ENGINE_EVENT_CURSOR_EXAMPLE,
   ENGINE_EVENT_EXAMPLES,
+  GATEWAY_SESSION_SIGNAL_EXAMPLES,
   INTERNAL_MESSAGE_CATALOG,
   REDIS_KEYS,
   REDIS_PUBSUB_CHANNELS,
@@ -14,6 +15,8 @@ import {
   SECRET_KEEPING_ROUND_STATES,
   SERVER_MESSAGE_CATALOG,
   SERVER_MESSAGE_EXAMPLES,
+  SESSION_HOLDER_EXAMPLE,
+  SESSION_OWNER_KEY_PREFIX,
   STATE_SYNC_EXAMPLES,
   broadcastEnvelopeSchema,
   cancelBetRequestSchema,
@@ -23,6 +26,7 @@ import {
   drawParameterScheduleResponseSchema,
   engineEventCursorSchema,
   gameConfigSnapshotSchema,
+  gatewaySessionSignalSchema,
   parseServerMessage,
   placeBetRequestSchema,
   placeBetResponseSchema,
@@ -32,10 +36,13 @@ import {
   recentRoundsRequestSchema,
   recentRoundsResponseSchema,
   serverMessageSchema,
+  sessionHolderSchema,
+  sessionOwnerKey,
   validate,
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
 } from '@shivala/protocol';
+import * as protocol from '@shivala/protocol';
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
@@ -1097,12 +1104,23 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
     }
   });
 
-  it('Redis: five keys, three streams and one broadcast channel, each reviewed for what it may hold', () => {
+  it('Redis: seven keys, one family of per-player keys, three streams and two channels, each reviewed for what it may hold', () => {
     /**
      * REVIEWED LIST. A key added to the contract fails this test until it has been examined.
      * None of them may hold the seed chain, a seed to come, or the crash point of a round that
      * is not over: `roundSnapshot` is the only one with fields for a seed and a crash point,
      * in its CRASHED and SETTLED variants only (checked above).
+     *
+     * J3-S0 (2026-12-02), after D-091 and D-092 — two keys, one channel, and one family of keys
+     * this list could not see by itself (`shivala:session:owner:<player>` is not in REDIS_KEYS).
+     * - `engineActiveLock` is written BY THE ENGINE, the one process that holds the seed chain,
+     *   and THE CONTRACT GIVES ITS VALUE NO SCHEMA ("an opaque identifier, nothing else"): what
+     *   it holds is a property of the engine, not of the contract. Verified by execution, not
+     *   here: takeover.exclusive.integration.test.ts reads the key during takeovers and scans it for the
+     *   seed and the crash point of the rounds in progress.
+     * - the three session names are written by the GATEWAYS, which never hold a seed before it
+     *   is public: they cannot leak what their writer does not have. Their payload has a strict
+     *   schema (next test).
      */
     const REVIEWED_KEYS: Readonly<Record<keyof typeof REDIS_KEYS, string>> = {
       roundSnapshot: 'PublicRoundSnapshot — per-state variants, outcome only once crashed or settled',
@@ -1110,15 +1128,55 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
       chainCursor: 'ChainCursor — rank of the last seed used, round identifier, instant',
       engineEpoch: 'integer counter (D-059) — J1-CS1',
       engineEventCursor: 'EngineEventCursor: two counters (D-058) — J1-CS1',
+      engineActiveLock: 'identifier of the engine process that holds the lock, NO SCHEMA (D-091) — J3-S0, checked at run time',
+      sessionGeneration: 'integer counter of accepted connections, every player together (D-092) — J3-S0',
     };
     expect(Object.keys(REDIS_KEYS).sort()).toEqual(Object.keys(REVIEWED_KEYS).sort());
     expect(Object.keys(REDIS_STREAMS).sort()).toEqual(['betsEvents', 'engineCommands', 'engineEvents']);
-    expect(Object.keys(REDIS_PUBSUB_CHANNELS)).toEqual(['broadcast']);
+    expect(Object.keys(REDIS_PUBSUB_CHANNELS).sort()).toEqual(['broadcast', 'sessions']);
     // No name suggests a stored secret, and every name is under the game's own prefix.
-    const names = [...Object.values(REDIS_KEYS), ...Object.values(REDIS_STREAMS), ...Object.values(REDIS_PUBSUB_CHANNELS)];
-    expect(names.filter((name) => /seed|secret|crash|hmac|salt/i.test(name))).toEqual([]);
+    const names = [
+      ...Object.values(REDIS_KEYS),
+      ...Object.values(REDIS_STREAMS),
+      ...Object.values(REDIS_PUBSUB_CHANNELS),
+      SESSION_OWNER_KEY_PREFIX,
+      sessionOwnerKey('p-1'),
+    ];
+    expect(names.filter((name) => /seed|secret|crash|hmac|salt|token/i.test(name))).toEqual([]);
     expect(names.every((name) => name.startsWith('shivala:'))).toBe(true);
     expect(new Set(names).size).toBe(names.length);
+    // The family of per-player keys shares no name with a fixed key, and no fixed key is in it.
+    expect(Object.values(REDIS_KEYS).filter((name) => name.startsWith(SESSION_OWNER_KEY_PREFIX))).toEqual([]);
+    // The whole key space of the contract is the fixed keys plus that ONE family: a second
+    // exported key builder or prefix fails here until it is reviewed.
+    const looseNames = Object.entries(protocol).filter(([, value]) => typeof value === 'string' && value.startsWith('shivala:')).map(([name]) => name);
+    const keyBuilders = Object.entries(protocol).filter(([name, value]) => typeof value === 'function' && /Key$/.test(name) && !/^is[A-Z]/.test(name)).map(([name]) => name);
+    expect(looseNames).toEqual(['SESSION_OWNER_KEY_PREFIX']);
+    expect(keyBuilders).toEqual(['sessionOwnerKey']);
+  });
+
+  it('J3-S0 — session holder and session signal (D-092): strict, no free field, and no field named after an outcome or a token', () => {
+    for (const [name, schema] of [['holder', sessionHolderSchema], ['signal', gatewaySessionSignalSchema]] as const) {
+      const walk = walkSchema(schema, name);
+      expect(walk.findings, name).toEqual([]);
+      expect(walk.fieldNames.flatMap((field) => outcomeWordsIn(field)), name).toEqual([]);
+      expect(walk.fieldNames.filter((field) => /token|jwt|secret|session(?!$)|auth|ip|address|agent/i.test(field)), name).toEqual([]);
+    }
+    expect(walkSchema(sessionHolderSchema, 'holder').fieldNames).toEqual(['connectionId', 'gatewayId', 'generation', 'openedAtMs', 'playerId']);
+    expect(walkSchema(gatewaySessionSignalSchema, 'signal').fieldNames).toEqual(['connectionId', 'gatewayId', 'generation', 'openedAtMs', 'playerId', 'type']);
+    // Black box: a forbidden field planted anywhere is refused, in the holder and in the signal.
+    const holder = countPlants(SESSION_HOLDER_EXAMPLE, (candidate) => validate(sessionHolderSchema, candidate).ok);
+    const signal = countPlants(GATEWAY_SESSION_SIGNAL_EXAMPLES['gateway.session_opened'], (candidate) => validate(gatewaySessionSignalSchema, candidate).ok);
+    expect(holder.accepted).toEqual([]);
+    expect(signal.accepted).toEqual([]);
+    expect(holder.tried + signal.tried).toBeGreaterThan(2 * (PLANTED_NAMES.length - 1));
+    // FACT, and the limit of this review: `gatewayId` and `connectionId` are 1 to 64 characters
+    // among A-Z a-z 0-9 _ -. A session token of that alphabet, or 64 hexadecimal characters,
+    // FITS. The schema cannot tell an identifier from a secret; "nothing derived from the
+    // session token is written to Redis" (D-092) is a rule for the gateway, to be observed on
+    // a real one (J3-S2), like the seed-shaped value that the two identifiers accept here.
+    expect(validate(sessionHolderSchema, { ...SESSION_HOLDER_EXAMPLE, connectionId: SEED_SHAPED }).ok).toBe(true);
+    expect(validate(sessionHolderSchema, { ...SESSION_HOLDER_EXAMPLE, gatewayId: SEED_SHAPED }).ok).toBe(true);
   });
 
   // DONE by execution (J2-S1): tests/src/integration/secrecy.integration.test.ts for the engine and the bets service; the gateway is J3-S2.
