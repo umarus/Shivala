@@ -369,11 +369,39 @@ describe('D-056 — public log of voided rounds', () => {
     }
   });
 
-  it('FACTS — what the schema of the log does not enforce', () => {
-    // The same round twice, in any order, and more entries than the published count of voided rounds.
-    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, entry], totals: { roundsRecorded: 43, roundsVoided: 2 } })).toBe(true);
-    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, { ...entry, roundId: 'r-000050', chainIndex: 50 }], totals: { roundsRecorded: 43, roundsVoided: 2 } })).toBe(true);
-    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry], totals: { roundsRecorded: 43, roundsVoided: 0 } })).toBe(true);
+  it('EC-47 (b), closed by D-090 — a page of the log refuses a round listed twice, a wrong order and more entries than the published total', () => {
+    // J3-S0 (2026-12-02). These three were FACTS the schema accepted; D-090 refuses them.
+    const other = { ...entry, roundId: 'r-000050', chainIndex: 50 };
+    const totals = { roundsRecorded: 43, roundsVoided: 2 };
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, entry], totals })).toBe(false);
+    // Ascending order (was accepted "in any order").
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, other], totals })).toBe(entry.chainIndex > other.chainIndex);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [other, entry], totals })).toBe(other.chainIndex > entry.chainIndex);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry], totals: { roundsRecorded: 43, roundsVoided: 0 } })).toBe(false);
+    // Cases D-090 does not spell out, tried so that the closure is not one example wide:
+    // two DIFFERENT rounds at the same chain index; the SAME round under two chain indexes;
+    // a full page of distinct rounds with a total one short; more voided than recorded.
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, { ...entry, roundId: 'r-other' }], totals })).toBe(false);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [{ ...entry, chainIndex: entry.chainIndex + 1 }, entry], totals })).toBe(false);
+    const page = Array.from({ length: 50 }, (_, index) => ({ ...entry, roundId: `r-page-${String(index)}`, chainIndex: 1_000 - index }));
+    expect(accepts(voidedRoundsResponseSchema, { rounds: page, totals: { roundsRecorded: 2_000, roundsVoided: 50 } })).toBe(true);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: page, totals: { roundsRecorded: 2_000, roundsVoided: 49 } })).toBe(false);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [], totals: { roundsRecorded: 1, roundsVoided: 2 } })).toBe(false);
+    // An honest page still passes: one round, an empty log, a page shorter than the total.
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry], totals: { roundsRecorded: 43, roundsVoided: 1 } })).toBe(true);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [], totals: { roundsRecorded: 0, roundsVoided: 0 } })).toBe(true);
+    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry], totals: { roundsRecorded: 43, roundsVoided: 7 } })).toBe(true);
+  });
+
+  it('FACTS — what the schema of the log still does not show (D-090)', () => {
+    // A page cannot show that no voided round is MISSING from it: a gap between two entries is
+    // normal, and a page of one entry with a total of seven is valid. The control is the
+    // history and the log together (J3-S2, J4-I5).
+    const gap = [{ ...entry, roundId: 'r-gap-high', chainIndex: entry.chainIndex + 500 }, entry];
+    expect(accepts(voidedRoundsResponseSchema, { rounds: gap, totals: { roundsRecorded: 900, roundsVoided: 7 } })).toBe(true);
+    // The order of the two reads is a condition on whoever builds the page (entries FIRST,
+    // totals AFTER): read the other way round, an honest page is refused. Nothing in the
+    // contract can check that; `findVoidedRounds` of the bets service is read in J3-S0.
     // Like `recentRounds`, the answer does not name the round in progress: that the log never
     // lists it is a rule for the bets service (ARCHITECTURE §8.7), not something a schema shows.
     expect(walkSchema(voidedRoundsResponseSchema, 'log').fieldNames).not.toContain('openRoundId');
@@ -382,11 +410,6 @@ describe('D-056 — public log of voided rounds', () => {
   it('EC-47 (a), closed by D-071 and protocol 6 — the history carries the chain index of each archived round', () => {
     expect(walkSchema(archivedRoundViewSchema, 'archived').fieldNames).toContain('chainIndex');
     expect(walkSchema(historyRoundSchema, 'history').fieldNames).toContain('chainIndex');
-  });
-
-  it.fails('EC-47 — a page of the log should not be able to list a round twice, nor more rounds than the published total of voided rounds', () => {
-    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry, entry], totals: { roundsRecorded: 43, roundsVoided: 2 } })).toBe(false);
-    expect(accepts(voidedRoundsResponseSchema, { rounds: [entry], totals: { roundsRecorded: 43, roundsVoided: 0 } })).toBe(false);
   });
 
   it.todo('D-056 — J3-S2: the log requested while a round is in BETTING or RUNNING never lists that round, and a voided round enters it only once its voiding is recorded');
