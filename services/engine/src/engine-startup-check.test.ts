@@ -1,7 +1,7 @@
 import type { SeedChain } from '@shivala/fairness';
 import { describe, expect, it } from 'vitest';
 
-import { checkStartup } from './engine-runtime.js';
+import { checkStartup, createEngineRuntime } from './engine-runtime.js';
 import { resolveStartupPosition } from './redis/startup.js';
 import type { StartupPosition } from './redis/startup.js';
 import { EngineStartupError } from './seed-source.js';
@@ -88,5 +88,18 @@ describe('checkStartup — the dry run of the start-up (D-094 point 5)', () => {
 
   it('an invalid public salt is refused', () => {
     expect(codeOf(() => checkStartup({ seedChain: OTHER_CHAIN, publicSalt: 'with a space' }, positionAfter([])))).toBe('INVALID_PUBLIC_SALT');
+  });
+});
+
+describe('createEngineRuntime — a supplied epoch is for tests (D-094 point 4, K-1)', () => {
+  it.each([{}, { NODE_ENV: 'production' }, { NODE_ENV: 'staging' }, { NODE_ENV: '' }])('refuses to run with the environment %j, before it touches Redis', async (environment) => {
+    // No connection at all: reaching Redis would throw another error.
+    const options = { redis: undefined as never, engineEpoch: 1, seedChain: OTHER_CHAIN, publicSalt: TEST_PUBLIC_SALT };
+    await expect(createEngineRuntime(options, environment)).rejects.toMatchObject({ name: 'EngineStartupError', code: 'SUPPLIED_EPOCH_FORBIDDEN_OUTSIDE_DEVELOPMENT' });
+  });
+
+  it.each(['development', 'test'])('goes on to Redis with NODE_ENV=%s', async (nodeEnv) => {
+    const options = { redis: undefined as never, engineEpoch: 1, seedChain: OTHER_CHAIN, publicSalt: TEST_PUBLIC_SALT };
+    await expect(createEngineRuntime(options, { NODE_ENV: nodeEnv })).rejects.toBeInstanceOf(TypeError);
   });
 });

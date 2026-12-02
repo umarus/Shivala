@@ -1,4 +1,5 @@
 import type { SeedChain } from '@shivala/fairness';
+import { isDevelopmentEnvironment } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
 import { createSystemClock } from './clock.js';
@@ -461,11 +462,22 @@ export function checkStartup(options: Pick<EngineRuntimeOptions, 'seedChain' | '
 }
 
 /**
- * Entry point: takes the epoch, reads the position from Redis (configuration, cursor of the
- * events, chain cursor) and assembles the engine. Throws `EngineStartupError` when the engine
- * must not start. The caller then calls `start()` (real time) or `startManual()`.
+ * Entry point FOR TESTS AND DEVELOPMENT ONLY: takes the SUPPLIED epoch, reads the position from
+ * Redis (configuration, cursor of the events, chain cursor) and assembles the engine. Throws
+ * `EngineStartupError` when the engine must not start. The caller then calls `start()` (real
+ * time) or `startManual()`.
+ *
+ * ONE PATH TO THE ACTIVE ROLE IN OPERATION (D-094 point 4, K-1). A supplied epoch ignores the
+ * active lock: an engine started this way deposes the holder of the lock without taking it,
+ * and is deposed in turn by the first standby — two rounds voided for nothing. The process
+ * (`process/engine-process.ts`) therefore always goes through `createEngineCandidate`, and
+ * this function refuses to run unless `NODE_ENV` is `development` or `test`
+ * (`SUPPLIED_EPOCH_FORBIDDEN_OUTSIDE_DEVELOPMENT`), before it touches Redis.
  */
-export async function createEngineRuntime(options: EngineRuntimeOptions): Promise<EngineRuntime> {
+export async function createEngineRuntime(options: EngineRuntimeOptions, environment: Readonly<Record<string, string | undefined>> = process.env): Promise<EngineRuntime> {
+  if (!isDevelopmentEnvironment(environment)) {
+    throw new EngineStartupError('SUPPLIED_EPOCH_FORBIDDEN_OUTSIDE_DEVELOPMENT', 'an engine with a supplied epoch is for tests: in operation the epoch is taken with the active lock (createEngineCandidate)');
+  }
   const position = await takeEpochAndReadPosition(options.redis, options.engineEpoch);
   return new EngineRuntime(options, position);
 }

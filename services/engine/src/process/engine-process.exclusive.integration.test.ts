@@ -37,7 +37,7 @@ const PUBLIC_SALT = 'fictitious-process-test-salt';
 const FAST: Partial<GameConfig> = { bettingDurationMs: 400, crashedDurationMs: 300, growthRatePerMs: 0.002 };
 const CHAIN_LENGTH = 3_000;
 
-type LogLine = Readonly<Record<string, unknown>> & { readonly event: string };
+type LogLine = Readonly<Record<string, unknown>> & { readonly event: string; readonly level: string };
 
 interface Started {
   readonly child: ChildProcess;
