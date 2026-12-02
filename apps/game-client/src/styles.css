@@ -377,7 +377,8 @@ button:disabled {
 }
 
 .banner {
-  margin-top: 16%;
+  /* High in the scene: above the head of the runner, below the notices of the top corner. */
+  margin-top: 8.5%;
   background: rgba(6, 20, 14, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 14px;

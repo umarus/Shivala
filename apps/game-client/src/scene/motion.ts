@@ -17,9 +17,14 @@ const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 // Speed of the scenery
 // ---------------------------------------------------------------------------
 
-export const START_SPEED = 1.25; // scene heights per second
-const ACCELERATION = 0.05; // scene heights per second, per second
-export const TOP_SPEED = 4.2;
+/**
+ * The trail runs at the speed the runner really covers with his legs: 1,2 scene height per
+ * second at the start is already a fast run for a man 0,36 scene height tall, and 2,4 is a
+ * sprint. Faster, and his feet could only skate.
+ */
+export const START_SPEED = 1.2; // scene heights per second
+const ACCELERATION = 0.02; // scene heights per second, per second
+export const TOP_SPEED = 2.4;
 
 /** Speed of the scenery, in scene heights per second. */
 export function speedAt(elapsedMs: number): number {
@@ -35,27 +40,47 @@ export function distanceAt(elapsedMs: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Cadence: the stride follows the speed of the round
+// Cadence: the stride covers the ground that passes under the feet
 // ---------------------------------------------------------------------------
 
-/** Runner: full cycles (two steps) per second at the start, and gained per unit of speed. */
-const RUNNER_BASE_CADENCE = 1.35;
-const RUNNER_CADENCE_PER_SPEED = 0.16;
+/**
+ * Runner: ground covered by one full cycle (two steps), in scene heights, at the start and at
+ * the top speed. Faster, he both lengthens his stride and quickens it; his cadence is the
+ * speed divided by this length, so that a foot on the ground goes back with the ground.
+ */
+export const RUNNER_STRIDE_START = 0.782;
+export const RUNNER_STRIDE_TOP = 0.979;
+
+/** Ground covered by one running cycle at a speed, in scene heights. */
+export function runnerStrideLength(speed: number): number {
+  const k = clamp01((speed - START_SPEED) / (TOP_SPEED - START_SPEED));
+  return RUNNER_STRIDE_START + (RUNNER_STRIDE_TOP - RUNNER_STRIDE_START) * k;
+}
 
 /** Bull: gallop strides per second at the start, gained per unit of speed, and at each tier. */
-const BULL_BASE_CADENCE = 1.7;
-const BULL_CADENCE_PER_SPEED = 0.14;
+const BULL_BASE_CADENCE = 1.55;
+const BULL_CADENCE_PER_SPEED = 0.8;
 export const BULL_TIER_CADENCE_BOOST = [0.2, 0.25, 0.3] as const;
 
 /** Running cycles per second of the runner. */
 export function runnerCadenceAt(elapsedMs: number): number {
-  return RUNNER_BASE_CADENCE + RUNNER_CADENCE_PER_SPEED * (speedAt(elapsedMs) - START_SPEED);
+  const speed = speedAt(elapsedMs);
+  return speed / runnerStrideLength(speed);
 }
 
-/** Running cycles done by the runner since the start: the exact integral of his cadence. */
+/**
+ * Running cycles done by the runner since the start: the exact integral of his cadence (the
+ * stride length is linear in the speed, and the speed linear in time until it tops out).
+ */
 export function runnerStrideAt(elapsedMs: number): number {
-  const t = elapsedMs / 1_000;
-  return RUNNER_BASE_CADENCE * t + RUNNER_CADENCE_PER_SPEED * (distanceAt(elapsedMs) - START_SPEED * t);
+  const t = Math.max(0, elapsedMs / 1_000);
+  const tTop = (TOP_SPEED - START_SPEED) / ACCELERATION;
+  // Stride length = a + b * speed.
+  const b = (RUNNER_STRIDE_TOP - RUNNER_STRIDE_START) / (TOP_SPEED - START_SPEED);
+  const a = RUNNER_STRIDE_START - b * START_SPEED;
+  const primitive = (speed: number): number => (speed / b - (a / (b * b)) * Math.log(a + b * speed)) / ACCELERATION;
+  const rising = primitive(speedAt(Math.min(t, tTop) * 1_000)) - primitive(START_SPEED);
+  return t <= tTop ? rising : rising + (TOP_SPEED / RUNNER_STRIDE_TOP) * (t - tTop);
 }
 
 /** Milliseconds elapsed since each threshold (2x, 10x, 100x) was passed; negative before. */

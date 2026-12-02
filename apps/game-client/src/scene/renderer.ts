@@ -1,5 +1,5 @@
 import { Backdrop, TRACK } from './backdrop.js';
-import { BULL_FRONT, BULL_REAR, FOOTFALL, blendBull, brakePose, drawBull, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
+import { BULL_FRONT, BULL_REAR, BULL_STANCE, FOOTFALL, PAW_ACTIVE, PAW_LOOP_MS, blendBull, brakePose, bullAir, drawBull, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
 import type { BullPose } from './bull.js';
 import { FIGURE_UNITS, clamp01, css, frac, groundShadow, hash, lerp, mix, rgb, smooth } from './kit.js';
 import type { Ctx, Point, Quality, Rgb } from './kit.js';
@@ -19,7 +19,7 @@ import {
   shakeAt,
   speedAt,
 } from './motion.js';
-import { IMPACT_MS, blendPose, drawFallenCap, drawRunner, haltPose, runPose, tumbleAt, warmupPose } from './runner.js';
+import { IMPACT_MS, blendPose, drawRunner, haltPose, runPose, tumbleAt, warmupPose } from './runner.js';
 import type { RunnerPose } from './runner.js';
 
 /**
@@ -52,7 +52,7 @@ export interface FrameInput {
 }
 
 /** Height of the runner and of the withers of the bull, as shares of the scene height. */
-const RUNNER_SIZE = 0.36;
+export const RUNNER_SIZE = 0.36;
 const BULL_SIZE = 0.27;
 /** The bull waits, and starts, a little farther up the trail and smaller: it is far behind. */
 const FAR_SCALE = 0.8;
@@ -79,12 +79,35 @@ function drawHoofDust(scenery: Backdrop, ctx: Ctx, bullX: number, groundY: numbe
       const a = age / life;
       const seed = landed - back;
       const seconds = age / Math.max(0.5, cadence);
-      const localX = leg < 2 ? -44 : 60;
+      const localX = leg < 2 ? -24 : 62;
       const x = bullX + localX * unit - seconds * speed * h * 0.55 + (hash(seed, 700 + leg) - 0.5) * h * 0.02;
       const y = groundY - h * (0.015 + 0.11 * a * (0.5 + hash(seed, 710 + leg)));
       const radius = h * (0.02 + 0.07 * a) * (0.6 + 0.8 * amount);
       scenery.puff(ctx, x, y, radius * 1.5, color, Math.min(1, 0.35 + amount) * (1 - a) ** 1.2);
     }
+  }
+}
+
+const CLOD = '#4c3922';
+const CLOD_LIGHT = '#7a5f3c';
+
+/**
+ * Clods of earth thrown up and back by a hoof: `age` 0 as they leave the ground, 1 as they
+ * fall back on it. `amount` below zero: the few crumbs of a hoof scraping the ground.
+ */
+function drawClods(ctx: Ctx, x: number, groundY: number, h: number, age: number, seed: number, amount: number): void {
+  const count = amount < 0 ? 2 : 2 + Math.round(2 * amount);
+  for (let i = 0; i < count; i += 1) {
+    const reach = 0.03 + 0.07 * hash(seed, 900 + i);
+    const height = 0.03 + 0.07 * hash(seed, 910 + i);
+    const px = x - h * reach * age;
+    const py = groundY - h * (0.004 + height * 4 * age * (1 - age));
+    const size = h * (0.0045 + 0.005 * hash(seed, 920 + i));
+    const spin = (hash(seed, 930 + i) - 0.5) * 9 * age;
+    ctx.fillStyle = i % 2 === 0 ? CLOD : CLOD_LIGHT;
+    ctx.beginPath();
+    ctx.ellipse(px, py, size, size * 0.7, spin, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -198,8 +221,10 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   let breathDrift = 0.05 + 0.03 * effort;
   let hoofDust = 0;
   let sinceImpact = -1;
+  // Ground a hoof covers while it is down, in body units: what the trail runs in that time.
+  const sweep = (speedNow * h * BULL_STANCE) / Math.max(0.5, bullCadence) / (unit * lerp(FAR_SCALE, 1, settle));
   if (input.phase === 'RUNNING') {
-    bullPose = gallopPose(bullStride, 0.35 + 0.65 * (level / 3));
+    bullPose = gallopPose(bullStride, 0.35 + 0.65 * (level / 3), sweep);
     hoofDust = menace.dust * settle;
   } else if (input.phase === 'CRASHED' && stopped !== null) {
     // The bull closes the gap, shoves the runner, brakes short of him, then stands and blows.
@@ -209,7 +234,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     sinceImpact = stopped - IMPACT_MS;
     const braking = smooth(sinceImpact / 140);
     const standing = smooth((sinceImpact - 520) / 420);
-    bullPose = blendBull(blendBull(gallopPose(bullStride, 1), brakePose(), braking), bullStandPose(stopped), standing);
+    bullPose = blendBull(blendBull(gallopPose(bullStride, 1, sweep), brakePose(), braking), bullStandPose(stopped), standing);
     hoofDust = menace.dust * (1 - braking);
     if (standing > 0) {
       breathBeat = stopped / 1_250;
@@ -219,7 +244,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     // A voided round: nobody is caught. The bull pulls up where it is and stands.
     const braking = smooth(stopped / 200);
     const standing = smooth((stopped - 420) / 420);
-    bullPose = blendBull(blendBull(gallopPose(bullStride, 0.5), brakePose(), braking), bullStandPose(stopped), standing);
+    bullPose = blendBull(blendBull(gallopPose(bullStride, 0.5, sweep), brakePose(), braking), bullStandPose(stopped), standing);
     breathBeat = standing > 0 ? stopped / 1_600 : bullStride;
     breathDrift = standing > 0 ? -0.02 : breathDrift;
   } else {
@@ -238,7 +263,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   let runnerX = heroX;
   let roll = 0;
   let hop = 0;
-  let capOn = true;
   let tumbled = 0;
   if (input.phase === 'RUNNING') {
     runnerPose = runPose(runnerStride, effort);
@@ -249,7 +273,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
     hop = tumble.hop;
     tumbled = tumble.travel * (runnerSize / FIGURE_UNITS);
     runnerX = heroX + tumbled;
-    capOn = stopped < IMPACT_MS;
   } else if (input.phase === 'VOIDED' && stopped !== null) {
     runnerPose = blendPose(runPose(runnerStride, effort), haltPose(stopped), smooth(stopped / 450));
   } else {
@@ -257,23 +280,35 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
   }
 
   // --- Shadows on the trail, then the two figures.
-  const bullAir = clamp01(bullPose.lift / 7);
-  groundShadow(ctx, bullX + 8 * bullUnit, bullGround + h * 0.006, (BULL_FRONT + BULL_REAR) * 0.46 * bullUnit * (1 - 0.12 * bullAir), h * 0.017 * bullScale, 0.36 - 0.08 * bullAir);
+  const bullAirborne = clamp01(bullAir(bullPose) / 5);
+  groundShadow(ctx, bullX + 8 * bullUnit, bullGround + h * 0.006, (BULL_FRONT + BULL_REAR) * 0.46 * bullUnit * (1 - 0.12 * bullAirborne), h * 0.017 * bullScale, 0.36 - 0.08 * bullAirborne);
   const runnerAir = clamp01(runnerPose.lift / 3.8);
   groundShadow(ctx, runnerX + runnerSize * 0.02, groundY + h * 0.005, runnerSize * (runnerPose.hip === null ? 0.21 : 0.3) * (1 - 0.2 * runnerAir), h * 0.012, 0.32 - 0.1 * runnerAir);
 
+  if (hoofDust > 0.01 && full) {
+    // Clods of earth torn off by each hoof as it pushes off.
+    for (let leg = 0; leg < 4; leg += 1) {
+      const sincePush = frac(bullStride - (FOOTFALL[leg] ?? 0) - BULL_STANCE) / 0.42;
+      if (sincePush >= 1) continue;
+      const pushedAt = bullX + ((leg < 2 ? -66 : 40) - sweep * 0.2) * bullUnit;
+      drawClods(ctx, pushedAt - sincePush * 0.42 * (speedNow / Math.max(0.5, bullCadence)) * h * 0.5, bullGround, h * bullScale, sincePush, Math.floor(bullStride - (FOOTFALL[leg] ?? 0)) * 4 + leg, hoofDust);
+    }
+  }
   if (hoofDust > 0.01) drawHoofDust(scenery, ctx, bullX, bullGround, bullUnit, h, bullStride, bullCadence, speedNow, hoofDust, dustColor, full);
   const bull = drawBull(ctx, bullX, bullGround, h * BULL_SIZE * bullScale, bullPose, { detail: full, dusk: menace.dusk, menace: level / 3 }, racing ? elapsed + (stopped ?? 0) : input.idleMs);
   const breathStrength = racing ? menace.breath : 0.35;
   drawBreath(scenery, ctx, bull.nostril, h * bullScale, breathBeat, breathStrength, breathDrift, breathColor, full);
   if (!racing) {
-    // The scraping hoof throws a little earth behind it.
-    const scrape = (input.idleMs % 2_600) / 2_600;
+    // The scraping hoof throws a little earth behind it while it drags back.
+    const scrape = (((input.idleMs % PAW_LOOP_MS) / PAW_LOOP_MS / PAW_ACTIVE) * 2) % 1;
     const hoof = bull.hoof[3];
-    if (scrape < 0.62 && hoof !== undefined) scenery.puff(ctx, hoof[0] - h * 0.03 * frac(scrape * 3.2), bullGround - h * 0.012, h * (0.02 + 0.03 * frac(scrape * 3.2)), dustColor, 0.7 * (1 - frac(scrape * 3.2)));
+    if (input.idleMs % PAW_LOOP_MS < PAW_LOOP_MS * PAW_ACTIVE && scrape > 0.45 && hoof !== undefined) {
+      const drag = (scrape - 0.45) / 0.55;
+      scenery.puff(ctx, hoof[0] - h * 0.02 * (1 + drag), bullGround - h * (0.01 + 0.02 * drag), h * (0.018 + 0.03 * drag), dustColor, 0.75 * (1 - drag));
+      if (full) drawClods(ctx, hoof[0], bullGround, h * bullScale, drag, Math.floor(input.idleMs / (PAW_LOOP_MS * PAW_ACTIVE * 0.5)), -1);
+    }
   }
 
-  if (!capOn) drawFallenCap(ctx, heroX + runnerSize * 0.2, groundY, runnerSize, sinceImpact / 420, full);
   if (input.phase === 'RUNNING') {
     // A little dust under each landing foot.
     for (const offset of [0, 0.5]) {
@@ -281,7 +316,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, bac
       if (age < 1) scenery.puff(ctx, heroX + runnerSize * (0.14 - 0.3 * age) - age * speedNow * h * 0.08, groundY - h * 0.01 * (1 + age), h * (0.012 + 0.03 * age), dustColor, 0.55 * (1 - age));
     }
   }
-  drawRunner(ctx, runnerX, groundY, runnerSize, runnerPose, { detail: full, cap: capOn }, roll, hop);
+  drawRunner(ctx, runnerX, groundY, runnerSize, runnerPose, { detail: full }, roll, hop);
   if (sinceImpact >= 0) drawTumbleDust(scenery, ctx, heroX - h * 0.04, groundY, h, sinceImpact, tumbled + h * 0.04, dustColor, full);
 
   // --- In front of the chase.

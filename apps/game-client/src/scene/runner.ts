@@ -72,7 +72,7 @@ export const STANCE = 0.22;
 
 /** Running cycle. `phase` in cycles (two steps each); `effort` 0 to 1 opens the stride. */
 export function runPose(phase: number, effort: number): RunnerPose {
-  const reach = 0.86 + 0.14 * clamp01(effort);
+  const reach = 1 + 0.33 * clamp01(effort);
   const leg = (p: number): readonly [number, number, number] => [
     (12 + (loop(THIGH_KEYS, p) - 12) * reach) * DEG,
     loop(KNEE_KEYS, p) * DEG,
@@ -279,7 +279,10 @@ const SHIRT_FAR: Tones = { dark: '#a39880', base: '#b9ae96', light: '#b9ae96' };
 const SHORTS: Tones = { dark: '#57532f', base: '#7d7848', light: '#9c9663' };
 const SHORTS_FAR: Tones = { dark: '#45421f', base: '#5c5833', light: '#5c5833' };
 const PACK: Tones = { dark: '#84301d', base: '#b5482f', light: '#d4694a' };
-const CAP: Tones = { dark: '#1f5637', base: '#2f7d4f', light: '#55a372' };
+/** Sports helmet: a vivid yellow-green, the accent of the interface, readable on the forest. */
+const HELMET: Tones = { dark: '#93a81c', base: '#cde03a', light: '#f3f9a4' };
+const HELMET_VENT = '#39420f';
+const STRAP = '#23262b';
 const SHOE = '#26262c';
 const SHOE_FAR = '#19191d';
 const SOLE = '#d9d2c2';
@@ -288,8 +291,6 @@ const HAIR = '#1d1410';
 export interface RunnerLook {
   /** Shading and small details; false in the light mode. */
   readonly detail: boolean;
-  /** Cap on the head; false once it has fallen. */
-  readonly cap: boolean;
 }
 
 function shoe(ctx: Ctx, ankle: Point, pitch: number, color: string, detail: boolean): void {
@@ -460,34 +461,68 @@ function torso(ctx: Ctx, rig: RunnerRig, pose: RunnerPose, detail: boolean): voi
   ctx.restore();
 }
 
-/** The cap alone, in head units, centred on the skull. Also drawn lying on the trail. */
-function capShape(ctx: Ctx, detail: boolean): void {
-  ctx.fillStyle = CAP.base;
+/**
+ * A modern sports helmet (cycling or trail): a ribbed shell with vents, drawn out towards the
+ * back, and a strap under the chin. No logo, no brand. In head units, centred on the skull.
+ */
+function helmet(ctx: Ctx, detail: boolean): void {
+  const shell = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(6.5, -3.1);
+    ctx.bezierCurveTo(6.8, -7.8, 3, -10.8, -1.8, -10.8); // brow to crown
+    ctx.bezierCurveTo(-6.4, -10.8, -9.8, -8.2, -11.4, -4.2); // crown to the tail
+    ctx.quadraticCurveTo(-11.9, -2.2, -10.2, -1.5);
+    ctx.bezierCurveTo(-8.2, -1.2, -6.8, -1.9, -5.6, -2.6); // under the tail, to the nape
+    ctx.quadraticCurveTo(0.2, -3.9, 6.5, -3.1); // rim, over the ear
+    ctx.closePath();
+  };
+  // Straps: a Y around the ear, then under the chin.
+  ctx.strokeStyle = STRAP;
+  ctx.lineWidth = 0.75;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(-6.3, -0.9);
-  ctx.bezierCurveTo(-6.8, -8.6, 4.6, -9.6, 6.1, -2.6);
-  ctx.quadraticCurveTo(0, -3.4, -6.3, -0.9);
-  ctx.closePath();
-  ctx.fill();
-  // Visor.
-  ctx.fillStyle = CAP.dark;
-  ctx.beginPath();
-  ctx.moveTo(5, -3.6);
-  ctx.quadraticCurveTo(9.6, -3.6, 12, -1.5);
-  ctx.quadraticCurveTo(8.6, -1.5, 5.6, -2.1);
-  ctx.closePath();
+  ctx.moveTo(2.4, -3.4);
+  ctx.lineTo(0.9, 2.9);
+  ctx.lineTo(-3.4, -3);
+  ctx.moveTo(0.9, 2.9);
+  ctx.quadraticCurveTo(1.6, 5.6, 3.4, 7.3);
+  ctx.stroke();
+  ctx.fillStyle = detail ? HELMET.dark : HELMET.base;
+  shell();
   ctx.fill();
   if (detail) {
-    ctx.fillStyle = CAP.light;
+    // The lit side of the shell, shifted towards the light; the rim stays in shade.
+    ctx.fillStyle = HELMET.base;
     ctx.beginPath();
-    ctx.ellipse(1.6, -6.2, 3.3, 1.5, 0.25, 0, TAU);
+    ctx.moveTo(6.2, -4.1);
+    ctx.bezierCurveTo(6.4, -7.8, 2.9, -10.5, -1.8, -10.5);
+    ctx.bezierCurveTo(-6.2, -10.5, -9.4, -8.1, -10.9, -4.6);
+    ctx.bezierCurveTo(-6, -4.2, 0, -5.2, 6.2, -4.1);
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = CAP.dark;
-    ctx.lineWidth = 0.9;
+  }
+  // Vents: three long openings raked towards the back, between the ribs.
+  ctx.fillStyle = HELMET_VENT;
+  ctx.beginPath();
+  for (const dx of [0, -4.1, -8]) {
+    ctx.moveTo(3.5 + dx, -8.3);
+    ctx.quadraticCurveTo(1.3 + dx, -9.1, -1.7 + dx, -5.5);
+    ctx.quadraticCurveTo(1.7 + dx, -6.3, 3.5 + dx, -8.3);
+  }
+  ctx.fill();
+  if (detail) {
+    // A gleam on the crown and on the front rib; the buckle of the strap.
+    ctx.strokeStyle = HELMET.light;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.moveTo(-6.2, -1.1);
-    ctx.quadraticCurveTo(0, -3.5, 6, -2.7);
+    ctx.moveTo(4.9, -7.6);
+    ctx.quadraticCurveTo(3.4, -9.7, 0.4, -10.1);
+    ctx.moveTo(-3, -10.2);
+    ctx.quadraticCurveTo(-5.4, -10, -7.2, -8.8);
     ctx.stroke();
+    ctx.fillStyle = '#c9ccd2';
+    ctx.fillRect(0.4, 3.2, 1.3, 1);
   }
 }
 
@@ -519,7 +554,7 @@ function head(ctx: Ctx, rig: RunnerRig, pose: RunnerPose, look: RunnerLook): voi
   ctx.closePath();
   ctx.fill();
   if (look.detail) {
-    // Shadow under the visor and on the nape.
+    // Shadow under the rim of the helmet and on the nape.
     ctx.fillStyle = 'rgba(60,32,16,0.35)';
     ctx.beginPath();
     ctx.ellipse(-3.2, 1.4, 2.6, 4.8, 0.2, 0, TAU);
@@ -564,17 +599,7 @@ function head(ctx: Ctx, rig: RunnerRig, pose: RunnerPose, look: RunnerLook): voi
     ctx.lineTo(5, -1.7);
     ctx.stroke();
   }
-  if (look.cap) capShape(ctx, look.detail);
-  else {
-    // Short hair once the cap has gone.
-    ctx.fillStyle = HAIR;
-    ctx.beginPath();
-    ctx.moveTo(-6.1, -0.6);
-    ctx.bezierCurveTo(-6.6, -8.4, 4.4, -9, 5.2, -3.4);
-    ctx.quadraticCurveTo(0, -4.6, -6.1, -0.6);
-    ctx.closePath();
-    ctx.fill();
-  }
+  helmet(ctx, look.detail);
   ctx.restore();
 }
 
@@ -606,18 +631,4 @@ export function drawRunner(ctx: Ctx, x: number, groundY: number, size: number, p
   arm(ctx, rig, 0, look.detail);
   ctx.restore();
   return rig;
-}
-
-/** The cap knocked off by the tumble: `fall` 0 leaving the head, 1 lying on the trail. */
-export function drawFallenCap(ctx: Ctx, x: number, groundY: number, size: number, fall: number, detail: boolean): void {
-  const scale = size / FIGURE_UNITS;
-  const u = clamp01(fall);
-  // From the height of the head down to the ground, a short arc backwards.
-  const height = (1 - u) * (1 - u) * 86 + Math.sin(u * Math.PI) * 10;
-  ctx.save();
-  ctx.translate(x - (1 - u) * 26 * scale, groundY - (1.2 + height) * scale);
-  ctx.scale(scale, scale);
-  ctx.rotate(0.12 - (1 - u) * 2.4);
-  capShape(ctx, detail);
-  ctx.restore();
 }
