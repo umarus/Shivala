@@ -2299,3 +2299,11 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 
 **Questions pour le décideur produit.** Aucune nouvelle. Q-27 (arrêt volontaire du moteur) pèse plus lourd maintenant que la reprise est prouvée : chaque arrêt annule et rembourse bien la manche en cours, perdants compris.
 
+
+## 2026-12-02 — Coordination : intégration de la passe de Seydou (J3-S0)
+
+- Branche `j3/seydou-s0` fusionnée dans `j3/integration`. Seuls `tests/`, `docs/TEST-REPORT.md` et le journal sont touchés.
+- Vérifié après fusion : `typecheck`, `lint`, `build` réussis ; `npm test` 2 369 réussis, 3 échecs attendus (EC-43, EC-50 au contrat portefeuille, EC-56) ; `npm run test:integration` code 0 : 359 réussis et 2 échecs attendus (EC-21, EC-57), seconde passe 31/31.
+- La base est verte. Fermetures confirmées par le testeur : EC-41 (6), EC-46 a, EC-47 b, EC-50 a, EC-52, EC-53, EC-54. EC-36 fermé au contrat seulement. EC-55 toujours ouvert.
+- À ne pas perdre avant la vague 1 : K-2 (Koffi, J3-K2) ; alertes `ROUND_LEFT_OPEN` et `STREAM_ENTRY_REJECTED` sans émetteur (Mariam, J3-M1) ; EC-57 (Mariam, Yao) ; amendement de D-092 pour le compteur de générations perdu (Awa, avant J3-Y1) ; EC-56 (Awa) ; deux essais instables de Mariam (`db/src/game-config.integration.test.ts`, `services/bets/src/cashout.integration.test.ts`).
+- Q-27 toujours en attente du propriétaire du produit.
