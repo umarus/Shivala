@@ -6,9 +6,12 @@ import { REDIS_KEYS, REDIS_PUBSUB_CHANNELS, REDIS_STREAMS } from './channels.js'
 import { GATEWAY_SESSION_SIGNAL_EXAMPLES, SESSION_HOLDER_EXAMPLE } from './examples.js';
 import {
   SESSION_HOLDER_DEFAULTS,
+  HOLDER_REREAD_VERDICTS,
   SESSION_OWNER_KEY_PREFIX,
   gatewaySessionOpenedSchema,
   gatewaySessionSignalSchema,
+  judgeHolderReread,
+  nextSessionGeneration,
   sessionHolderSchema,
   sessionIsReplacedBy,
   sessionOwnerKey,
@@ -122,5 +125,83 @@ describe('D-092 — the rule of eviction', () => {
   it('accepts a holder as read from Redis or from a signal', () => {
     expect(sessionIsReplacedBy({ playerId: SESSION_HOLDER_EXAMPLE.playerId, generation: 1 }, SESSION_HOLDER_EXAMPLE)).toBe(true);
     expect(sessionIsReplacedBy(SESSION_HOLDER_EXAMPLE, GATEWAY_SESSION_SIGNAL_EXAMPLES['gateway.session_opened'])).toBe(false);
+  });
+});
+
+// D-095 — amendment of D-092 after the tester's finding (TEST-REPORT §13.1, EC-36 point a): the
+// generation counter is the whole order, and when it is lost two sessions lasted for ever.
+
+describe('D-095 — a holder read again in Redis is the authority, whatever its generation', () => {
+  const mine = { playerId: 'p-1', generation: 5_000, gatewayId: 'gw-a', connectionId: 'c-1' } as const;
+
+  it('renews its own holder, rewrites an absent one, and is evicted by a higher generation', () => {
+    expect(judgeHolderReread(mine, { ...mine })).toBe('RENEW');
+    expect(judgeHolderReread(mine, null)).toBe('REWRITE');
+    expect(judgeHolderReread(mine, { ...mine, generation: 5_001, gatewayId: 'gw-b', connectionId: 'c-9' })).toBe('EVICT');
+  });
+
+  it('THE CASE OF THE TESTER — counter lost: the old connection (5 000) reads a holder of generation 3 and is evicted', () => {
+    const newcomer = { playerId: 'p-1', generation: 3, gatewayId: 'gw-b', connectionId: 'c-2' } as const;
+    // The signal rule alone leaves both connections in place: that was the defect.
+    expect(sessionIsReplacedBy(mine, newcomer)).toBe(false);
+    // The re-read ends it within `recheckMs`: one session, the one Redis names.
+    expect(judgeHolderReread(mine, newcomer)).toBe('EVICT_COUNTER_REGRESSED');
+    expect(judgeHolderReread(newcomer, newcomer)).toBe('RENEW');
+  });
+
+  it('exactly one of two connections of a player survives a re-read, whatever their generations', () => {
+    const generations = [1, 2, 3, 5_000, 5_001];
+    for (const a of generations) {
+      for (const b of generations) {
+        const first = { playerId: 'p-1', generation: a, gatewayId: 'gw-a', connectionId: 'c-1' };
+        const second = { playerId: 'p-1', generation: b, gatewayId: 'gw-b', connectionId: 'c-2' };
+        for (const holder of [first, second]) {
+          const verdicts = [judgeHolderReread(first, holder), judgeHolderReread(second, holder)];
+          expect(verdicts.filter((verdict) => verdict === 'RENEW'), `${String(a)}/${String(b)}`).toHaveLength(1);
+          expect(verdicts.filter((verdict) => verdict.startsWith('EVICT')), `${String(a)}/${String(b)}`).toHaveLength(1);
+        }
+      }
+    }
+  });
+
+  it('an equal generation held by another connection is a regression too, never a renewal', () => {
+    expect(judgeHolderReread(mine, { ...mine, connectionId: 'c-2' })).toBe('EVICT_COUNTER_REGRESSED');
+    expect(judgeHolderReread(mine, { ...mine, gatewayId: 'gw-b' })).toBe('EVICT_COUNTER_REGRESSED');
+  });
+
+  it('refuses to judge the holder of another player, and names four verdicts', () => {
+    expect(() => judgeHolderReread(mine, { ...mine, playerId: 'p-2' })).toThrow(RangeError);
+    expect(HOLDER_REREAD_VERDICTS).toEqual(['RENEW', 'REWRITE', 'EVICT', 'EVICT_COUNTER_REGRESSED']);
+  });
+});
+
+describe('D-095 — the counter heals itself when a connection is accepted', () => {
+  it('takes the incremented counter when it is above the holder, or when there is no holder', () => {
+    expect(nextSessionGeneration(1, null)).toBe(1);
+    expect(nextSessionGeneration(1_205, 1_204)).toBe(1_205);
+  });
+
+  it('counter lost, holder rewritten by its gateway: the newcomer goes ABOVE it and evicts it by the ordinary signal', () => {
+    const generation = nextSessionGeneration(1, 5_000);
+    expect(generation).toBe(5_001);
+    expect(sessionIsReplacedBy({ playerId: 'p-1', generation: 5_000 }, { playerId: 'p-1', generation })).toBe(true);
+    expect(nextSessionGeneration(5_000, 5_000)).toBe(5_001);
+  });
+
+  it('never returns a generation that is not above the holder', () => {
+    for (const counter of [1, 2, 10, 11, 12]) {
+      for (const holder of [1, 5, 10, 11]) {
+        expect(nextSessionGeneration(counter, holder)).toBeGreaterThan(holder);
+        expect(nextSessionGeneration(counter, holder)).toBeGreaterThanOrEqual(counter);
+      }
+    }
+  });
+
+  it('refuses a value that is not a positive safe integer, and an exhausted counter', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => nextSessionGeneration(bad, null)).toThrow(RangeError);
+      expect(() => nextSessionGeneration(1, bad)).toThrow(RangeError);
+    }
+    expect(() => nextSessionGeneration(1, Number.MAX_SAFE_INTEGER)).toThrow(RangeError);
   });
 });
