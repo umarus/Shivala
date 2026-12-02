@@ -289,6 +289,14 @@ describe.skipIf(adminUrl === undefined)('roles of D-075: what each role can and 
       expect(facts).toMatchObject({ superuser: false, owns_tables: false, excessive_rights: false, tracks_commit_timestamps: true, session_user_name: bets.name });
     });
 
+    it('reads the ledger of the migrations — its process verifies the schema before it serves (0011) — and CANNOT write it', async () => {
+      const { rows } = await bets.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM migrations`);
+      expect(rows[0]?.n).toBeGreaterThanOrEqual(12);
+      expect(await denied(bets.pool.query(`INSERT INTO migrations (id, name, hash) VALUES (9999, 'forged', 'forged')`))).toBe(SQLSTATE.insufficientPrivilege);
+      expect(await denied(bets.pool.query(`UPDATE migrations SET hash = 'forged'`))).toBe(SQLSTATE.insufficientPrivilege);
+      expect(await denied(bets.pool.query(`DELETE FROM migrations`))).toBe(SQLSTATE.insufficientPrivilege);
+    });
+
     it('CANNOT disable or drop a trigger, nor switch triggers off for its session: refused by the rights', async () => {
       for (const table of ['wallet_tx', 'bets', 'rounds', 'game_config', 'audit_log', 'engine_event_cursor']) {
         expect(await denied(bets.pool.query(`ALTER TABLE ${table} DISABLE TRIGGER ALL`)), table).toBe(SQLSTATE.insufficientPrivilege);
