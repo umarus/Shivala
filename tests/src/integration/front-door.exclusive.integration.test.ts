@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { movementRuleViolations, payoutOf } from './bench.js';
 import type { Client, Stack } from './stack.js';
-import { Books, claimsFor, forgeToken, pause, placeMessage, startStack, until } from './stack.js';
+import { Books, claimsFor, fact, forgeToken, pause, placeMessage, startStack, until } from './stack.js';
 
 // J3-S1 — MONEY THROUGH THE REAL DOOR.
 //
@@ -160,6 +160,7 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
+  fact(`front door: bet.cancelled showed the balance before the refund ${String(staleCancelBalances)} time(s); ${String((await stack.database().catch(() => null))?.bets.length ?? -1)} bets and ${String((await stack.database().catch(() => null))?.rounds.length ?? -1)} rounds in the database; ${String(stack.sim.wallet.ledger.movements().length)} wallet movements`);
   listener.disconnect();
   await stack.stop();
 }, 60_000);
@@ -547,7 +548,7 @@ describe('J3-S1 — sessions: reconnection in the middle of a round, two screens
       second.close();
       await pause(40);
     }
-    console.info(`[J3-S1] drop right after bet.place: ${outcomes.join(' ; ')}`);
+    fact(`drop right after bet.place: ${outcomes.join(' ; ')}`);
   }, 120_000);
 
   it('a second connection of the same account evicts the first (session.replaced, 4001); the bet placed on the first is cashed on the second; the evicted client coming back with its old token is refused (4002) and its replacement stays', async () => {

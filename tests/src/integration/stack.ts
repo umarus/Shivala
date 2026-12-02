@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -50,6 +50,14 @@ export const ENTRY = {
   simulator: path.join(REPOSITORY, 'services/wallet-connector/src/simulated/cli.ts'),
   seedChain: path.join(REPOSITORY, 'services/engine/src/process/seed-chain-main.ts'),
 } as const;
+
+/**
+ * A measured fact for docs/TEST-REPORT.md: appended to the file named by `S1_FACTS_FILE`
+ * (default: `shivala-j3-s1-facts.log` in the temporary directory). Never an assertion.
+ */
+export function fact(line: string): void {
+  appendFileSync(process.env['S1_FACTS_FILE'] ?? path.join(tmpdir(), 'shivala-j3-s1-facts.log'), `${new Date().toISOString()} ${line}\n`);
+}
 
 export const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => {
