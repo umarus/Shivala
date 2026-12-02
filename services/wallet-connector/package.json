@@ -19,6 +19,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. services/wallet-connector/src/",
+    "simulator": "npm run build -w @shivala/protocol -w @shivala/wallet-connector && node dist/simulated/cli.js",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {

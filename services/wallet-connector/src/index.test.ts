@@ -15,4 +15,14 @@ describe('@shivala/wallet-connector/simulated', () => {
     expect(typeof simulated.createSimulatedWallet).toBe('function');
     expect(simulated.createSimulatedWallet).toBe(main.createSimulatedWallet);
   });
+
+  it('exports the simulated Bet360 platform from the simulated entry ONLY (J3-M0): the main entry cannot issue or sign a session token', async () => {
+    const simulated = await import('@shivala/wallet-connector/simulated');
+    const main: Record<string, unknown> = await import('./index.js');
+    for (const name of ['createSimulatedBet360', 'createSimulatedPlatform', 'signSimulatedSessionToken', 'verifySimulatedSessionToken', 'startSimulatorFromEnv', 'assertSimulationMayStart'] as const) {
+      expect(typeof simulated[name], name).toBe('function');
+      expect(main[name], name).toBeUndefined();
+    }
+    expect(Object.keys(main).filter((name) => /platform|token|bet360/i.test(name))).toEqual(['SESSION_TOKEN_MAX_LENGTH', 'sessionTokenSchema']);
+  });
 });

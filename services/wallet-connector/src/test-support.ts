@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { deriveTxId } from '@shivala/protocol';
+import type { SimulatedIntegrationSettings } from '@shivala/protocol/simulated';
 
 import { HttpWalletClient } from './client/http-wallet-client.js';
 import type { HttpWalletClientOptions } from './client/http-wallet-client.js';
@@ -10,7 +11,6 @@ import type { WalletCallName } from './contract/api.js';
 import { WALLET_CALLS, WALLET_CONTENT_TYPE } from './contract/api.js';
 import type { CreditRequest, DebitRequest, RollbackRequest } from './contract/schemas.js';
 import { generateWalletNonce, signWalletRequest } from './contract/signature.js';
-import type { SimulatedWalletSettings } from './simulated/ledger.js';
 import { createSimulatedWallet } from './simulated/simulated-wallet.js';
 import type { SimulatedWallet } from './simulated/simulated-wallet.js';
 
@@ -20,6 +20,8 @@ import type { SimulatedWallet } from './simulated/simulated-wallet.js';
  */
 
 export const TEST_KEY_ID = 'game-crash-test';
+/** The two keys that turn the simulation on (D-097), given explicitly: the tests never rely on the environment of the process. */
+export const SIMULATION_ENV = Object.freeze({ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' });
 export const TEST_PLAYER = 'player-1001';
 export const TEST_ROUND = 'r-000042';
 /** Timeout of the `impatient` client: a test that waits for a timeout waits this long. */
@@ -62,7 +64,7 @@ export interface ConnectorHarness {
 }
 
 export interface ConnectorHarnessOptions {
-  readonly settings?: Partial<SimulatedWalletSettings>;
+  readonly settings?: Partial<SimulatedIntegrationSettings>;
   readonly timeoutsMs?: HttpWalletClientOptions['timeoutsMs'];
   readonly basePath?: string;
   /** The client clock is this far ahead of the wallet clock. */
@@ -83,7 +85,7 @@ export async function startConnectorHarness(options: ConnectorHarnessOptions = {
   const wallet = createSimulatedWallet({
     keys: { [TEST_KEY_ID]: secret },
     nowMs: clock.nowMs,
-    env: {},
+    env: SIMULATION_ENV,
     ...(options.settings === undefined ? {} : { settings: options.settings }),
     ...(options.basePath === undefined ? {} : { basePath: options.basePath }),
   });

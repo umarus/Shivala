@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { creditOf, debitOf, rollbackOf, TEST_PLAYER } from '../test-support.js';
 import { DEFAULT_SIMULATED_WALLET_SETTINGS, SimulatedWalletLedger } from './ledger.js';
+import type { SimulatedWalletSettings } from './ledger.js';
 
 // Pure books of the simulated wallet: no HTTP, no clock, no network.
 
-const newLedger = (settings = DEFAULT_SIMULATED_WALLET_SETTINGS, balance = 10_000): SimulatedWalletLedger => {
+const newLedger = (settings: Partial<SimulatedWalletSettings> = DEFAULT_SIMULATED_WALLET_SETTINGS, balance = 10_000): SimulatedWalletLedger => {
   const ledger = new SimulatedWalletLedger(settings);
   ledger.setBalance(TEST_PLAYER, balance);
   return ledger;

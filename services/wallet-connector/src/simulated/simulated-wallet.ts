@@ -2,6 +2,8 @@ import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 
 import { validate } from '@shivala/protocol';
+import { SIMULATED_INTEGRATION_DEFAULTS, SIMULATED_PLATFORM_DEFAULT_HOST, simulatedIntegrationSettingsSchema } from '@shivala/protocol/simulated';
+import type { DemoAccount, SimulatedIntegrationSettings } from '@shivala/protocol/simulated';
 import fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -14,8 +16,13 @@ import {
   WALLET_SIGNATURE_MAX_SKEW_MS,
   verifyWalletSignature,
 } from '../contract/signature.js';
-import { DEFAULT_SIMULATED_WALLET_SETTINGS, SimulatedWalletLedger } from './ledger.js';
-import type { LedgerAnswer, SimulatedWalletSettings } from './ledger.js';
+import { SimulatedWalletForbiddenError, assertSimulationMayStart } from './guards.js';
+import type { SimulationSigningKey } from './guards.js';
+import { SimulatedWalletLedger } from './ledger.js';
+import type { LedgerAnswer } from './ledger.js';
+import { verifySimulatedSessionToken } from './session-token.js';
+
+export { SimulatedWalletForbiddenError };
 
 /**
  * Simulated Bet360 wallet (D-011): a Fastify server that implements the contract
@@ -24,15 +31,18 @@ import type { LedgerAnswer, SimulatedWalletSettings } from './ledger.js';
  * drive into every failure the game must survive (latency, lost answer, error, held debit
  * delivered after its rollback, duplicated request, crossed answers, malformed answer).
  *
- * FOR TESTS AND DEVELOPMENT ONLY: it refuses to be created when `NODE_ENV` is `production`.
- * It holds play money in memory, and its control methods are plain function calls, never
- * HTTP routes: nothing a network peer sends can inject a fault or change a balance.
+ * FOR TESTS AND DEVELOPMENT ONLY (D-097): it refuses to be created unless `NODE_ENV` is
+ * `development` or `test` AND `BET360_INTEGRATION_MODE` is `simulated`, with a development
+ * session key and demonstration accounts only (`listSimulationStartRefusals` of the contract).
+ * It listens on the loopback interface only. It holds play money in memory, and its control
+ * methods are plain function calls, never HTTP routes: nothing a network peer sends can
+ * inject a fault, change a balance or reset an account.
+ *
+ * SIMULATED BET360 (D-096, D-098): it creates the demonstration accounts when it is created
+ * (Jon Do, 5 000 000 XOF, by default), idempotently, and `POST /session/validate` recognises
+ * the session tokens of the simulated platform (`platform.ts`, served beside it by
+ * `simulated-bet360.ts`). A token is never written to a log; this file logs nothing.
  */
-
-/** The simulated wallet was asked to start in production. */
-export class SimulatedWalletForbiddenError extends Error {
-  override readonly name = 'SimulatedWalletForbiddenError';
-}
 
 /** What the wallet answers on the wire: an HTTP status and the text of the body. */
 export interface SimulatedAnswer {
@@ -102,19 +112,36 @@ export interface SimulatedWalletOptions {
   readonly keys: Readonly<Record<string, Uint8Array>>;
   /** Wall clock of the wallet, Unix ms. Injected in tests. */
   readonly nowMs?: () => number;
-  /** Environment checked for `NODE_ENV`; defaults to the environment of the process. */
+  /** Environment checked for `NODE_ENV` and `BET360_INTEGRATION_MODE` (D-097); defaults to the environment of the process. */
   readonly env?: Readonly<Record<string, string | undefined>>;
-  /** D-051 settings; defaults: `DEFAULT_SIMULATED_WALLET_SETTINGS`. They can be changed later on `ledger.settings`. */
-  readonly settings?: Readonly<Partial<SimulatedWalletSettings>>;
+  /**
+   * Provisional answers to P-1, P-2 and P-3 (D-098), validated by `simulatedIntegrationSettingsSchema`;
+   * defaults: `SIMULATED_INTEGRATION_DEFAULTS`. Those of the wallet can be changed later on `ledger.settings`.
+   */
+  readonly settings?: Readonly<Partial<SimulatedIntegrationSettings>>;
   /** Path prefix of the five routes (`/wallet/v1`). Default: none. */
   readonly basePath?: string;
+  /** Demonstration accounts created with the wallet (`sim-…` only). Default: Jon Do alone. */
+  readonly accounts?: readonly DemoAccount[];
+  /** Key of the simulated session tokens `POST /session/validate` recognises. Default: the published development key. */
+  readonly sessionKey?: SimulationSigningKey;
 }
 
 export interface SimulatedWallet {
   /** Balances, sessions, D-051 settings and the list of applied movements. */
   readonly ledger: SimulatedWalletLedger;
-  /** Starts listening on `127.0.0.1` (ephemeral port by default). Returns the base URL. */
+  /** Starts listening on `127.0.0.1` ONLY (ephemeral port by default). Returns the base URL. */
   listen(port?: number): Promise<string>;
+  /**
+   * What the creation of the wallet does to the demonstration accounts, again: an account that
+   * exists keeps its balance (D-098). Returns the accounts it had to create.
+   */
+  ensureDemoAccounts(): readonly string[];
+  /**
+   * Reset of a demonstration account (Jon Do by default): the balance returns to the opening
+   * balance, the memory of the `txId` is kept. A function, never a route.
+   */
+  resetDemoAccount(playerId?: string): void;
   /** Stops listening and closes every connection, held requests included. */
   close(): Promise<void>;
   injectFault(rule: SimulatedFaultRule): void;
@@ -184,13 +211,40 @@ const sleep = (delayMs: number): Promise<void> =>
     setTimeout(resolve, delayMs);
   });
 
-export function createSimulatedWallet(options: SimulatedWalletOptions): SimulatedWallet {
-  if ((options.env ?? process.env)['NODE_ENV'] === 'production') {
-    throw new SimulatedWalletForbiddenError('The simulated wallet holds play money and fault injection: it never starts when NODE_ENV=production.');
+/** Settings of the contract, defaults filled in, validated. Throws a `RangeError` that quotes no value. */
+export function resolveSimulatedSettings(settings: Readonly<Partial<SimulatedIntegrationSettings>> = {}): SimulatedIntegrationSettings {
+  const checked = validate(simulatedIntegrationSettingsSchema, { ...SIMULATED_INTEGRATION_DEFAULTS, ...settings });
+  if (!checked.ok) {
+    throw new RangeError(`simulated Bet360: invalid settings (${checked.error.map((issue) => issue.path).join(', ')})`);
   }
+  return checked.value;
+}
+
+/** A route served beside the five calls of the wallet, on the same server: the simulated platform. */
+export interface SimulatedExtraRoute {
+  readonly method: 'POST';
+  readonly path: string;
+  /** Given the bytes of the body; answers a status and a JSON text. */
+  readonly handle: (body: Uint8Array) => SimulatedAnswer;
+}
+
+export function createSimulatedWallet(options: SimulatedWalletOptions): SimulatedWallet {
+  return buildSimulatedWallet(options, []);
+}
+
+/** `createSimulatedWallet`, plus routes of the same process. Not exported by the package: see `simulated-bet360.ts`. */
+export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoutes: readonly SimulatedExtraRoute[]): SimulatedWallet {
+  // D-097: nothing is built, no key is copied, before the guards have spoken.
+  const { sessionKey, accounts } = assertSimulationMayStart({ env: options.env, sessionKey: options.sessionKey, accounts: options.accounts });
+  const { unknownDebitRollback, lateDebit, sessionLimits, stakeFunding } = resolveSimulatedSettings(options.settings);
 
   const nowMs = options.nowMs ?? systemNowMs;
-  const ledger = new SimulatedWalletLedger({ ...DEFAULT_SIMULATED_WALLET_SETTINGS, ...options.settings });
+  const ledger = new SimulatedWalletLedger({ unknownDebitRollback, lateDebit, sessionLimits, stakeFunding }, (token, at) => {
+    const verdict = verifySimulatedSessionToken(token, sessionKey, at);
+    return verdict.ok ? { ok: true, playerId: verdict.claims.playerId } : verdict;
+  });
+  const ensureDemoAccounts = (): readonly string[] => accounts.filter((account) => ledger.ensureDemoAccount(account)).map((account) => account.playerId);
+  ensureDemoAccounts();
   const keys = new Map(Object.entries(options.keys).map(([keyId, secret]) => [keyId, Uint8Array.from(secret)]));
 
   /** (key id, nonce) -> instant of the first reception. Kept `WALLET_NONCE_RETENTION_MS` (gap EC-37). */
@@ -420,6 +474,14 @@ export function createSimulatedWallet(options: SimulatedWalletOptions): Simulate
     });
   }
 
+  for (const route of extraRoutes) {
+    app.route({
+      method: route.method,
+      url: route.path,
+      handler: (httpRequest, reply) => send(reply, route.handle(Buffer.isBuffer(httpRequest.body) ? Uint8Array.from(httpRequest.body) : new Uint8Array(0))),
+    });
+  }
+
   const requestAt = (index: number): ReceivedWalletRequest => {
     const request = received[index];
     if (request === undefined) {
@@ -431,8 +493,14 @@ export function createSimulatedWallet(options: SimulatedWalletOptions): Simulate
   return {
     ledger,
     async listen(port = 0) {
-      const address = await app.listen({ host: '127.0.0.1', port });
+      // A start is a creation replayed: an account that exists keeps its balance (D-098).
+      ensureDemoAccounts();
+      const address = await app.listen({ host: SIMULATED_PLATFORM_DEFAULT_HOST, port });
       return `${address}${prefix}`;
+    },
+    ensureDemoAccounts,
+    resetDemoAccount(playerId = accounts[0]?.playerId ?? '') {
+      ledger.resetDemoAccount(playerId);
     },
     async close() {
       held.clear();

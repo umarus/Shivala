@@ -3,7 +3,9 @@ import { performance } from 'node:perf_hooks';
 
 import type { BetsEvent, BroadcastAudience, EngineEvent, PlaceBetRequest, ServerMessage } from '@shivala/protocol';
 import type { SimulatedWallet, SimulatedWalletSettings, WalletCallName, WalletClient } from '@shivala/wallet-connector';
-import { HttpWalletClient, createSimulatedWallet, createWalletCallRecorder } from '@shivala/wallet-connector';
+import { HttpWalletClient, createWalletCallRecorder } from '@shivala/wallet-connector';
+import type { SimulatedPlatform } from '@shivala/wallet-connector/simulated';
+import { createSimulatedBet360 } from '@shivala/wallet-connector/simulated';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 
@@ -28,6 +30,8 @@ import { EngineDouble } from './engine-double.js';
  */
 
 const KEY_ID = 'game-crash-test';
+/** The two keys that turn the simulated Bet360 on (D-097), given explicitly: the bench never relies on the environment of the process. */
+const SIMULATION_ENV = Object.freeze({ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' });
 export const TEST_PLAYER = 'player-1001';
 export const OTHER_PLAYER = 'player-2002';
 
@@ -101,6 +105,10 @@ export interface BetsHarness {
   /** A pool on `serviceDatabaseUrl`, closed with the bench. */
   newServicePool(): pg.Pool;
   readonly wallet: SimulatedWallet;
+  /** The simulated Bet360 platform of the same process as the wallet (D-098): it issues the session tokens of the demonstration accounts. */
+  readonly platform: SimulatedPlatform;
+  /** Origin that serves `POST /sim/session` (127.0.0.1). */
+  readonly platformUrl: string;
   readonly walletClient: WalletClient;
   /** Calls of every service of this bench to the wallet, in the order they started. */
   readonly walletCalls: ObservedWalletCall[];
@@ -198,10 +206,12 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
   // --- wallet: the real client against the simulated wallet, over HTTP ---
   const secret = randomBytes(32);
   const debitTimeoutMs = options.debitTimeoutMs ?? TEST_DEBIT_TIMEOUT_MS;
-  const wallet = createSimulatedWallet({ keys: { [KEY_ID]: secret }, env: {}, ...(options.walletSettings === undefined ? {} : { settings: options.walletSettings }) });
+  // The simulated Bet360 (wallet and platform on one local server), with the demonstration account Jon Do.
+  const simulator = createSimulatedBet360({ keys: { [KEY_ID]: secret }, env: SIMULATION_ENV, ...(options.walletSettings === undefined ? {} : { settings: options.walletSettings }) });
+  const wallet = simulator.wallet;
   wallet.ledger.setBalance(TEST_PLAYER, options.balance ?? 100_000);
   wallet.ledger.setBalance(OTHER_PLAYER, options.balance ?? 100_000);
-  const baseUrl = await wallet.listen();
+  const { walletBaseUrl: baseUrl, platformUrl } = await simulator.listen();
   const httpClient = new HttpWalletClient({
     baseUrl,
     keyId: KEY_ID,
@@ -251,6 +261,8 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
     serviceDatabaseUrl: serviceUrl.toString(),
     newServicePool: () => newPool(serviceUrl),
     wallet,
+    platform: simulator.platform,
+    platformUrl,
     walletClient,
     walletCalls,
     engine,
