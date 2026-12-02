@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1f18" />
+    <title>Cavale — Bet360</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Cavale</span>
+          <span class="brand-tag">Bet360 · démonstration</span>
+        </div>
+        <div class="top-right">
+          <button class="chip-button" type="button" data-role="quality" title="Mode allégé pour téléphones lents">Allégé</button>
+          <span class="status" data-role="status"><span class="status-dot"></span><span data-role="status-text">Connexion…</span></span>
+          <div class="wallet">
+            <span class="wallet-name" data-role="player">Jon Do</span>
+            <span class="wallet-balance" data-role="balance">—</span>
+          </div>
+        </div>
+      </header>
+
+      <nav class="history" aria-label="Dernières manches">
+        <div class="history-strip" data-role="history"></div>
+        <button class="chip-button fair" type="button" data-role="open-fairness">Vérifier l’équité</button>
+      </nav>
+
+      <main class="play">
+        <section class="stage" data-role="stage" data-phase="IDLE" aria-label="La course dans la jungle">
+          <canvas></canvas>
+          <div class="stage-overlay">
+            <div class="multiplier" data-role="multiplier" hidden></div>
+            <div class="caption" data-role="caption"></div>
+            <div class="countdown" data-role="countdown" hidden>
+              <div class="countdown-text" data-role="countdown-text"></div>
+              <div class="countdown-track"><div class="countdown-bar" data-role="countdown-bar"></div></div>
+            </div>
+            <div class="banner" data-role="banner" hidden></div>
+            <div class="seed" data-role="seed" hidden></div>
+          </div>
+          <div class="toasts" data-role="toasts" aria-live="polite"></div>
+        </section>
+
+        <aside class="feed" aria-label="Autres joueurs">
+          <h2>En direct</h2>
+          <ul data-role="feed"></ul>
+        </aside>
+
+        <section class="panels" data-role="panels" aria-label="Vos mises"></section>
+      </main>
+
+      <footer class="foot">
+        <span>Jeu de démonstration · argent fictif · 18+</span>
+        <span data-role="round-id"></span>
+      </footer>
+
+      <div class="notice" data-role="notice" hidden></div>
+      <div class="blocker" data-role="blocker" hidden>
+        <div class="blocker-card">
+          <p data-role="blocker-text"></p>
+          <button class="primary" type="button" data-role="blocker-action"></button>
+        </div>
+      </div>
+      <dialog class="fairness" data-role="fairness"></dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
