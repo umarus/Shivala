@@ -2376,3 +2376,20 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 - Après fusion, 32 essais d'intégration du testeur échouaient pour une seule cause : `tests/src/integration/bench.ts` créait le portefeuille simulé avec `env: {}`, que D-097 refuse désormais. Le coordinateur a remplacé cet argument par `{ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' }` (une ligne). **À confirmer par Seydou.**
 - Vérifié ensuite : `typecheck`, `lint`, `build` réussis ; `npm test` 2 514 réussis, 3 échecs attendus et les 2 échecs connus de `spec-coverage.test.ts` (vingtième code d'alerte, à Seydou) ; `npm run test:integration` code 0 : 360 réussis et 2 échecs attendus, seconde passe 31/31.
 - Décision du propriétaire du produit (2026-12-02) : « Allez finaliser tout. et donner moi la main pour que je puisse tester en tant que Jon Do ». Le coordinateur enchaîne sans pause entre les agents, et lance en parallèle la vague 1 (Koffi J3-K2, Mariam J3-M1, Yao J3-Y1 et J3-Y2) et le socle du client (Inès, J4). Priorité : le chemin le plus court vers une partie jouable par Jon Do ; le durcissement vient après.
+
+## 2026-12-02 — Mariam — tâche J3-M0 (plateforme Bet360 simulée, compte Jon Do), entrée écrite après coup
+
+Entrée écrite au début de la session suivante, à partir du code : la session de J3-M0 a été coupée avant le journal. Commits `62fa876` et `a877c4c`, déjà fusionnés et vérifiés par le coordinateur (entrée précédente).
+
+**Fait** (`services/wallet-connector/src/simulated/`, exporté par `@shivala/wallet-connector/simulated` seulement).
+- **Plateforme simulée** (`platform.ts`, `session-token.ts`) : `POST /sim/session`, dans le même processus et sur le même serveur local que le portefeuille simulé (`createSimulatedBet360`). Nouvelle session, jeton neuf d'une session connue, trois refus du contrat. Horloge et identifiant de session injectables ; le jeton de référence du contrat est reproduit à l'identique.
+- **`POST /session/validate` reconnaît un jeton simulé** : forme, signature comparée en temps constant, instants, compte de démonstration seulement. `ledger.setSession` reste pour les essais existants.
+- **Compte Jon Do** (`sim-jon-do`, 5 000 000 XOF) : créé avec le portefeuille, de façon idempotente ; `resetDemoAccount` (fonction, jamais une route) ramène le solde sans effacer la mémoire des `txId`.
+- **Réglages P-1 à P-3** lus et validés par le contrat.
+- **Verrous D-097** (`guards.ts`) : le portefeuille **et** la plateforme refusent d'être créés dès que `listSimulationStartRefusals` rend un motif (`NODE_ENV` autre que `development` ou `test`, mode absent ou `real`, clé ou secret qui n'est pas de développement, compte qui n'est pas `sim-…`) ; écoute sur `127.0.0.1` seulement.
+- **Lancement** : `npm run simulator -w @shivala/wallet-connector` (`cli.ts`, `startSimulatorFromEnv`). Il n'écrit jamais un jeton.
+- **Critère du propriétaire du produit** : `services/bets/src/jon-do.integration.test.ts` — Jon Do, nommé par un jeton délivré par la plateforme et validé par le portefeuille, mise et encaisse à 2,00x, perd, annule, est remboursé sur une manche invalidée, sur le vrai moteur et le vrai service de mises ; solde lu au portefeuille après chaque étape, 5 005 000 à la fin, compté de trois façons égales au franc.
+
+**Conséquence chez un autre.** Le banc du testeur créait le portefeuille simulé avec `env: {}`, que D-097 refuse : corrigé par le coordinateur (une ligne), à confirmer par Seydou. J'aurais dû le signaler avant la fusion.
+
+**Non fait dans cette session-là, repris en J3-M1.** Les deux essais instables de `TEST-REPORT.md` §13 ; le processus du service de mises ; l'essai commun avec la passerelle (J3-Y1).
