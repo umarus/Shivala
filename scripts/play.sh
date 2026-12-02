@@ -16,6 +16,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+LOGS="$ROOT/.play/logs"
+PIDS=()
 START_LOCAL_INFRA=0
 [ -z "${DATABASE_URL:-}" ] && START_LOCAL_INFRA=1
 
@@ -34,21 +36,45 @@ export BETS_BASE_URL="http://127.0.0.1:${BETS_PORT}"
 CLIENT_PORT="${CLIENT_PORT:-5273}"
 CLIENT_HOST="${CLIENT_HOST:-127.0.0.1}"
 
-LOGS="$ROOT/.play/logs"
-mkdir -p "$LOGS"
-PIDS=()
 
+STOPPING=0
+EXIT_CODE=0
 stop_all() {
-  trap - INT TERM EXIT
+  trap - INT TERM EXIT HUP
+  STOPPING=1
   echo
   echo "Arrêt…"
   for pid in "${PIDS[@]:-}"; do [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null; done
   wait 2>/dev/null
   echo "Tout est arrêté."
+  if [ "$START_LOCAL_INFRA" -eq 1 ]; then
+    echo "PostgreSQL et Redis locaux tournent encore (données conservées)."
+    echo "Pour les arrêter et effacer leurs données : npm run dev:infra:local:down"
+  fi
+  exit "$EXIT_CODE"
 }
 trap stop_all INT TERM EXIT
+trap stop_all HUP
 
-fail() { echo "ERREUR : $1" >&2; echo "Journaux : $LOGS" >&2; exit 1; }
+fail() { echo "ERREUR : $1" >&2; echo "Journaux : $LOGS" >&2; EXIT_CODE=1; exit 1; }
+
+# Play money and a demonstration configuration must never reach a real environment: this
+# launcher turns both keys of D-097 itself, so it only accepts services on this machine.
+case "$DATABASE_URL" in
+  *@127.0.0.1:*|*@localhost:*|*@127.0.0.1/*|*@localhost/*) ;;
+  *) fail "DATABASE_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs." ;;
+esac
+case "$REDIS_URL" in
+  redis://127.0.0.1*|redis://localhost*) ;;
+  *) fail "REDIS_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs." ;;
+esac
+
+# A second launcher beside a running one would answer "ready" on behalf of the first.
+for port in "$WALLET_CONNECTOR_PORT" "$BETS_PORT" "$GATEWAY_PORT" "$CLIENT_PORT"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    fail "le port $port est déjà pris : le jeu tourne-t-il déjà dans un autre terminal ?"
+  fi
+done
 
 wait_http() { # name url seconds
   local i=0
@@ -64,6 +90,7 @@ start() { # name command...
   PIDS+=("$!")
 }
 
+mkdir -p "$LOGS"
 if [ "$START_LOCAL_INFRA" -eq 1 ]; then
   echo "0/7  PostgreSQL et Redis locaux…"
   bash scripts/dev-infra-local.sh up >"$LOGS/infra.log" 2>&1 || fail "PostgreSQL ou Redis n'a pas démarré. Sont-ils installés ? Voir $LOGS/infra.log"
@@ -110,7 +137,8 @@ wait_http client "http://${CLIENT_HOST}:${CLIENT_PORT}/" 60
 echo
 echo "  Le jeu est prêt :  http://${CLIENT_HOST}:${CLIENT_PORT}/"
 echo "  Joueur : Jon Do (compte de démonstration, argent fictif)."
-echo "  Solde :  npm run balance -w @shivala/wallet-connector"
+echo "  Solde :  NODE_ENV=development BET360_INTEGRATION_MODE=simulated npm run balance -w @shivala/wallet-connector"
+echo "  À chaque lancement, le solde de Jon Do repart de 5 000 000 F (portefeuille simulé en mémoire)."
 echo "  Ctrl+C pour tout arrêter. Journaux : .play/logs/"
 echo
 
@@ -118,7 +146,9 @@ echo
 while true; do
   for pid in "${PIDS[@]}"; do
     if ! kill -0 "$pid" 2>/dev/null; then
+      [ "$STOPPING" -eq 1 ] && exit 0
       echo "Un service s'est arrêté. Regardez .play/logs/." >&2
+      EXIT_CODE=1
       exit 1
     fi
   done

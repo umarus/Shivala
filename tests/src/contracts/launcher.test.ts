@@ -44,7 +44,7 @@ describe('scripts/play.sh — what the run of the tester established', () => {
 });
 
 describe('scripts/play.sh — defects found by running it', () => {
-  it.fails('EC-59 — the command the launcher prints to read the balance should work as typed in a new terminal', () => {
+  it('EC-59 — the command the launcher prints to read the balance should work as typed in a new terminal', () => {
     // Printed: "Solde :  npm run balance -w @shivala/wallet-connector". Typed as it is, it ends
     // with "SimulatorConfigError: this tool reads the SIMULATED wallet only: it needs
     // NODE_ENV=development or test AND BET360_INTEGRATION_MODE=simulated" (the launcher exports
@@ -57,7 +57,7 @@ describe('scripts/play.sh — defects found by running it', () => {
     expect(carriesTheTwoKeys(printed) || carriesTheTwoKeys(npmScript)).toBe(true);
   });
 
-  it.fails('EC-61 — a stop asked by the player should end with "Tout est arrêté." and say what is still running, not with "Un service s\'est arrêté. Regardez .play/logs/."', () => {
+  it('EC-61 — a stop asked by the player should end with "Tout est arrêté." and say what is still running, not with "Un service s\'est arrêté. Regardez .play/logs/."', () => {
     // Observed three times (Ctrl+C, SIGTERM, terminal closed): after `stop_all` the script goes
     // back to its watch loop, finds its own services dead, prints the failure message and
     // exits with code 1. And nothing tells the player that PostgreSQL and Redis keep running
@@ -70,7 +70,7 @@ describe('scripts/play.sh — defects found by running it', () => {
     expect(stopAll).toMatch(/dev:infra:local:down/);
   });
 
-  it.fails('EC-62 — the launcher should refuse a DATABASE_URL or a REDIS_URL that is not on this machine', () => {
+  it('EC-62 — the launcher should refuse a DATABASE_URL or a REDIS_URL that is not on this machine', () => {
     // It forces NODE_ENV=development and the simulated mode, then applies the migrations, writes
     // the demonstration configuration and starts services on WHATEVER DATABASE_URL and REDIS_URL
     // the shell holds. With the variables of a real environment in the shell, play money bets
