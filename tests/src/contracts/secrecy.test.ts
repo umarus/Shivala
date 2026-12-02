@@ -1116,7 +1116,7 @@ describe('what the gateway reads: round snapshot, chain cursor, configuration, i
      * - `engineActiveLock` is written BY THE ENGINE, the one process that holds the seed chain,
      *   and THE CONTRACT GIVES ITS VALUE NO SCHEMA ("an opaque identifier, nothing else"): what
      *   it holds is a property of the engine, not of the contract. Verified by execution, not
-     *   here: takeover.integration.test.ts reads the key during takeovers and scans it for the
+     *   here: takeover.exclusive.integration.test.ts reads the key during takeovers and scans it for the
      *   seed and the crash point of the rounds in progress.
      * - the three session names are written by the GATEWAYS, which never hold a seed before it
      *   is public: they cannot leak what their writer does not have. Their payload has a strict

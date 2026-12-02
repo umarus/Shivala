@@ -266,7 +266,7 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
   }
 
   for (const state of ['BETTING', 'RUNNING', 'CRASHED'] as const) {
-    it(`the ENGINE is killed (SIGKILL) in ${state} and a new engine starts under the next epoch: what holds today — numbering without gap nor duplicate, a seed never reused, a new round opened, a confirmed cashout paid once, nothing paid twice`, async () => {
+    it(`the ENGINE is killed (SIGKILL) in ${state} and a new engine starts under the next epoch: what held before the takeover existed and still holds — numbering without gap nor duplicate, a seed never reused, a new round opened, a confirmed cashout paid once, nothing paid twice`, async () => {
       const facts = await engineKilledIn(state);
       expect(facts.newRoundOpened).toBe(true);
       expect(facts.seqs).toEqual(facts.seqs.map((_, at) => at + 1));
@@ -289,7 +289,10 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
   }
 
   for (const state of ['BETTING', 'RUNNING'] as const) {
-    it(`EC-52 OPEN — SPEC §8: engine killed in ${state}, then restarted: the interrupted round must be voided, its seed revealed, its active bets refunded, and no round left blocked`, async () => {
+    // J3-S0: `it.fails` until J3-K1; flipped by the coordinator, body unchanged; read again with
+    // the fix (`redis/recovery.ts`, the takeover of `round-machine.ts`) and CONFIRMED CLOSED. The
+    // attacks on the takeover itself are in takeover.exclusive.integration.test.ts.
+    it(`EC-52 CLOSED (J3-K1, confirmed J3-S0) — SPEC §8: engine killed in ${state}, then restarted: the interrupted round is voided, its seed revealed, its active bets refunded, and no round is left blocked`, async () => {
       const facts = await engineKilledIn(state);
       expect(facts.voided, 'the interrupted round is voided by a durable event').toBeDefined();
       expect(facts.betStatuses['ACTIVE'] ?? 0, 'no bet is left ACTIVE in a round nobody plays').toBe(0);
@@ -298,11 +301,15 @@ describe('J2-S1 (f) — the services are really killed and restarted', () => {
     }, QUIET_SERVER_WAIT_MS + 120_000);
   }
 
-  it('EC-53 OPEN — engine killed in CRASHED (after the crash, before the settlement), then restarted: the round must end SETTLED; today it stays CRASHED for ever in the database and in the events', async () => {
+  it('EC-53 CLOSED (J3-K1, confirmed J3-S0) — engine killed in CRASHED (after the crash, before the settlement), then restarted: the round ends SETTLED, without being voided, and its money is right', async () => {
     const facts = await engineKilledIn('CRASHED');
     // The money of that round is right (checked by the test above); its state is not closed.
     expect(facts.balances).toEqual(facts.expectedBalances);
     expect(facts.settledInDatabase).toBe(true);
+    // J3-S0: an outcome already written is never replaced by an invalidation, and the losers stay lost.
+    expect(facts.voided).toBeUndefined();
+    expect(facts.betStatuses['REFUNDED'] ?? 0).toBe(0);
+    expect(facts.betStatuses['ACTIVE'] ?? 0).toBe(0);
   }, QUIET_SERVER_WAIT_MS + 120_000);
 
   it('EC-32 — two engines at once: the first is FROZEN (SIGSTOP), a second takes the next epoch, the first is released (SIGCONT): none of its writes gets through, it stops by itself, and the events stay one sequence', async () => {

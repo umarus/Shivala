@@ -929,7 +929,7 @@ describe('D-059 — the epoch at reading is a second rampart only: it depends on
     expect(staleFirst.conflicts).toHaveLength(1);
   });
 
-  // DONE by execution (J2-S1): tests/src/integration/service-crashes.integration.test.ts (two engines); the interrupted round is EC-52.
+  // DONE by execution (J2-S1): tests/src/integration/service-crashes.exclusive.integration.test.ts (two engines); the interrupted round is EC-52.
   // Was the todo: "EC-32 — J2-S1 / J3-S2: on a real Redis, an engine whose epoch was replaced cannot append to engine-events nor advance the cursor (E-3); two engines fo…"
 });
 
