@@ -9,4 +9,5 @@ export * from './event-id.js';
 export * from './event-order.js';
 export * from './examples.js';
 export * from './gateway-sessions.js';
+export * from './internal-auth.js';
 export * from './round-snapshot.js';
