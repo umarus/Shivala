@@ -1,13 +1,13 @@
 /**
- * @shivala/engine — public API. Round state machine (J2-K1), cashout arbitration (J2-K2) and
- * Redis adapters (J2-K3). Documentation: README.md of this workspace.
+ * @shivala/engine — public API. Round state machine (J2-K1), cashout arbitration (J2-K2),
+ * Redis adapters (J2-K3), active engine and standby (J3-K1), process and measures (J3-K2). Documentation: README.md of this workspace.
  *
  * The objects that hold the outcome of a round (`Round`, `RoundSecret`, `drawRound`) are NOT
  * exported: nothing outside this workspace can hold one, let alone question it (SPEC §3).
  */
 
 /** Package version marker. */
-export const VERSION = '0.0.0';
+export const VERSION = '0.2.0';
 
 export type { Clock } from './clock.js';
 export { createSystemClock } from './clock.js';
@@ -43,7 +43,20 @@ export type { StartupPosition } from './redis/startup.js';
 export type { InterruptedRound } from './interrupted-round.js';
 export { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, STREAM_PAYLOAD_FIELD } from './redis/scripts.js';
 
-// Test support: deterministic doubles for tests and simulations (J2-S1, J2-S2). No real time.
+// Measures and process (J3-K2). The executable is `process/main.ts` (`npm run start`).
+export type { DurationSummary, RuntimeMetrics } from './metrics.js';
+export type { ConfigRefusal, EngineProcessConfig, StopMode } from './process/config.js';
+export { ENGINE_ENV_VARIABLES, readEngineProcessConfig } from './process/config.js';
+export type { EngineProcess, EngineProcessDeps } from './process/engine-process.js';
+export { EXIT_CODES, runEngineProcess } from './process/engine-process.js';
+export type { SeedVault } from './process/seed-chain-store.js';
+
+/**
+ * Test support: deterministic doubles for tests and simulations (J2-S1, J2-S2). No real time.
+ *
+ * @deprecated Import them from `@shivala/engine/testing` (D-074, D-086 point 5). These five
+ * exports stay here until the bets service, the tests and the simulation have moved theirs.
+ */
 export { ManualClock } from './testing/manual-clock.js';
 export type { LogLine } from './testing/memory.js';
 export { MemoryLogger, MemoryOutput } from './testing/memory.js';

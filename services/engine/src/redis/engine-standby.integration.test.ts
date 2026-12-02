@@ -375,7 +375,8 @@ describe('active engine and standby (PLAN J3-K1)', () => {
     const patient = { lockLifeMs: 60_000, lockRenewIntervalMs: 1_000, lockAcquireIntervalMs: 100 };
     const active = await candidate(chain, patient);
     await active.candidate.active;
-    const standby = await candidate(chain, patient);
+    // The standby that will take over.
+    await candidate(chain, patient);
     await until('a round is open', () => bets.applied.some((event) => event.type === 'engine.round_opened'), 5_000);
 
     await active.candidate.stop({ finishRoundTimeoutMs: 60_000 });
