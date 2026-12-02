@@ -12,6 +12,7 @@
     "size": "node scripts/size.mjs",
     "screenshots": "node scripts/run-ts.mjs scripts/screenshots.ts",
     "scene-sheet": "node scripts/run-ts.mjs scripts/scene-sheet.ts",
+    "bull-sheet": "node scripts/run-ts.mjs scripts/bull-sheet.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
     "test": "vitest run --root ../.. apps/game-client/src/",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""

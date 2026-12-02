@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BULL_STANCE, FOOTFALL, LEGS, brakePose, bullRig, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
+import { BULL_STANCE, FOOTFALL, LEGS, PAW_ACTIVE, PAW_LOOP_MS, SWEEP_DEFAULT, SWEEP_MAX, SWEEP_MIN, blendBull, brakePose, bullAir, bullRig, gallopPose, pawPose, standPose as bullStandPose } from './bull.js';
 import { IMPACT_MS, STANCE, TUMBLE_MS, haltPose, runPose, runnerRig, sitPose, tumbleAt, warmupPose } from './runner.js';
 import type { RunnerPose } from './runner.js';
 
@@ -111,6 +111,15 @@ describe('the runner (realistic adult, design decision of 2026-12-02)', () => {
 });
 
 describe('the bull, only pursuer of the game', () => {
+  const xOf = (p: readonly [number, number] | undefined): number => {
+    if (p === undefined) throw new Error('missing joint');
+    return p[0];
+  };
+  const yOf = (p: readonly [number, number] | undefined): number => {
+    if (p === undefined) throw new Error('missing joint');
+    return p[1];
+  };
+
   it('gallops in four beats: hind, hind, fore, fore, then a flight', () => {
     expect(LEGS).toEqual(['hind-far', 'hind-near', 'fore-far', 'fore-near']);
     const order = [...FOOTFALL];
@@ -122,33 +131,65 @@ describe('the bull, only pursuer of the game', () => {
     for (let p = 0; p < 1; p += 0.01) {
       const pose = gallopPose(p, 0.5);
       const rig = bullRig(pose);
-      const lowest = Math.max(...rig.hoof.map((hoof) => hoof[1]));
-      expect(lowest).toBeLessThanOrEqual(1e-9);
-      if (lowest < -0.5) flying += 1;
+      // No hoof ever goes under the ground.
+      for (const hoof of rig.hoof) expect(hoof[1]).toBeLessThanOrEqual(1e-9);
+      if (bullAir(pose) > 0.5) flying += 1;
     }
     expect(flying).toBeGreaterThan(10);
     expect(flying).toBeLessThan(35);
   });
 
-  it('lands each hoof ahead of where it leaves the ground', () => {
-    FOOTFALL.forEach((offset, leg) => {
-      const landing = bullRig(gallopPose(offset + 0.01, 0.5)).hoof[leg];
-      const leaving = bullRig(gallopPose(offset + BULL_STANCE - 0.01, 0.5)).hoof[leg];
-      if (landing === undefined || leaving === undefined) throw new Error('missing hoof');
-      expect(landing[0]).toBeGreaterThan(leaving[0] + 15);
-    });
+  it('keeps a hoof on the ground exactly on the ground, going back with the trail: it cannot slide', () => {
+    for (const sweep of [SWEEP_MIN, SWEEP_DEFAULT, SWEEP_MAX]) {
+      FOOTFALL.forEach((offset, leg) => {
+        const xs: number[] = [];
+        for (let k = 0; k <= 10; k += 1) {
+          const rig = bullRig(gallopPose(offset + (BULL_STANCE * k) / 10 - (k === 10 ? 1e-9 : 0), 0.5, sweep));
+          expect(yOf(rig.hoof[leg])).toBeCloseTo(0, 9);
+          xs.push(xOf(rig.hoof[leg]));
+        }
+        // Equal steps backwards, a whole sweep in all: the speed of the ground.
+        for (let k = 1; k <= 10; k += 1) expect((xs[k - 1] ?? 0) - (xs[k] ?? 0)).toBeCloseTo(sweep / 10, 4);
+      });
+    }
+    // Outside its bounds the sweep is held: a leg cannot reach any distance.
+    expect(gallopPose(0.3, 0.5, 500)).toEqual(gallopPose(0.3, 0.5, SWEEP_MAX));
   });
 
   it('gallops without a jump from one frame to the next, over the loop too', () => {
     for (let p = 0; p < 1; p += 0.004) {
       const a = bullRig(gallopPose(p, 0.8));
       const b = bullRig(gallopPose(p + 0.004, 0.8));
-      expect(Math.abs(a.bodyY - b.bodyY)).toBeLessThan(1.5);
       for (let leg = 0; leg < 4; leg += 1) {
-        const ha = a.hoof[leg];
-        const hb = b.hoof[leg];
-        if (ha === undefined || hb === undefined) throw new Error('missing hoof');
-        expect(Math.hypot(ha[0] - hb[0], ha[1] - hb[1])).toBeLessThan(4);
+        for (const joint of ['root', 'upper', 'knee', 'fetlock', 'hoof'] as const) {
+          expect(Math.hypot(xOf(a[joint][leg]) - xOf(b[joint][leg]), yOf(a[joint][leg]) - yOf(b[joint][leg]))).toBeLessThan(4.5);
+        }
+      }
+      expect(Math.hypot(a.nostril[0] - b.nostril[0], a.nostril[1] - b.nostril[1])).toBeLessThan(1.5);
+    }
+  });
+
+  it('has legs that fold like legs: knee forward, hock backward, bones of constant length', () => {
+    const length = (a: readonly [number, number] | undefined, b: readonly [number, number] | undefined): number => Math.hypot(xOf(a) - xOf(b), yOf(a) - yOf(b));
+    const square = bullRig(bullStandPose(0));
+    const poses = [bullStandPose(0), brakePose(), pawPose(260), pawPose(700)];
+    for (let p = 0; p < 1; p += 0.02) poses.push(gallopPose(p, 0), gallopPose(p, 1, SWEEP_MAX), gallopPose(p, 0.5, SWEEP_MIN));
+    for (const pose of poses) {
+      const rig = bullRig(pose);
+      for (let leg = 0; leg < 4; leg += 1) {
+        // The bones keep their length, within the little a hoof at the end of its reach asks for.
+        for (const [from, to] of [['root', 'upper'], ['upper', 'knee'], ['knee', 'fetlock']] as const) {
+          const ratio = length(rig[from][leg], rig[to][leg]) / length(square[from][leg], square[to][leg]);
+          expect(ratio).toBeGreaterThan(0.9);
+          expect(ratio).toBeLessThan(1.1);
+        }
+        // Which side of the line from the upper joint to the fetlock the middle joint is on.
+        const ux = xOf(rig.fetlock[leg]) - xOf(rig.upper[leg]);
+        const uy = yOf(rig.fetlock[leg]) - yOf(rig.upper[leg]);
+        const side = (ux * (yOf(rig.knee[leg]) - yOf(rig.upper[leg])) - uy * (xOf(rig.knee[leg]) - xOf(rig.upper[leg]))) / Math.hypot(ux, uy);
+        // Fore leg: the knee is in front (or on the line when the leg is straight). Hind leg: the hock is behind.
+        if (leg >= 2) expect(side).toBeLessThan(1.5);
+        else expect(side).toBeGreaterThan(2);
       }
     }
   });
@@ -156,29 +197,45 @@ describe('the bull, only pursuer of the game', () => {
   it('stands on its four hooves when it stops, brakes or scrapes the ground', () => {
     for (const pose of [bullStandPose(0), bullStandPose(700), brakePose()]) {
       const rig = bullRig(pose);
-      for (const hoof of rig.hoof) expect(hoof[1]).toBeGreaterThan(-4.5);
+      for (const hoof of rig.hoof) expect(hoof[1]).toBeCloseTo(0, 9);
+      // Fore hooves in front of hind hooves, a body length apart.
+      expect(xOf(rig.hoof[3]) - xOf(rig.hoof[1])).toBeGreaterThan(70);
     }
-    // Scraping: three hooves stay down, the near fore hoof moves.
+    // Scraping: three hooves stay down, the near fore hoof is lifted, carried forward, and dragged back on the ground.
     let lifted = 0;
+    let dragged = 0;
     const xs = new Set<number>();
-    for (let t = 0; t < 2_600; t += 50) {
+    for (let t = 0; t < PAW_LOOP_MS; t += 25) {
       const rig = bullRig(pawPose(t));
-      for (const leg of [0, 1, 2]) expect(rig.hoof[leg]?.[1] ?? -99).toBeGreaterThan(-4);
-      const paw = rig.hoof[3];
-      if (paw === undefined) throw new Error('missing hoof');
-      xs.add(Math.round(paw[0]));
-      if (paw[1] < -1.5) lifted += 1;
+      for (const leg of [0, 1, 2]) expect(yOf(rig.hoof[leg])).toBeCloseTo(0, 9);
+      xs.add(Math.round(xOf(rig.hoof[3])));
+      if (yOf(rig.hoof[3]) < -1.5) lifted += 1;
+      else if (xOf(rig.hoof[3]) < xOf(bullRig(pawPose(t - 25)).hoof[3]) - 0.5) dragged += 1;
     }
-    expect(xs.size).toBeGreaterThan(5);
-    expect(lifted).toBeGreaterThan(3);
+    expect(xs.size).toBeGreaterThan(8);
+    expect(lifted).toBeGreaterThan(8);
+    expect(dragged).toBeGreaterThan(8);
+    // Then a pause, standing square.
+    expect(yOf(bullRig(pawPose(PAW_LOOP_MS * (PAW_ACTIVE + 0.1))).hoof[3])).toBeCloseTo(0, 9);
   });
 
   it('carries its muzzle low in the charge, lower than its withers', () => {
     for (let p = 0; p < 1; p += 0.05) {
       const rig = bullRig(gallopPose(p, 1));
-      // Withers 100 units up; the nostril stays below 70.
+      // Withers 100 units up; the nostril stays below 72.
       expect(rig.nostril[1]).toBeGreaterThan(-72);
       expect(rig.nostril[0]).toBeGreaterThan(85);
+      // And the body rides lower than when it stands.
+      expect(gallopPose(p, 1).drop).toBeGreaterThan(5);
     }
+    // Standing, the head is carried higher than in the charge.
+    expect(bullRig(bullStandPose(0)).nostril[1]).toBeLessThan(bullRig(gallopPose(0.5, 1)).nostril[1]);
+  });
+
+  it('blends two poses joint by joint, for the braking and the halt', () => {
+    const half = blendBull(gallopPose(0.3, 1), brakePose(), 0.5);
+    expect(half.drop).toBeCloseTo((gallopPose(0.3, 1).drop + brakePose().drop) / 2, 9);
+    expect(blendBull(gallopPose(0.3, 1), brakePose(), 1).hoof).toEqual(brakePose().hoof);
+    for (const hoof of bullRig(half).hoof) expect(hoof[1]).toBeLessThanOrEqual(1e-9);
   });
 });

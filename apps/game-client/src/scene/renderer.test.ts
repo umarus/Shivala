@@ -97,11 +97,12 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
   });
 
   it('draws the same single pursuer at every tier: the bull, and nothing of another animal', () => {
-    // The ring at the muzzle and the red eye are drawn at 1x, 2x, 10x and 100x alike.
+    // The ring at the muzzle is drawn at 1x, 2x, 10x and 100x alike. The eye is small and dark;
+    // a discreet red glow comes into it at the high tiers only (owner's remark of 2026-12-02).
     for (const [elapsedMs, progress] of [[3_000, 0], [14_000, 1], [42_000, 2], [82_000, 3]] as const) {
       const log = picture({ phase: 'RUNNING', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' });
       expect(log.filter((entry) => entry === 'strokeStyle=#e0b23f')).toHaveLength(1);
-      expect(log.filter((entry) => entry === 'fillStyle=#ff4a2e')).toHaveLength(1);
+      expect(log.filter((entry) => entry === 'fillStyle=#ff4a2e')).toHaveLength(progress >= 2 ? 1 : 0);
     }
   });
 
@@ -123,12 +124,14 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
   });
 
   it('ends a round without violence: a tumble in the dust, never a red stain', () => {
-    for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
-      const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' });
-      expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
-      // The only reds of the scene are the eye of the bull and the brick-red pack.
-      const reds = new Set(log.filter((entry) => /^(fill|stroke)Style=#(ff|e[0-9a-f]|d[0-9a-f])[0-4]/.test(entry)));
-      expect([...reds].sort()).toEqual(['fillStyle=#ff4a2e']);
+    for (const progress of [1, 3]) {
+      for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
+        const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' });
+        expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
+        // The only red of the scene is the glow in the eye of the bull at the high tiers (the pack is brick).
+        const reds = new Set(log.filter((entry) => /^(fill|stroke)Style=#(ff|e[0-9a-f]|d[0-9a-f])[0-4]/.test(entry)));
+        expect([...reds].sort()).toEqual(progress >= 2 ? ['fillStyle=#ff4a2e'] : []);
+      }
     }
   });
 
