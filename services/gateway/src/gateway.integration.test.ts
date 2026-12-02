@@ -39,8 +39,9 @@ async function connect(url: string, token: string): Promise<TestClient> {
 
 describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, state.sync, a round opens, he bets, watches the multiplier rise, cashes out, and his balance is right to the franc', () => {
   it('5 000 000 -> stake 10 000 -> cashed out by hand above 1.50x -> 5 000 000 - 10 000 + payout, counted at the wallet, in the database and in the messages he received', async () => {
-    // Rounds 0 and 1 crash at 6.00x or more: a cashout around 1.50x wins, on the real clock.
-    const chain = findChain('jon-do-plays', ([first, second]) => (first ?? 0) >= 600 && (first ?? 0) <= 3_000 && (second ?? 0) >= 600, 2);
+    // Round 0 crashes between 20.00x and 60.00x: a cashout a little above 1.50x wins on the real
+    // clock, even on a machine busy with other suites (6 to 8 s of flight at this growth rate).
+    const chain = findChain('jon-do-plays', ([first]) => (first ?? 0) >= 2_000 && (first ?? 0) <= 6_000, 1);
     const s = (stack = await startStack({ chain }));
 
     // ------------------------------------------------------------ 1. the token, then the connection
@@ -62,24 +63,24 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     // ------------------------------------------------------------ 3. he bets
     const placeRequestId = randomUUID();
     jon.send({ type: 'bet.place', roundId: betting.roundId, slot: 1, amount: STAKE, autoCashout: null, requestId: placeRequestId });
-    const accepted = await jon.next('bet.accepted', 10_000);
+    const accepted = await jon.find('bet.accepted', () => true, 10_000);
     expect(accepted).toEqual({ type: 'bet.accepted', requestId: placeRequestId, betId: accepted.betId, roundId: betting.roundId, slot: 1, amount: STAKE, autoCashout: null, balance: OPENING - STAKE });
     expect(await s.walletBalance()).toBe(OPENING - STAKE);
     // The same request sent again (a click twice, a retry): the same answer, one debit.
     jon.send({ type: 'bet.place', roundId: betting.roundId, slot: 1, amount: STAKE, autoCashout: null, requestId: placeRequestId });
-    expect(await jon.next('bet.accepted', 10_000)).toMatchObject({ betId: accepted.betId, requestId: placeRequestId });
+    await eventually('the replayed request is answered', () => jon.received.filter((message) => message.type === 'bet.accepted').length === 2, 10_000);
+    expect(jon.received.filter((message) => message.type === 'bet.accepted')).toEqual([accepted, accepted]);
     expect(await s.walletBalance()).toBe(OPENING - STAKE);
 
     // ------------------------------------------------------------ 4. the multiplier rises
-    const started = await jon.next('round.started', 10_000);
-    expect(started.roundId).toBe(betting.roundId);
+    const started = await jon.find('round.started', (message) => message.roundId === betting.roundId, 15_000);
     // What a client shows: the curve of the round, from `startedAt`, on the time of the server
     // it learns from the heartbeats. (The gateway itself computes none of this.)
     const shown: number[] = [];
     let heartbeat: Extract<ServerMessage, { type: 'sync.heartbeat' }>;
     do {
       heartbeat = await jon.next('sync.heartbeat', 5_000);
-      if (heartbeat.state === 'RUNNING' && heartbeat.serverTime >= started.startedAt) shown.push(multiplierCentsAt(heartbeat.serverTime - started.startedAt, betting.publicConfig.growthRatePerMs));
+      if (heartbeat.roundId === betting.roundId && heartbeat.state === 'RUNNING' && heartbeat.serverTime >= started.startedAt) shown.push(multiplierCentsAt(heartbeat.serverTime - started.startedAt, betting.publicConfig.growthRatePerMs));
     } while ((shown.at(-1) ?? 100) < 150);
     expect(shown.length).toBeGreaterThanOrEqual(3);
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
@@ -88,7 +89,7 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     // ------------------------------------------------------------ 5. he cashes out
     const cashoutRequestId = randomUUID();
     jon.send({ type: 'bet.cashout', betId: accepted.betId, requestId: cashoutRequestId });
-    const cashed = await jon.next('bet.cashed', 10_000);
+    const cashed = await jon.find('bet.cashed', () => true, 10_000);
     expect(cashed).toMatchObject({ betId: accepted.betId, roundId: betting.roundId, requestId: cashoutRequestId, kind: 'MANUAL' });
     const crashPoint = crashPointAt(chain, 0);
     expect(cashed.multiplier).toBeGreaterThanOrEqual(150);
@@ -98,7 +99,7 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     const expected = OPENING - STAKE + cashed.payout;
 
     // ------------------------------------------------------------ 6. his balance, to the franc
-    const updated = await jon.next('balance.updated', 10_000);
+    const updated = await jon.find('balance.updated', () => true, 10_000);
     expect(updated).toMatchObject({ cause: 'CREDIT', balance: expected, bet: { betId: accepted.betId, status: 'CASHED', multiplier: cashed.multiplier, payout: cashed.payout } });
     // (a) at the wallet, over its signed API;
     expect(await s.walletBalance()).toBe(expected);
@@ -124,10 +125,10 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     expect([...after.bets, ...after.previousRoundBets].find((each) => each.betId === accepted.betId)).toMatchObject({ status: 'CASHED', multiplier: cashed.multiplier, payout: cashed.payout });
 
     // ------------------------------------------------------------ 7. the round ends, the next one opens
-    const crashed = await jon.next('round.crashed', 20_000);
+    const crashed = await jon.find('round.crashed', () => true, 30_000);
     expect(crashed).toMatchObject({ roundId: betting.roundId, crashPoint });
-    const next = await jon.next('round.betting', 10_000);
-    expect(next.roundId).not.toBe(betting.roundId);
+    const next = await jon.find('round.betting', (message) => message.roundId !== betting.roundId, 10_000);
+    expect(next.openedAtMs).toBeGreaterThan(betting.openedAtMs);
     expect(jon.received.filter((message) => message.type === 'feed.cashout')).toEqual([{ type: 'feed.cashout', roundId: betting.roundId, player: 'jon***', amount: STAKE, multiplier: cashed.multiplier, payout: cashed.payout }]);
     // Before the crash, nothing he received could hold the crash point or the seed of the round.
     const beforeCrash = jon.received.slice(0, jon.received.indexOf(crashed));
@@ -153,15 +154,15 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
   }, 60_000);
 
   it('RECONNECTION IN RUNNING — the state.sync he receives is the state read in Redis and in the database: round, bet, balance; and his old connection, another device with a fresh token, a stale token', async () => {
-    const chain = findChain('jon-do-reconnects', ([first]) => (first ?? 0) >= 3_000, 1);
+    const chain = findChain('jon-do-reconnects', ([first]) => (first ?? 0) >= 5_000, 1);
     const s = (stack = await startStack({ chain }));
     const jon = await connect(s.gateway.url, (await s.issueSession()).token);
     await jon.next('state.sync');
     await s.startEngine();
     const betting = await jon.next('round.betting', 10_000);
     jon.send({ type: 'bet.place', roundId: betting.roundId, slot: 2, amount: 2_500, autoCashout: 5_000, requestId: randomUUID() });
-    const accepted = await jon.next('bet.accepted', 10_000);
-    await jon.next('round.started', 10_000);
+    const accepted = await jon.find('bet.accepted', () => true, 10_000);
+    await jon.find('round.started', (message) => message.roundId === betting.roundId, 15_000);
 
     // The network drops in the middle of the flight.
     jon.terminate();
@@ -172,7 +173,7 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     const back = await connect(s.gateway.url, (await s.issueSession()).token);
     const sync = await back.next('state.sync', 10_000);
     const snapshot = validate(publicRoundSnapshotSchema, JSON.parse((await s.redis.get(REDIS_KEYS.roundSnapshot)) ?? 'null'));
-    if (!snapshot.ok || snapshot.value.state !== 'RUNNING') throw new Error('the round should still be RUNNING (it crashes at 30.00x or more)');
+    if (!snapshot.ok || snapshot.value.state !== 'RUNNING') throw new Error('the round should still be RUNNING (it crashes at 50.00x or more)');
     expect(sync.round).toEqual({
       state: 'RUNNING',
       roundId: betting.roundId,
@@ -194,7 +195,7 @@ describe('JON DO PLAYS THROUGH THE GATEWAY — token of the simulated platform, 
     // The flight goes on for him: he can still cash out the bet he placed on the other connection.
     const cashoutRequestId = randomUUID();
     back.send({ type: 'bet.cashout', betId: accepted.betId, requestId: cashoutRequestId });
-    const cashed = await back.next('bet.cashed', 10_000);
+    const cashed = await back.find('bet.cashed', () => true, 10_000);
     expect(cashed).toMatchObject({ betId: accepted.betId, requestId: cashoutRequestId, kind: 'MANUAL' });
     await eventually('the credit reached the wallet', async () => (await s.walletBalance()) === OPENING - 2_500 + cashed.payout, 10_000);
 

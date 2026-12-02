@@ -44,8 +44,8 @@ const WALLET_KEY_ID = 'gateway-it-wallet-key';
 const INTERNAL_KEY_ID = 'gateway-it';
 const SIMULATION_ENV = Object.freeze({ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' });
 
-/** A curve slow enough for a human-like cashout over a WebSocket (1.50x after 811 ms), rounds short enough for a test. */
-export const STACK_CONFIG: GameConfig = Object.freeze({ ...TEST_GAME_CONFIG, bettingDurationMs: 1_500, crashedDurationMs: 400, growthRatePerMs: 0.0005, syncIntervalMs: 100, betIntakeGuardMs: 50 });
+/** A curve slow enough for a human-like cashout over a WebSocket (1.50x after 811 ms), rounds short enough for a test; betting stays open 4 s so that a bet placed over HTTP is in time on a busy machine. */
+export const STACK_CONFIG: GameConfig = Object.freeze({ ...TEST_GAME_CONFIG, bettingDurationMs: 4_000, crashedDurationMs: 400, growthRatePerMs: 0.0005, syncIntervalMs: 100, betIntakeGuardMs: 50 });
 
 export function requireEnv(name: string): string {
   const value = process.env[name];

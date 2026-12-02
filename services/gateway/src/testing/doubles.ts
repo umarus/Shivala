@@ -304,6 +304,16 @@ export class TestClient {
     return found as Extract<ServerMessage, { type: TType }>;
   }
 
+  /** The first message of this type that matches, wherever it is in what was received: no order is assumed. */
+  async find<TType extends ServerMessage['type']>(type: TType, matches: (message: Extract<ServerMessage, { type: TType }>) => boolean = () => true, timeoutMs = 4_000): Promise<Extract<ServerMessage, { type: TType }>> {
+    let found: ServerMessage | undefined;
+    await eventually(() => `a matching ${type} message (received: ${this.received.map((message) => message.type).join(', ')}; close: ${String(this.closeCode)})`, () => {
+      found = this.received.find((message) => message.type === type && matches(message as Extract<ServerMessage, { type: TType }>));
+      return found !== undefined;
+    }, timeoutMs);
+    return found as Extract<ServerMessage, { type: TType }>;
+  }
+
   types(): string[] {
     return this.received.map((message) => message.type);
   }
