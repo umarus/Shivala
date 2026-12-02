@@ -103,9 +103,18 @@ import type { RoundSeed, SeedSource } from './seed-source.js';
  * - Left voided and not settled: the machine waits for `bets.round_closed` and settles it.
  *
  * The machine knows nothing of the bets of that round (they were in the memory of the stopped
- * engine): a bet or a cancellation read for it is refused `BETTING_CLOSED`, a cashout request
- * `BET_NOT_FOUND`. A cashout decision WRITTEN before the stop stands; one that was only in
- * memory never existed. The money follows from the events, in the bets service.
+ * engine): a bet or a cancellation read for it is refused `BETTING_CLOSED`. While the round
+ * taken over is the live round, EVERY cashout request gets the same refusal, which speaks of
+ * the round and not of the bet (D-094 point 3): `ROUND_NOT_RUNNING` when it was left in
+ * `BETTING`, in `RUNNING` or already voided, `CASHOUT_TOO_LATE` when it was left in `CRASHED`.
+ * The state of that round is public by then: the answer reveals nothing. A cashout decision
+ * WRITTEN before the stop stands; one that was only in memory never existed. The money follows
+ * from the events, in the bets service.
+ *
+ * STOP AFTER THE ROUND (Q-27, not decided: a setting of the process, off by default).
+ * `requestStopAfterRound()` lets the round in progress reach `SETTLED` and opens no other: the
+ * machine halts with `STOP_REQUESTED`. Nothing about the round changes, and nothing is
+ * announced before its settlement.
  *
  * The seed revealed by the takeover is the seed of the interrupted round and of no other: it
  * is the one seed drawn before `start()`, at the chain index of the opening event of that
@@ -145,7 +154,9 @@ export type HaltCode =
   | 'CHAIN_INDEX_NOT_ABOVE_WATERMARK'
   | 'ROUND_ID_INVALID'
   | 'SEED_FINGERPRINT_MISMATCH'
-  | 'DRAW_REJECTED';
+  | 'DRAW_REJECTED'
+  /** Not a fault: `requestStopAfterRound()` was called, and the round in progress is settled. */
+  | 'STOP_REQUESTED';
 
 /**
  * - `IDLE`: not started. `HALTED`: stopped, see `haltCode`.
@@ -209,6 +220,10 @@ export class RoundMachine {
   readonly #cashoutAnswers = new Map<string, CashoutAnswer>();
   /** The round to take over at `start()`, rebuilt and sealed at construction; `null` otherwise. */
   #takeover: { readonly left: InterruptedRound['left']; readonly round: Round; readonly crashedAtMs: number } | null = null;
+  /** State in which the live round was left by the previous engine; `null` for a round of this machine. */
+  #takenOverLeft: InterruptedRound['left'] | null = null;
+  /** Set by `requestStopAfterRound()`: no round is opened after the next settlement. */
+  #stopAfterRound = false;
   /** Thresholds of the bets of the run, in the order the curve reaches them, and the next one. */
   #schedule: ScheduledCashout[] = [];
   #scheduleNext = 0;
@@ -332,6 +347,19 @@ export class RoundMachine {
     return true;
   }
 
+  /**
+   * Asks the machine to open no other round: the round in progress goes on to `SETTLED` exactly
+   * as it would have, then the machine halts (`STOP_REQUESTED`). Without a round in progress it
+   * halts at once. Returns whether the machine is halted already.
+   */
+  requestStopAfterRound(): boolean {
+    this.#stopAfterRound = true;
+    if (this.#phase === 'IDLE') {
+      this.#halt('STOP_REQUESTED');
+    }
+    return this.#phase === 'HALTED';
+  }
+
   get status(): MachineStatus {
     const live = this.#liveRound();
     return {
@@ -426,6 +454,7 @@ export class RoundMachine {
 
   #openRound(at: number): void {
     this.#round = null;
+    this.#takenOverLeft = null;
     this.#registry.clear();
     this.#answeredInputs.clear();
     this.#cashoutAnswers.clear();
@@ -595,6 +624,7 @@ export class RoundMachine {
     this.#round = round;
     this.#lastChainIndex = round.chainIndex;
     this.#closedAt = null;
+    this.#takenOverLeft = left;
     this.#logger.warn('round_taken_over', { roundId: round.roundId, chainIndex: round.chainIndex, left });
     switch (left) {
       case 'BETTING':
@@ -768,13 +798,23 @@ export class RoundMachine {
     });
     this.#write({ kind: 'SNAPSHOT', snapshot: round.snapshot() });
     this.#logger.info('round_settled', { roundId: round.roundId, voided: round.voided });
+    if (this.#stopAfterRound) {
+      this.#round = null;
+      this.#takenOverLeft = null;
+      this.#halt('STOP_REQUESTED');
+      return;
+    }
     this.#openRound(at);
   }
 
   #halt(code: HaltCode): void {
     this.#phase = 'HALTED';
     this.#haltCode = code;
-    this.#logger.error('engine_halted', { code });
+    if (code === 'STOP_REQUESTED') {
+      this.#logger.info('engine_halted', { code });
+    } else {
+      this.#logger.error('engine_halted', { code });
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -911,6 +951,11 @@ export class RoundMachine {
 
   #arbitrateCashout(input: GatewayCashoutRequested): CashoutAnswer {
     const round = this.#liveRound();
+    // A round taken over: its bets are unknown here, and its state is public. One answer for
+    // every request, about the round (D-094 point 3).
+    if (round !== null && this.#takenOverLeft !== null) {
+      return this.#takenOverLeft === 'CRASHED' ? 'CASHOUT_TOO_LATE' : 'ROUND_NOT_RUNNING';
+    }
     const bet = this.#registry.get(input.betId);
     // Unknown bet and bet of another player are not distinguished, on purpose.
     if (round === null || bet === undefined || bet.playerId !== input.playerId) {

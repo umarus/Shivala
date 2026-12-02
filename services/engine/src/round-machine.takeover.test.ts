@@ -112,7 +112,7 @@ describe('takeover of a round left in BETTING or RUNNING: voided, seed revealed 
     second.machine.handle({ type: 'gateway.cashout_requested', requestId: 'req-after', playerId: 'player-2', betId: 'b-2', gatewayReceivedAtMs: 1 });
     second.machine.handle(betPlaced(roundId, 'b-late'));
     second.machine.handle(cancelRequested(roundId, 'b-2', 'player-2'));
-    expect(second.output.messages.at(-1)).toEqual({ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-after', code: 'BET_NOT_FOUND' });
+    expect(second.output.messages.at(-1)).toEqual({ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-after', code: 'ROUND_NOT_RUNNING' });
     expect(second.output.events.slice(1)).toMatchObject([
       { type: 'engine.bet_refused', betId: 'b-late', roundId, code: 'BETTING_CLOSED' },
       { type: 'engine.cancel_refused', betId: 'b-2', roundId, code: 'BETTING_CLOSED' },
@@ -274,5 +274,82 @@ describe('the takeover reveals the seed of the interrupted round, and of no othe
         expect((caught as EngineStartupError).message).not.toMatch(/[0-9a-f]{64}/);
       }
     }
+  });
+});
+
+describe('a cashout request read while the live round is a round taken over: a refusal about the round, never BET_NOT_FOUND (D-094 point 3)', () => {
+  const ask = (station: Station, betId: string, playerId: string, requestId: string): unknown => {
+    station.machine.handle({ type: 'gateway.cashout_requested', requestId, playerId, betId, gatewayReceivedAtMs: 1 });
+    return station.output.messages.at(-1);
+  };
+
+  it.each([
+    ['BETTING', 'ROUND_NOT_RUNNING', true],
+    ['RUNNING', 'ROUND_NOT_RUNNING', true],
+    ['VOIDED', 'ROUND_NOT_RUNNING', true],
+    ['CRASHED', 'CASHOUT_TOO_LATE', false],
+  ] as const)('left in %s: every request gets %s, whatever the bet and the player', (left, code, voided) => {
+    const { chain, first, roundId } = leaveRoundIn(left);
+    const second = startStation(chain, [first]);
+    const eventsBefore = second.output.events.length;
+    // A bet of the round, the bet already cashed out, a bet of another player, a bet that never existed: one answer.
+    expect(ask(second, 'b-2', 'player-2', 'req-1')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-1', code });
+    expect(ask(second, 'b-1', 'player-1', 'req-2')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-1', requestId: 'req-2', code });
+    expect(ask(second, 'b-2', 'player-1', 'req-3')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-3', code });
+    expect(ask(second, 'b-none', 'player-9', 'req-4')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-none', requestId: 'req-4', code });
+    // Replayed: the same refusal again. Nothing is decided, no event is written.
+    expect(ask(second, 'b-2', 'player-2', 'req-1')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-2', requestId: 'req-1', code });
+    expect(second.output.events.slice(eventsBefore)).toEqual([]);
+
+    // Once the round taken over is settled, the next round is a round of this engine: the usual answers.
+    second.clock.advance(CRASHED_MS);
+    second.machine.handle(roundClosed(roundId, voided));
+    expect(second.machine.status).toMatchObject({ phase: 'BETTING' });
+    expect(second.machine.status.roundId).not.toBe(roundId);
+    expect(ask(second, 'b-none', 'player-9', 'req-5')).toEqual({ type: 'bet.cashout_rejected', betId: 'b-none', requestId: 'req-5', code: 'BET_NOT_FOUND' });
+  });
+});
+
+describe('stop after the round (Q-27, a setting; off by default): the round in progress is finished, no other is opened', () => {
+  it('asked during a run: the round crashes and is settled as it would have been, then the machine halts without opening a round', () => {
+    const { chain, first, roundId } = leaveRoundIn('RUNNING');
+    const { machine, clock, output } = first;
+    const eventsBefore = output.events.length;
+    expect(machine.requestStopAfterRound()).toBe(false);
+    expect(machine.status).toMatchObject({ phase: 'RUNNING', roundId });
+    while (machine.status.phase === 'RUNNING') {
+      clock.advance(100);
+      machine.tick();
+    }
+    clock.advance(CRASHED_MS);
+    machine.handle(roundClosed(roundId, false));
+    expect(output.events.slice(eventsBefore).map((event) => event.type)).toEqual(['engine.round_crashed', 'engine.round_settled']);
+    expect(machine.status).toMatchObject({ phase: 'HALTED', haltCode: 'STOP_REQUESTED', roundId: null });
+    expect(first.logger.lines.at(-1)).toEqual({ level: 'info', event: 'engine_halted', context: { code: 'STOP_REQUESTED' } });
+    clock.advance(60_000);
+    machine.tick();
+    expect(output.events.slice(eventsBefore)).toHaveLength(2);
+    expect(eventsOf([first], 'engine.round_voided')).toEqual([]);
+
+    // The next engine finds no round in progress and goes on at the next chain index.
+    expect(interruptedIn(writtenBy([first]))).toBeNull();
+    const second = startStation(chain, [first]);
+    expect(second.output.events).toMatchObject([{ type: 'engine.round_opened', chainIndex: 2, seedHash: chain.seedAt(1) }]);
+  });
+
+  it('asked while a round taken over waits for its settlement: that round is settled, and nothing else', () => {
+    const { chain, first, roundId } = leaveRoundIn('BETTING');
+    const second = startStation(chain, [first]);
+    second.machine.requestStopAfterRound();
+    second.machine.handle(roundClosed(roundId, true));
+    expect(second.output.events.map((event) => event.type)).toEqual(['engine.round_voided', 'engine.round_settled']);
+    expect(second.machine.status).toMatchObject({ phase: 'HALTED', haltCode: 'STOP_REQUESTED' });
+  });
+
+  it('asked before the start: the machine halts at once and opens nothing', () => {
+    const station = startStation(testChain(8, 'stop-before-start'), [], { start: false });
+    expect(station.machine.requestStopAfterRound()).toBe(true);
+    expect(station.machine.start()).toBe(false);
+    expect(station.output.outputs).toEqual([]);
   });
 });

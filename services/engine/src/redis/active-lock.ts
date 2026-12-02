@@ -18,10 +18,10 @@ import { ENGINE_CONSUMER_GROUP } from './scripts.js';
  * The life of the lock is a constant of the process, the same for every round: nothing about
  * a round can be read in it (SPEC §3). It is the ONLY key of the engine that expires.
  *
- * The name of the key is not in `REDIS_KEYS` yet (`@shivala/protocol`): asked to Awa (journal,
- * J3-K1), with the Redis rights of the engine account (D-060).
+ * The name of the key is the one of the contract: `REDIS_KEYS.engineActiveLock` (D-091). Only
+ * the account of the engine may write it, and the epoch (table of rights of D-091).
  */
-export const ENGINE_ACTIVE_LOCK_KEY = 'shivala:engine:active-lock';
+export const ENGINE_ACTIVE_LOCK_KEY = REDIS_KEYS.engineActiveLock;
 
 /**
  * KEYS: lock, epoch, bets events, engine commands, engine events.
