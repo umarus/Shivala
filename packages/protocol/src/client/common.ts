@@ -50,8 +50,12 @@ import {
  * `history.rounds`, listed by strictly decreasing `chainIndex`, so that the notice period can be
  * checked on an archived round; `pending` of `parameters.schedule` capped by what the database
  * admits (`NOTICE_BOUND_PENDING_CHANGES_MAX`, and per key). See PROTOCOL.md §3.5.
+ *
+ * Version 7 (J3-Y1, D-096): the client message `session.open`, first frame of every connection,
+ * which carries the session token and the protocol version of the client. No other message
+ * changes. See PROTOCOL.md §3.6.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const protocolVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 

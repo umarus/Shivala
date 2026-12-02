@@ -10,6 +10,7 @@ import {
 } from '../shared/draw-parameter-notice.js';
 import { ERROR_CODES } from '../shared/error-codes.js';
 import { CLIENT_MESSAGE_CATALOG, CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_CATALOG, SERVER_MESSAGE_TYPES } from './catalog.js';
+import { SESSION_OPEN_TIMEOUT_MS } from './client-messages.js';
 import { PROTOCOL_VERSION } from './common.js';
 import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
 import { parseClientMessage, parseServerMessage } from './parse.js';
@@ -308,7 +309,7 @@ describe('docs/PROTOCOL.md', () => {
   });
 
   it('lists the changes of version 6: history.rounds, the cap of pending, the announcement after the commit', () => {
-    const version6 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.5 '), DOCUMENT.indexOf('## 4. '));
+    const version6 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.5 '), DOCUMENT.indexOf('### 3.6 '));
     for (const type of ['history.rounds', 'parameters.schedule', 'parameters.announced', 'state.sync']) {
       expect(version6, type).toContain('`' + type + '`');
     }
@@ -317,7 +318,21 @@ describe('docs/PROTOCOL.md', () => {
     expect(version6).toContain(`au plus ${String(NOTICE_BOUND_PENDING_CHANGES_MAX)} changements`);
     expect(version6).toContain(`au plus ${String(NOTICE_BOUND_PENDING_CHANGES_MAX_PER_KEY)} par clé`);
     expect(version6).toContain('D-072');
-    expect(version6).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+    expect(version6).toContain('`protocolVersion` vaut `6`');
+  });
+
+  it('lists the changes of version 7: session.open, first frame of a connection, carries the token and the version of the client', () => {
+    const version7 = DOCUMENT.slice(DOCUMENT.indexOf('### 3.6 '), DOCUMENT.indexOf('## 4. '));
+    expect(version7).toContain('`session.open`');
+    expect(version7).toContain('D-096');
+    expect(version7).toContain('`protocolVersion` vaut `' + String(PROTOCOL_VERSION) + '`');
+    const transport = DOCUMENT.slice(DOCUMENT.indexOf('## 1. Transport'), DOCUMENT.indexOf('## 2. '));
+    expect(transport).toContain('`session.open`');
+    expect(transport).toMatch(/jamais dans l'URL/i);
+    expect(transport).toContain(`${String(SESSION_OPEN_TIMEOUT_MS / 1_000)} secondes`);
+    // The points left open by version 6 are closed.
+    expect(DOCUMENT).not.toContain("La façon de transmettre le jeton n'est pas fixée ici");
+    expect(DOCUMENT).not.toContain('Non fixées : attendent Q-13');
   });
 
   it('§6.8 documents chainIndex and openedAtMs of an archived round, and §2.4 why they reveal nothing (version 6)', () => {

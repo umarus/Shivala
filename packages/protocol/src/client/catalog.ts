@@ -5,6 +5,7 @@ import {
   betCashoutMessageSchema,
   betPlaceMessageSchema,
   parametersRequestMessageSchema,
+  sessionOpenMessageSchema,
   stateRequestMessageSchema,
   voidedRequestMessageSchema,
 } from './client-messages.js';
@@ -54,6 +55,7 @@ export const CLIENT_MESSAGE_CATALOG = [
   { type: 'state.request', schema: stateRequestMessageSchema, inSpec: false, movesMoney: false },
   { type: 'parameters.request', schema: parametersRequestMessageSchema, inSpec: false, movesMoney: false },
   { type: 'voided.request', schema: voidedRequestMessageSchema, inSpec: false, movesMoney: false },
+  { type: 'session.open', schema: sessionOpenMessageSchema, inSpec: false, movesMoney: false },
 ] as const satisfies readonly ClientMessageDescriptor[];
 
 export interface ServerMessageDescriptor {
