@@ -2,6 +2,16 @@
 
 Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement de contrat (`packages/protocol`, API portefeuille, schéma de base) y figure explicitement, sous « Contrats ».
 
+## En cours — jalon 3 (passerelle temps réel, bout en bout)
+
+Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **version 6, inchangée**. Contrat portefeuille `1.0.0-draft.2`, inchangé. Schéma de base : inchangé.
+
+### Contrats
+
+**Ouverture du jalon 3 — `@shivala/protocol`, `src/shared/` et `src/internal/` (Awa, J3-A0, 2026-12-02, D-090 à D-094).** Un commit par changement. Changement **incompatible** signalé par ◆.
+
+- **Quatre codes d'alerte (D-080).** `OPERATIONAL_ALERTS` reçoit `STREAM_ENTRY_REJECTED`, `WALLET_DEBIT_ANOMALY`, `GAME_CONFIG_NOT_PUBLISHED` et `ROUND_LEFT_OPEN`, tous `IMMEDIATE` : dix-neuf codes. Aucun code retiré ni renommé. Le service de mises levait déjà les deux du milieu sous ces noms (`BETS_LOCAL_ALERTS`, à vider par Mariam en J3-M1).
+
 ## 0.2.0 — 2026-12-01 — Moteur, mises, portefeuille simulé, base (jalon 2)
 
 Relecture de clôture du 2026-12-01 (J2-A2, D-078 à D-089). **À la fin de ce jalon, une manche complète se joue entre le moteur, le service de mises, le portefeuille simulé et la base, pilotée par des tests, sans passerelle ni navigateur.** Contrats à la clôture : **protocole version 6** ; contrat portefeuille `1.0.0-draft.2` ; schéma de base : migrations `0001` à `0010`.
