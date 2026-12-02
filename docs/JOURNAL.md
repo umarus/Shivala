@@ -2657,3 +2657,9 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 **Limites connues.** Dessin vectoriel en code : aplats et ombres simples, pas de pelage ni de visage détaillé ; les pattes du taureau restent un peu raides ; à vitesse haute les pieds glissent sur le sol ; le bandeau « Manche annulée » passe devant la tête du coureur.
 
 **Demandes aux autres.** **Awa** : consigner la décision (un seul animal, direction A) dans `SPEC.md` §10, qui parle encore de quatre animaux et de quatre décors. **Seydou** : les captures `paliers-*.jpg` n'existent plus (remplacées par `poursuite-*`).
+
+## 2026-12-02 — Coordination : design, un seul poursuivant (taureau noir), intégration de `j4/ines-taureau`
+
+- Décisions du propriétaire du produit : style « plus réaliste » pour le personnage et l'animal ; « je veux que cela soit un seul animal qui lui court après : un Taureau Noir fort » ; « Ok implémente ça » à la proposition du coordinateur (direction A, plein jour ; aux paliers 2x, 10x et 100x le taureau devient plus menaçant au lieu de changer d'animal). Planche des trois directions : https://claude.ai/artifact/7sz3BVv4RT6PrrxbKFxmB7
+- Branche `j4/ines-taureau` fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 986 réussis, 3 échecs attendus. Le rendu a été regardé par Inès et par le coordinateur sur la démonstration autonome (serveur scripté), pas rejoué sur la pile réelle ; le protocole et la logique d'argent ne sont pas touchés.
+- À corriger par son propriétaire : `docs/SPEC.md` §10 parle encore de quatre animaux (coordinateur). Limites du rendu en code consignées par Inès.
