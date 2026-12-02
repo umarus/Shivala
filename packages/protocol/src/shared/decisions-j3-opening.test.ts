@@ -17,8 +17,8 @@ describe('D-080 — the four reserved alert codes are in the contract', () => {
     }
   });
 
-  it('adds four codes and removes or renames none: nineteen codes in all', () => {
-    expect([...OPERATIONAL_ALERT_CODES].sort()).toEqual(
+  it('adds four codes and removes or renames none: nineteen codes at the opening of milestone 3 (a twentieth comes with D-097)', () => {
+    expect(OPERATIONAL_ALERT_CODES.filter((code) => code !== 'SIMULATED_TOKEN_PRESENTED').sort()).toEqual(
       [
         'BET_SUBMISSION_UNANSWERED',
         'CREDIT_PENDING_TOO_LONG',

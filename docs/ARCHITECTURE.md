@@ -493,7 +493,7 @@ Remplace la règle de tolérance au désordre. Code de référence : `packages/p
 
 **Alertes sans code au contrat (D-080).** `WALLET_DEBIT_ANOMALY` et `GAME_CONFIG_NOT_PUBLISHED` sont levées par le service de mises sous ces noms (`BETS_LOCAL_ALERTS`) ; avec `STREAM_ENTRY_REJECTED` et `ROUND_LEFT_OPEN`, elles entrent dans `OPERATIONAL_ALERTS` à l'ouverture du jalon 3 (J3-A0).
 
-### 8.10 Une session par compte entre plusieurs passerelles (D-024, D-092)
+### 8.10 Une session par compte entre plusieurs passerelles (D-024, D-092, D-095, D-096)
 
 Contrat : `packages/protocol/src/internal/gateway-sessions.ts`. Écrit à l'ouverture du jalon 3 ; mis en œuvre par J3-Y1.
 
@@ -501,12 +501,14 @@ Chaque connexion acceptée prend un numéro d'ordre, sa **génération**, dans u
 
 | Étape | Qui | Quoi |
 | --- | --- | --- |
-| Connexion acceptée (après `POST /session/validate`) | La passerelle qui l'accepte | Un seul geste atomique : incrémente le compteur, écrit le titulaire (`sessionOwnerKey(playerId)`), publie `gateway.session_opened` |
+| Connexion acceptée (après vérification du jeton et `POST /session/validate`) | La passerelle qui l'accepte | Un seul geste atomique : lit le titulaire en place ; refuse si le jeton est plus ancien que cette session (`sessionMayReplaceHolder`, D-096) ; incrémente le compteur et le porte au-dessus du titulaire s'il n'y est pas (`nextSessionGeneration`, D-095) ; écrit le titulaire (`sessionOwnerKey(playerId)`) ; publie `gateway.session_opened` |
 | Signal reçu | Toutes les passerelles | Évincent leurs connexions du même joueur de génération inférieure : `session.replaced`, fermeture 4001 |
-| Toutes les 5 s (valeur de départ) | Chaque passerelle, pour chacune de ses connexions | Relit le titulaire : génération supérieure → éviction ; le sien → renouvelé ; absent → réécrit avec la même génération |
+| Toutes les 5 s (valeur de départ) | Chaque passerelle, pour chacune de ses connexions | Relit le titulaire (`judgeHolderReread`, D-095) : le sien → renouvelé ; absent → réécrit avec la même génération ; **tout autre titulaire du compte → éviction, quelle que soit sa génération** (inférieure ou égale : le compteur est revenu en arrière, à journaliser) |
 | Connexion fermée | Sa passerelle | Supprime le titulaire s'il la désigne encore |
 
-Le signal peut se perdre : c'est la relecture qui garantit la règle, avec une fenêtre de 5 s au plus pendant laquelle deux sessions coexistent. **Aucun argent n'en dépend** (les demandes des deux connexions passent par les mêmes arbitrages : `requestId`, emplacements, limites). Rien de dérivé du jeton n'est écrit dans Redis. Non couvert : un client évincé qui se reconnecte avec le même jeton (Q-13, J3-Y1).
+Le signal peut se perdre : c'est la relecture qui garantit la règle, avec une fenêtre de 5 s au plus pendant laquelle deux sessions coexistent. **Aucun argent n'en dépend** (les demandes des deux connexions passent par les mêmes arbitrages : `requestId`, emplacements, limites). Rien de dérivé du jeton n'est écrit dans Redis. Un client évincé qui se reconnecte avec le même jeton est refusé : son jeton est plus ancien que la session en cours (D-096). Si Redis perd le compteur, deux sessions coexistent 5 s au plus, plus jamais sans fin (D-095).
+
+**Le jeton de session et l'intégration Bet360 simulée (D-096 à D-098).** La passerelle a un seul module qui transforme un jeton en « session vérifiée » (`verifiedSessionSchema`, `session-admission.ts`) ; tout le reste lit la session vérifiée. Tant que Bet360 n'a pas décrit son jeton, ce module vérifie le jeton de la plateforme simulée (`@shivala/protocol/simulated`), **en développement seulement** : forme, garde-fous, compte « Jon Do » et ce qu'il faudra obtenir de Bet360 sont dans [`INTEGRATION-SIMULEE.md`](INTEGRATION-SIMULEE.md).
 
 ### 8.11 Authentification des appels entre nos services (D-060, D-093)
 

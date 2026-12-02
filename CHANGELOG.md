@@ -16,7 +16,18 @@ Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **versio
 - **Une session entre plusieurs passerelles (D-092, EC-36).** Nouveau fichier `src/internal/gateway-sessions.ts` : canal `REDIS_PUBSUB_CHANNELS.sessions` (`'shivala:pubsub:sessions'`), compteur `REDIS_KEYS.sessionGeneration` (`'shivala:session:generation'`), clé par joueur `sessionOwnerKey(playerId)` (préfixe `SESSION_OWNER_KEY_PREFIX`), `sessionHolderSchema`, signal `gateway.session_opened` (`gatewaySessionOpenedSchema`, `gatewaySessionSignalSchema`), règle `sessionIsReplacedBy`, valeurs de départ `SESSION_HOLDER_DEFAULTS`, exemples. Aucun message client ↔ serveur ne change (`session.replaced` et le code 4001 existaient). Le signal n'est pas un message durable : il n'entre pas dans `INTERNAL_MESSAGE_CATALOG`.
 - **Authentification des appels entre nos services (D-093, D-060 point 2).** Nouveau fichier `src/internal/internal-auth.ts` : quatre en-têtes (`INTERNAL_AUTH_HEADERS` : `x-shivala-key-id`, `-timestamp`, `-nonce`, `-signature`), `INTERNAL_AUTH_SCHEME` (`'shivala-internal-v1'`), `buildInternalSigningText` (le texte signé, sept lignes), fenêtre de 30 s, mémoire des nonces de 90 s, secret de 256 bits au moins. Le paquet ne contient aucune cryptographie : la signature HMAC-SHA256 est calculée par l'appelant et vérifiée par l'appelé (J3-Y1, J3-M1).
 
-**À la charge du testeur après ces ajouts** (liste exacte au journal, entrée du 2026-12-02) : cinq essais de `tests/src/contracts/` et une erreur de typage (`secrecy.test.ts`, liste des clés Redis examinées) échouent tant que Seydou n'a pas mis ses listes figées à jour.
+**Intégration Bet360 simulée — `@shivala/protocol` (Awa, 2026-12-02, D-095 à D-098).** Décision du propriétaire du produit : simuler l'intégration avec un compte de démonstration « Jon Do » (5 000 000 F CFA). Tous les ajouts sont **additifs** ; aucun nom retiré ni renommé. Document : `docs/INTEGRATION-SIMULEE.md`.
+
+- **Session entre passerelles, amendement (D-095, EC-36).** `gateway-sessions.ts` : `judgeHolderReread` et `HOLDER_REREAD_VERDICTS` (`RENEW`, `REWRITE`, `EVICT`, `EVICT_COUNTER_REGRESSED`) — un titulaire relu dans Redis évince toute autre connexion du compte, quelle que soit sa génération ; `nextSessionGeneration` — le compteur se porte au-dessus du titulaire en place ; type `SessionConnectionIdentity`. `sessionIsReplacedBy`, `sessionHolderSchema`, les noms Redis : inchangés.
+- **Admission d'un joueur (D-096, D-097).** Nouveau fichier `src/internal/session-admission.ts`, exporté par la racine : `verifiedSessionSchema` / `VerifiedSession`, `displayNameSchema`, `platformSessionIdSchema`, `SESSION_REFUSAL_REASONS`, `SessionVerification`, `sessionMayReplaceHolder` (seconde moitié de EC-36) ; `INTEGRATION_MODE_ENV` (`'BET360_INTEGRATION_MODE'`), `INTEGRATION_MODES`, `resolveIntegrationMode`, `DEVELOPMENT_NODE_ENVS`, `isDevelopmentEnvironment` ; `SIMULATED_SESSION_TOKEN_PREFIX` (`'shsim1'`), `looksLikeSimulatedSessionToken`, `SIMULATION_KEY_ID_PATTERN`, `isSimulationKeyId`, `DEVELOPMENT_SECRET_MARKER`, `isDevelopmentSecret`.
+- **Un code d'alerte (D-097).** `OPERATIONAL_ALERTS.SIMULATED_TOKEN_PRESENTED`, `IMMEDIATE` : **vingt codes**.
+- **Contrat simulé, entrée à part (D-096 à D-098).** Nouvelle entrée du paquet **`@shivala/protocol/simulated`** (`src/internal/simulated/`), que la racine n'exporte pas : jeton de session simulé (`simulatedSessionTokenClaimsSchema`, `buildSimulatedSessionTokenSigningText`, `assembleSimulatedSessionToken`, `parseUnverifiedSimulatedSessionToken`, `judgeSimulatedSessionTokenTimes`, `toVerifiedSession`, `SIMULATED_SESSION_TOKEN_TIMES`) ; plateforme simulée (`SIMULATED_PLATFORM_API` : `POST /sim/session`, `SIMULATED_PLATFORM_REFUSALS`) ; compte de démonstration (`JON_DO_DEMO_ACCOUNT` : `sim-jon-do`, 5 000 000 XOF ; `demoAccountSchema`) ; clé de développement publiée (`SIMULATED_PLATFORM_DEV_KEY`, **pas un secret**) ; réponses provisoires à P-1, P-2, P-3 (`simulatedIntegrationSettingsSchema`, `SIMULATED_INTEGRATION_DEFAULTS`) ; garde-fous (`listSimulationStartRefusals`) ; jeton de référence (`SIMULATED_SESSION_TOKEN_EXAMPLE`). **Hypothèses de simulation, à confirmer par Bet360.**
+- **Contrat portefeuille : inchangé** (`1.0.0-draft.2`, quatorze questions). `WALLET-API.md` ne gagne qu'un renvoi vers `INTEGRATION-SIMULEE.md`.
+- **Configuration.** `.env.example` : `BET360_INTEGRATION_MODE=simulated`, `SIM_SESSION_KEY_ID`, `SIM_SESSION_KEY_SECRET` (clé de développement publiée) ; `WALLET_MODE=mock`, qu'aucun code ne lisait, est retiré.
+
+**À la charge du testeur après ces ajouts** (liste exacte au journal, entrée « Awa — intégration Bet360 simulée » du 2026-12-02) : deux essais de `tests/src/contracts/spec-coverage.test.ts` échouent à cause du vingtième code d'alerte ; l'`it.fails` « EC-56 » de `documents.test.ts` reste en échec attendu pour la même raison alors que le README est corrigé.
+
+**À la charge du testeur après les ajouts de J3-A0** (faite le 2026-12-02 par Seydou, J3-S0 ; liste exacte au journal, entrée du 2026-12-02) : cinq essais de `tests/src/contracts/` et une erreur de typage (`secrecy.test.ts`, liste des clés Redis examinées) échouent tant que Seydou n'a pas mis ses listes figées à jour.
 
 ### Moteur
 
@@ -28,9 +39,11 @@ Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **versio
 
 ### Défauts connus et limites
 
-- Racine rouge (`typecheck`, `npm test`) jusqu'à la mise à jour des listes du testeur : voir ci-dessus.
+- Racine rouge (`npm test` seulement : deux essais) jusqu'à la mise à jour des listes du testeur après le vingtième code d'alerte : voir ci-dessus. La casse de J3-A0 a été reprise par Seydou (J3-S0).
+- **L'intégration Bet360 est simulée** (D-096 à D-098) : rien n'est connu du vrai jeton de session ni des réponses de Bet360 à P-1, P-2, P-3. Le contrat simulé n'est mis en œuvre par personne encore (J3-M0, J3-Y1). **Aucune condition de mise en ligne n'est levée.**
+- README de `@shivala/protocol` remis à jour (EC-56).
 - Un secours qui prend le verrou puis refuse de démarrer peut laisser le jeu sans moteur, sans alerte (D-094 point 5, J3-K2).
-- Rien de la session entre passerelles (D-092) ni de l'authentification interne (D-093) n'est mis en œuvre : contrats seulement.
+- Rien de la session entre passerelles (D-092, D-095) ni de l'authentification interne (D-093) n'est mis en œuvre : contrats seulement.
 
 ## 0.2.0 — 2026-12-01 — Moteur, mises, portefeuille simulé, base (jalon 2)
 
