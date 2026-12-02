@@ -82,6 +82,28 @@ describe('EC-36 at run time — one account, one session, between two gateway pr
   }, 120_000);
 });
 
+describe('the life of a token', () => {
+  it('FACT — a token is not single-use: after its session is closed, the same token opens a new one until it expires (5 minutes); only a session STILL OPEN makes it too old (INTEGRATION-SIMULEE §A.2 asks Bet360 for better)', async () => {
+    const { token } = await stack.issueToken();
+    for (let use = 0; use < 3; use += 1) {
+      const client = await stack.open(token);
+      const outcome = await Promise.race([client.next('state.sync').then(() => 'OPEN' as const), client.closed.then((closed) => closed.code)]);
+      expect(outcome, `use ${String(use + 1)}`).toBe('OPEN');
+      client.close();
+      await client.closed;
+      await pause(100);
+    }
+    // While a session opened with a FRESH token lives, the old token is refused.
+    const fresh = await stack.connect();
+    const stale = await stack.open(token);
+    expect((await stale.closed).code).toBe(4002);
+    expect(fresh.isOpen).toBe(true);
+    fresh.close();
+    await fresh.closed;
+    await pause(100);
+  });
+});
+
 describe('`npm run play`, stopped and launched again: the same database, a simulated wallet that remembers nothing', () => {
   let wonAndLost = 0;
 

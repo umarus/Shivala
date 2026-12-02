@@ -355,6 +355,21 @@ describe('J3-S1 — what a player may not do: refusals that move no money', () =
     expect((await checkMoney('an emptied account'))['sim-petit-solde']).toBe(0);
   });
 
+  it.fails('EC-63 — a debit the wallet REFUSED should leave no rollback recorded as SUCCEEDED: `wallet_tx` says 1 000 F were given back that never left', async () => {
+    // The bet of 1 000 F of the account of 500 F (previous test): the wallet refused the debit
+    // (INSUFFICIENT_FUNDS) and applied nothing; the service still asks for its cancellation,
+    // which the wallet answers "done, without movement" (D-051), and records it SUCCEEDED for
+    // 1 000 F. No money is wrong. But whoever adds up the SUCCEEDED rows of `wallet_tx`
+    // (reconciliation with Bet360, J5) finds 1 000 F more than the wallet for each refused
+    // bet: in the 300-round simulation of §14.3, that is every INSUFFICIENT_FUNDS refusal.
+    // The status NOT_APPLICABLE exists for a movement that had nothing to do. Minor
+    // (accounting records, no money). Owner: Mariam.
+    const database = await stack.database();
+    const refusedDebits = new Set(database.walletTx.filter((tx) => tx.type === 'DEBIT' && tx.status === 'REFUSED').map((tx) => tx.betId));
+    expect(refusedDebits.size).toBeGreaterThan(0);
+    expect(database.walletTx.filter((tx) => tx.type === 'ROLLBACK' && tx.status === 'SUCCEEDED' && refusedDebits.has(tx.betId))).toEqual([]);
+  });
+
   it("Jon Do cannot cash out, nor cancel, the bet of another player: both are refused as if the bet did not exist, and Awa's bet lives its own life", async () => {
     const jon = await connect();
     const awa = await connect('sim-awa-k');

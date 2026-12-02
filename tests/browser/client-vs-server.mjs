@@ -8,6 +8,7 @@
 // the link. The script then compares WHAT THE SCREEN SHOWS with WHAT THE SERVER SENT and with
 // the balance read at the simulated wallet. It prints one line per check and a JSON summary;
 // exit code 1 when a check fails. Not part of `npm test`: it needs the running stack and a browser.
+/* global process, console, setTimeout, document, HTMLInputElement, HTMLButtonElement, localStorage, sessionStorage, location */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,7 +83,6 @@ const until = async (what, read, timeoutMs = 90_000) => {
   }
 };
 const screenBalance = async () => Number(((await page.textContent('[data-role="balance"]')) ?? '').replace(/\D/g, ''));
-const phase = () => page.getAttribute('[data-role="stage"]', 'data-phase');
 const panel = (slot, role) => `.panel[data-slot="${slot}"] [data-role="${role}"]`;
 const status = async (slot) => ({ text: ((await page.textContent(panel(slot, 'status'))) ?? '').replace(/\s/g, ' '), tone: await page.getAttribute(panel(slot, 'status'), 'data-tone') });
 /** The toggle is a styled checkbox: flipped the way a tap does, without waiting for the hidden input to be "visible". */
