@@ -84,7 +84,7 @@ export const freshToken = (overrides: Partial<SimulatedSessionTokenClaims> = {},
 export class FakeWallet {
   readonly validated: string[] = [];
   readonly balanceReads: string[] = [];
-  balance = JON_DO_DEMO_ACCOUNT.openingBalance;
+  balance: number = JON_DO_DEMO_ACCOUNT.openingBalance;
   /** Replaces the answer of `POST /session/validate`. Default: OK for the player and currency the token names. */
   sessionAnswer: ((token: string) => WalletCallResult<SessionValidateResponse>) | null = null;
   balanceAnswer: (() => WalletCallResult<BalanceResponse>) | null = null;

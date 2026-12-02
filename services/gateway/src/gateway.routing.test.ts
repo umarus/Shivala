@@ -1,8 +1,8 @@
 import { ARCHIVED_ROUND_EXAMPLE, BETS_API_EXAMPLES, ROUND_SNAPSHOT_EXAMPLES, SERVER_MESSAGE_EXAMPLES, gatewayCashoutRequestedSchema, validate } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestGateway } from './testing/doubles.js';
-import { JON, PLACE_EXAMPLE, TestClient, connectPlayer, eventually, pause, startTestGateway, unavailable } from './testing/doubles.js';
+import type { TestGateway , TestClient} from './testing/doubles.js';
+import { JON, PLACE_EXAMPLE, connectPlayer, eventually, pause, startTestGateway, unavailable } from './testing/doubles.js';
 
 // J3-Y1 — routing: every incoming frame is validated, a well-formed request is routed once,
 // the player always comes from the session, and the answers to `bet.place` and `bet.cancel`
