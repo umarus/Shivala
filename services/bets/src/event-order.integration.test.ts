@@ -230,9 +230,19 @@ describe('bets service: the order of arrival of the engine events never changes 
     expect(h.engine.roundClosures).toEqual([]);
 
     failing = false;
+    // Once the crash is applied the service closes the round and the engine double settles it
+    // at once: the round was then read `SETTLED` instead of `CRASHED` one run in ten, and the
+    // cursor one position further (D-088, EC-55). The engine double therefore does NOT settle
+    // here: the state read below is the one the crash leaves, whatever the load.
+    h.engine.autoSettle = false;
     expect(await h.service.applyEngineEvent(crashed)).toEqual({ disposition: 'APPLY', acknowledge: true, anomaly: false });
     expect(await readBet(h.pool, betId)).toMatchObject({ status: 'LOST' });
     expect((await h.pool.query(`SELECT state, crash_point FROM rounds WHERE id = $1`, [roundId])).rows).toEqual([{ state: 'CRASHED', crash_point: '170' }]);
     expect(await cursor()).toEqual([1, crashed.seq]);
+    // The closure is asked for all the same, and the settlement then applies in its turn.
+    await eventually(() => h.engine.roundClosures.length, (count) => count >= 1);
+    await h.engine.settleRound();
+    expect((await h.pool.query(`SELECT state FROM rounds WHERE id = $1`, [roundId])).rows).toEqual([{ state: 'SETTLED' }]);
+    expect(await cursor()).toEqual([1, crashed.seq + 1]);
   });
 });

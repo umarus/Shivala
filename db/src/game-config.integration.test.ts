@@ -100,7 +100,11 @@ describe.skipIf(adminUrl === undefined)('game_config: 24 h notice of the five bo
     expect((await announce('minBet', 100, '0 seconds')).rows[0]).toMatchObject({ first_of_key: true });
     expect((await announce('minBet', 200, '1 second')).rows[0]).toMatchObject({ first_of_key: false });
     expect((await announce('bettingDurationMs', 6_000, '0 seconds')).rows[0]).toMatchObject({ first_of_key: true });
-    expect((await announce('bettingDurationMs', 5_000, '0 seconds')).rows[0]).toMatchObject({ first_of_key: false });
+    // No notice at all: the change may take effect at once. Its instant is still its own — a key
+    // has ONE value at an instant (`game_config_key_valid_from_key`, to the millisecond since
+    // 0010), and two insertions "now" can fall in the same millisecond (EC-55, TEST-REPORT §13):
+    // the second is therefore placed a few milliseconds after the first, not "now" again.
+    expect((await announce('bettingDurationMs', 5_000, '0.005 seconds')).rows[0]).toMatchObject({ first_of_key: false });
   });
 
   it('lets one only of several simultaneous inserts be the first row of a key; the others are changes, refused without notice', async () => {
