@@ -2262,3 +2262,9 @@ Une nouvelle : **Q-26** (ce que le texte des règles dit du taux de retour ; rec
 - **Q-27 (nouvelle) — quand on arrête volontairement le moteur, que devient la manche en cours ?** Aujourd'hui, elle est annulée et remboursée, et elle s'ajoute au journal public des manches invalidées (c'est la règle 3 de D-056, écrite quand la bascule n'existait pas). Chaque mise à jour du moteur annulerait donc une manche. *Recommandation : un arrêt volontaire attend la fin de la manche, n'en ouvre pas d'autre, puis passe la main ; seule une vraie panne annule une manche. L'arrêt immédiat reste possible en urgence et s'inscrit comme aujourd'hui.*
 - Rappel, sans numéro nouveau : **Q-13** (jeton de session) conditionne maintenant deux choses de J3-Y1 — la durée de la session et le cas du joueur évincé qui se reconnecte avec le même jeton.
 
+
+## 2026-12-02 — Coordination : intégration de J3-A0 (Awa)
+
+- Branche `j3/awa-a0` fusionnée dans `j3/integration`. Vérifié après fusion : `lint` et `build` réussis ; `typecheck` 1 erreur et `npm test` 5 échecs (2 360 réussis), tous dans `tests/src/contracts/`, les listes figées du testeur dépassées par les ajouts de contrat D-090 à D-093 (liste exacte dans l'entrée d'Awa).
+- La racine reste rouge jusqu'au passage de Seydou : c'est l'agent suivant. Rien d'autre ne se construit avant.
+- Question ouverte pour le propriétaire du produit : Q-27 (arrêt volontaire du moteur en cours de manche).
