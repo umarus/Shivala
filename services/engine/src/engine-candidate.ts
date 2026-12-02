@@ -4,12 +4,12 @@ import { gameConfigSnapshotSchema, REDIS_KEYS, validate } from '@shivala/protoco
 
 import { createSystemClock } from './clock.js';
 import type { Clock } from './clock.js';
-import { EngineRuntime } from './engine-runtime.js';
+import { checkStartup, EngineRuntime } from './engine-runtime.js';
 import type { EngineRuntimeOptions, RuntimeStopReason } from './engine-runtime.js';
 import { silentLogger } from './logger.js';
 import type { EngineLogger } from './logger.js';
 import { acquireActiveLock, releaseActiveLock, renewActiveLock } from './redis/active-lock.js';
-import { readStartupPosition } from './redis/startup.js';
+import { probeStartupPosition, readStartupPosition } from './redis/startup.js';
 import { createSystemScheduler } from './scheduler.js';
 import type { Scheduler } from './scheduler.js';
 import { EngineStartupError } from './seed-source.js';
@@ -40,14 +40,23 @@ import { EngineStartupError } from './seed-source.js';
  * its next renewal (`LOCK_LOST`), and stops.
  *
  * SECRECY (SPEC §3). The three durations below are constants of the process. A standby holds
- * no round and reads nothing of one; it sends Redis two kinds of commands, at a constant pace:
- * the read of the configuration and the claim of the lock.
+ * no round. At a constant pace it reads the configuration and whether the lock is held; and,
+ * until it has passed once and each time it finds the lock free, it reads what any engine reads
+ * when it starts — public facts only (`probeStartupPosition`).
  *
- * BURNT EPOCH (D-078 point 5). The configuration is read BEFORE the lock is claimed: a
- * candidate without a valid configuration takes neither the lock nor an epoch. Any other
- * start-up refusal (cursors that disagree, a seed chain that is not the one of the interrupted
- * round...) is found after the epoch is taken: that epoch is used by nobody, which is harmless
- * (an epoch only ever needs to be higher than the previous one), and the lock is freed at once.
+ * NEVER A LOCK FOR NOTHING (D-094 point 5, K-2). Taking the lock takes the epoch: the engine in
+ * place, if it was only slow, is deposed that instant. A candidate that would then refuse to
+ * start would leave the game with NO engine, a round open and bets debited. So a candidate
+ * first checks, READ-ONLY, everything its start will check (`probeStartupPosition`,
+ * `checkStartup`: configuration, cursors, round left, seed chain and salt), and it does so as
+ * soon as it starts, whoever holds the lock — a candidate that is misconfigured ends at once
+ * (`STARTUP_REFUSED`, `startupErrorCode`), having taken nothing; the process around it exits
+ * in error. The same checks run again once the lock is taken, on what is then certain.
+ *
+ * BURNT EPOCH (D-078 point 5). Only if that second check fails where the first one passed —
+ * what Redis holds changed in between — is an epoch taken for nothing: the lock is freed at
+ * once and the candidate ends (`STARTUP_REFUSED`). The log line says that the lock HAD been
+ * taken (`lockTaken: true`): an engine may have been deposed, and somebody must look.
  */
 
 export interface EngineCandidateOptions extends Omit<EngineRuntimeOptions, 'engineEpoch'> {
@@ -68,12 +77,19 @@ export interface EngineCandidateOptions extends Omit<EngineRuntimeOptions, 'engi
 const DEFAULT_LOCK_LIFE_MS = 3_000;
 const DEFAULT_LOCK_RENEW_INTERVAL_MS = 1_000;
 const DEFAULT_LOCK_ACQUIRE_INTERVAL_MS = 500;
+/**
+ * How many times in a row a candidate that finds the lock FREE accepts that its dry run proves
+ * nothing because the engine events are moving (an engine that lost its lock and still writes).
+ * After that it takes the lock: the check made under the epoch decides.
+ */
+const MAX_MOVING_PROBES_WITH_FREE_LOCK = 4;
 
 export type CandidateRole = 'IDLE' | 'STANDBY' | 'ACTIVE' | 'STOPPED';
 
 /**
  * Why a candidate is finished. `STOPPED`: asked to. `LOCK_LOST`: it could not keep the lock.
- * `STARTUP_REFUSED`: it took the lock and its engine must not start (see `startupErrorCode`).
+ * `STARTUP_REFUSED`: its engine must not start (see `startupErrorCode`); found by the dry run,
+ * without taking the lock, or — rarely — after the lock was taken.
  * Otherwise the reason its engine stopped.
  */
 export type CandidateStopReason = RuntimeStopReason | 'LOCK_LOST' | 'STARTUP_REFUSED';
@@ -98,6 +114,9 @@ export class EngineCandidate {
   #attempting = false;
   #renewing = false;
   #waitingForConfig = false;
+  /** Whether the dry run of the start-up has passed once. */
+  #startupChecked = false;
+  #movingProbesWithFreeLock = 0;
   #stopAcquiring: (() => void) | null = null;
   #stopRenewing: (() => void) | null = null;
   #finishing: Promise<void> | null = null;
@@ -150,6 +169,11 @@ export class EngineCandidate {
     return this.#runtime;
   }
 
+  /** Whether this candidate believes it holds the active lock (it renews it while it does). */
+  get holdsLock(): boolean {
+    return this.#holdsLock;
+  }
+
   get stopReason(): CandidateStopReason | null {
     return this.#stopReason;
   }
@@ -181,10 +205,20 @@ export class EngineCandidate {
   }
 
   /**
-   * Stops the engine if it is active (the round in progress is left as it is: the next active
-   * engine voids it, D-056 rule 3) and frees the lock, so that a standby takes over at once.
+   * Stops the engine if it is active and frees the lock, so that a standby takes over at once.
+   *
+   * THE RULE IN FORCE (D-056 rule 3, D-094 point 8): the round in progress is left as it is, and
+   * the next active engine voids it. `finishRoundTimeoutMs` is the other answer to Q-27, which
+   * the product owner has not decided: the active engine first lets its round reach `SETTLED`
+   * and opens no other, for that long at most; past it, the stop is the one above. Nobody
+   * passes it unless the process is configured to (`ENGINE_STOP_MODE`).
    */
-  async stop(): Promise<void> {
+  async stop(options: { readonly finishRoundTimeoutMs?: number } = {}): Promise<void> {
+    const runtime = this.#runtime;
+    if (options.finishRoundTimeoutMs !== undefined && runtime !== null && this.#role === 'ACTIVE') {
+      const finished = await runtime.finishRound(options.finishRoundTimeoutMs);
+      this.#logger.info('engine_round_finished_before_stop', { finished, engineEpoch: this.#engineEpoch });
+    }
     await this.#finish('STOPPED');
   }
 
@@ -208,6 +242,23 @@ export class EngineCandidate {
         return;
       }
       this.#waitingForConfig = false;
+      // Never a lock for nothing (K-2): the dry run first, as soon as the candidate starts and
+      // each time the lock is found free.
+      const lockHeld = (await redis.exists(REDIS_KEYS.engineActiveLock)) === 1;
+      if (lockHeld && this.#startupChecked) {
+        return;
+      }
+      const verdict = await this.#dryRun();
+      if (verdict === 'REFUSED' || lockHeld || this.#role !== 'STANDBY') {
+        return;
+      }
+      if (verdict === 'MOVING') {
+        this.#movingProbesWithFreeLock += 1;
+        if (this.#movingProbesWithFreeLock < MAX_MOVING_PROBES_WITH_FREE_LOCK) {
+          return;
+        }
+      }
+      this.#movingProbesWithFreeLock = 0;
       const claim = await acquireActiveLock(redis, this.#holderId, this.#lockLifeMs);
       if (claim.status !== 'OK') {
         if (claim.status === 'EPOCH_KEY_INVALID') {
@@ -235,7 +286,8 @@ export class EngineCandidate {
         runtime = new EngineRuntime({ ...this.#options, engineEpoch: claim.engineEpoch }, position);
       } catch (error) {
         this.#startupErrorCode = error instanceof EngineStartupError ? error.code : 'UNKNOWN';
-        this.#logger.error('engine_startup_refused', { code: this.#startupErrorCode, engineEpoch: claim.engineEpoch });
+        // The lock WAS taken: the engine in place, if any, is deposed. Somebody must look.
+        this.#logger.error('engine_startup_refused', { code: this.#startupErrorCode, engineEpoch: claim.engineEpoch, lockTaken: true });
         await this.#finish('STARTUP_REFUSED');
         return;
       }
@@ -253,6 +305,34 @@ export class EngineCandidate {
     } finally {
       this.#attempting = false;
     }
+  }
+
+  /**
+   * The dry run of the start-up. `PASS`: this candidate would start from what Redis holds.
+   * `MOVING`: an engine was writing, nothing is proved. `REFUSED`: it would refuse to start;
+   * the candidate is finished, and has taken nothing. A Redis error is thrown to the caller.
+   */
+  async #dryRun(): Promise<'PASS' | 'MOVING' | 'REFUSED'> {
+    try {
+      const probe = await probeStartupPosition(this.#options.redis);
+      if (probe.status === 'MOVING') {
+        return 'MOVING';
+      }
+      checkStartup(this.#options, probe.position);
+    } catch (error) {
+      if (!(error instanceof EngineStartupError)) {
+        throw error;
+      }
+      this.#startupErrorCode = error.code;
+      this.#logger.error('engine_startup_refused', { code: error.code, engineEpoch: null, lockTaken: false });
+      await this.#finish('STARTUP_REFUSED');
+      return 'REFUSED';
+    }
+    if (!this.#startupChecked) {
+      this.#startupChecked = true;
+      this.#logger.info('standby_startup_check_passed', { holderId: this.#holderId });
+    }
+    return 'PASS';
   }
 
   async #renew(): Promise<void> {

@@ -5,6 +5,8 @@ import { createSystemClock } from './clock.js';
 import type { Clock } from './clock.js';
 import { silentLogger } from './logger.js';
 import type { EngineLogger } from './logger.js';
+import { DurationStats } from './metrics.js';
+import type { RuntimeMetrics } from './metrics.js';
 import { assertValidOutput } from './output.js';
 import type { EngineOutput } from './output.js';
 import { RedisEngineWriter } from './redis/engine-writer.js';
@@ -88,6 +90,9 @@ export class EngineRuntime {
   #blockingRedis: Redis | null = null;
   #readLoop: Promise<void> | null = null;
   #manualReader: RedisInputReader | null = null;
+  readonly #tickStats = new DurationStats();
+  readonly #cashoutStats = new DurationStats();
+  readonly #rejectedEntries = { BETS: 0, COMMANDS: 0 };
   readonly #stopped: Promise<RuntimeStopReason>;
   #resolveStopped: (reason: RuntimeStopReason) => void = () => undefined;
 
@@ -112,24 +117,7 @@ export class EngineRuntime {
       onFailure: (failure) => this.#halt(failure),
     });
     const interrupted = position.interruptedRound;
-    // A round left in BETTING or RUNNING is voided by this engine, which reveals its seed: the
-    // source hands that seed out first, then continues with the next index. A round whose
-    // seed is already public needs none: its seed must be the one of this chain.
-    let nextIndex = position.nextChainIndex;
-    if (interrupted !== null) {
-      const { chainIndex } = interrupted.opened;
-      if (chainIndex >= options.seedChain.length) {
-        throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the interrupted round is beyond the end of this seed chain');
-      }
-      if (isSealed(interrupted)) {
-        nextIndex = chainIndex;
-      } else {
-        const revealed = interrupted.left === 'CRASHED' ? interrupted.crashed.seed : interrupted.voided.seed;
-        if (options.seedChain.seedAt(chainIndex) !== revealed) {
-          throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the seed revealed for the interrupted round is not the one of this seed chain');
-        }
-      }
-    }
+    const nextIndex = firstSeedIndex(options.seedChain, position);
     this.#machine = new RoundMachine(
       {
         clock: this.#clock,
@@ -235,6 +223,37 @@ export class EngineRuntime {
     return voided;
   }
 
+  /**
+   * What the engine measured about itself since the last call (J3-K2, D-086 point 1, D-080).
+   * Durations and counters only: nothing of a round.
+   */
+  takeMetrics(): RuntimeMetrics {
+    return { tick: this.#tickStats.drain(), cashoutDecision: this.#cashoutStats.drain(), rejectedEntries: { ...this.#rejectedEntries } };
+  }
+
+  /**
+   * Lets the round in progress reach `SETTLED` and opens no other (Q-27, a setting of the
+   * process: `stop()` alone is the rule in force). Resolves `true` once the machine has halted
+   * with every write confirmed; `false` when `timeoutMs` passed first or the runtime stopped.
+   * The caller then calls `stop()`. The wait is polled at the constant pace of the ticks.
+   */
+  async finishRound(timeoutMs: number): Promise<boolean> {
+    if (this.#stopReason !== null || !this.#started) {
+      return false;
+    }
+    this.#guard(() => this.#machine.requestStopAfterRound());
+    const deadline = this.#clock.monotonicMs() + timeoutMs;
+    while (this.#stopReason === null && this.#machine.status.phase !== 'HALTED') {
+      if (this.#clock.monotonicMs() >= deadline) {
+        this.#logger.warn('finish_round_timed_out', { timeoutMs });
+        return false;
+      }
+      await this.#scheduler.sleep(this.#tickIntervalMs);
+    }
+    await this.#writer.flush().catch(() => undefined);
+    return this.#stopReason === null;
+  }
+
   /** Stops the loops and waits until what is queued is written. The round in progress is left as it is. */
   async stop(): Promise<void> {
     await this.#writer.flush().catch(() => undefined);
@@ -265,8 +284,10 @@ export class EngineRuntime {
     if (this.#stopReason !== null) {
       return;
     }
+    const startedAt = this.#clock.monotonicMs();
     this.#guard(() => this.#machine.tick());
     this.#heartbeat();
+    this.#tickStats.record(this.#clock.monotonicMs() - startedAt);
   }
 
   /**
@@ -300,6 +321,8 @@ export class EngineRuntime {
 
   /** Hands entries to the machine, synchronously, each followed by its acknowledgement. */
   #deliver(entries: readonly ReadEntry[]): void {
+    // The reply of Redis that carries these entries has just arrived in this process.
+    const readAt = this.#clock.monotonicMs();
     for (const entry of entries) {
       if (this.#stopReason !== null) {
         return;
@@ -314,10 +337,16 @@ export class EngineRuntime {
         if (handled !== true) {
           return;
         }
+        if (input.type === 'gateway.cashout_requested') {
+          this.#cashoutStats.record(this.#clock.monotonicMs() - readAt);
+        }
         if (input.type === 'bets.config_published' && input.snapshot.configVersion > this.#syncConfigVersion) {
           this.#syncConfigVersion = input.snapshot.configVersion;
           this.#syncIntervalMs = input.snapshot.config.syncIntervalMs;
         }
+      }
+      if (input === null) {
+        this.#rejectedEntries[entry.stream] += 1;
       }
       this.#writer.acknowledge(entry.stream, entry.id);
     }
@@ -373,6 +402,62 @@ export class EngineRuntime {
     this.#logger.info('engine_stopped', { reason });
     this.#resolveStopped(reason);
   }
+}
+
+/**
+ * Index of the first seed the engine takes from its chain, after checking that the chain is
+ * the one in use. Throws `EngineStartupError`; no message quotes a seed.
+ *
+ * A round left in BETTING or RUNNING is voided by this engine, which reveals its seed: the
+ * source hands that seed out first, then continues with the next index. A round whose seed is
+ * already public needs none: its seed must be the one of this chain.
+ */
+function firstSeedIndex(seedChain: SeedChain, position: StartupPosition): number {
+  const interrupted = position.interruptedRound;
+  if (interrupted === null) {
+    // No round to take over: the fingerprint published for the last round opened must still be
+    // the one this chain gives at that index, or the chain is another one (J3-K2).
+    const lastIndex = position.nextChainIndex - 1;
+    const lastSeedHash = position.lastRoundSeedHash ?? null;
+    if (lastSeedHash !== null && lastIndex >= 0 && (lastIndex >= seedChain.length || seedChain.seedHashAt(lastIndex) !== lastSeedHash)) {
+      throw new EngineStartupError('SEED_CHAIN_MISMATCH', 'the fingerprint of the last round opened is not the one of this seed chain');
+    }
+    return position.nextChainIndex;
+  }
+  const { chainIndex } = interrupted.opened;
+  if (chainIndex >= seedChain.length) {
+    throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the interrupted round is beyond the end of this seed chain');
+  }
+  if (isSealed(interrupted)) {
+    return chainIndex;
+  }
+  const revealed = interrupted.left === 'CRASHED' ? interrupted.crashed.seed : interrupted.voided.seed;
+  if (seedChain.seedAt(chainIndex) !== revealed) {
+    throw new EngineStartupError('INTERRUPTED_ROUND_SEED_MISMATCH', 'the seed revealed for the interrupted round is not the one of this seed chain');
+  }
+  return position.nextChainIndex;
+}
+
+/**
+ * DRY RUN of the assembly (D-094 point 5, K-2): everything the constructor of `EngineRuntime`
+ * checks about `position` — the seed chain and the public salt against the last round opened
+ * and against the round left unfinished — with no connection, no output and no log. Throws
+ * `EngineStartupError` exactly when the engine would refuse to start from that position.
+ *
+ * SECRECY. When the round left is still sealed, its seed is drawn here as it will be at the
+ * real start; it stays inside the discarded machine, and nothing about it is returned.
+ */
+export function checkStartup(options: Pick<EngineRuntimeOptions, 'seedChain' | 'publicSalt'>, position: StartupPosition): void {
+  const nextIndex = firstSeedIndex(options.seedChain, position);
+  new RoundMachine(
+    {
+      clock: { monotonicMs: () => 0, wallClockMs: () => 0 },
+      seedSource: createChainSeedSource(options.seedChain, { publicSalt: options.publicSalt, nextIndex }),
+      roundIds: createRandomRoundIdSource(),
+      output: { write: () => undefined },
+    },
+    { engineEpoch: position.engineEpoch, lastEventSeq: position.lastEventSeq, initialConfig: position.initialConfig, interruptedRound: position.interruptedRound },
+  );
 }
 
 /**
