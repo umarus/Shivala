@@ -24,7 +24,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration": "vitest run --config vitest.integration.config.ts && vitest run --config vitest.integration.exclusive.config.ts",
+    "test:integration": "bash scripts/test-integration.sh",
     "lint": "eslint .",
     "clean": "npm run clean --workspaces --if-present",
     "dev:infra": "docker compose up -d",
