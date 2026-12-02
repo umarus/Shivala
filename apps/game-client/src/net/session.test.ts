@@ -101,7 +101,7 @@ describe('session token (INTEGRATION-SIMULEE §B.2)', () => {
     const ticket = await requestSessionTicket(settings, fetch, null);
     expect(gatewayUrlFor(settings, ticket)).toBe('ws://127.0.0.1:5273/ws');
     const frame = firstFrameFor(settings, ticket);
-    expect(JSON.parse(frame ?? '')).toEqual({ type: 'session.open', token: ticket.token, protocolVersion: 6 });
+    expect(JSON.parse(frame ?? '')).toEqual({ type: 'session.open', token: ticket.token, protocolVersion: 7 });
     const byQuery: SessionSettings = { ...settings, tokenTransport: 'query' };
     expect(gatewayUrlFor(byQuery, ticket)).toBe(`ws://127.0.0.1:5273/ws?token=${encodeURIComponent(ticket.token)}`);
     expect(firstFrameFor(byQuery, ticket)).toBeNull();
