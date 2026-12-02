@@ -2,7 +2,7 @@
 
 Auteur : Awa. Référence : [`SPEC.md`](SPEC.md) (fait foi). Ce document décrit qui fait quoi, qui appelle qui, et les choix structurants. Les contrats détaillés (champs, exemples) sont dans [`PROTOCOL.md`](PROTOCOL.md) (Yao, messages client ↔ serveur) et [`WALLET-API.md`](WALLET-API.md) (Mariam, contrat proposé au portefeuille Bet360) ; le calcul du tirage est dans [`FAIRNESS.md`](FAIRNESS.md) (Koffi), dont le §6 fait foi (D-040). Les contrats internes entre services sont décrits au §8 et définis dans `packages/protocol/src/internal/`.
 
-État au 2026-12-01 (relecture de clôture du jalon 2 ; décisions D-054 à D-089 intégrées). **Ce qui existe et tourne, piloté par des tests :** le moteur (machine à états, arbitrage des encaissements, adaptateurs Redis), le service de mises (placement, annulation, encaissements, gains, file des crédits, clôture, configuration, préavis), le connecteur et le portefeuille simulé, le schéma de base et ses rôles. Une manche complète se joue entre ces quatre composants sur PostgreSQL et Redis réels (§9). **Ce qui n'existe pas :** la passerelle, le client, les processus des services (points d'entrée, mesures), le moteur de secours et la reprise après une panne réelle du moteur (§5.5), l'authentification interne, le rapprochement. Là où ce document décrit un composant qui n'existe pas encore, il énonce une règle à respecter, pas du code.
+État au 2026-12-02 (ouverture du jalon 3 ; décisions D-054 à D-094 intégrées). Depuis la clôture du jalon 2 : la reprise après une panne du moteur, le verrou et le secours sont livrés (§5.5) ; les contrats de la session entre passerelles (§8.10) et de l'authentification interne (§8.11) sont écrits, pas encore mis en œuvre. **Ce qui existe et tourne, piloté par des tests :** le moteur (machine à états, arbitrage des encaissements, adaptateurs Redis), le service de mises (placement, annulation, encaissements, gains, file des crédits, clôture, configuration, préavis), le connecteur et le portefeuille simulé, le schéma de base et ses rôles. Une manche complète se joue entre ces quatre composants sur PostgreSQL et Redis réels (§9). **Ce qui n'existe pas :** la passerelle, le client, les processus des services (points d'entrée, mesures), le processus du moteur autour du secours (§5.5), la mise en œuvre de l'authentification interne, le rapprochement. Là où ce document décrit un composant qui n'existe pas encore, il énonce une règle à respecter, pas du code.
 
 Légende : **[SPEC]** = imposé par la spécification ; **[ARCHI]** = choix d'architecture d'Awa, consigné dans [`DECISIONS.md`](DECISIONS.md) et confirmé à l'écriture des contrats internes (tâche J1-A1, 2026-11-28).
 
@@ -162,11 +162,13 @@ Ordre imposé [SPEC §6] : débit réussi, puis acceptation. Une mise n'est `ACT
 
 ### 5.5 Moteur actif et secours [SPEC §2, §8, §9]
 
-**État réel au 2026-12-01 : ce paragraphe décrit la cible, pas le code.** Sont livrés et prouvés sur des processus réels : l'époque, l'écriture conditionnelle (un moteur destitué n'écrit plus rien), la numérotation continue, l'invalidation décidée par un moteur **vivant** (`ENGINE_ABORT`). **Ne sont pas livrés :** le verrou, le secours, et surtout la reprise — un moteur relancé après une panne réelle ouvre une manche neuve sans invalider la manche interrompue, dont les mises restent débitées (EC-52 ; EC-53 pour une manche laissée en `CRASHED`). C'est la tâche J3-K1 ; la règle de reprise est fixée par D-086 point 3 : elle appartient au démarrage du moteur, le verrou vient par-dessus.
+**État réel au 2026-12-02 (J3-K1, relue par D-094).** Livrés : la **reprise** (un moteur qui démarre invalide la manche laissée en `BETTING` ou `RUNNING`, mène à `SETTLED` une manche laissée en `CRASHED` ou déjà invalidée, puis ouvre la suivante à l'indice de chaîne suivant), le **verrou** (`REDIS_KEYS.engineActiveLock`, vie de 3 s, renouvelé chaque seconde) et le **secours** (`createEngineCandidate`). Les essais du testeur sur un moteur réellement tué (`SIGKILL`) réussissent : mises remboursées, encaissement confirmé avant la panne conservé, manche archivée (EC-52, EC-53 ; clôture à confirmer par Seydou). Bascule mesurée par Koffi : 2,2 à 2,9 s. **Ne sont pas livrés :** le processus du moteur (J3-K2) ; le secours essayé sur deux processus réels, l'un tué ou figé ; l'alerte quand il n'y a plus de moteur actif. Réserves de la relecture : D-094 points 3 à 5.
+
+**La règle de reprise** (D-086 point 3). Ce qui fait foi est ce qui a été **écrit** : la dernière transition du flux des événements, lue **après** la prise de l'époque, recoupée avec l'état public et le curseur de chaîne ; s'ils se contredisent, le moteur ne démarre pas. Résultat pas encore écrit : la manche est invalidée par le premier événement du nouveau moteur, qui révèle sa graine. Résultat écrit : la manche est seulement menée à son terme. Une décision d'encaissement écrite avant la panne reste acquise ; une décision restée en mémoire n'a jamais existé. La graine révélée ne vaut plus rien pour cette manche (plus aucun gain ne peut y être décidé, D-094 point 2) et ne dit rien de la suivante.
 
 Un seul moteur actif, désigné par un verrou à durée limitée dans Redis ; le secours le reprend en moins de 10 s. Le secours ne connaît pas le point d'arrêt de la manche interrompue : il l'invalide (mises actives remboursées, encaissements confirmés acquis, graine révélée quand même), puis ouvre une nouvelle manche. L'état public de la manche en cours (identifiant, état, heures) est tenu dans Redis (`PublicRoundSnapshot`) ; le point d'arrêt et la graine n'y figurent qu'à partir de `CRASHED`. Une manche invalidée n'est pas un cinquième état : elle est archivée en `SETTLED` avec un marqueur (D-037), et inscrite au journal public des manches invalidées (D-056).
 
-Chaque prise du verrou ouvre une **époque** (compteur Redis, D-059). Toute écriture durable du moteur est conditionnée à son époque : un moteur qui a perdu le verrou ne peut plus écrire ni événement, ni curseur, ni état public. Ses événements portent l'époque et un numéro d'ordre continu (§8.9).
+Chaque prise du verrou ouvre une **époque** (compteur Redis, D-059), dans le même geste atomique : le verrou dit qui peut essayer, l'époque dit qui peut écrire. Le verrou et l'époque ne sont écrits que par le compte Redis du moteur (D-091) : qui pourrait les écrire pourrait destituer le moteur et faire invalider la manche en cours. Toute écriture durable du moteur est conditionnée à son époque : un moteur qui a perdu le verrou ne peut plus écrire ni événement, ni curseur, ni état public. Ses événements portent l'époque et un numéro d'ordre continu (§8.9).
 
 ### 5.6 Configuration du jeu
 
@@ -297,6 +299,10 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 | `REDIS_KEYS.chainCursor` | Clé | Moteur → moteur (reprise, bascule) | `ChainCursor` |
 | `REDIS_KEYS.engineEpoch` | Clé (compteur) | Moteur → moteur | Époque du moteur actif (D-059) |
 | `REDIS_KEYS.engineEventCursor` | Clé | Moteur → moteur (reprise, bascule) | `EngineEventCursor` : époque et numéro du dernier événement écrit (D-058) |
+| `REDIS_KEYS.engineActiveLock` | Clé à durée de vie limitée | Moteur → moteurs (actif, secours) | Identifiant opaque du processus qui tient le rôle de moteur actif (D-091) |
+| `REDIS_PUBSUB_CHANNELS.sessions` | Pub/Sub | Passerelles → passerelles | `GatewaySessionSignal` : « ce joueur s'est connecté ici » (D-092, §8.10) |
+| `REDIS_KEYS.sessionGeneration` | Clé (compteur) | Passerelles → passerelles | Numéro d'ordre de la dernière connexion acceptée (D-092) |
+| `sessionOwnerKey(playerId)` | Clé par joueur, à durée de vie limitée | Passerelles → passerelles | `SessionHolder` : la connexion qui est la session du joueur (D-092) |
 | `BETS_INTERNAL_API` | HTTP interne | Passerelle → mises | Placer, annuler, état d'un joueur, dernières manches terminées, journal des manches invalidées (D-056), valeurs en vigueur et changements annoncés des cinq clés soumises au préavis (D-055, D-063) |
 
 **Forme d'une entrée de flux (D-078).** Une entrée de l'un des trois flux porte **un seul champ, `payload`** (`STREAM_PAYLOAD_FIELD`), dont la valeur est le message en JSON, dans les deux sens. Une entrée sans ce champ, non JSON ou non conforme au schéma de son flux n'est pas un message : elle est journalisée (noms de champs seulement), acquittée, écartée, et signalée (`STREAM_ENTRY_REJECTED`, D-080).
@@ -304,6 +310,8 @@ Source : `packages/protocol/src/shared/` (types transverses) et `packages/protoc
 **Groupes de consommateurs (D-078, `STREAM_CONSUMER_GROUPS`).** `engine-events` : groupe `bets`, toutes les répliques du service de mises, chacune sous son nom ; l'accusé de réception ne décide de rien, le curseur en base seul. `bets-events` et `engine-commands` : groupe `engine`, un seul nom de consommateur (`active-engine`) quelle que soit l'époque, pour que le moteur qui reprend relise ce que son prédécesseur n'a pas acquitté. Un groupe se crée à partir de la première entrée, de façon idempotente, par le premier arrivé (le moteur à sa prise d'époque ; le service de mises avant de lire ou de reprendre).
 
 **Troncature (D-079).** Aucun flux n'est tronqué aujourd'hui, et aucune écriture ne porte de limite de longueur. La règle (entrées acquittées, plus vieilles que la durée de garde, et pour `engine-events` déjà appliquées en base ; opération d'exploitation tracée) est à livrer avant la mise en ligne (J5).
+
+**Droits Redis (D-060, D-091).** Un compte par service ; le tableau de D-091 dit qui lit et qui écrit chaque nom. En bref : le moteur seul écrit ses quatre clés, son verrou et `engine-events` ; le service de mises seul écrit `bets-events` et la configuration ; les passerelles seules écrivent `engine-commands` et les noms de session. Le fichier de droits est à livrer en J3-A1 ; aujourd'hui rien n'est cloisonné.
 
 **Ce qui est commun à tout le serveur Redis.** La diffusion Pub/Sub ne connaît pas les bases logiques : deux environnements ne partagent pas un serveur, et deux essais non plus sans précaution (`CONVENTIONS.md` §8).
 
@@ -485,6 +493,27 @@ Remplace la règle de tolérance au désordre. Code de référence : `packages/p
 
 **Alertes sans code au contrat (D-080).** `WALLET_DEBIT_ANOMALY` et `GAME_CONFIG_NOT_PUBLISHED` sont levées par le service de mises sous ces noms (`BETS_LOCAL_ALERTS`) ; avec `STREAM_ENTRY_REJECTED` et `ROUND_LEFT_OPEN`, elles entrent dans `OPERATIONAL_ALERTS` à l'ouverture du jalon 3 (J3-A0).
 
+### 8.10 Une session par compte entre plusieurs passerelles (D-024, D-092)
+
+Contrat : `packages/protocol/src/internal/gateway-sessions.ts`. Écrit à l'ouverture du jalon 3 ; mis en œuvre par J3-Y1.
+
+Chaque connexion acceptée prend un numéro d'ordre, sa **génération**, dans un compteur commun (`REDIS_KEYS.sessionGeneration`). Pour un compte, la connexion de génération la plus élevée est la session.
+
+| Étape | Qui | Quoi |
+| --- | --- | --- |
+| Connexion acceptée (après `POST /session/validate`) | La passerelle qui l'accepte | Un seul geste atomique : incrémente le compteur, écrit le titulaire (`sessionOwnerKey(playerId)`), publie `gateway.session_opened` |
+| Signal reçu | Toutes les passerelles | Évincent leurs connexions du même joueur de génération inférieure : `session.replaced`, fermeture 4001 |
+| Toutes les 5 s (valeur de départ) | Chaque passerelle, pour chacune de ses connexions | Relit le titulaire : génération supérieure → éviction ; le sien → renouvelé ; absent → réécrit avec la même génération |
+| Connexion fermée | Sa passerelle | Supprime le titulaire s'il la désigne encore |
+
+Le signal peut se perdre : c'est la relecture qui garantit la règle, avec une fenêtre de 5 s au plus pendant laquelle deux sessions coexistent. **Aucun argent n'en dépend** (les demandes des deux connexions passent par les mêmes arbitrages : `requestId`, emplacements, limites). Rien de dérivé du jeton n'est écrit dans Redis. Non couvert : un client évincé qui se reconnecte avec le même jeton (Q-13, J3-Y1).
+
+### 8.11 Authentification des appels entre nos services (D-060, D-093)
+
+Contrat : `packages/protocol/src/internal/internal-auth.ts`. Mis en œuvre par J3-Y1 (signature) et J3-M1 (vérification).
+
+Chaque appel HTTP de la passerelle à l'API interne des mises porte quatre en-têtes (`x-shivala-key-id`, `x-shivala-timestamp`, `x-shivala-nonce`, `x-shivala-signature`). La signature est un HMAC-SHA256, sous un secret propre au service appelant, d'un texte de sept lignes : `shivala-internal-v1`, la clé, l'horodatage, la valeur à usage unique, la méthode, la cible, l'empreinte du corps. Le service appelé vérifie tout **avant de lire le corps** et répond 401 sans détail en cas d'échec. Même construction que la signature des appels au portefeuille (§5.9), sous d'autres noms et un autre secret : une signature faite pour l'un ne vaut pas pour l'autre. Les réponses ne sont pas signées ; le chiffrement (TLS) est une question de déploiement.
+
 ## 9. État réel à la clôture du jalon 2 (2026-12-01)
 
 Ce chapitre dit ce que le code fait aujourd'hui. Le reste du document reste la référence de ce qu'il doit faire.
@@ -544,7 +573,7 @@ sequenceDiagram
 
 ### 9.3 Ce qui n'est pas tenu aujourd'hui
 
-- **Panne réelle du moteur en cours de manche** : la manche n'est ni invalidée ni remboursée (EC-52). J3-K1.
+- **Panne réelle du moteur en cours de manche** : *corrigé le 2026-12-01 par J3-K1* (manche invalidée et remboursée par le moteur qui reprend ; clôture de EC-52 à confirmer par Seydou). Restent : le secours sur deux processus réels, l'alerte « plus de moteur actif », et les réserves de D-094 (J3-K2).
 - **Débit appliqué par le portefeuille après son annulation** : le joueur est débité d'une mise qui n'existe pas (EC-21). Dépend de la réponse de l'équipe du portefeuille à P-3 ; le rapprochement (J3-M2) le détectera, il ne l'empêchera pas.
 - **Flux et API interne sans authentification** (D-060) : quiconque atteint Redis peut écrire une décision plausible. J3-A1, J3-S2.
 - **Délai d'un encaissement manuel quand des milliers de mises ont la même cible** : jusqu'à 75 ms mesurés (D-086 point 1). J3-K2, J5-S4.
