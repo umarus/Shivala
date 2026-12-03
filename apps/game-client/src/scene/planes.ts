@@ -1,6 +1,6 @@
 import { HORIZON, TRACK } from './art.js';
 import type { Picture, PictureName, SceneArt, SkyPlaneSpec } from './art.js';
-import { TAU, css, hash, lerp } from './kit.js';
+import { TAU, css, hash } from './kit.js';
 import type { Ctx, Quality, Rgb } from './kit.js';
 
 /**
@@ -12,9 +12,10 @@ import type { Ctx, Quality, Rgb } from './kit.js';
  * - the ground cut in bands that run faster and faster from the horizon to the camera — the
  *   one flat picture becomes a plain seen in perspective — each with a copy blurred along the
  *   run for the high speeds;
- * - planes drawn here, in keeping with a plain at night under a low amber light: stars, a far
- *   relief and a few dead trees and rocks on the horizon, low mist, marks of light on the
- *   track, dry grass, stones and posts that pass close to the camera;
+ * - planes made here, in keeping with a plain at night under a low amber light: stars, a far
+ *   relief, low mist, marks of light on the track; and, from the objects the owner had shot on
+ *   green (`props`), mesas, dead trees and rocks on the horizon, dry grass, rocks and posts that
+ *   pass close to the camera;
  * - the light on the figures: their amber rim and the shadow they cast towards the camera;
  * - the vignette and the soft sprites of the dust.
  *
@@ -57,8 +58,15 @@ export const PUFF_COLOURS: Readonly<Record<PuffKind, Rgb>> = {
 };
 
 /** The figures the light is prepared for. */
-export type FigureName = Extract<PictureName, 'runnerRun' | 'runnerHalt' | 'runnerDown' | 'bisonRun' | 'bisonHalt'>;
-const FIGURES: readonly FigureName[] = ['runnerRun', 'runnerHalt', 'runnerDown', 'bisonRun', 'bisonHalt'];
+export type FigureName = Extract<PictureName, 'runnerRun' | 'runnerHalt' | 'runnerDown' | 'runnerFall' | 'bisonRun' | 'bisonHalt' | 'bisonStart' | 'bisonBrake'>;
+const FIGURES: readonly FigureName[] = ['runnerRun', 'runnerHalt', 'runnerDown', 'runnerFall', 'bisonRun', 'bisonHalt', 'bisonStart', 'bisonBrake'];
+/** The sheets of the filmed transitions are stored smaller than the loops: their rim is thinner by as much. */
+const zoomOf = (art: SceneArt, name: FigureName): number => (name === 'runnerFall' ? art.spec.runner.fall?.zoom : name === 'bisonStart' ? art.spec.bison.start?.zoom : name === 'bisonBrake' ? art.spec.bison.brake?.zoom : 1) ?? 1;
+
+/** The shadows are kept at this share of the size of the sheets. */
+const SHADOW_SCALE = 0.5;
+/** What was worked out for a sheet of a figure: its dark copy and, in the full scene, its amber rim. */
+const lights = new WeakMap<Picture, { shadow: Picture; rim: Picture | null }>();
 
 /** Overscan around the scene, in scene heights: room for the camera tremble. */
 export const OVERSCAN = 0.014;
@@ -122,7 +130,7 @@ export class Planes {
   readonly horizon: Strip | null;
   readonly cloudsFar: Strip | null;
   readonly cloudsNear: Strip | null;
-  /** Silhouettes on the horizon, back to front: a far relief, then dead trees and rocks. */
+  /** On the horizon, back to front: a far relief with its mesas, then dead trees and rocks. */
   readonly distance: readonly Strip[];
   /** The haze that lies on the horizon and on the far ground. */
   readonly haze: Wash;
@@ -239,18 +247,50 @@ export class Planes {
     this.cloudsFar = skyPlane(art.pictures.cloudsFar, art.spec.cloudsFar, CLOUDS_FAR_PARALLAX);
     this.cloudsNear = skyPlane(art.pictures.cloudsNear, art.spec.cloudsNear, CLOUDS_NEAR_PARALLAX);
 
-    // --- Far silhouettes on the horizon, very discreet: a low relief, then trees and rocks.
+    // --- The objects shot on green: one of them painted on a plane, standing on `base`,
+    // `tall` high, mirrored or not. Nothing is drawn while their sheet has not arrived.
+    const props = art.pictures.props;
+    const items = art.spec.props?.items ?? {};
+    const prop = (ctx: Ctx, name: string, x: number, base: number, tall: number, mirrored = false, stretch = 1): number => {
+      const box = items[name];
+      if (props === null || box === undefined) return 0;
+      const wide = (tall * box[2] * stretch) / box[3];
+      ctx.save();
+      ctx.translate(x, base);
+      if (mirrored) ctx.scale(-1, 1);
+      ctx.drawImage(props, box[0], box[1], box[2], box[3], -wide / 2, -tall, wide, tall);
+      ctx.restore();
+      return wide;
+    };
+    /** Lays a veil of one colour over what is painted on a plane: distance and backlight eat the detail. */
+    const veil = (ctx: Ctx, canvas: HTMLCanvasElement, colour: Rgb, alpha: number): void => {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = css(colour, alpha);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    };
+
+    // --- On the horizon, very discreet: a low relief and its mesas, then dead trees and rocks.
     {
       const strips: Strip[] = [];
-      const reliefHeight = Math.ceil(height * 0.05);
+      const reliefHeight = Math.ceil(height * 0.07);
       const reliefWidth = Math.round(height * 2.9);
       {
         const [canvas, ctx] = drawing(reliefWidth, reliefHeight);
-        // Sums of whole numbers of waves: the line closes on itself.
+        // Mesas far away, lost in the haze of the horizon.
+        const mesas = 2;
+        for (let i = 0; i < mesas; i += 1) {
+          const x = ((i + 0.25 + 0.5 * hash(i, 421)) / mesas) * reliefWidth;
+          const tall = height * (0.016 + 0.014 * i);
+          around(reliefWidth, x, tall * 4, (at) => prop(ctx, 'mesa', at, reliefHeight, tall, i === 1, 0.75 + 0.7 * hash(i, 424)));
+        }
+        veil(ctx, canvas, [86, 58, 44], 0.85);
+        // Sums of whole numbers of waves: the line of the relief closes on itself.
         const crest = (x: number): number => {
           const u = (x / reliefWidth) * TAU;
-          const mesa = Math.max(0, Math.sin(u * 2 + 0.6)) ** 6 + 0.7 * Math.max(0, Math.sin(u * 3 + 3.9)) ** 10;
-          return height * (0.003 + 0.0035 * (1 + Math.sin(u + 1.3)) + 0.002 * Math.sin(u * 5 + 0.4) + 0.0012 * Math.sin(u * 13 + 2) + 0.0007 * Math.sin(u * 31 + 4) + 0.009 * mesa);
+          return height * (0.003 + 0.0035 * (1 + Math.sin(u + 1.3)) + 0.002 * Math.sin(u * 5 + 0.4) + 0.0012 * Math.sin(u * 13 + 2) + 0.0007 * Math.sin(u * 31 + 4));
         };
         ctx.fillStyle = css([58, 40, 33], 0.85);
         ctx.beginPath();
@@ -260,59 +300,25 @@ export class Planes {
         ctx.fill();
         strips.push(stripOf(canvas, null, horizonY - reliefHeight + 1, RELIEF_PARALLAX));
       }
-      {
-        const marksHeight = Math.ceil(height * 0.075);
+      if (props !== null) {
+        const marksHeight = Math.ceil(height * 0.09);
         const marksWidth = Math.round(height * 3.7);
         const [canvas, ctx] = drawing(marksWidth, marksHeight);
-        const colour = css([30, 21, 17], 0.92);
-        ctx.fillStyle = colour;
-        ctx.strokeStyle = colour;
-        ctx.lineCap = 'round';
-        const branch = (x: number, y: number, angle: number, length: number, thick: number, depth: number, seed: number): void => {
-          const x2 = x + Math.sin(angle) * length;
-          const y2 = y - Math.cos(angle) * length;
-          ctx.lineWidth = thick;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-          if (depth === 0) return;
-          const twigs = 2 + (hash(seed, 411) < 0.4 ? 1 : 0);
-          for (let k = 0; k < twigs; k += 1) {
-            const along = 0.45 + 0.55 * (k / Math.max(1, twigs - 1));
-            const side = k % 2 === 0 ? 1 : -1;
-            branch(lerp(x, x2, along), lerp(y, y2, along), angle + side * (0.45 + 0.5 * hash(seed + k, 412)), length * (0.42 + 0.25 * hash(seed + k, 413)), Math.max(0.6, thick * 0.6), depth - 1, seed * 7 + k + 1);
-          }
-        };
-        const things = 13;
+        const things = 11;
         for (let i = 0; i < things; i += 1) {
           const x = ((i + 0.15 + 0.7 * hash(i, 401)) / things) * marksWidth;
+          const mirrored = hash(i, 404) < 0.5;
           const kind = hash(i, 402);
-          if (kind < 0.32) {
-            // A dead tree.
-            const tall = height * (0.026 + 0.03 * hash(i, 403));
-            around(marksWidth, x, tall, (at) => branch(at, marksHeight, (hash(i, 404) - 0.5) * 0.35, tall * 0.55, Math.max(0.9, height * 0.0022), 2, i * 31 + 5));
+          if (kind < 0.4) {
+            const tall = height * (0.04 + 0.04 * hash(i, 403));
+            around(marksWidth, x, tall, (at) => prop(ctx, 'tree', at, marksHeight, tall, mirrored));
           } else if (kind < 0.7) {
-            // A rock, flat on the ground.
-            const rx = height * (0.008 + 0.02 * hash(i, 405));
-            const ry = height * (0.004 + 0.008 * hash(i, 406));
-            around(marksWidth, x, rx, (at) => {
-              ctx.beginPath();
-              ctx.ellipse(at, marksHeight, rx, ry, 0, Math.PI, TAU);
-              ctx.fill();
-            });
-          } else {
-            // A dry bush.
-            const size = height * (0.005 + 0.006 * hash(i, 407));
-            around(marksWidth, x, size * 3, (at) => {
-              for (let k = 0; k < 4; k += 1) {
-                ctx.beginPath();
-                ctx.arc(at + (k - 1.5) * size * 0.9, marksHeight - size * (0.5 + 0.6 * hash(i * 9 + k, 408)), size * (0.7 + 0.4 * hash(i * 9 + k, 409)), 0, TAU);
-                ctx.fill();
-              }
-            });
+            // A heap of rocks, low: from this far it is a dark bump, never a wall.
+            const tall = height * (0.006 + 0.006 * hash(i, 405));
+            around(marksWidth, x, tall * 4, (at) => prop(ctx, 'rocks', at, marksHeight, tall, mirrored, 0.6));
           }
         }
+        veil(ctx, canvas, [26, 18, 15], 0.72);
         strips.push(stripOf(canvas, null, horizonY - marksHeight + 1.5, LANDMARKS_PARALLAX));
       }
       this.distance = strips;
@@ -418,89 +424,55 @@ export class Planes {
       this.marks = stripOf(canvas, null, height * TRACK + height * 0.012 - marksHeight / 2, 1);
     }
 
-    // --- Close to the camera: dry grass, stones, a post now and then. Dark, out of focus, low
-    // in the picture: they give the speed and never stand before the figures.
+    // --- Close to the camera: tufts of dry grass, rocks, a post now and then (the owner's
+    // objects). Dark against the light, out of focus, low in the picture: they give the speed
+    // and never stand before the figures.
     {
       const near: Strip[] = [];
-      const plant = (ctx: Ctx, x: number, base: number, tall: number, seed: number): void => {
-        // A tuft of dry grass: blades of every length that droop to both sides, some caught by the light.
-        const blades = 16 + Math.floor(12 * hash(seed, 601));
-        const lean = (hash(seed, 602) - 0.4) * 0.5;
-        for (let k = 0; k < blades; k += 1) {
-          const angle = (hash(seed + k, 606) - 0.5) * 1.7 + lean;
-          const reach = tall * (0.35 + 0.65 * hash(seed + k, 603) ** 0.7) * (1 - 0.25 * Math.abs(angle));
-          const from = x + (hash(seed + k, 607) - 0.5) * tall * 0.3;
-          ctx.strokeStyle = hash(seed + k, 604) < 0.28 ? css([104, 68, 36], 0.8) : css(SILHOUETTE, 0.94);
-          ctx.lineWidth = Math.max(0.8, tall * (0.016 + 0.02 * hash(seed + k, 605)));
-          ctx.beginPath();
-          ctx.moveTo(from, base);
-          ctx.quadraticCurveTo(from + Math.sin(angle * 0.25) * reach * 0.6, base - reach * 0.62, from + Math.sin(angle) * reach, base - Math.cos(angle) * reach);
-          ctx.stroke();
-        }
-      };
-      const stone = (ctx: Ctx, x: number, base: number, rx: number, ry: number, seed: number): void => {
-        // A stone: a rough back, never a clean arc; the horizon lights its top.
-        const corners = 9;
-        const outline = (grow: number, from: number, to: number): void => {
-          ctx.beginPath();
-          for (let k = from; k <= to; k += 1) {
-            const angle = Math.PI + (k / corners) * Math.PI;
-            const radius = (0.78 + 0.34 * hash(seed + k, 608)) * grow;
-            const px = x + Math.cos(angle) * rx * radius;
-            const py = base + Math.sin(angle) * ry * radius;
-            if (k === from) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-        };
-        ctx.fillStyle = css(SILHOUETTE, 0.96);
-        outline(1, 0, corners);
-        ctx.fill();
-        ctx.strokeStyle = css([112, 74, 40], 0.6);
-        ctx.lineWidth = Math.max(0.8, ry * 0.1);
-        ctx.lineJoin = 'round';
-        outline(0.94, 2, 6);
-        ctx.stroke();
-      };
-      const post = (ctx: Ctx, x: number, base: number, tall: number, seed: number): void => {
-        // An old post, leaning, thick and out of focus: it stays under the feet of the figures.
-        const lean = (hash(seed, 611) - 0.5) * 0.3;
-        const thick = tall * 0.16;
-        ctx.save();
-        ctx.translate(x, base);
-        ctx.rotate(lean);
-        ctx.fillStyle = css(SILHOUETTE, 0.96);
-        ctx.fillRect(-thick / 2, -tall, thick, tall);
-        ctx.fillStyle = css([112, 74, 40], 0.5);
-        ctx.fillRect(thick / 2 - thick * 0.16, -tall, thick * 0.16, tall);
-        ctx.restore();
-      };
       const layer = (span: number, tall: number, bottom: number, shrink: number, parallax: number, salt: number, things: number, posts: boolean, size: number): void => {
         const layerWidth = Math.round(height * span);
         const layerHeight = Math.ceil(height * tall);
         const [canvas, ctx] = drawing(layerWidth, layerHeight, shrink);
-        ctx.lineCap = 'round';
         for (let i = 0; i < things; i += 1) {
           const x = ((i + 0.1 + 0.8 * hash(i, salt)) / things) * layerWidth;
           const kind = hash(i, salt + 1);
-          const reach = height * 0.14 * size;
-          if (posts && kind > 0.88) {
-            around(layerWidth, x, reach, (at) => post(ctx, at, layerHeight, layerHeight * (0.62 + 0.12 * hash(i, salt + 2)), i + salt));
-          } else if (kind < 0.42) {
-            const rx = height * (0.04 + 0.05 * hash(i, salt + 3)) * size;
-            around(layerWidth, x, reach, (at) => stone(ctx, at, layerHeight, rx, Math.min(height * 0.07, rx * (0.5 + 0.3 * hash(i, salt + 4))), i * 13 + salt));
-          } else {
-            const blades = height * (0.085 + 0.04 * hash(i, salt + 5)) * Math.min(size, 1.15);
+          const reach = height * 0.2 * size;
+          const mirrored = hash(i, salt + 7) < 0.5;
+          if (posts && kind > 0.86) {
+            const high = layerHeight * (0.66 + 0.14 * hash(i, salt + 2));
             around(layerWidth, x, reach, (at) => {
-              plant(ctx, at, layerHeight, blades, i * 17 + salt);
-              if (hash(i, salt + 6) < 0.5) plant(ctx, at + blades * 0.5, layerHeight, blades * 0.7, i * 23 + salt);
+              ctx.save();
+              ctx.translate(at, layerHeight);
+              ctx.rotate((hash(i, salt + 8) - 0.5) * 0.24);
+              prop(ctx, 'post', 0, high * 0.06, high, mirrored);
+              ctx.restore();
+            });
+          } else if (kind < 0.38) {
+            const high = height * (0.035 + 0.03 * hash(i, salt + 3)) * size;
+            around(layerWidth, x, reach * 1.6, (at) => prop(ctx, 'rocks', at, layerHeight + high * 0.12, high, mirrored, 0.6 + 0.3 * hash(i, salt + 4)));
+          } else {
+            // A clump: a few sheaves of dry grass of different heights, leaning apart.
+            const high = height * (0.085 + 0.05 * hash(i, salt + 5)) * Math.min(size, 1.15);
+            const blades = 3 + Math.floor(3 * hash(i, salt + 6));
+            around(layerWidth, x, reach, (at) => {
+              for (let k = 0; k < blades; k += 1) {
+                ctx.save();
+                ctx.translate(at + (k - (blades - 1) / 2) * high * 0.16, layerHeight);
+                ctx.rotate((k - (blades - 1) / 2) * 0.2 + (hash(i * 7 + k, salt + 9) - 0.5) * 0.2);
+                prop(ctx, 'tuft', 0, high * 0.05, high * (0.55 + 0.45 * hash(i * 7 + k, salt + 10)), (k + (mirrored ? 1 : 0)) % 2 === 0, 1.5);
+                ctx.restore();
+              }
             });
           }
         }
+        veil(ctx, canvas, SILHOUETTE, 0.62);
         const soft = grown(canvas, layerWidth, layerHeight);
         near.push(stripOf(soft, full ? smeared(soft, (height * ratio * 0.022 * parallax) / 2.3, 8) : null, height * bottom - layerHeight, parallax));
       };
-      layer(5.3, 0.17, 1.005, 3, NEAR_PARALLAX, 620, 12, true, 1);
-      if (full) layer(7.1, 0.16, 1.03, 5, NEAREST_PARALLAX, 660, 7, false, 1.35);
+      if (props !== null) {
+        layer(5.3, 0.17, 1.005, 3, NEAR_PARALLAX, 620, 12, true, 1);
+        if (full) layer(7.1, 0.16, 1.03, 5, NEAREST_PARALLAX, 660, 7, false, 1.35);
+      }
       this.near = near;
     }
 
@@ -509,36 +481,47 @@ export class Planes {
     {
       const rims: Partial<Record<FigureName, Picture>> = {};
       const shadows: Partial<Record<FigureName, Picture>> = {};
-      this.shadowScale = 0.5;
+      this.shadowScale = SHADOW_SCALE;
       // Thickness of the rim in pixels of the sheets: about one hundredth of the runner.
-      const edge = Math.max(1, Math.round(art.spec.runner.run.h / 190));
+      const thick = art.spec.unit / 528;
       for (const name of FIGURES) {
         const picture = art.pictures[name];
         if (picture === null) continue;
-        const [shadow, shadowCtx] = raw(picture.width * this.shadowScale, picture.height * this.shadowScale);
-        shadowCtx.drawImage(picture, 0, 0, shadow.width, shadow.height);
-        shadowCtx.globalCompositeOperation = 'source-in';
-        shadowCtx.fillStyle = 'rgb(0,0,0)';
-        shadowCtx.fillRect(0, 0, shadow.width, shadow.height);
-        shadows[name] = shadow;
-        if (!full) continue;
-        // An edge is what is in the figure and not in the figure moved away from it: its top
-        // edges above all, its sides a little. Each frame has a clear margin wider than the move.
-        const [rim, rimCtx] = raw(picture.width, picture.height);
-        const [edgeCanvas, edgeCtx] = raw(picture.width, picture.height);
-        for (const [dx, dy, weight] of [[0, edge, 0.85], [0, edge * 2, 0.3], [edge, 0, 0.3], [-edge, 0, 0.3]] as const) {
-          edgeCtx.globalCompositeOperation = 'copy';
-          edgeCtx.drawImage(picture, 0, 0);
-          edgeCtx.globalCompositeOperation = 'destination-out';
-          edgeCtx.drawImage(picture, dx, dy);
-          rimCtx.globalAlpha = weight;
-          rimCtx.drawImage(edgeCanvas, 0, 0);
+        // The light of a figure depends on its sheet alone, not on the size of the scene: it is
+        // worked out once per sheet (the sheets of the films are large), then kept.
+        let known = lights.get(picture);
+        if (known === undefined) {
+          const [shadow, shadowCtx] = raw(picture.width * SHADOW_SCALE, picture.height * SHADOW_SCALE);
+          shadowCtx.drawImage(picture, 0, 0, shadow.width, shadow.height);
+          shadowCtx.globalCompositeOperation = 'source-in';
+          shadowCtx.fillStyle = 'rgb(0,0,0)';
+          shadowCtx.fillRect(0, 0, shadow.width, shadow.height);
+          known = { shadow, rim: null };
+          lights.set(picture, known);
         }
-        rimCtx.globalAlpha = 1;
-        rimCtx.globalCompositeOperation = 'source-in';
-        rimCtx.fillStyle = css(RIM);
-        rimCtx.fillRect(0, 0, rim.width, rim.height);
-        rims[name] = rim;
+        shadows[name] = known.shadow;
+        if (!full) continue;
+        if (known.rim === null) {
+          // An edge is what is in the figure and not in the figure moved away from it: its top
+          // edges above all, its sides a little. Each frame has a clear margin wider than the move.
+          const edge = Math.max(1, Math.round(thick / zoomOf(art, name)));
+          const [rim, rimCtx] = raw(picture.width, picture.height);
+          const [edgeCanvas, edgeCtx] = raw(picture.width, picture.height);
+          for (const [dx, dy, weight] of [[0, edge, 0.85], [0, edge * 2, 0.3], [edge, 0, 0.3], [-edge, 0, 0.3]] as const) {
+            edgeCtx.globalCompositeOperation = 'copy';
+            edgeCtx.drawImage(picture, 0, 0);
+            edgeCtx.globalCompositeOperation = 'destination-out';
+            edgeCtx.drawImage(picture, dx, dy);
+            rimCtx.globalAlpha = weight;
+            rimCtx.drawImage(edgeCanvas, 0, 0);
+          }
+          rimCtx.globalAlpha = 1;
+          rimCtx.globalCompositeOperation = 'source-in';
+          rimCtx.fillStyle = css(RIM);
+          rimCtx.fillRect(0, 0, rim.width, rim.height);
+          known.rim = rim;
+        }
+        rims[name] = known.rim;
       }
       this.rims = rims;
       this.shadows = shadows;

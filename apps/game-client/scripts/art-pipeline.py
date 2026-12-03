@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Art pipeline of the game client: from the raw files of `art-source/` (green-screen videos
-and stills, one wide backdrop) to the optimised files the game loads from `public/art/`.
+and stills, one wide backdrop) and of `art-source/v2/` (second delivery: the run with whole
+soles, the filmed transitions, a panorama of the ground, objects on green) to the optimised
+files the game loads from `public/art/`.
 
     python3 -I apps/game-client/scripts/art-pipeline.py            # from the repository root
     python3 -I apps/game-client/scripts/art-pipeline.py --check /tmp/art-check
@@ -18,8 +20,13 @@ What it does
      every frame to the same box;
   3. sprite sheets (WebP with alpha) in two qualities, the three still poses at the same scale
      and on the same ground line;
-  4. the backdrop cut in two planes (sky + horizon, ground), each made to tile horizontally;
-  5. a generated TypeScript module describing everything: `src/scene/art.generated.ts`.
+  4. filmed transitions (the runner trips, rolls and ends up sitting; the bison springs from
+     a standstill; the bison brakes and stands, head low): each is laid on the loop it leaves
+     or joins (which frame of the loop, and where), so the game can cut from one to the other;
+  5. the backdrop: the sky of the first picture cut in planes, the ground of the panorama
+     (or, when `v2/sol-texture.png` exists, that texture seen in true perspective), and the
+     objects shot on green (far landmarks, things close to the camera) on one sheet;
+  6. a generated TypeScript module describing everything: `src/scene/art.generated.ts`.
 """
 import argparse
 import json
@@ -51,14 +58,23 @@ HOLE_MAX_AREA = 500  # source pixels: smaller holes inside the matte are closed
 
 # Output scale of the figures: source pixels (1080p video) to sheet pixels, full quality. The
 # light sheets are half that, with every other frame when the loop has an even number of them.
-RUNNER_SCALE = 0.36
+# The second run was shot smaller (helmet 141 px wide where the first had 206): its scale is
+# the first one times 206 / 141, so the man keeps his size beside the bison.
+RUNNER_SCALE = 0.36 * 206 / 141
+# Sheet pixels (full quality) of one height of the scene: set once by the first footage (a
+# frame of 380 px was 0.36 of the scene). Everything is drawn with it: no figure changes size
+# when its footage is replaced.
+UNIT = 380 / 0.36
 # The bison keeps the scale of its source: 940 px at the hump for 1056 px of runner, helmet
 # included — a hump at about 1,65 m beside a man of 1,85 m, a credible adult bison.
 BISON_SCALE = 0.36
 # Stills (2720 x 1536) to video scale. The three stills were not shot at one scale: measured
 # by hand on rigid parts (width of the helmet, length of a shoe, horn and depth of the trunk),
 # which do not quite agree with each other from one source to the next; values in between.
-STILL_TO_VIDEO = {'coureur-arret': 0.71, 'coureur-au-sol': 0.5, 'taureau-arret': 0.67}
+# The stills of the second delivery are at the scale of its videos (helmet measured: 138 to 146 px).
+STILL_TO_VIDEO = {'coureur-arret': 1.0, 'coureur-au-sol': 1.0, 'taureau-arret': 0.67}
+# Files taken from the second delivery (`v2/`) rather than from the first.
+FROM_V2 = ('coureur-course', 'coureur-arret', 'coureur-au-sol', 'coureur-chute', 'taureau-depart', 'taureau-freinage')
 
 # Grade of each source, so that they sit together in the night scene: [gain, warmth]. The run
 # of the runner is lifted (a black suit on a dark plain), his stills, shot paler and greyer,
@@ -66,15 +82,40 @@ STILL_TO_VIDEO = {'coureur-arret': 0.71, 'coureur-au-sol': 0.5, 'taureau-arret':
 GRADE = {
     'coureur-course': (1.4, 0.03),
     'taureau-galop': (0.92, 0.0),
-    'coureur-arret': (0.86, 0.05),
-    'coureur-au-sol': (0.86, 0.05),
+    # Measured inside the figures (mean level): the stills of the second delivery are 1.6 and
+    # 1.5 times brighter than its run, its bison clips 0.83 times as bright as the gallop.
+    'coureur-arret': (0.86, 0.03),
+    'coureur-au-sol': (0.95, 0.03),
+    'coureur-chute': (1.4, 0.03),
+    'taureau-depart': (1.1, 0.0),
+    'taureau-freinage': (1.1, 0.0),
     'taureau-arret': (0.92, 0.02),
 }
 
-RUNNER_LOOP_RANGE = (20, 32)  # frames: one full running cycle (two steps) is looked for here
+RUNNER_LOOP_RANGE = (26, 36)  # frames: one step of the run (the silhouette of a step repeats) is looked for here
+
+# The filmed transitions. `frames`: the source frames kept (every one while the figure moves
+# fast, fewer once it settles); `res`: resolution of
+# the sheet as a share of the loop's (the bison is big: a little less is enough for two
+# seconds); `to_loop`: size of the figure in the loop's footage over its size in this one
+# (measured by laying the silhouettes on each other); `entries`: source frames that may take
+# over from the loop; `exit`: the frame the loop takes over from; `rest`: the frame where the
+# figure has stopped moving over the ground; `standing`/`moving`: where its feet are on the
+# ground as they are at rest, and as they are in the loop (the ground line is blended in between).
+CLIPS = {
+    'fall': dict(file='coureur-chute', figure='runner', frames=list(range(12, 37)) + [38, 40, 43], entries=(12, 17), rest=36, res=1.0, to_loop=1.0, moving=(12, 18), standing=(36, 43), columns=8),
+    'start': dict(file='taureau-depart', figure='bison', frames=list(range(16, 48)), exit=47, rest=16, res=0.8, to_loop=0.97, moving=(30, 47), standing=(16, 19), columns=6),
+    'brake': dict(file='taureau-freinage', figure='bison', frames=list(range(0, 17)) + list(range(18, 39, 2)), entries=(0, 0), rest=14, res=0.8, to_loop=0.97, moving=(0, 5), standing=(16, 38), columns=6),
+}
 
 SKY_WIDTH = 2048
-GROUND_WIDTH = 2304
+# The ground of the panorama (8192 px wide, it already tiles) at this width in the full quality.
+GROUND_WIDTH = 5120
+PANORAMA_HORIZON = 792
+# Objects shot on green, kept after a look at each (see the journal): name on the sheet,
+# file, height on the sheet in full quality (pixels).
+# Last number: share of the height cut off the bottom (the mesa stands on a flat slab).
+PROPS = (('tree', 'lointain-1', 200, 0.0), ('mesa', 'lointain-2', 140, 0.08), ('rocks', 'lointain-3', 110, 0.0), ('tuft', 'premier-plan-1', 300, 0.0), ('post', 'premier-plan-3', 300, 0.0))
 # The sky is cut into planes. Rows are given as shares of the height of the horizon (0: top of
 # the picture, 1: the horizon). The band of the horizon fades in between the two rows of
 # BAND_TOP; a cloud whose middle is above BANK_SPLIT belongs to the high, near bank.
@@ -91,10 +132,16 @@ WEBP_SPRITES = dict(quality=88, alpha_quality=92, method=6)
 WEBP_SPRITES_LIGHT = dict(quality=80, alpha_quality=85, method=6)
 WEBP_PLANES = dict(quality=90, method=6)
 WEBP_PLANES_LIGHT = dict(quality=80, method=6)
+WEBP_GROUND = dict(quality=86, method=6)
 WEBP_CLOUDS = dict(quality=88, alpha_quality=90, method=6)
 WEBP_CLOUDS_LIGHT = dict(quality=80, alpha_quality=85, method=6)
 
 PAD = 2  # transparent pixels around each frame of a sheet
+
+# A frame of a loop hands over to a clip when their silhouettes, laid on each other, differ
+# by less than this (mean squared difference of the alphas).
+JOIN_ERROR = 0.012
+WEBP_CLIPS = dict(quality=84, alpha_quality=88, method=6)
 
 
 def log(text):
@@ -156,6 +203,11 @@ def key(bgr, backing=None, grade=(1.0, 0.0)):
     b = np.clip(b * gain * (1.0 - 2.0 * warmth), 0.0, 1.0)
     out = np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1)
     return out.astype(np.float32)
+
+
+def source(src, name, extension):
+    """Path of a raw file: in the second delivery for the files taken from it."""
+    return os.path.join(src, 'v2', name + extension) if name in FROM_V2 else os.path.join(src, name + extension)
 
 
 def read_video(path):
@@ -227,11 +279,19 @@ def top_row(alpha, min_width=6):
 
 def best_loop(alphas, lengths):
     """Start and length of the segment whose end joins its start best: the picture after the
-    last frame must look like the first one, and the one before the first like the last."""
+    last frame must look like the first one, and the one before the first like the last. A
+    segment never holds a hitch of the footage (two frames in a row that differ far more than
+    the others do: a generated video sometimes jumps from one pose to another)."""
     small = np.array([cv2.resize(a, (240, 135), interpolation=cv2.INTER_AREA) for a in alphas]).reshape(len(alphas), -1)
+    steps = np.array([np.abs(small[i] - small[i + 1]).mean() for i in range(len(alphas) - 1)])
+    hitches = [int(i) for i in np.nonzero(steps > 1.7 * np.median(steps))[0]]
+    if hitches:
+        log(f'footage jumps after frame(s) {hitches}: no loop is cut across them')
     best = None
     for length in range(lengths[0], lengths[1] + 1):
         for start in range(1, len(alphas) - length - 1):
+            if any(start - 1 <= hitch <= start + length for hitch in hitches):
+                continue
             join = np.abs(small[start] - small[start + length]).mean()
             before = np.abs(small[start - 1] - small[start + length - 1]).mean()
             after = np.abs(small[start + 1] - small[start + length + 1]).mean()
@@ -275,7 +335,7 @@ def contacts_of(alpha, ground, band, scale, x0):
     return [[round(((a + b) / 2 - x0) * scale, 1), round(max(4, (b - a) / 2) * scale, 1)] for a, b in spans if b - a >= 6]
 
 
-def build_loop(name, frames, picks, anchor_x, ground_y, scale, check, label):
+def build_loop(name, frames, picks, anchor_x, ground_y, scale, check, label, lows=None):
     """Keys the chosen frames, pins them (`anchor_x[i]`, `ground_y[i]` are where the body and
     the ground are in source frame i), crops them all to one box. Returns the scaled frames
     (full quality) and the geometry of the cell."""
@@ -301,7 +361,13 @@ def build_loop(name, frames, picks, anchor_x, ground_y, scale, check, label):
             crop = np.concatenate([crop, np.zeros((y1 - k.shape[0], crop.shape[1], 4), np.float32)], axis=0)
         out.append(crop)
     geometry = dict(x0=x0, y0=y0, ref_x=ref_x, ref_y=ref_y, source_w=x1 - x0, source_h=y1 - y0)
-    contacts = [contacts_of(k[..., 3], min(ref_y, k.shape[0] - 1), 14, scale, x0) for k in keyed]
+    if lows is None:
+        contacts = [contacts_of(k[..., 3], min(ref_y, k.shape[0] - 1), 14, scale, x0) for k in keyed]
+    else:
+        # `lows[i]`: the row of the foot on the ground in source frame i, or None in the air.
+        contacts = [[] if lows[i] is None else contacts_of(k[..., 3], lows[i], 14, scale, x0) for i, k in zip(picks, keyed)]
+    # The silhouettes as they are placed in the loop: the transitions are laid on them.
+    geometry['placed'] = [(k[..., 3] * 255.0 + 0.5).astype(np.uint8) for k in keyed]
     log(f'{label}: {len(picks)} frames, source box {x1 - x0} x {y1 - y0} at ({x0}, {y0}), ground row {ref_y}, body column {ref_x}')
     return out, geometry, contacts
 
@@ -343,7 +409,7 @@ def contact_sheet(frames, columns, colour, ground=None):
     rows = (len(frames) + columns - 1) // columns
     sheet = Image.new('RGB', (columns * w, rows * h), colour)
     for i, frame in enumerate(frames):
-        tile = on_background(frame, colour)
+        tile = on_background(frame, colour) if frame.mode == 'RGBA' else frame
         if ground is not None:
             pixels = np.array(tile)
             pixels[ground, ::3] = (255, 0, 255)
@@ -375,19 +441,39 @@ def trunk_column(alpha):
 
 
 def process_runner(src, check):
-    frames = read_video(os.path.join(src, 'coureur-course.mp4'))
+    """The run with whole soles (second delivery). One step is kept: the silhouette of a step
+    repeats (the footage is slow, the game plays it at the speed of the ground). The helmet is
+    pinned on a column. The camera is a little ahead of him: his planted foot lands low in the
+    picture and rises as it goes back; the ground line is where it is under his body (the
+    median of the stance), the landing dips a few pixels under it, as perspective asks."""
+    frames = read_video(source(src, 'coureur-course', '.mp4'))
     alphas = [matte(f)[0] for f in frames]
     score, start, length = best_loop(alphas, RUNNER_LOOP_RANGE)
-    log(f'runner: best loop starts at frame {start}, {length} frames ({length / FPS:.3f} s), join score {score:.4f}')
+    small = np.array([cv2.resize(a, (240, 135), interpolation=cv2.INTER_AREA) for a in alphas]).reshape(len(alphas), -1)
+    typical = float(np.median([np.abs(small[i] - small[i + 1]).mean() for i in range(len(alphas) - 1)]))
+    log(f'runner: best loop starts at frame {start}, {length} frames ({length / FPS:.3f} s), join score {score:.4f} (two frames in a row score about {2 * typical:.4f})')
     picks = list(range(start, start + length))
-    # The body: the helmet stays on one column (the head hardly moves in a run). Feet: the
-    # sole is cut by the bottom of the frame in every support, so the ground IS the last row.
-    height = frames[0].shape[0]
     anchor_x = {i: helmet_column(alphas[i]) for i in range(len(frames))}
-    ground_y = {i: height - 1 for i in range(len(frames))}
-    speed = stance_speed([alphas[i] for i in picks + [start + length]], [height - 1] * (length + 1))
-    out, geometry, contacts = build_loop('coureur-course', frames, picks, anchor_x, ground_y, RUNNER_SCALE, check, 'runner')
-    log(f'runner: a foot on the ground goes back {speed:.1f} source px per frame -> {speed * length:.0f} px per loop')
+    rows = {i: ground_row(alphas[i]) for i in picks + [start + length]}
+    lowest = max(rows.values())
+    # A foot is on the ground while the lowest point of the figure is near the lowest it ever is.
+    lows = {i: (rows[i] if rows[i] >= lowest - 48 else None) for i in rows}
+    stance = [rows[i] for i in picks if lows[i] is not None]
+    ground = int(round(float(np.median(stance))))
+    ground_y = {i: ground for i in range(len(frames))}
+    # Ground a planted foot covers: the middle of its contact, followed through each stance.
+    steps = []
+    centres = {}
+    for i in picks + [start + length]:
+        if lows[i] is None:
+            continue
+        columns = np.nonzero((alphas[i][lows[i] - 10:lows[i] + 1] > 0.5).any(axis=0))[0]
+        centres[i] = float(columns.max())
+    steps = [centres[i] - centres[i + 1] for i in picks if i in centres and i + 1 in centres and 0 < centres[i] - centres[i + 1] < 60]
+    speed = float(np.median(steps))
+    out, geometry, contacts = build_loop('coureur-course', frames, picks, anchor_x, ground_y, RUNNER_SCALE, check, 'runner', lows)
+    log(f'runner: {len(stance)} frames of the step have a foot on the ground, between rows {min(stance)} and {max(stance)}; ground line {ground}')
+    log(f'runner: a foot on the ground goes back {speed:.1f} source px per frame ({len(steps)} measures) -> {speed * length:.0f} px per loop')
     return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[anchor_x[i] for i in picks])
 
 
@@ -508,8 +594,137 @@ def process_bison(src, check):
     return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[drift], after=after, muzzle=muzzle)
 
 
+def lay(reference, moving, reach=(240, 120), shrink=2):
+    """Translation (dx, dy) of the silhouette `moving` that lays it best on `reference` (both
+    alphas 0..1 of the same size), and the mean squared difference that is left."""
+    a = cv2.resize(reference, None, fx=1 / shrink, fy=1 / shrink, interpolation=cv2.INTER_AREA)
+    b = cv2.resize(moving, None, fx=1 / shrink, fy=1 / shrink, interpolation=cv2.INTER_AREA)
+    rx, ry = reach[0] // shrink, reach[1] // shrink
+    padded = cv2.copyMakeBorder(a, ry, ry, rx, rx, cv2.BORDER_CONSTANT, value=0)
+    result = cv2.matchTemplate(padded, b, cv2.TM_SQDIFF)
+    _, _, where, _ = cv2.minMaxLoc(result)
+    return (where[0] - rx) * shrink, (where[1] - ry) * shrink, float(result.min()) / b.size
+
+
+def process_clip(src, name, loop, loop_scale, check):
+    """A filmed transition, tied to the loop of its figure. The camera follows the figure, as in
+    the loops; nothing is moved inside the clip (all frames share one crop), so what the figure
+    does in the frame — surge, skid, roll — is kept. Returned: the keyed frames at their sheet
+    scale, and for the game: which frame of the loop each end joins and where it lies on it,
+    the ground line, the front and the back of the figure frame by frame."""
+    setting = CLIPS[name]
+    video = read_video(source(src, setting['file'], '.mp4'))
+    picks = list(setting['frames'])
+    first = picks[0]
+    alphas = {i: matte(video[i])[0] for i in picks}
+    k = setting['to_loop']
+    geometry = loop['geometry']
+    placed = geometry['placed']
+
+    def laid(i):
+        """The silhouette at the size it has in the footage of the loop."""
+        if k == 1.0:
+            return alphas[i]
+        small = cv2.resize(alphas[i], None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+        canvas = np.zeros_like(alphas[i])
+        canvas[:small.shape[0], :small.shape[1]] = small
+        return canvas
+
+    # ---- Joins with the loop: (clip frame, loop frame, dx, dy, error).
+    joins = []
+    table = None
+    if 'entries' in setting:
+        candidates = list(range(setting['entries'][0], setting['entries'][1] + 1))
+        silhouettes = {e: laid(e) for e in candidates}
+        table = []
+        for j in range(len(placed)):
+            reference = placed[j].astype(np.float32) / 255.0
+            table.append(min(((e, j) + lay(reference, silhouettes[e]) for e in candidates), key=lambda join: join[4]))
+        best = min(join[4] for join in table)
+        # A frame of the loop may hand over when a frame of the clip lies on it about as well
+        # as the best pair does.
+        joins = [join for join in table if join[4] <= max(1.3 * best, JOIN_ERROR)]
+        log(f"{name}: the loop hands over on {len(joins)} of its {len(placed)} frames (errors {', '.join(f'{join[4]:.3f}' for join in table)})")
+    else:
+        silhouette = laid(setting['exit'])
+        joins = [min(((setting['exit'], j) + lay(placed[j].astype(np.float32) / 255.0, silhouette) for j in range(len(placed))), key=lambda join: join[4])]
+        log(f'{name}: its last frame is frame {joins[0][1]} of the loop (error {joins[0][4]:.4f}), shifted by ({joins[0][2]}, {joins[0][3]}) px')
+
+    # ---- Ground line, frame by frame (rows of the clip's footage).
+    def feet(i):
+        if setting['figure'] == 'bison':
+            floor = ground_row(alphas[i])
+            bottoms = [b for _, _, b in hooves(alphas[i], floor) if b >= floor - 36]
+            return float(np.median(bottoms)) if bottoms else float(floor)
+        return float(ground_row(alphas[i]))
+
+    moving_row = float(np.median([(geometry['ref_y'] - join[3]) / k for join in joins]))
+    standing_row = float(np.median([feet(i) for i in picks if setting['standing'][0] <= i <= setting['standing'][1]]))
+    moving, standing = setting['moving'], setting['standing']
+    grounds = {}
+    for i in picks:
+        if moving[0] < standing[0]:
+            t = (i - moving[1]) / (standing[0] - moving[1])
+        else:
+            t = (moving[0] - i) / (moving[0] - standing[1])
+        grounds[i] = moving_row + (standing_row - moving_row) * float(smoothstep(t, 0.0, 1.0))
+    log(f'{name}: {len(picks)} frames; ground line at row {moving_row:.0f} where it joins the loop, {standing_row:.0f} at rest')
+
+    # ---- One crop for every frame.
+    union = np.max([alphas[i] for i in picks], axis=0) > 0.02
+    ys, xs = np.nonzero(union)
+    x0, x1, y0 = max(0, int(xs.min()) - 4), int(xs.max()) + 5, max(0, int(ys.min()) - 4)
+    y1 = min(union.shape[0], max(int(max(grounds.values())), int(ys.max())) + 1 + 4)
+    scale = loop_scale * k * setting['res']
+    backing = np.median([backing_of(video[i]) for i in picks], axis=0)
+    frames, fronts, backs, contacts, muzzles = [], [], [], [], []
+    for i in picks:
+        frames.append(scaled(key(video[i], backing, GRADE[setting['file']])[y0:y1, x0:x1], scale))
+        columns = np.nonzero((alphas[i] > 0.5).sum(axis=0) >= 4)[0]
+        fronts.append(round((int(columns.max()) + 1 - x0) * scale, 1))
+        backs.append(round((int(columns.min()) - x0) * scale, 1))
+        low = ground_row(alphas[i])
+        contacts.append(contacts_of(alphas[i], low, 16, scale, x0) if abs(low - grounds[i]) < 44 else [])
+        if setting['figure'] == 'bison':
+            try:
+                x, y = muzzle_of(alphas[i], int(round(grounds[i])))
+            except ValueError:
+                x, y = int(columns.max()) - 108, int(round(grounds[i])) - 200
+            muzzles.append([round((x - x0) * scale, 1), round((y - y0) * scale, 1)])
+    # Where the left edge of a frame of the clip lies, from the left edge of the frame of the
+    # loop it joins, in sheet pixels of the loop.
+    lies = lambda join: round((x0 * k + join[2] - geometry['x0']) * loop_scale, 1)
+    described = dict(
+        zoom=round(1.0 / setting['res'], 4),
+        ground=[round((grounds[i] - y0) * scale, 1) for i in picks],
+        front=fronts,
+        back=backs,
+        contacts=contacts,
+        rest=picks.index(setting['rest']),
+        at=[round((i - first) / FPS, 4) for i in picks],
+    )
+    if muzzles:
+        described['muzzle'] = muzzles
+    if table is not None:
+        accepted = {join[1]: join for join in joins}
+        described['entry'] = [[picks.index(accepted[j][0]), lies(accepted[j])] if j in accepted else [-1, 0] for j in range(len(placed))]
+    else:
+        described['exit'] = [joins[0][1], lies(joins[0])]
+    if check:
+        # Each join: the frame of the loop (magenta) under the frame of the clip laid on it (green).
+        for e, j, dx, dy, _ in joins[:: max(1, len(joins) // 3)]:
+            reference = placed[j].astype(np.float32)
+            over = np.zeros(reference.shape + (3,), np.float32)
+            over[..., 0] = reference
+            over[..., 2] = reference
+            moved = shift(laid(e), dx, dy)[:reference.shape[0], :reference.shape[1]]
+            over[:moved.shape[0], :moved.shape[1], 1] = moved * 255.0
+            Image.fromarray(cv2.resize(over, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA).astype(np.uint8)).save(os.path.join(check, f'{name}-raccord-boucle-{j}.png'))
+    return dict(frames=frames, described=described)
+
+
 def process_still(src, name, to_video):
-    bgr = cv2.imread(os.path.join(src, name + '.png'), cv2.IMREAD_COLOR)
+    bgr = cv2.imread(source(src, name, '.png'), cv2.IMREAD_COLOR)
     if bgr is None:
         raise SystemExit(f'cannot read {name}.png')
     keyed = key(bgr, None, GRADE[name])
@@ -692,11 +907,95 @@ def rgb_of(bgr):
     return Image.fromarray(cv2.cvtColor(np.clip(bgr, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB))
 
 
+# A top-down texture of the ground seen in perspective: tiles across the bottom row of the
+# plane, and how deep the plain goes for its width (focal length of the view, in widths).
+TEXTURE_REPEATS = 8
+TEXTURE_FOCAL = 0.14
+
+
+def project_ground(texture, reference):
+    """The ground as a camera low over a plain sees it, from a texture shot from above that
+    tiles (`v2/sol-texture.png`, when the owner delivers it): each row of the plane shows the
+    texture at its depth — far rows many small tiles, near rows a few large ones — and keeps a
+    whole number of tiles across, so the plane still tiles. Where that number changes from one
+    row to the next the two are cross-faded. The light of `reference` (the ground of the
+    panorama, same size as the result) is kept: each row takes its mean colour."""
+    h, w = reference.shape[:2]
+    levels = [texture.astype(np.float32)]
+    while min(levels[-1].shape[:2]) > 16:
+        levels.append(cv2.resize(levels[-1], (levels[-1].shape[1] // 2, levels[-1].shape[0] // 2), interpolation=cv2.INTER_AREA))
+    mean = levels[0].reshape(-1, 3).mean(axis=0)
+    light = cv2.GaussianBlur(reference.astype(np.float32).mean(axis=1)[:, None, :], (1, 0), 3)[:, 0, :]
+    out = np.zeros((h, w, 3), np.float32)
+    xs = (np.arange(w, dtype=np.float32) + 0.5) / w
+
+    def row_of(depth, count):
+        # Pixels of the texture one pixel of the plane covers: the level that does not alias.
+        level = levels[int(np.clip(np.log2(max(1.0, count * texture.shape[1] / w)), 0, len(levels) - 1))]
+        th, tw = level.shape[:2]
+        v = (depth % 1.0) * th
+        v0 = int(v) % th
+        line = level[v0] * (1 - (v - int(v))) + level[(v0 + 1) % th] * (v - int(v))
+        u = (xs * count * tw) % tw
+        u0 = u.astype(np.int32) % tw
+        t = (u - np.floor(u))[:, None]
+        return line[u0] * (1 - t) + line[(u0 + 1) % tw] * t
+
+    for y in range(h):
+        d = (y + 0.5) / h
+        across = TEXTURE_REPEATS / d
+        depth = TEXTURE_FOCAL * across
+        low = max(1, int(np.floor(across)))
+        blend = float(smoothstep(across - low, 0.35, 0.65))
+        row = row_of(depth, low) if blend < 1e-3 else row_of(depth, low + 1) if blend > 1 - 1e-3 else row_of(depth, low) * (1 - blend) + row_of(depth, low + 1) * blend
+        out[y] = row * (light[y] / np.maximum(mean, 1.0))[None, :]
+    return np.clip(out, 0, 255)
+
+
+def build_props(args, manifest, emit):
+    """The objects shot on green, keyed and laid side by side on one sheet, each standing on
+    the bottom of its box: far landmarks (dead tree, mesa, rocks) and things that pass close to
+    the camera (tuft of dry grass, post). A missing file is left out: the game then draws the
+    plane without it."""
+    cut = []
+    for name, file, height, trim in PROPS:
+        path = os.path.join(args.src, 'v2', file + '.png')
+        bgr = cv2.imread(path, cv2.IMREAD_COLOR) if os.path.exists(path) else None
+        if bgr is None:
+            log(f'props: {file}.png is missing, left out')
+            continue
+        keyed = key(bgr)
+        ys, xs = np.nonzero(keyed[..., 3] > 0.02)
+        crop = keyed[int(ys.min()):keyed.shape[0] - int((keyed.shape[0] - int(ys.min())) * trim), int(xs.min()):int(xs.max()) + 1]
+        cut.append((name, scaled(crop, height / crop.shape[0])))
+    if not cut:
+        return
+    for quality, factor, options in (('full', 1.0, WEBP_SPRITES), ('light', 0.5, WEBP_SPRITES_LIGHT)):
+        pictures = [(name, to_pil(picture if factor == 1.0 else scaled(picture, factor))) for name, picture in cut]
+        sheet = Image.new('RGBA', (sum(picture.size[0] + 2 * PAD for _, picture in pictures), max(picture.size[1] for _, picture in pictures) + 2 * PAD), (0, 0, 0, 0))
+        items = {}
+        x = 0
+        for name, picture in pictures:
+            sheet.paste(picture, (x + PAD, PAD))
+            items[name] = [x + PAD, PAD, picture.size[0], picture.size[1]]
+            x += picture.size[0] + 2 * PAD
+        file = f'props-{quality}.webp'
+        emit(quality, file, sheet, options)
+        manifest[quality]['props'] = {'file': file, 'w': sheet.size[0], 'h': sheet.size[1], 'items': items}
+        if args.check and quality == 'full':
+            for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                on_background(sheet, colour).save(os.path.join(args.check, f'objets-{tag}.png'))
+
+
 def build_backdrop(args, manifest, emit):
-    """The backdrop is ONE picture; the game needs depth. The sky is cut into planes that move
-    at their own speed (open sky, band of the horizon, two banks of clouds), the ground is
-    graded and made to tile (the game cuts it into bands that run faster towards the camera).
-    The light quality keeps fewer planes: the far bank and the horizon stay in its sky."""
+    """The game needs depth. The sky is the first picture of the owner (`decor.png`, real
+    cumulus), cut into planes that move at their own speed (open sky, band of the horizon,
+    two banks of clouds). The ground is the one of the panorama (`v2/decor-panorama.png`:
+    four times longer before it repeats, and it tiles as it is), graded like the first; the
+    game cuts it into bands that run faster towards the camera. When `v2/sol-texture.png`
+    exists, the ground is that texture seen in true perspective instead, under the light of
+    the panorama. The light quality keeps fewer planes: the far bank and the horizon stay in
+    its sky."""
     bgr = cv2.imread(os.path.join(args.src, 'decor.png'), cv2.IMREAD_COLOR)
     if bgr is None:
         raise SystemExit('cannot read decor.png')
@@ -705,7 +1004,21 @@ def build_backdrop(args, manifest, emit):
     log(f'backdrop: {width} x {height}, horizon at row {horizon_source} ({horizon_source / height:.3f})')
     # The sky goes a little under the horizon (the ground covers it); the ground starts on it.
     sky_source = tileable(bgr[: horizon_source + 40], SEAM)
-    ground_source = tileable(bgr[horizon_source:], SEAM)
+    panorama_path = os.path.join(args.src, 'v2', 'decor-panorama.png')
+    panorama = cv2.imread(panorama_path, cv2.IMREAD_COLOR) if os.path.exists(panorama_path) else None
+    if panorama is None:
+        log('backdrop: no panorama, the ground is cut from the first backdrop')
+        ground_source = tileable(bgr[horizon_source:], SEAM)
+    else:
+        ground_source = panorama[PANORAMA_HORIZON:].astype(np.float32)
+        log(f'backdrop: ground from the panorama, {ground_source.shape[1]} x {ground_source.shape[0]}, ends {np.abs(ground_source[:, 0] - ground_source[:, -1]).mean():.1f} levels apart (two columns in a row: {np.abs(ground_source[:, 0] - ground_source[:, 1]).mean():.1f})')
+        texture_path = os.path.join(args.src, 'v2', 'sol-texture.png')
+        texture = cv2.imread(texture_path, cv2.IMREAD_COLOR) if os.path.exists(texture_path) else None
+        if texture is None:
+            log('backdrop: no v2/sol-texture.png, the ground of the panorama is used as it is')
+        else:
+            log(f'backdrop: v2/sol-texture.png found ({texture.shape[1]} x {texture.shape[0]}): ground projected in perspective from it')
+            ground_source = project_ground(texture, ground_source)
 
     sky_height = round(sky_source.shape[0] * SKY_WIDTH / sky_source.shape[1])
     sky = cv2.resize(sky_source, (SKY_WIDTH, sky_height), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -726,6 +1039,7 @@ def build_backdrop(args, manifest, emit):
         emit(quality, file, crop, options, alpha=crop.mode == 'RGBA')
         manifest[quality][name] = {'file': file, 'w': size[0], 'h': size[1], 'top': round(top / horizon, 4), 'bottom': round(bottom / horizon, 4)}
 
+    build_props(args, manifest, emit)
     for quality, factor, options, cloud_options in (('full', 1.0, WEBP_PLANES, WEBP_CLOUDS), ('light', 0.5, WEBP_PLANES_LIGHT, WEBP_CLOUDS_LIGHT)):
         near_alpha, near_top, near_bottom = planes['cloudsNear']
         far_alpha, far_top, far_bottom = planes['cloudsFar']
@@ -743,7 +1057,7 @@ def build_backdrop(args, manifest, emit):
         h = round(ground_height * factor)
         picture = rgb_of(cv2.resize(ground, (w, h), interpolation=cv2.INTER_AREA))
         file = f'ground-{quality}.webp'
-        emit(quality, file, picture, options, alpha=False)
+        emit(quality, file, picture, WEBP_GROUND if quality == 'full' else options, alpha=False)
         manifest[quality]['ground'] = {'file': file, 'w': w, 'h': h}
         if args.check and quality == 'full':
             Image.fromarray(np.hstack([np.array(picture)] * 2)).save(os.path.join(args.check, 'ground-raccord.jpg'), quality=85)
@@ -766,7 +1080,7 @@ def main():
     if args.check:
         os.makedirs(args.check, exist_ok=True)
 
-    manifest = {'fps': FPS, 'full': {}, 'light': {}}
+    manifest = {'fps': FPS, 'full': {'unit': round(UNIT, 3)}, 'light': {'unit': round(UNIT * 0.5, 3)}}
     # Sheet pixels of one source pixel of the runner video: every figure of a quality is drawn
     # with the same factor, so the scale between the runner and the bison is fixed here.
     sizes = {'full': {}, 'light': {}}
@@ -784,12 +1098,13 @@ def main():
         for quality in ('full', 'light'):
             for name in ('runner', 'bison'):
                 manifest[quality][name] = known[quality][name]
-                for part in known[quality][name].values():
+                for part in known[quality][name].values():  # loops, stills and transitions
                     sizes[quality][part['file']] = os.path.getsize(os.path.join(args.out, part['file']))
     else:
         # ---- Figures: loops.
         figures = {'runner': (process_runner(args.src, args.check), RUNNER_SCALE, 7), 'bison': (process_bison(args.src, args.check), BISON_SCALE, 5)}
         cells = {}
+        kept = {}
         for name, (loop, scale, columns) in figures.items():
             geometry = loop['geometry']
             for quality, factor, every, options in (('full', 1.0, 1, WEBP_SPRITES), ('light', 0.5, 2, WEBP_SPRITES_LIGHT)):
@@ -797,6 +1112,7 @@ def main():
                 # A loop with an odd number of frames cannot drop every other one evenly: it keeps
                 # them all (the light frames are four times smaller anyway).
                 every = every if len(loop['frames']) % every == 0 else 1
+                kept[(name, quality)] = every
                 frames = [to_pil(scaled(frame, s)) for frame in loop['frames'][::every]]
                 sheet, cell_w, cell_h = sheet_of(frames, columns)
                 file = f'{name}-run-{quality}.webp'
@@ -847,6 +1163,58 @@ def main():
                 big = [to_pil(scaled(frame, 1.0)) for frame in loop['frames'][:: max(1, len(loop['frames']) // 3)]][:3]
                 for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
                     contact_sheet(big, 3, colour).save(os.path.join(args.check, f'{name}-detourage-{tag}.png'))
+
+        # ---- Figures: the filmed transitions, laid on the loops.
+        for clip_name, setting in CLIPS.items():
+            name = setting['figure']
+            loop, scale, _ = figures[name]
+            clip = process_clip(args.src, clip_name, loop, scale, args.check)
+            described = clip['described']
+            for quality, factor, options in (('full', 1.0, WEBP_CLIPS), ('light', 0.5, WEBP_SPRITES_LIGHT)):
+                frames = [to_pil(frame if factor == 1.0 else scaled(frame, factor)) for frame in clip['frames']]
+                sheet, cell_w, cell_h = sheet_of(frames, setting['columns'])
+                file = f'{name}-{clip_name}-{quality}.webp'
+                emit(quality, file, sheet, options)
+                every = kept[(name, quality)]
+                size = lambda values: [round(v * factor, 1) for v in values]
+                entry = {
+                    'file': file,
+                    'frames': len(frames),
+                    'columns': sheet.size[0] // cell_w,
+                    'cellW': cell_w,
+                    'cellH': cell_h,
+                    'pad': PAD,
+                    'w': frames[0].size[0],
+                    'h': frames[0].size[1],
+                    # Pixels of the loop's sheet for one pixel of this one.
+                    'zoom': described['zoom'],
+                    # Row of the ground, front and back of the figure, frame by frame.
+                    'ground': size(described['ground']),
+                    'front': size(described['front']),
+                    'back': size(described['back']),
+                    'contacts': [[size(c) for c in frame] for frame in described['contacts']],
+                    # The frame where the figure has stopped moving over the ground.
+                    'rest': described['rest'],
+                    # Seconds of the footage at which each frame was shot, from the first one.
+                    'at': described['at'],
+                }
+                if 'muzzle' in described:
+                    entry['muzzle'] = [size(m) for m in described['muzzle']]
+                if 'entry' in described:
+                    # For each frame of the loop: the frame of the clip that may follow it
+                    # (-1: none) and where its left edge lies from the loop's, loop pixels.
+                    entry['entry'] = [[e, round(x * factor, 1)] for e, x in described['entry'][::every]]
+                else:
+                    entry['exit'] = [described['exit'][0] // every, round(described['exit'][1] * factor, 1)]
+                manifest[quality][name][clip_name] = entry
+            if args.check:
+                for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                    tiles = []
+                    for frame, ground in zip(clip['frames'], described['ground']):
+                        tile = np.array(on_background(to_pil(frame), colour))
+                        tile[min(tile.shape[0] - 1, int(round(ground))), ::3] = (255, 0, 255)
+                        tiles.append(Image.fromarray(tile))
+                    contact_sheet(tiles, setting['columns'] + 2, colour).save(os.path.join(args.check, f'{clip_name}-sequence-{tag}.png'))
 
         # ---- Figures: stills, at the scale and on the ground line of the loops.
         stills = {'runner': {'halt': 'coureur-arret', 'down': 'coureur-au-sol'}, 'bison': {'halt': 'taureau-arret'}}

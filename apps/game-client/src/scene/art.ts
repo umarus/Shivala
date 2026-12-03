@@ -45,6 +45,45 @@ export interface StillSpec {
   readonly contacts: readonly Contact[];
 }
 
+/**
+ * A filmed transition (the runner falls, the bison starts or brakes): frames on a sheet, shot
+ * by a camera that follows the figure, and how the pipeline laid it on the loop of the figure.
+ */
+export interface ClipSpec {
+  readonly file: string;
+  readonly frames: number;
+  readonly columns: number;
+  readonly cellW: number;
+  readonly cellH: number;
+  readonly pad: number;
+  readonly w: number;
+  readonly h: number;
+  /** Pixels of the loop's sheet for one pixel of this one. */
+  readonly zoom: number;
+  /** Frame by frame: row of the ground, front and back of the figure (pixels of the frame). */
+  readonly ground: readonly number[];
+  readonly front: readonly number[];
+  readonly back: readonly number[];
+  readonly contacts: readonly (readonly Contact[])[];
+  /** The frame where the figure has stopped moving over the ground. */
+  readonly rest: number;
+  /** Seconds of the footage at which each frame was shot, from the first one. */
+  readonly at: readonly number[];
+  readonly muzzle?: readonly (readonly [number, number])[];
+  /**
+   * For each frame of the loop: the frame of the clip that may follow it (-1: none), and where
+   * the left edge of the clip then lies from the left edge of the loop, in loop pixels.
+   */
+  readonly entry?: readonly (readonly [number, number])[];
+  /** The frame of the loop that follows the last frame of the clip, and the same offset. */
+  readonly exit?: readonly [number, number];
+}
+
+/** The objects shot on green, on one sheet: [x, y, width, height] of each, standing on the bottom of its box. */
+export interface PropsSpec extends PlaneSpec {
+  readonly items: Readonly<Record<string, readonly [number, number, number, number]>>;
+}
+
 export interface PlaneSpec {
   readonly file: string;
   readonly w: number;
@@ -62,8 +101,11 @@ export interface SkyPlaneSpec extends PlaneSpec {
 }
 
 export interface ArtSpec {
-  readonly runner: { readonly run: LoopSpec; readonly halt: StillSpec; readonly down: StillSpec };
-  readonly bison: { readonly run: LoopSpec; readonly halt: StillSpec };
+  /** Sheet pixels of one height of the scene: every figure is drawn with this one factor. */
+  readonly unit: number;
+  readonly runner: { readonly run: LoopSpec; readonly halt: StillSpec; readonly down: StillSpec; readonly fall?: ClipSpec };
+  readonly bison: { readonly run: LoopSpec; readonly halt: StillSpec; readonly start?: ClipSpec; readonly brake?: ClipSpec };
+  readonly props?: PropsSpec;
   /** The open sky. In the light quality the horizon and the far bank of clouds are painted in it. */
   readonly sky: SkyPlaneSpec;
   /** The band of the horizon with its glow, and the two banks of clouds: far (low) and near (high). */
@@ -89,21 +131,21 @@ export const ART_SPEC: Readonly<Record<Quality, ArtSpec>> = { full: ART.full, li
 /** Row of the horizon, and row where the feet land. */
 export const HORIZON = 0.6;
 export const TRACK = 0.865;
-/** Height of a frame of the running loop of the runner (helmet to sole). */
-export const RUNNER_SIZE = 0.36;
+/** Height of the runner, helmet to sole (for the plain shape drawn when his pictures are missing). */
+export const RUNNER_SIZE = 0.37;
 
 /**
- * Every figure of a quality is drawn with ONE factor, set by the height of the runner: the
- * pipeline fixed the scale between the man and the bison (hump about as high as the helmet).
+ * Every figure of a quality is drawn with ONE factor: the pipeline fixed the scale between the
+ * man and the bison (hump about as high as the helmet), and the size of both in the scene.
  */
 export function figureScale(spec: ArtSpec, sceneHeight: number): number {
-  return (RUNNER_SIZE * sceneHeight) / spec.runner.run.h;
+  return sceneHeight / spec.unit;
 }
 
-/** Ground one loop of the runner covers, in scene heights: his feet do not skate at this stride. */
-export const RUNNER_STRIDE = (ART.full.runner.run.groundPerLoop / ART.full.runner.run.h) * RUNNER_SIZE;
+/** Ground one loop of the runner (one step) covers, in scene heights: his feet do not skate at this stride. */
+export const RUNNER_STRIDE = ART.full.runner.run.groundPerLoop / ART.full.unit;
 /** The same for the bison: the length of one stride of its gallop, measured on the footage. */
-export const BISON_STRIDE = (ART.full.bison.run.groundPerLoop / ART.full.runner.run.h) * RUNNER_SIZE;
+export const BISON_STRIDE = ART.full.bison.run.groundPerLoop / ART.full.unit;
 
 /** A hoof coming down: when in the loop (0 to 1) and where in the frame (pixels). */
 export interface Landing {
@@ -150,6 +192,11 @@ export interface ScenePictures {
   runnerDown: Picture | null;
   bisonRun: Picture | null;
   bisonHalt: Picture | null;
+  /** The filmed transitions, and the objects of the scenery: the scene does without them until they arrive. */
+  runnerFall: Picture | null;
+  bisonStart: Picture | null;
+  bisonBrake: Picture | null;
+  props: Picture | null;
 }
 
 export type PictureName = keyof ScenePictures;
@@ -160,7 +207,7 @@ export interface SceneArt {
   readonly pictures: Readonly<ScenePictures>;
 }
 
-export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'horizon', 'cloudsFar', 'cloudsNear', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown'];
+export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'horizon', 'cloudsFar', 'cloudsNear', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown', 'bisonStart', 'props', 'runnerFall', 'bisonBrake'];
 
 /** The file of a picture, or `null` when this quality does without it. */
 export function fileOf(spec: ArtSpec, name: PictureName): string | null {
@@ -185,6 +232,14 @@ export function fileOf(spec: ArtSpec, name: PictureName): string | null {
       return spec.bison.run.file;
     case 'bisonHalt':
       return spec.bison.halt.file;
+    case 'runnerFall':
+      return spec.runner.fall?.file ?? null;
+    case 'bisonStart':
+      return spec.bison.start?.file ?? null;
+    case 'bisonBrake':
+      return spec.bison.brake?.file ?? null;
+    case 'props':
+      return spec.props?.file ?? null;
   }
 }
 
@@ -193,7 +248,7 @@ export function emptyArt(quality: Quality): SceneArt {
   return {
     quality,
     spec: ART_SPEC[quality],
-    pictures: { sky: null, horizon: null, cloudsFar: null, cloudsNear: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null },
+    pictures: { sky: null, horizon: null, cloudsFar: null, cloudsNear: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null, runnerFall: null, bisonStart: null, bisonBrake: null, props: null },
   };
 }
 
