@@ -9,9 +9,11 @@ import type { Ctx, Quality, Rgb } from './kit.js';
  *
  * - the planes the pipeline cut out of the owner's backdrop, resampled to the screen: open
  *   sky, band of the horizon, two banks of clouds;
- * - the ground cut in bands that run faster and faster from the horizon to the camera — the
- *   one flat picture becomes a plain seen in perspective — each with a copy blurred along the
- *   run for the high speeds;
+ * - the ground: the plain the pipeline projected in true perspective from the owner's
+ *   top-down texture, laid at the size of the screen with room for one period of its bottom
+ *   row (a frame moves it with a shear, never resamples it), or, from a ground that tiles, bands
+ *   that run faster and faster from the horizon to the camera; each with a copy blurred along
+ *   the run for the high speeds;
  * - planes made here, in keeping with a plain at night under a low amber light: stars, a far
  *   relief, low mist, marks of light on the track; and, from the objects the owner had shot on
  *   green (`props`), mesas, dead trees and rocks on the horizon, dry grass, rocks and posts that
@@ -45,6 +47,27 @@ export interface Wash {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * The plain in true perspective, one picture at the size of the screen. A frame draws it with
+ * a shear: its row `j` (from its top, the horizon) slides by `(scroll mod period) * j / track`,
+ * so the row of the feet runs with the ground and every row comes back where it was after one
+ * period at the feet. It is wider than the scene by the period of its bottom row (on the
+ * right) and by `pad` on each side (the blur runs off the edges there). Nothing in it tiles.
+ */
+export interface Plain {
+  readonly picture: Picture;
+  /** Blurred along the run, more so towards the camera; `null` when there is none. */
+  readonly blurred: Picture | null;
+  /** Left edge and top on screen, CSS pixels: `x` is `-pad`, less the overscan. */
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Rows under the top where the feet are, and the width of one tile of the ground there (CSS pixels). */
+  readonly track: number;
+  readonly period: number;
 }
 
 export type PuffKind = 'dust' | 'lit' | 'pale' | 'ember' | 'shadow';
@@ -138,7 +161,10 @@ export class Planes {
   readonly glow: Wash;
   /** Wisps of mist that drift over the far ground; `null` in the light mode. */
   readonly mist: Strip | null;
+  /** The ground in bands, when it is a strip that tiles; empty when `plain` is set. */
   readonly ground: readonly Strip[];
+  /** The ground in true perspective, when the pipeline projected it; `null` otherwise. */
+  readonly plain: Plain | null;
   /** Marks of light lying on the track: they pass with the ground. */
   readonly marks: Strip;
   /** What passes close to the camera, back to front. */
@@ -185,6 +211,24 @@ export class Planes {
         const dx = Math.round((i / (taps - 1) - 0.5) * reach);
         ctx.drawImage(canvas, dx, 0);
         if (dx !== 0) ctx.drawImage(canvas, dx + (dx > 0 ? -canvas.width : canvas.width), 0);
+      }
+      return soft;
+    };
+    /** The canvas smeared along the run by slices of rows, each by `reachAt` its middle row (0: left sharp); no wrap. */
+    const smearedRows = (canvas: HTMLCanvasElement, reachAt: (row: number) => number, slices: number, taps: number): HTMLCanvasElement => {
+      const [soft, ctx] = raw(canvas.width, canvas.height);
+      ctx.drawImage(canvas, 0, 0);
+      const sliceHeight = Math.ceil(canvas.height / slices);
+      for (let r0 = 0; r0 < canvas.height; r0 += sliceHeight) {
+        const r1 = Math.min(canvas.height, r0 + sliceHeight);
+        const reach = reachAt((r0 + r1) / 2);
+        if (reach < 1) continue;
+        ctx.clearRect(0, r0, canvas.width, r1 - r0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 1 / taps;
+        for (let i = 0; i < taps; i += 1) ctx.drawImage(canvas, 0, r0, canvas.width, r1 - r0, Math.round((i / (taps - 1) - 0.5) * reach), r0, canvas.width, r1 - r0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
       }
       return soft;
     };
@@ -369,12 +413,29 @@ export class Planes {
       this.mist = null;
     }
 
-    // --- Ground: bands with their own speed, each fading in over the one behind.
+    // --- Ground. The projected plain, at the size of the screen, with room on the right for
+    // the period of its bottom row (the shear of a frame never shows more than that); the
+    // widest scenes get a second copy (a seam, on very wide windows only). Its blurred copy
+    // is smeared by slices, more towards the camera, like the bands.
     const groundPicture = art.pictures.ground;
+    const groundSpec = art.spec.ground;
     const strips: Strip[] = [];
     const groundTop = horizonY;
     const groundHeight = height - groundTop + margin;
-    if (groundPicture !== null) {
+    let plain: Plain | null = null;
+    if (groundPicture !== null && groundSpec.track !== undefined && groundSpec.period !== undefined) {
+      const scale = groundHeight / groundSpec.h;
+      const track = groundSpec.track * scale;
+      const period = groundSpec.period * scale;
+      const reachAt = (row: number): number => (row / ratio / track >= 0.4 ? height * ratio * 0.024 * (row / ratio / track) : 0);
+      const pad = Math.ceil(reachAt(groundHeight * ratio) / ratio) + 1;
+      const plainWidth = width + 2 * margin + 2 * pad + (period * groundHeight) / track;
+      const [canvas, ctx] = canvasOf(plainWidth, groundHeight);
+      const copyWidth = Math.round(groundSpec.w * scale * ratio);
+      for (let at = 0; at < canvas.width; at += copyWidth) ctx.drawImage(groundPicture, at, 0, copyWidth, canvas.height);
+      const blurred = full ? smearedRows(canvas, reachAt, 16, 10) : null;
+      plain = { picture: canvas, blurred, x: -margin - pad, y: Math.round(groundTop * ratio) / ratio, width: canvas.width / ratio, height: canvas.height / ratio, track, period };
+    } else if (groundPicture !== null) {
       const scale = groundHeight / art.spec.ground.h;
       const stripWidth = Math.round(art.spec.ground.w * scale);
       // The bands are laid out on the ground of the scene itself: the overscan only lengthens the last one.
@@ -401,6 +462,7 @@ export class Planes {
       }
     }
     this.ground = strips;
+    this.plain = plain;
 
     // --- Marks of light on the track: scuffs that glow, of every length, never evenly spaced.
     {

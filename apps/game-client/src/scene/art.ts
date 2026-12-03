@@ -91,6 +91,18 @@ export interface PlaneSpec {
 }
 
 /**
+ * The ground. Either a strip that tiles sideways (the game cuts it in bands that run faster
+ * towards the camera), or, when `track` and `period` are given, the plain already seen in true
+ * perspective (its top row is the horizon, its bottom the bottom of the scene plus the
+ * overscan), which the game moves with a shear: `track` is the row of the feet, `period` the
+ * width of one tile of the texture on that row, both in picture pixels.
+ */
+export interface GroundSpec extends PlaneSpec {
+  readonly track?: number;
+  readonly period?: number;
+}
+
+/**
  * A plane of the sky. The pipeline cut the one backdrop into planes that move apart; `top` and
  * `bottom` say where a plane lies, as shares of the height of the horizon (0: top of the sky,
  * 1: the horizon).
@@ -112,7 +124,7 @@ export interface ArtSpec {
   readonly horizon?: SkyPlaneSpec;
   readonly cloudsFar?: SkyPlaneSpec;
   readonly cloudsNear?: SkyPlaneSpec;
-  readonly ground: PlaneSpec;
+  readonly ground: GroundSpec;
 }
 
 export interface ArtManifest {
