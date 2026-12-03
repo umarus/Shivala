@@ -74,13 +74,25 @@ GRADE = {
 RUNNER_LOOP_RANGE = (20, 32)  # frames: one full running cycle (two steps) is looked for here
 
 SKY_WIDTH = 2048
-GROUND_WIDTH = 1792
+GROUND_WIDTH = 2304
+# The sky is cut into planes. Rows are given as shares of the height of the horizon (0: top of
+# the picture, 1: the horizon). The band of the horizon fades in between the two rows of
+# BAND_TOP; a cloud whose middle is above BANK_SPLIT belongs to the high, near bank.
+BAND_TOP = (0.73, 0.83)
+BANK_SPLIT = 0.53
+# Look of the planes: exposure, gamma, saturation, warmth (see `grade`); the ground also gets
+# local contrast, (radius in pixels, amount).
+SKY_GRADE = (1.45, 1.1, 1.15, 0.0)
+GROUND_GRADE = (1.9, 1.06, 1.12, 0.02, (10, 0.7))
+PLANE_FILES = {'sky': 'sky', 'horizon': 'horizon', 'cloudsFar': 'clouds-far', 'cloudsNear': 'clouds-near'}
 SEAM = 0.14  # share of the tile width cross-faded to make the plane tile
 
 WEBP_SPRITES = dict(quality=88, alpha_quality=92, method=6)
 WEBP_SPRITES_LIGHT = dict(quality=80, alpha_quality=85, method=6)
 WEBP_PLANES = dict(quality=90, method=6)
 WEBP_PLANES_LIGHT = dict(quality=80, method=6)
+WEBP_CLOUDS = dict(quality=88, alpha_quality=90, method=6)
+WEBP_CLOUDS_LIGHT = dict(quality=80, alpha_quality=85, method=6)
 
 PAD = 2  # transparent pixels around each frame of a sheet
 
@@ -528,17 +540,214 @@ def tileable(image, seam):
     return out
 
 
-def process_backdrop(src):
-    bgr = cv2.imread(os.path.join(src, 'decor.png'), cv2.IMREAD_COLOR)
-    if bgr is None:
-        raise SystemExit('cannot read decor.png')
-    h, w = bgr.shape[:2]
+def find_horizon(bgr):
+    """Row of the horizon: where the brightness drops the most, going down."""
+    h = bgr.shape[0]
     luma = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32).mean(axis=1)
     smooth = cv2.GaussianBlur(luma[:, None], (1, 0), 6)[:, 0]
     drop = smooth[:-24] - smooth[24:]
-    horizon = int(np.argmax(drop[h // 3:h * 3 // 4]) + h // 3 + 12)
-    log(f'backdrop: {w} x {h}, horizon at row {horizon} ({horizon / h:.3f})')
-    return dict(image=bgr, horizon=horizon)
+    return int(np.argmax(drop[h // 3:h * 3 // 4]) + h // 3 + 12)
+
+
+def smoothstep(x, low, high):
+    t = np.clip((np.asarray(x, np.float32) - low) / (high - low), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def luminance(bgr):
+    return bgr[..., 0] * 0.114 + bgr[..., 1] * 0.587 + bgr[..., 2] * 0.299
+
+
+def blur_wrapped(image, sigma_x, sigma_y):
+    """Gaussian blur of a picture that tiles horizontally: the blur goes around its ends."""
+    pad = int(sigma_x * 3) + 1
+    wide = np.concatenate([image[:, -pad:], image, image[:, :pad]], axis=1)
+    return cv2.GaussianBlur(wide, (0, 0), sigmaX=max(sigma_x, 0.01), sigmaY=max(sigma_y, 0.01), borderType=cv2.BORDER_REPLICATE)[:, pad:-pad]
+
+
+def grade(bgr, gain, gamma, saturation, warmth, contrast=None):
+    """The look of a plane, the same for everything in it: exposure with a soft shoulder (the
+    blacks open, the amber of the horizon does not burn), a little more colour, and for the
+    ground some local contrast, so that stones and tufts still read on a phone in daylight.
+    BGR float 0..255 in and out."""
+    x = np.clip(bgr.astype(np.float32) / 255.0, 0.0, 1.0)
+    if contrast is not None:
+        radius, amount = contrast
+        x = np.clip(x + (x - cv2.GaussianBlur(x, (0, 0), radius)) * amount, 0.0, 1.0)
+    y = (1.0 - np.exp(-gain * x)) ** gamma
+    grey = luminance(y)[..., None]
+    y = grey + (y - grey) * saturation
+    y[..., 2] *= 1.0 + warmth
+    y[..., 0] *= 1.0 - 2.0 * warmth
+    return np.clip(y, 0.0, 1.0) * 255.0
+
+
+def open_sky(sky, blocks=16):
+    """The sky as it would be with no cloud in it: a smooth field, bright towards the horizon.
+    On each row of each block of columns the open sky is what is neither the dark body of a
+    cloud nor its lit rim (the pixels around the 80th percentile of brightness); the rows a
+    bank of clouds fills are bridged from the rows above and below."""
+    h, w = sky.shape[:2]
+    width = w // blocks
+    light = luminance(sky)
+    profile = np.zeros((h, blocks, 3), np.float32)
+    rows = np.arange(h)
+    for k in range(blocks):
+        part = sky[:, k * width:(k + 1) * width]
+        level = light[:, k * width:(k + 1) * width]
+        low = np.percentile(level, 70, axis=1)[:, None]
+        high = np.percentile(level, 90, axis=1)[:, None]
+        chosen = ((level >= low) & (level <= high)).astype(np.float32)[..., None]
+        colour = (part * chosen).sum(axis=1) / np.maximum(1.0, chosen.sum(axis=1))
+        brightness = cv2.GaussianBlur(luminance(colour)[:, None], (1, 0), 4)[:, 0]
+        # Going down, the open sky only gets brighter: a row darker than one above it is cloud.
+        valid = brightness >= 0.97 * np.maximum.accumulate(brightness)
+        for c in range(3):
+            profile[:, k, c] = np.interp(rows, rows[valid], colour[valid, c])
+    field = np.concatenate([profile[:, -2:], profile, profile[:, :2]], axis=1)
+    field = cv2.resize(field, (width * (blocks + 4), h), interpolation=cv2.INTER_CUBIC)[:, width * 2 - width // 2:width * 2 - width // 2 + w]
+    return blur_wrapped(field, width * 0.7, 10)
+
+
+def split_sky(sky, horizon, check=None):
+    """Cuts the sky (BGR float, already tiling, `horizon` its horizon row) into planes that can
+    move apart: the open sky, the band of the horizon with its glow, and two banks of clouds —
+    the high one, near, and the low one, far. Laid back over each other where they were, they
+    give the picture back. Returns the open sky and three (alpha, top row, bottom row)."""
+    h, w = sky.shape[:2]
+    clear = open_sky(sky)
+    # A cloud is whatever differs from the open sky behind it: darker (its body) or brighter
+    # (its rim). Where it does not differ, it does not matter which of the two is shown.
+    distance = np.sqrt(((sky - clear) ** 2).sum(axis=-1))
+    cloud = smoothstep(distance / (luminance(clear) * 0.45 + 5.0), 0.14, 0.4)
+    # Inside a cloud, the places that happen to have the colour of the sky are cloud too.
+    closed = cv2.morphologyEx(cloud, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    cloud = np.clip(blur_wrapped(np.maximum(cloud, closed), 1.2, 1.2), 0.0, 1.0)
+    rows = np.arange(h, dtype=np.float32)[:, None]
+    # Under this line everything belongs to the band of the horizon.
+    band = smoothstep(rows / horizon, BAND_TOP[0], BAND_TOP[1])
+    cloud = cloud * (1.0 - band)
+    # Which bank a cloud belongs to: whole clouds, by where their middle is.
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats((cloud > 0.4).astype(np.uint8), connectivity=8)
+    split = BANK_SPLIT * horizon
+    reach = 0.07 * horizon
+    near = np.zeros((h, w), np.float32)
+    known = np.zeros((h, w), np.float32)
+    by_row = 1.0 - smoothstep(rows, split - reach, split + reach)
+    for k in range(1, count):
+        area = stats[k, cv2.CC_STAT_AREA]
+        if area < 30:
+            continue
+        top = stats[k, cv2.CC_STAT_TOP]
+        bottom = top + stats[k, cv2.CC_STAT_HEIGHT]
+        inside = labels == k
+        if top < split - 2 * reach and bottom > split + 2 * reach:
+            # A mass that reaches from the high bank into the low one is cut along the line.
+            near[inside] = np.broadcast_to(by_row, (h, w))[inside]
+        else:
+            near[inside] = 1.0 if centroids[k][1] < split else 0.0
+        known[inside] = 1.0
+    # The soft edges follow the cloud they are the edge of.
+    spread = blur_wrapped(known, 5, 5)
+    near = np.where(spread > 1e-3, blur_wrapped(near * known, 5, 5) / np.maximum(spread, 1e-3), np.broadcast_to(by_row, (h, w)))
+    near_alpha = cloud * near
+    far_alpha = cloud * (1.0 - near)
+    # The band of the horizon: opaque, fading in at its top.
+    band_alpha = np.broadcast_to(band, (h, w)).astype(np.float32)
+
+    def extent(alpha):
+        hit = np.nonzero((alpha > 0.002).any(axis=1))[0]
+        return max(0, int(hit.min()) - 2), min(h, int(hit.max()) + 3)
+
+    planes = {'cloudsNear': (near_alpha,) + extent(near_alpha), 'cloudsFar': (far_alpha,) + extent(far_alpha), 'horizon': (band_alpha,) + extent(band_alpha)}
+    if check:
+        back = clear.copy()
+        for name in ('horizon', 'cloudsFar', 'cloudsNear'):
+            alpha = planes[name][0][..., None]
+            back = back * (1 - alpha) + sky * alpha
+        error = np.abs(back - sky).mean()
+        log(f'backdrop: planes laid back give the sky within {error:.2f} levels on average')
+        lifted = lambda picture: np.clip(picture * 2.2, 0, 255).astype(np.uint8)
+        cv2.imwrite(os.path.join(check, 'ciel-degage.jpg'), lifted(clear))
+        cv2.imwrite(os.path.join(check, 'ciel-recompose.jpg'), lifted(np.vstack([sky, back])))
+        for name in ('cloudsNear', 'cloudsFar', 'horizon'):
+            alpha = planes[name][0][..., None]
+            cv2.imwrite(os.path.join(check, f'{name}-sur-magenta.jpg'), lifted(sky * alpha + np.array([110.0, 0.0, 110.0]) / 2.2 * (1 - alpha)))
+        # The banks slid apart, as the game does: nothing must be left behind in the sky.
+        moved = clear.copy()
+        for name, dx in (('horizon', 0), ('cloudsFar', w // 7), ('cloudsNear', w // 3)):
+            alpha = np.roll(planes[name][0], dx, axis=1)[..., None]
+            moved = moved * (1 - alpha) + np.roll(sky, dx, axis=1) * alpha
+        cv2.imwrite(os.path.join(check, 'ciel-decale.jpg'), lifted(np.hstack([moved, moved])))
+    return clear, planes
+
+
+def rgba_of(bgr, alpha):
+    """PIL RGBA picture from graded BGR (0..255) and an alpha (0..1)."""
+    rgb = cv2.cvtColor(np.clip(bgr, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB)
+    return Image.fromarray(np.dstack([rgb, np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)]), 'RGBA')
+
+
+def rgb_of(bgr):
+    return Image.fromarray(cv2.cvtColor(np.clip(bgr, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+
+def build_backdrop(args, manifest, emit):
+    """The backdrop is ONE picture; the game needs depth. The sky is cut into planes that move
+    at their own speed (open sky, band of the horizon, two banks of clouds), the ground is
+    graded and made to tile (the game cuts it into bands that run faster towards the camera).
+    The light quality keeps fewer planes: the far bank and the horizon stay in its sky."""
+    bgr = cv2.imread(os.path.join(args.src, 'decor.png'), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise SystemExit('cannot read decor.png')
+    height, width = bgr.shape[:2]
+    horizon_source = find_horizon(bgr)
+    log(f'backdrop: {width} x {height}, horizon at row {horizon_source} ({horizon_source / height:.3f})')
+    # The sky goes a little under the horizon (the ground covers it); the ground starts on it.
+    sky_source = tileable(bgr[: horizon_source + 40], SEAM)
+    ground_source = tileable(bgr[horizon_source:], SEAM)
+
+    sky_height = round(sky_source.shape[0] * SKY_WIDTH / sky_source.shape[1])
+    sky = cv2.resize(sky_source, (SKY_WIDTH, sky_height), interpolation=cv2.INTER_AREA).astype(np.float32)
+    horizon = horizon_source * SKY_WIDTH / sky_source.shape[1]
+    clear, planes = split_sky(sky, horizon, args.check)
+    look = lambda picture: grade(picture, *SKY_GRADE)
+    sky_graded, clear_graded = look(sky), look(clear)
+
+    ground_height = round(ground_source.shape[0] * GROUND_WIDTH / ground_source.shape[1])
+    ground = grade(cv2.resize(ground_source, (GROUND_WIDTH, ground_height), interpolation=cv2.INTER_AREA).astype(np.float32), *GROUND_GRADE[:4], contrast=GROUND_GRADE[4])
+
+    def layer(quality, name, picture, top, bottom, options, scale, small=1.0):
+        """One plane of the sky: where it goes is given in shares of the height of the horizon."""
+        crop = picture.crop((0, top, picture.size[0], bottom))
+        size = (max(1, round(crop.size[0] * scale * small)), max(1, round(crop.size[1] * scale * small)))
+        crop = crop.resize(size, Image.LANCZOS) if size != crop.size else crop
+        file = f'{PLANE_FILES[name]}-{quality}.webp'
+        emit(quality, file, crop, options, alpha=crop.mode == 'RGBA')
+        manifest[quality][name] = {'file': file, 'w': size[0], 'h': size[1], 'top': round(top / horizon, 4), 'bottom': round(bottom / horizon, 4)}
+
+    for quality, factor, options, cloud_options in (('full', 1.0, WEBP_PLANES, WEBP_CLOUDS), ('light', 0.5, WEBP_PLANES_LIGHT, WEBP_CLOUDS_LIGHT)):
+        near_alpha, near_top, near_bottom = planes['cloudsNear']
+        far_alpha, far_top, far_bottom = planes['cloudsFar']
+        band_alpha, band_top, band_bottom = planes['horizon']
+        if quality == 'full':
+            # The open sky is smooth: a small picture is enough.
+            layer(quality, 'sky', rgb_of(clear_graded), 0, sky_height, options, factor, small=0.25)
+            layer(quality, 'horizon', rgba_of(sky_graded, band_alpha), band_top, band_bottom, cloud_options, factor)
+            layer(quality, 'cloudsFar', rgba_of(sky_graded, far_alpha), far_top, far_bottom, cloud_options, factor)
+        else:
+            behind = (1.0 - (1.0 - band_alpha) * (1.0 - far_alpha))[..., None]
+            layer(quality, 'sky', rgb_of(clear_graded * (1 - behind) + sky_graded * behind), 0, sky_height, options, factor)
+        layer(quality, 'cloudsNear', rgba_of(sky_graded, near_alpha), near_top, near_bottom, cloud_options, factor)
+        w = round(GROUND_WIDTH * factor)
+        h = round(ground_height * factor)
+        picture = rgb_of(cv2.resize(ground, (w, h), interpolation=cv2.INTER_AREA))
+        file = f'ground-{quality}.webp'
+        emit(quality, file, picture, options, alpha=False)
+        manifest[quality]['ground'] = {'file': file, 'w': w, 'h': h}
+        if args.check and quality == 'full':
+            Image.fromarray(np.hstack([np.array(picture)] * 2)).save(os.path.join(args.check, 'ground-raccord.jpg'), quality=85)
+            cv2.imwrite(os.path.join(args.check, 'ciel-etalonne.jpg'), np.clip(np.hstack([sky_graded, sky_graded]), 0, 255).astype(np.uint8))
 
 
 # --------------------------------------------------------------------------------------
@@ -550,6 +759,7 @@ def main():
     parser.add_argument('--src', default=os.path.join(CLIENT, 'art-source'))
     parser.add_argument('--out', default=os.path.join(CLIENT, 'public', 'art'))
     parser.add_argument('--module', default=os.path.join(CLIENT, 'src', 'scene', 'art.generated.ts'))
+    parser.add_argument('--backdrop-only', action='store_true', help='redo the planes of the backdrop only; the figures and their description are kept')
     parser.add_argument('--check', default=None, help='folder for the check sheets (matte on black and on light, loops)')
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -567,113 +777,103 @@ def main():
         if alpha:
             verify_alpha(path)
 
-    # ---- Figures: loops.
-    figures = {'runner': (process_runner(args.src, args.check), RUNNER_SCALE, 7), 'bison': (process_bison(args.src, args.check), BISON_SCALE, 5)}
-    cells = {}
-    for name, (loop, scale, columns) in figures.items():
-        geometry = loop['geometry']
-        for quality, factor, every, options in (('full', 1.0, 1, WEBP_SPRITES), ('light', 0.5, 2, WEBP_SPRITES_LIGHT)):
-            s = scale * factor
-            # A loop with an odd number of frames cannot drop every other one evenly: it keeps
-            # them all (the light frames are four times smaller anyway).
-            every = every if len(loop['frames']) % every == 0 else 1
-            frames = [to_pil(scaled(frame, s)) for frame in loop['frames'][::every]]
-            sheet, cell_w, cell_h = sheet_of(frames, columns)
-            file = f'{name}-run-{quality}.webp'
-            emit(quality, file, sheet, options)
-            frame_w, frame_h = frames[0].size
-            manifest[quality][name] = {
-                'run': {
-                    'file': file,
-                    'frames': len(frames),
-                    'columns': sheet.size[0] // cell_w,
-                    'cellW': cell_w,
-                    'cellH': cell_h,
-                    'pad': PAD,
-                    'w': frame_w,
-                    'h': frame_h,
-                    # Seconds of the loop at the cadence of the source.
-                    'duration': round(loop['length'] / FPS, 4),
-                    # Where the body column and the ground line are in a frame.
-                    'anchorX': round((geometry['ref_x'] - geometry['x0']) * s, 2),
-                    'groundY': round((geometry['ref_y'] - geometry['y0']) * s, 2),
-                    # Ground a foot covers over one loop, in frame pixels.
-                    'groundPerLoop': round(loop['ground_per_loop'] * s, 2),
-                    'contacts': [[[round(c[0] * factor, 1), round(c[1] * factor, 1)] for c in frame] for frame in loop['contacts'][::every]],
-                },
-            }
-            if loop.get('muzzle') is not None:
-                # Where the breath comes out, frame by frame.
-                manifest[quality][name]['run']['muzzle'] = [[round(m[0] * factor, 1), round(m[1] * factor, 1)] for m in loop['muzzle'][::every]]
-            if quality == 'full':
-                cells[name] = (frames, round((geometry['ref_y'] - geometry['y0']) * s))
-        if args.check:
-            frames, ground = cells[name]
-            for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
-                contact_sheet(frames, columns, colour, ground).save(os.path.join(args.check, f'{name}-boucle-{tag}.png'))
-            # First and last frame over each other, and the frame after the last (= the first).
-            first, last = np.array(frames[0]).astype(np.float32), np.array(frames[-1]).astype(np.float32)
-            over = np.zeros((first.shape[0], first.shape[1], 3), np.float32)
-            over[..., 0] = first[..., 3]
-            over[..., 1] = last[..., 3]
-            over[..., 2] = first[..., 3]
-            Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord.png'))
-            if loop.get('after') is not None:
-                # The join itself: the first frame (magenta) under the frame that FOLLOWS the
-                # last one in the footage (green). White where they agree.
-                following = np.array(to_pil(scaled(loop['after'], scale))).astype(np.float32)
-                over[..., 1] = following[..., 3]
-                Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord-suite.png'))
-            big = [to_pil(scaled(frame, 1.0)) for frame in loop['frames'][:: max(1, len(loop['frames']) // 3)]][:3]
-            for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
-                contact_sheet(big, 3, colour).save(os.path.join(args.check, f'{name}-detourage-{tag}.png'))
-
-    # ---- Figures: stills, at the scale and on the ground line of the loops.
-    stills = {'runner': {'halt': 'coureur-arret', 'down': 'coureur-au-sol'}, 'bison': {'halt': 'taureau-arret'}}
-    for name, poses in stills.items():
-        scale = figures[name][1]
-        for pose, source in poses.items():
-            still = process_still(args.src, source, STILL_TO_VIDEO[source])
-            for quality, factor, options in (('full', 1.0, WEBP_SPRITES), ('light', 0.5, WEBP_SPRITES_LIGHT)):
-                s = scale * factor * still['to_video']
-                image = to_pil(scaled(still['image'], s))
-                file = f'{name}-{pose}-{quality}.webp'
-                emit(quality, file, image, options)
-                manifest[quality][name][pose] = {
-                    'file': file,
-                    'w': image.size[0],
-                    'h': image.size[1],
-                    # Column of the centre of mass of the figure, and its ground line.
-                    'anchorX': round(still['centre'] * s, 2),
-                    'groundY': round(still['ground'] * s, 2),
-                    'contacts': [[round(c[0] * s, 1), round(c[1] * s, 1)] for c in still['contacts']],
+    if args.backdrop_only:
+        # The figures stay as they are: their description is read back from the module.
+        with open(args.module, encoding='utf-8') as module:
+            known = json.loads(module.read().split('export const ART: ArtManifest = ', 1)[1].rsplit(';', 1)[0])
+        for quality in ('full', 'light'):
+            for name in ('runner', 'bison'):
+                manifest[quality][name] = known[quality][name]
+                for part in known[quality][name].values():
+                    sizes[quality][part['file']] = os.path.getsize(os.path.join(args.out, part['file']))
+    else:
+        # ---- Figures: loops.
+        figures = {'runner': (process_runner(args.src, args.check), RUNNER_SCALE, 7), 'bison': (process_bison(args.src, args.check), BISON_SCALE, 5)}
+        cells = {}
+        for name, (loop, scale, columns) in figures.items():
+            geometry = loop['geometry']
+            for quality, factor, every, options in (('full', 1.0, 1, WEBP_SPRITES), ('light', 0.5, 2, WEBP_SPRITES_LIGHT)):
+                s = scale * factor
+                # A loop with an odd number of frames cannot drop every other one evenly: it keeps
+                # them all (the light frames are four times smaller anyway).
+                every = every if len(loop['frames']) % every == 0 else 1
+                frames = [to_pil(scaled(frame, s)) for frame in loop['frames'][::every]]
+                sheet, cell_w, cell_h = sheet_of(frames, columns)
+                file = f'{name}-run-{quality}.webp'
+                emit(quality, file, sheet, options)
+                frame_w, frame_h = frames[0].size
+                manifest[quality][name] = {
+                    'run': {
+                        'file': file,
+                        'frames': len(frames),
+                        'columns': sheet.size[0] // cell_w,
+                        'cellW': cell_w,
+                        'cellH': cell_h,
+                        'pad': PAD,
+                        'w': frame_w,
+                        'h': frame_h,
+                        # Seconds of the loop at the cadence of the source.
+                        'duration': round(loop['length'] / FPS, 4),
+                        # Where the body column and the ground line are in a frame.
+                        'anchorX': round((geometry['ref_x'] - geometry['x0']) * s, 2),
+                        'groundY': round((geometry['ref_y'] - geometry['y0']) * s, 2),
+                        # Ground a foot covers over one loop, in frame pixels.
+                        'groundPerLoop': round(loop['ground_per_loop'] * s, 2),
+                        'contacts': [[[round(c[0] * factor, 1), round(c[1] * factor, 1)] for c in frame] for frame in loop['contacts'][::every]],
+                    },
                 }
-                if args.check and quality == 'full':
-                    for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
-                        on_background(to_pil(scaled(still['image'], 0.5)), colour).save(os.path.join(args.check, f'{name}-{pose}-{tag}.png'))
+                if loop.get('muzzle') is not None:
+                    # Where the breath comes out, frame by frame.
+                    manifest[quality][name]['run']['muzzle'] = [[round(m[0] * factor, 1), round(m[1] * factor, 1)] for m in loop['muzzle'][::every]]
+                if quality == 'full':
+                    cells[name] = (frames, round((geometry['ref_y'] - geometry['y0']) * s))
+            if args.check:
+                frames, ground = cells[name]
+                for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                    contact_sheet(frames, columns, colour, ground).save(os.path.join(args.check, f'{name}-boucle-{tag}.png'))
+                # First and last frame over each other, and the frame after the last (= the first).
+                first, last = np.array(frames[0]).astype(np.float32), np.array(frames[-1]).astype(np.float32)
+                over = np.zeros((first.shape[0], first.shape[1], 3), np.float32)
+                over[..., 0] = first[..., 3]
+                over[..., 1] = last[..., 3]
+                over[..., 2] = first[..., 3]
+                Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord.png'))
+                if loop.get('after') is not None:
+                    # The join itself: the first frame (magenta) under the frame that FOLLOWS the
+                    # last one in the footage (green). White where they agree.
+                    following = np.array(to_pil(scaled(loop['after'], scale))).astype(np.float32)
+                    over[..., 1] = following[..., 3]
+                    Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord-suite.png'))
+                big = [to_pil(scaled(frame, 1.0)) for frame in loop['frames'][:: max(1, len(loop['frames']) // 3)]][:3]
+                for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                    contact_sheet(big, 3, colour).save(os.path.join(args.check, f'{name}-detourage-{tag}.png'))
+
+        # ---- Figures: stills, at the scale and on the ground line of the loops.
+        stills = {'runner': {'halt': 'coureur-arret', 'down': 'coureur-au-sol'}, 'bison': {'halt': 'taureau-arret'}}
+        for name, poses in stills.items():
+            scale = figures[name][1]
+            for pose, source in poses.items():
+                still = process_still(args.src, source, STILL_TO_VIDEO[source])
+                for quality, factor, options in (('full', 1.0, WEBP_SPRITES), ('light', 0.5, WEBP_SPRITES_LIGHT)):
+                    s = scale * factor * still['to_video']
+                    image = to_pil(scaled(still['image'], s))
+                    file = f'{name}-{pose}-{quality}.webp'
+                    emit(quality, file, image, options)
+                    manifest[quality][name][pose] = {
+                        'file': file,
+                        'w': image.size[0],
+                        'h': image.size[1],
+                        # Column of the centre of mass of the figure, and its ground line.
+                        'anchorX': round(still['centre'] * s, 2),
+                        'groundY': round(still['ground'] * s, 2),
+                        'contacts': [[round(c[0] * s, 1), round(c[1] * s, 1)] for c in still['contacts']],
+                    }
+                    if args.check and quality == 'full':
+                        for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                            on_background(to_pil(scaled(still['image'], 0.5)), colour).save(os.path.join(args.check, f'{name}-{pose}-{tag}.png'))
 
     # ---- Backdrop.
-    backdrop = process_backdrop(args.src)
-    image, horizon = backdrop['image'], backdrop['horizon']
-    height, width = image.shape[:2]
-    # The sky plane goes a little under the horizon (the ground plane covers it); the ground
-    # plane starts on the horizon.
-    sky = tileable(image[: horizon + 40], SEAM)
-    ground = tileable(image[horizon:], SEAM)
-    for quality, factor, options in (('full', 1.0, WEBP_PLANES), ('light', 0.5, WEBP_PLANES_LIGHT)):
-        for plane, picture, target in (('sky', sky, SKY_WIDTH), ('ground', ground, GROUND_WIDTH)):
-            w = round(target * factor)
-            h = round(picture.shape[0] * w / picture.shape[1])
-            resized = cv2.resize(picture, (w, h), interpolation=cv2.INTER_AREA)
-            rgb = Image.fromarray(cv2.cvtColor(np.clip(resized, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB))
-            file = f'{plane}-{quality}.webp'
-            emit(quality, file, rgb, options, alpha=False)
-            entry = {'file': file, 'w': w, 'h': h}
-            if plane == 'sky':
-                entry['horizonY'] = round(horizon * w / picture.shape[1], 2)
-            manifest[quality][plane] = entry
-            if args.check and quality == 'full':
-                Image.fromarray(np.hstack([np.array(rgb)] * 2)).save(os.path.join(args.check, f'{plane}-raccord.jpg'), quality=85)
+    build_backdrop(args, manifest, emit)
 
     # ---- Description for the client.
     banner = '// GENERATED by scripts/art-pipeline.py from art-source/ — do not edit by hand.\n'

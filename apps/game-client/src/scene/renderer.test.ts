@@ -42,6 +42,9 @@ function loaded(quality: Quality, missing: readonly string[] = []): SceneArt {
     spec: ART_SPEC[quality],
     pictures: {
       sky: named('sky'),
+      horizon: named('horizon'),
+      cloudsFar: named('cloudsFar'),
+      cloudsNear: named('cloudsNear'),
       ground: named('ground'),
       runnerRun: named('runnerRun'),
       runnerHalt: named('runnerHalt'),

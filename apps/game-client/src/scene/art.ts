@@ -49,14 +49,27 @@ export interface PlaneSpec {
   readonly file: string;
   readonly w: number;
   readonly h: number;
-  /** Sky only: row of the horizon. */
-  readonly horizonY?: number;
+}
+
+/**
+ * A plane of the sky. The pipeline cut the one backdrop into planes that move apart; `top` and
+ * `bottom` say where a plane lies, as shares of the height of the horizon (0: top of the sky,
+ * 1: the horizon).
+ */
+export interface SkyPlaneSpec extends PlaneSpec {
+  readonly top: number;
+  readonly bottom: number;
 }
 
 export interface ArtSpec {
   readonly runner: { readonly run: LoopSpec; readonly halt: StillSpec; readonly down: StillSpec };
   readonly bison: { readonly run: LoopSpec; readonly halt: StillSpec };
-  readonly sky: PlaneSpec;
+  /** The open sky. In the light quality the horizon and the far bank of clouds are painted in it. */
+  readonly sky: SkyPlaneSpec;
+  /** The band of the horizon with its glow, and the two banks of clouds: far (low) and near (high). */
+  readonly horizon?: SkyPlaneSpec;
+  readonly cloudsFar?: SkyPlaneSpec;
+  readonly cloudsNear?: SkyPlaneSpec;
   readonly ground: PlaneSpec;
 }
 
@@ -128,6 +141,9 @@ export type Picture = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
 
 export interface ScenePictures {
   sky: Picture | null;
+  horizon: Picture | null;
+  cloudsFar: Picture | null;
+  cloudsNear: Picture | null;
   ground: Picture | null;
   runnerRun: Picture | null;
   runnerHalt: Picture | null;
@@ -144,12 +160,19 @@ export interface SceneArt {
   readonly pictures: Readonly<ScenePictures>;
 }
 
-export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown'];
+export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'horizon', 'cloudsFar', 'cloudsNear', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown'];
 
-export function fileOf(spec: ArtSpec, name: PictureName): string {
+/** The file of a picture, or `null` when this quality does without it. */
+export function fileOf(spec: ArtSpec, name: PictureName): string | null {
   switch (name) {
     case 'sky':
       return spec.sky.file;
+    case 'horizon':
+      return spec.horizon?.file ?? null;
+    case 'cloudsFar':
+      return spec.cloudsFar?.file ?? null;
+    case 'cloudsNear':
+      return spec.cloudsNear?.file ?? null;
     case 'ground':
       return spec.ground.file;
     case 'runnerRun':
@@ -170,7 +193,7 @@ export function emptyArt(quality: Quality): SceneArt {
   return {
     quality,
     spec: ART_SPEC[quality],
-    pictures: { sky: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null },
+    pictures: { sky: null, horizon: null, cloudsFar: null, cloudsNear: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null },
   };
 }
 
@@ -207,6 +230,12 @@ export class ArtStore {
     return this.#version;
   }
 
+  /** Whether every picture of a quality has arrived (the check sheets wait for this). */
+  complete(quality: Quality): boolean {
+    const set = this.#sets.get(quality);
+    return set !== undefined && PICTURE_NAMES.every((name) => fileOf(set.art.spec, name) === null || set.pictures[name] !== null);
+  }
+
   /** The pictures of a quality as they stand now; starts loading them the first time. */
   art(quality: Quality): SceneArt {
     const known = this.#sets.get(quality);
@@ -216,7 +245,9 @@ export class ArtStore {
     const set = { art: { ...empty, pictures }, pictures };
     this.#sets.set(quality, set);
     for (const name of PICTURE_NAMES) {
-      void this.#fetcher(fileOf(empty.spec, name)).then((picture) => {
+      const file = fileOf(empty.spec, name);
+      if (file === null) continue;
+      void this.#fetcher(file).then((picture) => {
         if (picture === null) return;
         pictures[name] = picture;
         this.#version += 1;
