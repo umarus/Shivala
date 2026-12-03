@@ -5,7 +5,7 @@ import type { RoundView } from '../state/store.js';
 import { ART_SPEC, emptyArt } from './art.js';
 import type { Picture, SceneArt } from './art.js';
 import { sceneModel, tierProgress } from './model.js';
-import { drawFrame } from './renderer.js';
+import { START_CLIP_MS, drawFrame } from './renderer.js';
 import type { Ctx, FrameInput, Quality } from './renderer.js';
 
 const T0 = 1_796_200_000_000;
@@ -51,6 +51,10 @@ function loaded(quality: Quality, missing: readonly string[] = []): SceneArt {
       runnerDown: named('runnerDown'),
       bisonRun: named('bisonRun'),
       bisonHalt: named('bisonHalt'),
+      runnerFall: named('runnerFall'),
+      bisonStart: named('bisonStart'),
+      bisonBrake: named('bisonBrake'),
+      props: named('props'),
     },
   };
 }
@@ -60,6 +64,11 @@ function picture(input: FrameInput, art: SceneArt = loaded(input.quality)): stri
   drawFrame(ctx, 800, 450, input, art);
   return log;
 }
+
+/** The filmed transitions: left out, the scene falls back on the still poses under dust. */
+const FILMS = ['runnerFall', 'bisonStart', 'bisonBrake'] as const;
+/** The numbers of a `drawImage` call, after the picture. */
+const numbers = (entry: string): number[] => entry.slice(entry.indexOf('>,') + 2, -1).split(',').map(Number);
 
 const drawn = (log: readonly string[], name: string): string[] => log.filter((entry) => entry.startsWith(`drawImage(<${name}>`));
 
@@ -137,7 +146,6 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
   });
 
   it('takes every frame from inside the sheet, on the ground line, at one scale for the man and the bison', () => {
-    const numbers = (entry: string): number[] => entry.slice(entry.indexOf('>,') + 2, -1).split(',').map(Number);
     for (const quality of ['full', 'light'] as const) {
       const spec = ART_SPEC[quality];
       for (let t = 2_000; t < 4_000; t += 37) {
@@ -152,7 +160,7 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
           expect(sy + sh).toBeLessThanOrEqual(Math.ceil(loop.frames / loop.columns) * loop.cellH);
           expect([sw, sh]).toEqual([loop.w, loop.h]);
           // Same factor from sheet to screen for both figures; the ground row lands on the track.
-          expect(dw / sw).toBeCloseTo((0.36 * 450) / spec.runner.run.h, 6);
+          expect(dw / sw).toBeCloseTo(450 / spec.unit, 6);
           expect(dh / sh).toBeCloseTo(dw / sw, 6);
           expect(dy + loop.groundY * (dh / sh)).toBeCloseTo(450 * 0.865, 6);
         }
@@ -186,36 +194,114 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     expect([42_000, 42_050, 42_100, 42_150].some((t) => trembles(at(t, 2, 'light')))).toBe(false);
   });
 
-  it('ends a round without violence: a cloud of dust, the runner sitting, the bison standing — never a red stain', () => {
-    for (const progress of [1, 3]) {
-      for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
-        const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' });
-        expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
-        // No colour of the scene is red: amber at the reddest, green at least half of the red.
-        for (const entry of log) {
-          const match = /rgba\((\d+),(\d+),(\d+)/.exec(entry);
-          if (match === null) continue;
-          const [red, green] = [Number(match[1]), Number(match[2])];
-          expect(green).toBeGreaterThanOrEqual(red * 0.5);
+  it('ends a round on film, without violence: he trips, rolls and sits; the bison brakes and stands a step behind him — never on him, never a red stain', () => {
+    for (const quality of ['full', 'light'] as const) {
+      const spec = ART_SPEC[quality];
+      const fall = spec.runner.fall;
+      const brake = spec.bison.brake;
+      if (fall === undefined || brake === undefined) throw new Error('missing clip');
+      for (const [elapsedMs, progress] of [[300, 0], [5_000, 0], [18_000, 1], [18_137, 1], [90_000, 3], [90_211, 3]] as const) {
+        let fallFrame = -1;
+        let brakeFrame = -1;
+        for (let stoppedForMs = 0; stoppedForMs <= 5_000; stoppedForMs += stoppedForMs < 2_400 ? 20 : 650) {
+          const log = picture({ phase: 'CRASHED', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality });
+          expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
+          // No colour of the scene is red: amber at the reddest, green at least half of the red.
+          for (const entry of log) {
+            const match = /rgba\((\d+),(\d+),(\d+)/.exec(entry);
+            if (match === null) continue;
+            expect(Number(match[2])).toBeGreaterThanOrEqual(Number(match[1]) * 0.5);
+          }
+          const runner = drawn(log, 'runnerFall').map(numbers)[0];
+          const bison = drawn(log, 'bisonBrake').map(numbers)[0];
+          const frameOfClip = (call: number[], clip: typeof fall): number => Math.round(((call[1] ?? 0) - clip.pad) / clip.cellH) * clip.columns + Math.round(((call[0] ?? 0) - clip.pad) / clip.cellW);
+          if (runner !== undefined) {
+            // The film only goes forward, and it stays on the ground line.
+            const frame = frameOfClip(runner, fall);
+            expect(frame).toBeGreaterThanOrEqual(fallFrame);
+            fallFrame = frame;
+            expect((runner[5] ?? 0) + (fall.ground[frame] ?? 0) * ((runner[7] ?? 0) / fall.h)).toBeCloseTo(450 * 0.865, 6);
+          }
+          if (bison !== undefined) {
+            const frame = frameOfClip(bison, brake);
+            expect(frame).toBeGreaterThanOrEqual(brakeFrame);
+            brakeFrame = frame;
+          }
+          if (runner !== undefined && bison !== undefined) {
+            // Its muzzle is behind the rearmost point of the runner, in every picture.
+            const muzzle = (bison[4] ?? 0) + (brake.front[brakeFrame] ?? 0) * ((bison[6] ?? 0) / brake.w);
+            const rear = (runner[4] ?? 0) + (fall.back[fallFrame] ?? 0) * ((runner[6] ?? 0) / fall.w);
+            expect(muzzle).toBeLessThan(rear - 450 * 0.02);
+          }
         }
+        // The end: both films on their last frame, nothing else of the figures.
+        expect(fallFrame).toBe(fall.frames - 1);
+        expect(brakeFrame).toBe(brake.frames - 1);
       }
     }
     const end = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'full' });
+    for (const [name, count] of [['runnerFall', 1], ['bisonBrake', 1], ['runnerRun', 0], ['bisonRun', 0], ['runnerDown', 0], ['bisonHalt', 0]] as const) expect(drawn(end, name)).toHaveLength(count);
+    // The ground has come to rest with him: a second later nothing has moved.
+    expect(picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 6_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground'))).toEqual(
+      picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground')),
+    );
+  });
+
+  it('starts a round on film: the bison springs from its standing frame and the gallop takes over on the frame the film ends on', () => {
+    const spec = ART_SPEC.full;
+    const start = spec.bison.start;
+    if (start?.exit === undefined) throw new Error('missing clip');
+    const at = (elapsedMs: number): string[] => picture({ phase: 'RUNNING', elapsedMs, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' });
+    const cell = (call: number[] | undefined, columns: number, cellW: number, cellH: number, pad: number): number => (call === undefined ? -1 : Math.round(((call[1] ?? 0) - pad) / cellH) * columns + Math.round(((call[0] ?? 0) - pad) / cellW));
+    let before = 0;
+    for (let t = 0; t < START_CLIP_MS; t += 25) {
+      const log = at(t);
+      expect(drawn(log, 'bisonRun')).toHaveLength(0);
+      const frame = cell(drawn(log, 'bisonStart').map(numbers)[0], start.columns, start.cellW, start.cellH, start.pad);
+      expect(frame).toBeGreaterThanOrEqual(before);
+      before = frame;
+    }
+    expect(before).toBe(start.frames - 1);
+    const after = at(START_CLIP_MS);
+    expect(drawn(after, 'bisonStart')).toHaveLength(0);
+    expect(cell(drawn(after, 'bisonRun').map(numbers)[0], spec.bison.run.columns, spec.bison.run.cellW, spec.bison.run.cellH, spec.bison.run.pad)).toBe(start.exit[0]);
+  });
+
+  it('falls back on the poses under dust while the films are not decoded: a cloud, the runner sitting, the bison standing', () => {
+    const art = loaded('full', FILMS);
+    for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
+      const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 3, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' }, art);
+      expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
+    }
+    const end = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'full' }, art);
     expect(drawn(end, 'runnerDown')).toHaveLength(1);
     expect(drawn(end, 'bisonHalt')).toHaveLength(1);
     expect(drawn(end, 'runnerRun')).toHaveLength(0);
     expect(drawn(end, 'bisonRun')).toHaveLength(0);
     // Until the cloud is up, he is still on his feet.
-    const before = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 200, quality: 'full' });
+    const before = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 200, quality: 'full' }, art);
     expect(drawn(before, 'runnerDown')).toHaveLength(0);
     expect(drawn(before, 'runnerRun')).toHaveLength(1);
+    // And before the start the bison stands on its still pose.
+    const waiting = picture({ phase: 'BETTING', elapsedMs: 0, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 4_000, stoppedForMs: null, quality: 'full' }, art);
+    expect(drawn(waiting, 'bisonHalt')).toHaveLength(1);
   });
 
-  it('waits for the bets with the runner catching his breath and the bison standing far behind', () => {
+  it('waits for the bets with the runner catching his breath and the bison standing far behind, on the first frame of its start', () => {
     const log = picture({ phase: 'BETTING', elapsedMs: 0, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 4_000, stoppedForMs: null, quality: 'full' });
     expect(drawn(log, 'runnerHalt')).toHaveLength(1);
-    expect(drawn(log, 'bisonHalt')).toHaveLength(1);
+    const bison = drawn(log, 'bisonStart').map(numbers);
+    expect(bison).toHaveLength(1);
+    expect(bison[0]?.slice(0, 2)).toEqual([2, 2]);
+    expect(drawn(log, 'bisonHalt')).toHaveLength(0);
     expect(drawn(log, 'runnerRun')).toHaveLength(0);
+    // Whole in the picture, even on a narrow phone, and well behind him.
+    const { ctx, log: narrow } = recorder();
+    drawFrame(ctx, 336, 210, { phase: 'BETTING', elapsedMs: 0, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' }, loaded('full'));
+    const start = ART_SPEC.full.bison.start;
+    const call = drawn(narrow, 'bisonStart').map(numbers)[0];
+    if (start === undefined || call === undefined) throw new Error('missing clip');
+    expect((call[4] ?? 0) + (start.back[0] ?? 0) * ((call[6] ?? 0) / start.w)).toBeGreaterThan(0);
   });
 
   it('freezes a voided round calmly: both standing, no cloud of a fall', () => {

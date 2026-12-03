@@ -183,3 +183,78 @@ export function shakeAt(elapsedMs: number, tierProgress: number, bisonStride: nu
   const amplitude = 0.0035 * strength;
   return [amplitude * (Math.sin(t * 37) * 0.6 + Math.sin(t * 23.3) * 0.4), amplitude * (Math.cos(t * 31) * 0.5 + beat)];
 }
+
+// ---------------------------------------------------------------------------
+// Filmed transitions: when a loop hands over to a clip, and how fast the clip is played
+// ---------------------------------------------------------------------------
+
+/**
+ * Distance covered while slowing smoothly to rest, as a share of (speed at first × time taken):
+ * the integral of `1 - smoothstep` up to `u` (0 to 1). One half once at rest.
+ */
+export function slowing(u: number): number {
+  const c = clamp01(u);
+  return c - c * c * c + (c * c * c * c) / 2;
+}
+
+/** Speed left at `u` of the way to rest, as a share of the speed at first. */
+export function slowed(u: number): number {
+  const c = clamp01(u);
+  return 1 - c * c * (3 - 2 * c);
+}
+
+export interface Handover {
+  /** Milliseconds the loop keeps playing before the clip takes over. */
+  readonly waitMs: number;
+  /** The frame of the clip that takes over, and where it lies on the loop (loop pixels). */
+  readonly clipFrame: number;
+  readonly shift: number;
+}
+
+/**
+ * The next moment a loop may hand over to a clip: the pipeline says, for each frame of the
+ * loop, which frame of the clip looks like it (`entry`, -1 for none). The loop is at `phase`
+ * (loops played, real) and goes on at `cadence` loops per second until then. `null` when no
+ * frame of the loop hands over.
+ */
+export function handoverOf(entry: readonly (readonly [number, number])[] | undefined, phase: number, cadence: number): Handover | null {
+  if (entry === undefined || entry.length === 0 || !(cadence > 0)) return null;
+  const frames = entry.length;
+  const within = (phase - Math.floor(phase)) * frames;
+  const now = Math.min(frames - 1, Math.floor(within));
+  for (let ahead = 0; ahead < frames; ahead += 1) {
+    const [clipFrame, shift] = entry[(now + ahead) % frames] ?? [-1, 0];
+    if (clipFrame < 0) continue;
+    return { waitMs: ahead === 0 ? 0 : ((now + ahead - within) / frames / cadence) * 1_000, clipFrame, shift };
+  }
+  return null;
+}
+
+/**
+ * Seconds of footage shown `ms` after a clip took over, when it is first played `rate` times
+ * faster than it was shot (the loops are: the footage is slow) and eases to its own speed.
+ */
+export function filmAt(ms: number, rate: number, easeS: number): number {
+  const t = Math.max(0, ms) / 1_000;
+  return t + (rate - 1) * easeS * (1 - Math.exp(-t / easeS));
+}
+
+/** The inverse: milliseconds after which `film` seconds of footage have been shown. */
+export function msToFilm(film: number, rate: number, easeS: number): number {
+  if (film <= 0) return 0;
+  let low = 0;
+  let high = film * 1_000;
+  for (let i = 0; i < 30; i += 1) {
+    const middle = (low + high) / 2;
+    if (filmAt(middle, rate, easeS) < film) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
+/** The frame of a clip on screen once `film` seconds of it have been shown (`at`: when each was shot). */
+export function frameAtFilm(at: readonly number[], film: number): number {
+  let frame = 0;
+  while (frame + 1 < at.length && (at[frame + 1] ?? Infinity) <= film) frame += 1;
+  return frame;
+}

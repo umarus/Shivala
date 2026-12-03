@@ -13,7 +13,10 @@ import { chromium } from 'playwright-core';
  *
  * SHEET_SEQUENCE=6x80 judges the MOTION: each moment becomes one picture of 6 frames taken
  * 80 ms apart (three per row, at SHEET_SEQUENCE_SCALE, default 0.5), to see how the planes
- * of the backdrop slide against each other and whether a seam shows.
+ * of the backdrop slide against each other and whether a seam shows. SHEET_TIMES=0,120,260
+ * gives the moments (milliseconds after the shot) one by one instead, SHEET_COLUMNS the
+ * number of pictures per row: the end of a round in eight pictures is
+ * SHEET_ONLY=fin-suite SHEET_TIMES=0,130,260,400,560,760,1100,2400 SHEET_COLUMNS=4.
  */
 
 const url = process.env['CLIENT_URL'] ?? 'http://127.0.0.1:5273/';
@@ -26,6 +29,8 @@ const ratio = Number(process.env['SHEET_RATIO'] ?? '1');
 const noArt = process.env['SHEET_ART'] === 'none';
 const [sequenceCount, sequenceStepMs] = (process.env['SHEET_SEQUENCE'] ?? '1x0').split('x').map(Number);
 const sequenceScale = Number(process.env['SHEET_SEQUENCE_SCALE'] ?? '0.5');
+const times = process.env['SHEET_TIMES'] === undefined ? Array.from({ length: sequenceCount ?? 1 }, (_, i) => i * (sequenceStepMs ?? 0)) : process.env['SHEET_TIMES'].split(',').map(Number);
+const columns = Number(process.env['SHEET_COLUMNS'] ?? '3');
 if (sequenceCount === undefined || sequenceStepMs === undefined || !(sequenceCount >= 1)) throw new Error('SHEET_SEQUENCE: expected <frames>x<milliseconds>');
 if (width === undefined || height === undefined || !(width > 0) || !(height > 0)) throw new Error('SHEET_SIZE: expected <width>x<height>');
 mkdirSync(out, { recursive: true });
@@ -50,9 +55,12 @@ const shots: readonly Shot[] = [
   { name: 'course-2x', phase: 'RUNNING', cents: 420, extraMs: 60 },
   { name: 'course-10x', phase: 'RUNNING', cents: 2_300, extraMs: 110 },
   { name: 'course-100x', phase: 'RUNNING', cents: 14_000, extraMs: 40 },
-  { name: 'fin-contact', phase: 'CRASHED', cents: 420, stoppedForMs: 300 },
-  { name: 'fin-raccord', phase: 'CRASHED', cents: 420, stoppedForMs: 440 },
-  { name: 'fin-nuage', phase: 'CRASHED', cents: 420, stoppedForMs: 520 },
+  { name: 'depart-suite', phase: 'RUNNING', cents: 100, extraMs: 0 },
+  { name: 'fin-suite', phase: 'CRASHED', cents: 420, extraMs: 137, stoppedForMs: 0 },
+  { name: 'fin-suite-1x', phase: 'CRASHED', cents: 100, extraMs: 300, stoppedForMs: 0 },
+  { name: 'fin-suite-100x', phase: 'CRASHED', cents: 14_000, extraMs: 55, stoppedForMs: 0 },
+  { name: 'fin-chute', phase: 'CRASHED', cents: 420, stoppedForMs: 420 },
+  { name: 'fin-freinage', phase: 'CRASHED', cents: 420, stoppedForMs: 700 },
   { name: 'fin-assis', phase: 'CRASHED', cents: 420, stoppedForMs: 2_600 },
   { name: 'annulee', phase: 'VOIDED', cents: 180, stoppedForMs: 2_000 },
 ];
@@ -65,7 +73,7 @@ await page.goto(url);
 for (const shot of shots) {
   if (only !== undefined && !shot.name.includes(only)) continue;
   // Written as text: the page imports the modules of the client itself, served by Vite.
-  const dataUrl = (await page.evaluate(`(async ({ shot, width, height, quality, ratio, noArt, sequenceCount, sequenceStepMs, sequenceScale }) => {
+  const dataUrl = (await page.evaluate(`(async ({ shot, width, height, quality, ratio, noArt, times, columnCount, sequenceScale }) => {
     const renderer = await import('/src/scene/renderer.ts');
     const artModule = await import('/src/scene/art.ts');
     const planesModule = await import('/src/scene/planes.ts');
@@ -83,6 +91,7 @@ for (const shot of shots) {
     store.art(quality);
     for (let i = 0; i < 100 && !noArt && !store.complete(quality); i += 1) await new Promise((done) => setTimeout(done, 50));
     const art = store.art(quality);
+    const built = performance.now();
     const planes = new planesModule.Planes(width, height, quality, ratio, art, store.version, (w, h) => {
       const layer = document.createElement('canvas');
       layer.width = w;
@@ -102,12 +111,14 @@ for (const shot of shots) {
         quality,
       };
     };
+    const buildMs = performance.now() - built;
     const input = inputAt(0);
     const started = performance.now();
     for (let i = 0; i < 200; i += 1) renderer.drawFrame(ctx, width, height, input, art, planes);
     const perFrame = (performance.now() - started) / 200;
-    if (sequenceCount === 1) return { png: canvas.toDataURL('image/png'), perFrame };
-    const columns = Math.min(3, sequenceCount);
+    const sequenceCount = times.length;
+    if (sequenceCount === 1) return { png: canvas.toDataURL('image/png'), perFrame, buildMs };
+    const columns = Math.min(columnCount, sequenceCount);
     const cellW = Math.round(width * ratio * sequenceScale);
     const cellH = Math.round(height * ratio * sequenceScale);
     const sheet = document.createElement('canvas');
@@ -116,14 +127,14 @@ for (const shot of shots) {
     const sheetCtx = sheet.getContext('2d', { alpha: false });
     sheetCtx.imageSmoothingQuality = 'high';
     for (let i = 0; i < sequenceCount; i += 1) {
-      renderer.drawFrame(ctx, width, height, inputAt(i * sequenceStepMs), art, planes);
+      renderer.drawFrame(ctx, width, height, inputAt(times[i]), art, planes);
       sheetCtx.drawImage(canvas, (i % columns) * cellW, Math.floor(i / columns) * cellH, cellW, cellH);
     }
-    return { png: sheet.toDataURL('image/png'), perFrame };
-  })(${JSON.stringify({ shot, width, height, quality, ratio, noArt, sequenceCount, sequenceStepMs, sequenceScale })})`)) as { png: string; perFrame: number };
-  const file = path.join(out, `scene-${quality === 'light' ? 'allege-' : ''}${shot.name}-${width}x${height}${sequenceCount > 1 ? '-suite' : ''}.png`);
+    return { png: sheet.toDataURL('image/png'), perFrame, buildMs };
+  })(${JSON.stringify({ shot, width, height, quality, ratio, noArt, times, columnCount: columns, sequenceScale })})`)) as { png: string; perFrame: number; buildMs: number };
+  const file = path.join(out, `scene-${quality === 'light' ? 'allege-' : ''}${shot.name}-${width}x${height}${times.length > 1 ? '-suite' : ''}.png`);
   writeFileSync(file, Buffer.from(dataUrl.png.slice('data:image/png;base64,'.length), 'base64'));
-  process.stdout.write(`${file}  ${dataUrl.perFrame.toFixed(2)} ms per frame\n`);
+  process.stdout.write(`${file}  ${dataUrl.perFrame.toFixed(2)} ms per frame (planes prepared in ${dataUrl.buildMs.toFixed(0)} ms)\n`);
 }
 await browser.close();
 if (errors.length > 0) throw new Error(`page errors: ${errors.join(' | ')}`);

@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -206,7 +206,9 @@ async function tiers(label: string, viewport: { width: number; height: number },
   await page.waitForTimeout(1_500);
   await shot('1-attente');
   await phase(page, 'RUNNING', 30_000);
-  let waited = 0;
+  await page.waitForTimeout(450);
+  await shot('1b-depart');
+  let waited = 450;
   for (const [name, atMs] of [['2-sous-2x', 4_300], ['3-entre-2x-et-10x', 21_000], ['4-au-dela-de-10x', 46_000], ['5-au-dela-de-100x', 78_300]] as const) {
     await page.waitForTimeout(atMs - waited);
     waited = atMs;
@@ -222,11 +224,69 @@ async function tiers(label: string, viewport: { width: number; height: number },
     });
     if (size === null || size.height < 40 || !size.inside) throw new Error(`multiplier not readable at ${name}: ${JSON.stringify(size)}`);
   }
-  await phase(page, 'CRASHED', 30_000);
-  await page.waitForTimeout(450);
-  await shot('6-fin-poussiere');
-  await page.waitForTimeout(1_500);
-  await shot('7-fin-assis');
+  // The end of the round, picture after picture: the scene is photographed as fast as the
+  // browser allows from the last moments of the race until everything has come to rest, and
+  // eight of those pictures — the last one of the race, then seven after the stop — are laid
+  // side by side in `docs/fin-de-manche-8-images.jpg` (desktop) to judge how they follow on.
+  const stage = await page.locator('[data-role="stage"]').boundingBox();
+  if (stage === null) throw new Error('no stage');
+  const taken: { at: number; stopped: boolean; jpeg: Buffer }[] = [];
+  let stoppedAt: number | null = null;
+  let saved = 0;
+  while (stoppedAt === null || Date.now() - stoppedAt < 2_900) {
+    const stopped = (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED';
+    const at = Date.now();
+    if (stopped && stoppedAt === null) stoppedAt = at;
+    // The two named pictures are whole pages; the others, the scene alone.
+    if (stoppedAt !== null && saved === 0 && at - stoppedAt >= 400) {
+      saved = 1;
+      await shot('6-fin-chute');
+    } else if (stoppedAt !== null && saved === 1 && at - stoppedAt >= 2_300) {
+      saved = 2;
+      await shot('7-fin-assis');
+    } else {
+      // A picture belongs to the race only if the round had not stopped once it was taken.
+      const jpeg = await page.screenshot({ clip: stage, type: 'jpeg', quality: 90 });
+      taken.push({ at, stopped: stopped || (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED', jpeg });
+    }
+    if (taken.length > 2_000) throw new Error('the round never stopped');
+  }
+  const first = taken.findIndex((picture) => picture.stopped);
+  if (first < 1 || stoppedAt === null) throw new Error('the end of the round was not photographed from the race on');
+  const after = taken.slice(first);
+  const chosen = [taken[first - 1], ...[90, 220, 350, 500, 680, 900, 2_800].map((wanted) => after.reduce((best, picture) => (Math.abs(picture.at - (stoppedAt ?? 0) - wanted) < Math.abs(best.at - (stoppedAt ?? 0) - wanted) ? picture : best)))];
+  log(`  end of the round: ${taken.length} pictures taken; kept at ${chosen.map((picture) => (picture === undefined ? '?' : `${picture.at - stoppedAt} ms`)).join(', ')} from the stop`);
+  const board = await context.newPage();
+  const sheet = (await board.evaluate(
+    async ({ pictures, columns }) => {
+      const images = await Promise.all(
+        pictures.map(async (source) => {
+          const image = new Image();
+          image.src = source;
+          await image.decode();
+          return image;
+        }),
+      );
+      const [one] = images;
+      if (one === undefined) return '';
+      const scale = Math.min(1, 800 / one.naturalWidth);
+      const w = Math.round(one.naturalWidth * scale);
+      const h = Math.round(one.naturalHeight * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w * columns;
+      canvas.height = h * Math.ceil(images.length / columns);
+      const ctx = canvas.getContext('2d');
+      if (ctx === null) return '';
+      ctx.imageSmoothingQuality = 'high';
+      images.forEach((image, index) => ctx.drawImage(image, (index % columns) * w, Math.floor(index / columns) * h, w, h));
+      return canvas.toDataURL('image/jpeg', 0.88);
+    },
+    { pictures: chosen.map((picture) => `data:image/jpeg;base64,${picture?.jpeg.toString('base64') ?? ''}`), columns: mobile ? 4 : 2 },
+  )) as string;
+  await board.close();
+  const file = label === 'bureau' ? 'fin-de-manche-8-images.jpg' : `fin-de-manche-8-images-${label}.jpg`;
+  writeFileSync(path.join(out, file), Buffer.from(sheet.slice(sheet.indexOf(',') + 1), 'base64'));
+  log(`  saved docs/${file}`);
   for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);
   if (consoleErrors.length > 0) throw new Error(`console errors: ${consoleErrors.join(' | ')}`);
   await browser.close();

@@ -9,11 +9,17 @@ import {
   bisonCadenceAt,
   bisonStrideAt,
   distanceAt,
+  filmAt,
+  frameAtFilm,
+  handoverOf,
   menaceAt,
+  msToFilm,
   noseGapAt,
   runnerCadenceAt,
   runnerStrideAt,
   shakeAt,
+  slowed,
+  slowing,
   speedAt,
   START_SPEED,
   TOP_SPEED,
@@ -105,8 +111,8 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
     expect(runnerCadenceAt(0)).toBeGreaterThan(1);
     expect(runnerCadenceAt(30_000)).toBeGreaterThan(runnerCadenceAt(0));
     expect(runnerCadenceAt(600_000)).toBe(runnerCadenceAt(300_000));
-    // Still a man running: never more than about three loops of his footage a second.
-    expect(runnerCadenceAt(600_000)).toBeLessThan(3.2);
+    // Still a man running: one loop of his footage is one step, never more than about five a second.
+    expect(runnerCadenceAt(600_000)).toBeLessThan(5.5);
     // The stride count is the integral of the cadence: no jump, no step backwards.
     for (let t = 0; t < 120_000; t += 100) {
       const done = runnerStrideAt(t + 100) - runnerStrideAt(t);
@@ -206,5 +212,60 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
       expect(run.muzzle).toHaveLength(run.frames);
     }
     expect(landingsOf(ART_SPEC.full.bison.run)).toBe(landingsOf(ART_SPEC.full.bison.run));
+  });
+
+  it('hands a loop over to a filmed transition on the next frame the pipeline matched, never later than one loop', () => {
+    const entry = [[-1, 0], [-1, 0], [3, -12], [4, -13], [-1, 0], [-1, 0], [-1, 0], [-1, 0]] as const;
+    // On a matched frame: at once.
+    expect(handoverOf(entry, 5 + 2.5 / 8, 2)).toEqual({ waitMs: 0, clipFrame: 3, shift: -12 });
+    // Between two: the loop plays on to the next one, at its cadence.
+    const wait = handoverOf(entry, 7 + 0.5 / 8, 2);
+    expect(wait?.clipFrame).toBe(3);
+    expect(wait?.waitMs).toBeCloseTo((1.5 / 8 / 2) * 1_000, 9);
+    // Past the last one: around the loop.
+    const around = handoverOf(entry, 4.5 / 8, 4);
+    expect(around?.clipFrame).toBe(3);
+    expect(around?.waitMs).toBeCloseTo((5.5 / 8 / 4) * 1_000, 9);
+    expect(handoverOf([[-1, 0]], 0.3, 2)).toBeNull();
+    expect(handoverOf(undefined, 0.3, 2)).toBeNull();
+    // The real sheets: the fall follows the run within a fraction of a step, the brake within one stride.
+    for (const quality of ['full', 'light'] as const) {
+      const { runner, bison } = ART_SPEC[quality];
+      expect(runner.fall?.entry).toHaveLength(runner.run.frames);
+      expect(bison.brake?.entry).toHaveLength(bison.run.frames);
+      for (let phase = 0; phase < 1; phase += 0.01) {
+        expect(handoverOf(runner.fall?.entry, phase, runnerCadenceAt(0))?.waitMs).toBeLessThan(200);
+        expect(handoverOf(bison.brake?.entry, phase, bisonCadenceAt(5_000, GROWTH))?.waitMs).toBeLessThan(700);
+      }
+    }
+  });
+
+  it('plays a film faster at first, at its own speed in the end, and only ever forward', () => {
+    expect(filmAt(0, 2.2, 0.35)).toBe(0);
+    let before = 0;
+    for (let ms = 10; ms <= 3_000; ms += 10) {
+      const now = filmAt(ms, 2.2, 0.35);
+      const rate = (now - before) / 0.01;
+      expect(rate).toBeGreaterThan(1 - 1e-9);
+      expect(rate).toBeLessThan(2.2 + 1e-9);
+      before = now;
+    }
+    expect(filmAt(3_010, 2.2, 0.35) - filmAt(3_000, 2.2, 0.35)).toBeCloseTo(0.01, 4);
+    for (const film of [0.1, 0.5, 1.2]) expect(filmAt(msToFilm(film, 2.2, 0.35), 2.2, 0.35)).toBeCloseTo(film, 6);
+    const at = [0, 0.04, 0.08, 0.2, 0.4];
+    expect([-1, 0, 0.039, 0.04, 0.19, 0.2, 9].map((film) => frameAtFilm(at, film))).toEqual([0, 0, 0, 1, 2, 3, 4]);
+  });
+
+  it('slows the ground smoothly to rest: the distance left is the integral of the speed left', () => {
+    expect(slowing(0)).toBe(0);
+    expect(slowing(1)).toBeCloseTo(0.5, 12);
+    expect(slowing(4)).toBeCloseTo(0.5, 12);
+    expect(slowed(0)).toBe(1);
+    expect(slowed(1)).toBe(0);
+    let sum = 0;
+    for (let u = 0; u < 1; u += 0.001) {
+      sum += slowed(u + 0.0005) * 0.001;
+      expect(slowing(u + 0.001)).toBeCloseTo(sum, 6);
+    }
   });
 });
