@@ -2806,3 +2806,28 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 - Le propriétaire a fait produire et livré (dossier `V2`) : course du coureur avec semelles entières, chute du coureur, départ et freinage du bison, panorama en boucle, ciel nu, nappes de nuages, éléments lointains et de premier plan. `sol-texture.png` est arrivé après coup et **n'est pas encore intégré**.
 - La session d'Inès a été coupée par la limite mensuelle d'usage (réinitialisation le 7 décembre, 20 h, Abidjan) alors qu'il ne lui restait que la documentation : elle n'a écrit ni README à jour complet, ni entrée de journal, ni rapport (retenu / écarté par fichier). Le coordinateur a vérifié, committé le reste et fusionné dans `j3/integration` : `typecheck`, `lint`, `build` réussis ; `npm test` 2 992 réussis, 3 échecs attendus ; budgets d'art tenus. Fin de manche regardée sur `apps/game-client/docs/fin-de-manche-8-images.jpg` : chute filmée du coureur, freinage filmé du bison.
 - À reprendre par Inès : son entrée de journal et le détail de ses choix ; `sol-texture.png` (reprojection du sol) ; partie non rejouée sur la pile réelle.
+
+## 2026-12-03 — Inès — J4 : seconde livraison d'images (`j4/ines-v2`), bilan écrit après coup
+
+Session coupée par la limite d'usage ; le coordinateur a committé et fusionné le code, les captures et un README partiel. Voici le bilan fichier par fichier, reconstitué à partir du code (`scripts/art-pipeline.py` : `FROM_V2`, `CLIPS`, `PROPS`), de `public/art/` et des aperçus. Rien n'a changé au coureur, au bison, à l'interface, au protocole, à l'argent ni au multiplicateur ; aucune dépendance.
+
+**Retenu.**
+- `coureur-course.mp4` : **oui**, nouvelle boucle de course (un pas, 30 images), semelles entières et marge sous les pieds ; filmée plus petite (casque 141 px contre 206) donc échelle × 206/141 ; la vidéo saute d'une pose à l'autre après son image 37, la boucle est prise hors de ce saut.
+- `coureur-arret.png`, `coureur-au-sol.png` (V2) : **oui**, à l'échelle de la vidéo V2 (casque 138 à 146 px), remplacent les photos de la première livraison, plus grises ; ramenées à l'exposition de la course.
+- `coureur-chute.mp4` : **oui**, images 12 à 43 (toutes tant qu'il roule, une sur deux assis) ; entrées possibles depuis la boucle aux images 12 à 17, repos à 36 ; la coupe boucle → chute se fait sur l'image de la boucle dont la silhouette ressemble le plus (`JOIN_ERROR` 0,012).
+- `taureau-depart.mp4` : **oui**, images 16 à 47, sortie vers l'image 16 de la boucle de charge, sans fondu, à la même place.
+- `taureau-freinage.mp4` : **oui**, images 0 à 38 (une sur deux à l'arrêt), repos à 14 ; stocké à 80 % de la boucle comme le départ (3 % plus grands que la boucle, mesuré silhouettes superposées).
+- `decor-panorama.png` : **le sol seulement** (sous le rang 792), 8192 px qui bouclent tels quels, largeur ramenée à 5120 (2560 en allégé) : le motif revient toutes les 3 à 4,5 s au lieu d'une. Son ciel n'est pas utilisé.
+- `lointain-1` (arbre mort), `lointain-2` (butte, socle coupé de 8 %), `lointain-3` (amas de rochers) : **oui**, silhouettes sur l'horizon, voilées ; `premier-plan-1` (touffe), `premier-plan-3` (piquet) : **oui**, premier plan sombre et flou. Tous sur une planche `props`.
+
+**Écarté.**
+- `ciel-nu.png` : dégradé sans étoiles ni nuages, n'apporte rien au ciel déjà estimé sous les cumulus de `decor.png`.
+- `nuages-1.png`, `nuages-2.png` : nappes étirées, striées, peintes ; moins bonnes que les vrais cumulus de `decor.png` déjà séparés en deux nappes.
+- `premier-plan-2.png` : bloc de roche coupé net par le bord bas, faces plates : fait « bloc coupé » devant la caméra. Les rochers du premier plan sont ceux de `lointain-3`.
+- `sol-texture.png` : arrivé après coup, traité dans l'entrée suivante.
+
+**Départ et fin de manche, tels qu'ils tournent maintenant.** En attente, le bison est sur la première image de `taureau-depart` (plus loin et plus petit, `WAIT_ROOM` 0,42). Au départ la séquence joue en 1,05 s et la boucle prend la suite sur l'image même où elle finit. À l'arrêt du multiplicateur, la boucle du coureur continue jusqu'à une image d'entrée de la chute (0,12 s au plus) ; il trébuche, plonge, roule et finit assis 0,24 hauteur de scène plus loin ; le sol ralentit avec lui et s'arrête quand il cesse de rouler. Le bison galope jusqu'à l'image d'entrée du freinage (une foulée au plus), dérape et s'arrête derrière lui, tête basse, à 0,1 hauteur de scène de son dos ; pendant la roulade son mufle reste à 0,075 derrière le point le plus reculé du coureur (`TUMBLE_ROOM`, essai). Manche arrêtée dans la première seconde : il finit de s'élancer, puis freine. Séquence pas encore décodée, ou manche annulée : poses fixes sous la poussière, comme avant. Le propriétaire a vu la fin filmée : « j'adore, j'aime bien ».
+
+**Poids de l'art** : 3,23 Mo en pleine (dont 1,15 Mo pour les trois séquences), 0,87 Mo en allégée (budgets 3,5 et 1,2). **Coût d'une image** (Chromium sans tête, sans carte graphique, `drawFrame`, mesuré ce soir) : 1280 × 720 pleine 4,6 à 6,5 ms (course sous 2x → au-delà de 100x), allégée 2,4 ms ; téléphone 336 × 210 à deux points 2,9 ms.
+
+**Imparfait.** L'entrée dans la chute n'est qu'approchée (la foulée de `coureur-chute` n'est pas celle de la boucle) : coupe franche, visible si l'on cherche. Le coureur finit assis dos au bison, c'est ce que montre la séquence. Pendant la roulade, l'accord entre ses appuis et le sol qui ralentit est réglé à l'œil. Le sol reste en 13 bandes (un gros détail à cheval sur deux bandes se dédouble). Pas rejoué sur la vraie pile.
