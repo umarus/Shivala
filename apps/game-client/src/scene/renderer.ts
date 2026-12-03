@@ -92,7 +92,7 @@ const FALL_THROW = 0.24;
 /** Room the bison leaves between its muzzle and the back of the sitting runner (scene heights). */
 const HALT_ROOM = 0.1;
 /** While he tumbles, the muzzle keeps at least this far behind the rearmost point of the runner, legs in the air included. */
-const TUMBLE_ROOM = 0.06;
+const TUMBLE_ROOM = 0.075;
 /** Before the start the bison stands at least this far behind the runner (scene heights, muzzle to back). */
 const WAIT_ROOM = 0.42;
 /** The bison waits, and starts, farther back: smaller, and higher on the ground as the perspective asks. */

@@ -110,7 +110,7 @@ CLIPS = {
 
 SKY_WIDTH = 2048
 # The ground of the panorama (8192 px wide, it already tiles) at this width in the full quality.
-GROUND_WIDTH = 4096
+GROUND_WIDTH = 5120
 PANORAMA_HORIZON = 792
 # Objects shot on green, kept after a look at each (see the journal): name on the sheet,
 # file, height on the sheet in full quality (pixels).

@@ -693,8 +693,8 @@ export const ART: ArtManifest = {
     },
     "ground": {
       "file": "ground-full.webp",
-      "w": 4096,
-      "h": 324
+      "w": 5120,
+      "h": 405
     }
   },
   "light": {
@@ -1358,8 +1358,8 @@ export const ART: ArtManifest = {
     },
     "ground": {
       "file": "ground-light.webp",
-      "w": 2048,
-      "h": 162
+      "w": 2560,
+      "h": 202
     }
   }
 };

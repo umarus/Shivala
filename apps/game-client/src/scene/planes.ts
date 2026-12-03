@@ -308,12 +308,14 @@ export class Planes {
         for (let i = 0; i < things; i += 1) {
           const x = ((i + 0.15 + 0.7 * hash(i, 401)) / things) * marksWidth;
           const mirrored = hash(i, 404) < 0.5;
-          if (hash(i, 402) < 0.4) {
+          const kind = hash(i, 402);
+          if (kind < 0.4) {
             const tall = height * (0.04 + 0.04 * hash(i, 403));
             around(marksWidth, x, tall, (at) => prop(ctx, 'tree', at, marksHeight, tall, mirrored));
-          } else {
-            const tall = height * (0.008 + 0.012 * hash(i, 405));
-            around(marksWidth, x, tall * 6, (at) => prop(ctx, 'rocks', at, marksHeight, tall, mirrored));
+          } else if (kind < 0.7) {
+            // A heap of rocks, low: from this far it is a dark bump, never a wall.
+            const tall = height * (0.006 + 0.006 * hash(i, 405));
+            around(marksWidth, x, tall * 4, (at) => prop(ctx, 'rocks', at, marksHeight, tall, mirrored, 0.6));
           }
         }
         veil(ctx, canvas, [26, 18, 15], 0.72);
