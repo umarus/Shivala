@@ -14,7 +14,7 @@ export type Tier = 0 | 1 | 2 | 3;
 
 /** Thresholds of SPEC §10, in hundredths: 2x, 10x, 100x. */
 export const TIER_THRESHOLDS_CENTS = [200, 1_000, 10_000] as const;
-/** Time the bull takes to become more menacing once a threshold is passed. */
+/** Time the bison takes to become more menacing once a threshold is passed. */
 export const TIER_FADE_MS = 1_600;
 
 export interface SceneModel {

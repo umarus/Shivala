@@ -224,7 +224,7 @@ async function tiers(label: string, viewport: { width: number; height: number },
   }
   await phase(page, 'CRASHED', 30_000);
   await page.waitForTimeout(450);
-  await shot('6-fin-bouscule');
+  await shot('6-fin-poussiere');
   await page.waitForTimeout(1_500);
   await shot('7-fin-assis');
   for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);

@@ -2,6 +2,8 @@ import { TEST_GAME_CONFIG, toPublicGameConfig } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
 import type { RoundView } from '../state/store.js';
+import { ART_SPEC, emptyArt } from './art.js';
+import type { Picture, SceneArt } from './art.js';
 import { sceneModel, tierProgress } from './model.js';
 import { drawFrame } from './renderer.js';
 import type { Ctx, FrameInput, Quality } from './renderer.js';
@@ -32,11 +34,31 @@ function recorder(): { ctx: Ctx; log: string[] } {
   return { ctx, log };
 }
 
-function picture(input: FrameInput): string[] {
+/** Stand-ins for the loaded pictures: the recorder prints them by name. */
+function loaded(quality: Quality, missing: readonly string[] = []): SceneArt {
+  const named = (name: string): Picture | null => (missing.includes(name) ? null : ({ toString: () => `<${name}>` } as unknown as Picture));
+  return {
+    quality,
+    spec: ART_SPEC[quality],
+    pictures: {
+      sky: named('sky'),
+      ground: named('ground'),
+      runnerRun: named('runnerRun'),
+      runnerHalt: named('runnerHalt'),
+      runnerDown: named('runnerDown'),
+      bisonRun: named('bisonRun'),
+      bisonHalt: named('bisonHalt'),
+    },
+  };
+}
+
+function picture(input: FrameInput, art: SceneArt = loaded(input.quality)): string[] {
   const { ctx, log } = recorder();
-  drawFrame(ctx, 800, 450, input);
+  drawFrame(ctx, 800, 450, input, art);
   return log;
 }
+
+const drawn = (log: readonly string[], name: string): string[] => log.filter((entry) => entry.startsWith(`drawImage(<${name}>`));
 
 function round(overrides: Partial<RoundView>): RoundView {
   return {
@@ -73,7 +95,7 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
   it.each(['full', 'light'] as const)('draws something in every phase (%s)', (quality) => {
     for (const phase of ['IDLE', 'BETTING', 'RUNNING', 'CRASHED', 'VOIDED'] as const) {
       const log = picture({ phase, elapsedMs: 12_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 3_000, stoppedForMs: phase === 'CRASHED' || phase === 'VOIDED' ? 500 : null, quality });
-      expect(log.length).toBeGreaterThan(100);
+      expect(log.length).toBeGreaterThan(60);
       expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
     }
   });
@@ -96,49 +118,124 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     expect(picture(frameOf(stoppedA, T0 + 18_400, 'full', 100))).not.toEqual(picture(frameOf(b, T0 + 18_400, 'full', null)));
   });
 
-  it('draws the same single pursuer at every tier: the bull, and nothing of another animal', () => {
-    // The ring at the muzzle is drawn at 1x, 2x, 10x and 100x alike. The eye is small and dark;
-    // a discreet red glow comes into it at the high tiers only (owner's remark of 2026-12-02).
+  it('draws the same single pursuer at every tier: the bison, from the same sheet', () => {
     for (const [elapsedMs, progress] of [[3_000, 0], [14_000, 1], [42_000, 2], [82_000, 3]] as const) {
-      const log = picture({ phase: 'RUNNING', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' });
-      expect(log.filter((entry) => entry === 'strokeStyle=#e0b23f')).toHaveLength(1);
-      expect(log.filter((entry) => entry === 'fillStyle=#ff4a2e')).toHaveLength(progress >= 2 ? 1 : 0);
+      const log = picture({ phase: 'RUNNING', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'light' });
+      expect(drawn(log, 'bisonRun')).toHaveLength(1);
+      expect(drawn(log, 'runnerRun')).toHaveLength(1);
+      expect(drawn(log, 'bisonHalt')).toHaveLength(0);
+    }
+    // Full scene: its rim of amber light is the same frame added to itself, from 2x on.
+    const full = (elapsedMs: number, progress: number): string[] =>
+      drawn(picture({ phase: 'RUNNING', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' }), 'bisonRun');
+    expect(full(3_000, 0)).toHaveLength(1);
+    expect(full(42_000, 2)).toHaveLength(2);
+    expect(new Set(full(42_000, 2)).size).toBe(1);
+  });
+
+  it('takes every frame from inside the sheet, on the ground line, at one scale for the man and the bison', () => {
+    const numbers = (entry: string): number[] => entry.slice(entry.indexOf('>,') + 2, -1).split(',').map(Number);
+    for (const quality of ['full', 'light'] as const) {
+      const spec = ART_SPEC[quality];
+      for (let t = 2_000; t < 4_000; t += 37) {
+        const log = picture({ phase: 'RUNNING', elapsedMs: t, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality });
+        const runner = numbers(drawn(log, 'runnerRun')[0] ?? '');
+        const bison = numbers(drawn(log, 'bisonRun')[0] ?? '');
+        for (const [frame, loop] of [[runner, spec.runner.run], [bison, spec.bison.run]] as const) {
+          const [sx = -1, sy = -1, sw = 0, sh = 0, , dy = 0, dw = 0, dh = 0] = frame;
+          expect(sx).toBeGreaterThanOrEqual(0);
+          expect(sy).toBeGreaterThanOrEqual(0);
+          expect(sx + sw).toBeLessThanOrEqual(loop.columns * loop.cellW);
+          expect(sy + sh).toBeLessThanOrEqual(Math.ceil(loop.frames / loop.columns) * loop.cellH);
+          expect([sw, sh]).toEqual([loop.w, loop.h]);
+          // Same factor from sheet to screen for both figures; the ground row lands on the track.
+          expect(dw / sw).toBeCloseTo((0.36 * 450) / spec.runner.run.h, 6);
+          expect(dh / sh).toBeCloseTo(dw / sw, 6);
+          expect(dy + loop.groundY * (dh / sh)).toBeCloseTo(450 * 0.865, 6);
+        }
+      }
     }
   });
 
-  it('lowers the daylight with the tiers, and trembles the camera beyond 10x in the full scene only', () => {
+  it('plays the loop of the runner with the ground: one loop per stride of ground, every frame in turn', () => {
+    const seen = new Set<string>();
+    const spec = ART_SPEC.full.runner.run;
+    for (let t = 3_000; t < 3_000 + 600; t += 4) {
+      const log = picture({ phase: 'RUNNING', elapsedMs: t, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' });
+      seen.add((drawn(log, 'runnerRun')[0] ?? '').split(',').slice(1, 3).join(','));
+    }
+    expect(seen.size).toBe(spec.frames);
+  });
+
+  it('sharpens the amber light with the tiers, and trembles the camera beyond 10x in the full scene only', () => {
     const at = (elapsedMs: number, progress: number, quality: Quality): string[] =>
       picture({ phase: 'RUNNING', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality });
-    const translates = (log: string[]): string[] => log.filter((entry) => entry.startsWith('translate('));
-    // Day: no veil over the scenery. Late afternoon: a veil.
-    const veil = (log: string[]): number => log.filter((entry) => entry.startsWith('stop(') && entry.includes('rgba(226,128,44')).length;
-    expect(veil(at(3_000, 0, 'full'))).toBe(0);
-    expect(veil(at(42_000, 2, 'full'))).toBe(1);
-    expect(veil(at(42_000, 2, 'light'))).toBe(1);
-    // The first translation of a frame is the tremble of the camera, when there is one; the
-    // next one is the first plane of the scenery, on a whole pixel.
-    const trembles = (log: string[]): boolean => !/^translate\(-?\d+,0\)$/.test(translates(log)[0] ?? '');
+    const glow = (log: string[]): number => log.filter((entry) => entry.startsWith('createLinearGradient(0,180,')).length;
+    expect(glow(at(3_000, 0, 'full'))).toBe(0);
+    expect(glow(at(42_000, 2, 'full'))).toBe(1);
+    // The first translation of a frame is the tremble of the camera, when there is one.
+    const trembles = (log: string[]): boolean => {
+      const save = log.indexOf('save()');
+      return (log[save + 1] ?? '').startsWith('translate(');
+    };
     expect(trembles(at(14_000, 1, 'full'))).toBe(false);
     expect([42_000, 42_050, 42_100, 42_150].some((t) => trembles(at(t, 2, 'full')))).toBe(true);
     expect([42_000, 42_050, 42_100, 42_150].some((t) => trembles(at(t, 2, 'light')))).toBe(false);
   });
 
-  it('ends a round without violence: a tumble in the dust, never a red stain', () => {
+  it('ends a round without violence: a cloud of dust, the runner sitting, the bison standing — never a red stain', () => {
     for (const progress of [1, 3]) {
       for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
         const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' });
         expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
-        // The only red of the scene is the glow in the eye of the bull at the high tiers (the pack is brick).
-        const reds = new Set(log.filter((entry) => /^(fill|stroke)Style=#(ff|e[0-9a-f]|d[0-9a-f])[0-4]/.test(entry)));
-        expect([...reds].sort()).toEqual(progress >= 2 ? ['fillStyle=#ff4a2e'] : []);
+        // No colour of the scene is red: amber at the reddest, green at least half of the red.
+        for (const entry of log) {
+          const match = /rgba\((\d+),(\d+),(\d+)/.exec(entry);
+          if (match === null) continue;
+          const [red, green] = [Number(match[1]), Number(match[2])];
+          expect(green).toBeGreaterThanOrEqual(red * 0.5);
+        }
       }
     }
+    const end = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'full' });
+    expect(drawn(end, 'runnerDown')).toHaveLength(1);
+    expect(drawn(end, 'bisonHalt')).toHaveLength(1);
+    expect(drawn(end, 'runnerRun')).toHaveLength(0);
+    expect(drawn(end, 'bisonRun')).toHaveLength(0);
+    // Until the cloud is up, he is still on his feet.
+    const before = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 200, quality: 'full' });
+    expect(drawn(before, 'runnerDown')).toHaveLength(0);
+    expect(drawn(before, 'runnerRun')).toHaveLength(1);
   });
 
-  it('freezes a voided round calmly: no tumble, no cloud', () => {
-    const voided = picture({ phase: 'VOIDED', elapsedMs: 9_000, tierProgress: 0.4, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 3_000, quality: 'full' });
-    const later = picture({ phase: 'VOIDED', elapsedMs: 9_000, tierProgress: 0.4, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 3_000, quality: 'full' });
-    expect(voided).toEqual(later);
-    expect(voided.filter((entry) => entry.startsWith('rotate(6.28'))).toEqual([]);
+  it('waits for the bets with the runner catching his breath and the bison standing far behind', () => {
+    const log = picture({ phase: 'BETTING', elapsedMs: 0, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 4_000, stoppedForMs: null, quality: 'full' });
+    expect(drawn(log, 'runnerHalt')).toHaveLength(1);
+    expect(drawn(log, 'bisonHalt')).toHaveLength(1);
+    expect(drawn(log, 'runnerRun')).toHaveLength(0);
+  });
+
+  it('freezes a voided round calmly: both standing, no cloud of a fall', () => {
+    const input = { phase: 'VOIDED', elapsedMs: 9_000, tierProgress: 0.4, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 3_000, quality: 'full' } as const;
+    const voided = picture(input);
+    expect(voided).toEqual(picture(input));
+    expect(drawn(voided, 'runnerHalt')).toHaveLength(1);
+    expect(drawn(voided, 'bisonHalt')).toHaveLength(1);
+    expect(drawn(voided, 'runnerDown')).toHaveLength(0);
+  });
+
+  it('stays playable without any picture, and with only some of them', () => {
+    for (const phase of ['BETTING', 'RUNNING', 'CRASHED', 'VOIDED'] as const) {
+      const input = { phase, elapsedMs: 12_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 3_000, stoppedForMs: phase === 'CRASHED' || phase === 'VOIDED' ? 2_500 : null, quality: 'full' } as const;
+      const bare = picture(input, emptyArt('full'));
+      expect(bare.filter((entry) => entry.startsWith('drawImage('))).toEqual([]);
+      // A plain dark shape stands for each figure, on the same ground.
+      expect(bare.filter((entry) => entry.startsWith('ellipse(')).length).toBeGreaterThanOrEqual(2);
+      expect(bare.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
+    }
+    // The sheets still on their way: the poses that have arrived stand in for them.
+    const partial = picture({ phase: 'RUNNING', elapsedMs: 5_000, tierProgress: 0, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: null, quality: 'full' }, loaded('full', ['runnerRun', 'bisonRun']));
+    expect(drawn(partial, 'runnerHalt')).toHaveLength(1);
+    expect(drawn(partial, 'bisonHalt')).toHaveLength(1);
   });
 });
