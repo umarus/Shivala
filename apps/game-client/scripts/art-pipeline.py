@@ -914,11 +914,11 @@ GROUND_HORIZON = 0.6
 GROUND_TRACK = 0.865
 GROUND_OVERSCAN = 0.014
 # Width of one tile of the texture on the row of the feet, in scene heights: the pattern of
-# the ground comes back after that much of run (1,5 to 2,4 s). Smaller: finer stones, and the
+# the ground comes back after that much of run (1,4 to 2,3 s). Smaller: finer stones, and the
 # same stones sooner.
 TEXTURE_TILE = 2.6
 # Focal length of the view, in scene heights: how much the plain is foreshortened (a stone on
-# the row of the feet is 2,8 times wider than high; at the bottom of the picture, 1,8 times).
+# the row of the feet is 2,3 times wider than high; at the bottom of the picture, 1,5 times).
 TEXTURE_FOCAL = 0.6
 # Rows of the stored plane (full quality), horizon to bottom of the scene plus the overscan,
 # and the widest scene (width over height) it covers without a seam.
