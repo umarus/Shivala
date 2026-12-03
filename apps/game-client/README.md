@@ -2,9 +2,9 @@
 
 **Propriétaire : Inès** · Spécification : `docs/SPEC.md` §10, §5, §9 · Protocole : `docs/PROTOCOL.md` (version 6) · Fiches : `docs/PLAN.md` J4-I1 à J4-I6.
 
-Écran de jeu web : un coureur fuit dans la jungle, poursuivi par **un seul animal, un taureau noir** ; le multiplicateur monte tant qu'il court. Le client **affiche ce que le serveur dit** : il ne calcule ni résultat, ni solde, ni gain confirmé.
+Écran de jeu web : un coureur fuit de nuit sur une plaine, poursuivi par **un seul animal, un bison** ; le multiplicateur monte tant qu'il court. Le client **affiche ce que le serveur dit** : il ne calcule ni résultat, ni solde, ni gain confirmé.
 
-« Cavale » est un **nom provisoire** (question produit Q-7, ouverte). Tous les visuels sont dessinés en code (Canvas 2D) : aucune image, aucune police, aucun actif tiers, aucun élément repris d'un jeu existant.
+« Cavale » est un **nom provisoire** (question produit Q-7, ouverte). Les personnages et le décor sont des **images fournies par le propriétaire du produit** (vidéos et photos sur fond vert, un décor), détourées et optimisées par `scripts/art-pipeline.py` ; les effets (ombres, poussière, braises, piste lumineuse, vignettage) sont dessinés en code (Canvas 2D). Aucune police téléchargée, aucun élément repris d'un jeu existant.
 
 ## Jouer tout de suite (démonstration autonome)
 
@@ -54,17 +54,39 @@ Les variables `VITE_…_PROXY_TARGET` et `VITE_DEV_…` sont lues par le serveur
 
 Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un jeton neuf est demandé avant chaque connexion** ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
 
-## La scène (décision de design du 2026-12-02)
+## La scène (décision du propriétaire du produit, 2026-12-03)
 
-Direction A, « réalisme illustré, plein jour » : planche de référence dans `docs/direction/`. Tout est tracé en code, rien n'est repris d'un jeu, d'un film ou d'une marque.
+Nuit, cinématique, photoréaliste : une plaine sombre sous un ciel nuageux, une lueur ambrée sur l'horizon bas, une **poursuite vue de profil, au sol**. L'accent lumineux est l'**ambre doré**. Ni courbe, ni graphique, ni rouge dominant.
 
-- **Le coureur** (`src/scene/runner.ts`) : adulte aux proportions réelles (7,5 têtes), articulé (épaule, coude, hanche, genou, cheville) ; cycle de course en quatre temps (contact, appui, poussée, suspension), bras opposés aux jambes, buste et sac qui balancent ; volumes ombrés, lumière du haut à droite, ombre portée. Il porte un **casque de sport** aéré jaune-vert (coque à nervures et ouvertures, allongée vers l'arrière, jugulaire ; aucun logo), qui reste sur sa tête à la fin de la manche. Sa cadence est la vitesse du sol divisée par la longueur de sa foulée : le pied posé couvre la distance qui défile.
-- **Le taureau noir** (`src/scene/bull.ts`), seul poursuivant, dessiné comme l'animal (retour du propriétaire du 2026-12-02 : « plus réaliste ») : silhouette en courbes de Bézier (bosse du cou et garrot, dos qui plonge vers la croupe, poitrail profond, fanon, ventre remonté), pattes à leurs vraies articulations (coude, genou, boulet, sabot fendu ; grasset, jarret anguleux, canon), tête large à mufle clair, petit œil sombre à point de lumière (une lueur rouge discrète seulement à partir de 10x), oreilles, cornes en lyre à pointe sombre, anneau, queue articulée à toupet. Le noir est modelé par la lumière du haut à droite (reflets bleutés sur la bosse, l'épaule, les côtes, la croupe ; ombre sous le ventre). **Les pattes sont pilotées par les sabots** : la pose dit où est chaque sabot, les articulations suivent (cinématique inverse) ; au galop (quatre temps : postérieur, postérieur, antérieur, antérieur, suspension), un sabot posé recule exactement à la vitesse du sol, il ne glisse pas. À l'arrêt il est d'aplomb sur ses quatre sabots ; en attente il gratte le sol d'un antérieur. Souffle par les naseaux, poussière et mottes de terre aux sabots.
-- **Les paliers 2x, 10x et 100x ne changent pas d'animal** (`src/scene/motion.ts`, `menaceAt`) : le taureau se rapproche (0,50 → 0,37 → 0,25 → 0,15 hauteur de scène), galope plus vite, soulève plus de poussière, souffle plus fort ; le plein jour vire à une fin d'après-midi lourde ; au-delà de 10x la caméra tremble un peu (le multiplicateur, posé par-dessus le canevas, ne bouge pas).
-- **Fin de manche**, sans violence : le taureau arrive sur ses talons, le coureur est bousculé, roule une fois dans la poussière, se retrouve assis et le regarde ; le taureau freine avant lui et souffle. **Manche invalidée** : personne n'est rattrapé, tous deux s'arrêtent, message inchangé.
-- **Attente des mises** : le coureur trottine sur place puis regarde derrière lui ; le taureau, au loin, gratte le sol.
-- **Décor** (`src/scene/backdrop.ts`) : lointain pâle et adouci, troncs et canopée, fougères au bord de la piste, sol de terre, feuillages sombres au premier plan, rayons de lumière ; parallaxe. **Aucun flou n'est calculé pendant le jeu** : chaque plan est peint une fois dans un canevas hors écran, à la résolution de l'écran (les plans doux sont peints petits puis étirés une seule fois), et recopié point pour point à chaque image.
-- **Mode « Allégé »** : 30 images par seconde, un point par pixel CSS, quatre plans au lieu de huit, ni rayons ni premier plan ni tremblement, personnages en aplats, poussière réduite. Les paliers (distance, cadence, lumière) restent.
+- **Le coureur** : combinaison noire à liserés ambre, casque intégral noir à liseré doré. Boucle de course filmée de 26 images (une foulée complète, 1,08 s à 24 images par seconde). Sa cadence est **la vitesse du sol divisée par la distance que couvre une boucle** (`RUNNER_STRIDE`, mesurée sur la vidéo par la chaîne de traitement) : le pied posé recule avec le sol, il ne glisse pas.
+- **Le bison**, seul poursuivant (bison brun à garrot laineux ; il remplace le taureau noir dessiné) : la vidéo fournie est un seul cycle d'allure de 96 images (4 s), dont on garde une image sur quatre (24). Au départ ses sabots couvrent exactement le sol ; ensuite sa cadence monte moins vite que la vitesse (sinon les pattes ne seraient plus qu'un flou) : à pleine vitesse les sabots glissent d'un quart au plus, sous la poussière.
+- **Échelle** : une seule et même échelle pour l'homme et l'animal, fixée par la chaîne de traitement (bosse du bison à environ 1,65 m pour un coureur casqué de 1,85 m). Le coureur fait 36 % de la hauteur de la scène.
+- **Les paliers 2x, 10x et 100x ne changent pas d'animal** (`src/scene/motion.ts`, `menaceAt`) : le bison se rapproche (0,38 → 0,27 → 0,18 → 0,11 hauteur de scène entre son mufle et le dos du coureur), sa cadence monte, plus de poussière et de braises, souffle plus fort, liseré ambre et lueur de l'horizon plus vifs, flou de vitesse discret sur le sol ; au-delà de 10x la caméra tremble un peu (le multiplicateur, posé par-dessus le canevas, ne bouge pas).
+- **Effets dessinés en code par-dessus les images** (`src/scene/renderer.ts`) : ombres de contact sous chaque pied et chaque sabot (leurs positions viennent de la chaîne de traitement, image par image) et ombre large sous le corps ; poussière aux sabots et aux pieds ; braises ; **piste lumineuse ambrée au ras du sol**, avec des marques qui défilent à la vitesse du sol ; traînées de vitesse ; vignettage.
+- **Décor en parallaxe** (`src/scene/planes.ts`) : le ciel et l'horizon défilent très lentement ; le sol est découpé en trois bandes fondues l'une dans l'autre (lointain lent, bande des pieds à la vitesse exacte de la course, premier plan plus rapide), chacune raccordée sans couture. Tout est rééchantillonné **une fois** à la taille de l'écran, puis recopié à chaque image.
+- **Fin de manche**, sans violence : le bison rejoint le coureur, un nuage de poussière monte et masque le changement d'image, le coureur est assis par terre, tourné vers le bison qui s'est arrêté devant lui, tête basse, et souffle. **Manche invalidée** : personne n'est rattrapé, le coureur s'arrête mains sur les genoux, le bison se tient derrière, message inchangé. **Attente des mises** : le coureur reprend son souffle, le bison attend au loin.
+- **Chargement** : le multiplicateur et les panneaux n'attendent aucune image. Chaque fichier est téléchargé et décodé hors du fil d'animation (`createImageBitmap`) ; la scène dessine ce qui est arrivé. Tant qu'une image manque (ou si elle ne vient jamais), un dégradé de nuit, un sol uni et des silhouettes sombres à liseré ambre la remplacent : le jeu reste jouable.
+- **Mode « Allégé »** : 30 images par seconde, un point par pixel CSS, images deux fois plus petites et une image de boucle sur deux (13 pour le coureur, 12 pour le bison), deux bandes de sol, ni flou, ni traînées, ni vignettage, ni tremblement, moins de poussière et de braises. Les paliers restent lisibles (distance, cadence, poussière).
+
+### Chaîne de traitement des images
+
+Les fichiers bruts du propriétaire sont dans `art-source/` (**jamais dans le dépôt** : `.gitignore`) ; seuls les fichiers traités de `public/art/` et la description générée `src/scene/art.generated.ts` sont suivis. Pour tout refaire, depuis la racine du dépôt :
+
+```bash
+python3 -I apps/game-client/scripts/art-pipeline.py                        # ou : npm run art -w @shivala/game-client
+python3 -I apps/game-client/scripts/art-pipeline.py --check /tmp/art-check  # + planches de contrôle
+```
+
+Il faut Python 3 avec OpenCV (`cv2`), numpy et Pillow. Le script est déterministe et :
+
+1. **détoure** le fond vert : masque doux tiré de l'excès de vert, couleur des bords « démélangée » du fond, reflet vert retiré (le vert ne dépasse jamais 78 % du rouge, 60 % sur le bord : l'ambre, le brun et le gris restent, la frange jaune-vert de la laine redevient ambre), petits trous refermés, ombres portées sur le sol vert supprimées ;
+2. **choisit la boucle** : pour le coureur, le segment de 20 à 32 images dont la fin se raccorde le mieux au début (comparaison des silhouettes) ; pour le bison, toute la vidéo (elle se referme sur elle-même) ;
+3. **stabilise** : le casque du coureur reste sur une colonne, le tronc du bison aussi ; les sabots posent sur une même ligne (la dérive verticale de la vidéo, 23 pixels, est retirée) ; même cadre pour toutes les images ;
+4. écrit les **planches** WebP avec transparence (pleine et allégée), les **trois poses fixes** à la même échelle et sur la même ligne de sol, le **décor** en deux plans raccordés par fondu (ciel + horizon, sol) ;
+5. mesure la **distance couverte par une boucle** (recul d'un pied posé d'une image à la suivante) et les **points de contact au sol** de chaque image, et écrit le tout dans `src/scene/art.generated.ts` (dimensions, nombre d'images, durée, ligne de sol, ancrages) ;
+6. vérifie la transparence des fichiers écrits et le **budget** : 3,5 Mo en qualité pleine, 1,2 Mo en allégée (obtenu : 1,60 Mo et 0,22 Mo).
+
+Les réglages (seuils du masque, échelles, étalonnage de chaque source, qualité d'encodage) sont en tête du script. Les trois photos n'ont pas été prises à la même échelle : leurs facteurs (`STILL_TO_VIDEO`) ont été mesurés à la main.
 
 Pendant la course, l'image ne dépend que du temps écoulé et du rythme public de la manche : rien ne peut trahir le point d'arrêt.
 
@@ -101,12 +123,12 @@ Ce n'est pas la passerelle : pas de portefeuille, pas de persistance, pas de lim
 | `src/game/controller.ts` | Envoi des demandes, rejeu au même `requestId`, mise « à confirmer », `state.request` |
 | `src/format/units.ts` | **Seul** module qui convertit centièmes ↔ affichage, et qui met en forme les montants |
 | `src/i18n/errors.ts` | Libellé français de chaque code d'erreur du protocole |
-| `src/scene/` | Scène : `model.ts` (quoi montrer, pur), `motion.ts` (vitesse, cadences, paliers de menace, purs), `runner.ts` (le coureur), `bull.ts` (le taureau), `backdrop.ts` (décor pré-rendu), `renderer.ts` (composition d'une image), `view.ts` (canvas et textes) |
+| `src/scene/` | Scène : `model.ts` (quoi montrer, pur), `motion.ts` (vitesse, cadences, paliers de menace, purs), `art.ts` (description et chargement des images), `art.generated.ts` (écrit par la chaîne de traitement), `planes.ts` (plans du décor et sprites doux, préparés une fois), `renderer.ts` (composition d'une image), `view.ts` (canvas et textes) |
 | `src/ui/` | Panneaux de mise (`panel-view.ts` décide, `panel.ts` dessine), page d'équité |
 | `src/fairness/explain.ts` | Recalcul d'une manche dans le navigateur avec `@shivala/fairness` |
 | `src/scripted/`, `dev-server/` | Serveur scripté |
 
-Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni ne multiplie par 100 ; aucun `requestId` construit hors de `request-id.ts` ; chaque code d'erreur du protocole a un libellé ; le gain affiché est celui de `bet.cashed` ; deux manches donnent les mêmes images jusqu'à l'arrêt de la première ; le taureau reste derrière le coureur à tous les paliers tant que le serveur n'a pas arrêté la manche ; aucune foulée ne saute au passage d'un palier.
+Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni ne multiplie par 100 ; aucun `requestId` construit hors de `request-id.ts` ; chaque code d'erreur du protocole a un libellé ; le gain affiché est celui de `bet.cashed` ; deux manches donnent les mêmes images jusqu'à l'arrêt de la première ; le bison reste derrière le coureur à tous les paliers tant que le serveur n'a pas arrêté la manche ; aucune foulée ne saute au passage d'un palier ; les pieds du coureur couvrent le sol qui défile ; chaque image vient de l'intérieur de sa planche et pose sur la ligne de sol ; sans aucune image la scène se dessine encore.
 
 ## Commandes
 
@@ -114,7 +136,8 @@ Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni 
 npm test -w @shivala/game-client        # essais (Vitest)
 npm run typecheck -w @shivala/game-client
 npm run build -w @shivala/game-client   # lot de production dans dist/
-npm run size -w @shivala/game-client    # échoue au-delà de 1 Mo au premier chargement (SPEC §9)
+npm run size -w @shivala/game-client    # échoue au-delà de 1 Mo au premier chargement (SPEC §9) ou si les images dépassent leur budget (3,5 Mo pleine, 1,2 Mo allégée)
+npm run art -w @shivala/game-client     # refait public/art/ à partir de art-source/ (voir « Chaîne de traitement des images »)
 npm run screenshots -w @shivala/game-client   # contrôle visuel, voir ci-dessous
 ```
 
@@ -142,13 +165,11 @@ SCRIPTED_FORCED_CRASH_POINTS=$(node -e "console.log(Array(40).fill('12000').join
 SCENE_TIERS=1 npm run screenshots -w @shivala/game-client
 ```
 
-**Planche du taureau seul** (`docs/taureau-galop.jpg`) : `npm run bull-sheet -w @shivala/game-client` (client servi par Vite) dessine en grand huit phases d'une foulée de galop, l'arrêt, le grattage du sol et le freinage, et donne le coût de `drawBull` seul. Réglages : `BULL_OUT` (fichier), `BULL_QUALITY` (`full` ou `light`), `BULL_SIZE`, `BULL_PHASES`, `BULL_DUSK`, `BULL_MENACE`.
-
-**Planche de la scène seule**, sans attendre 100x : `npm run scene-sheet -w @shivala/game-client` (client servi par Vite) dessine les moments choisis d'une manche directement avec `drawFrame` et donne le temps de dessin d'une image. Réglages : `SHEET_OUT` (dossier), `SHEET_SIZE` (`960x540`), `SHEET_QUALITY` (`full` ou `light`), `SHEET_ONLY` (filtre sur le nom).
+**Planche de la scène seule**, sans attendre 100x : `npm run scene-sheet -w @shivala/game-client` (client servi par Vite) dessine les moments choisis d'une manche directement avec `drawFrame` et donne le temps de dessin d'une image. Réglages : `SHEET_OUT` (dossier), `SHEET_SIZE` (`960x540`), `SHEET_QUALITY` (`full` ou `light`), `SHEET_RATIO` (points par pixel CSS), `SHEET_ART=none` (la scène sans aucune image : le repli), `SHEET_ONLY` (filtre sur le nom).
 
 ## Ce qui n'est pas fait
 
 - Branchement sur la vraie passerelle (J4-I6) : attend la forme du premier message (version 7).
 - Mesure du mode allégé sur un vrai téléphone ; son (aucun son pour l'instant, donc « coupé par défaut »).
-- Visuels : c'est du dessin vectoriel en code, pas une illustration peinte — volumes par dégradés et reflets, pas de texture de pelage ni de visage détaillé. Le galop est construit (trajectoires de sabots, articulations déduites), pas copié sur une prise de vue : il est crédible image par image, sans être celui d'un animal filmé. La piste défile maintenant à la vitesse que les jambes couvrent (1,2 à 2,4 hauteurs de scène par seconde, au lieu de 1,25 à 4,2) : le décor va donc moins vite qu'avant aux gros multiplicateurs. Le pied du coureur couvre en moyenne la distance du sol pendant son appui (essai), mais pas à vitesse strictement constante : un léger glissement reste possible au milieu de l'appui.
+- Visuels : ce que les fichiers fournis ne permettent pas. L'allure du bison est une marche lente filmée, rejouée vite : ce n'est pas une charge au galop, et ses sabots glissent un peu aux grandes vitesses. Les semelles du coureur sont coupées par le bas de la vidéo à chaque appui (masqué par l'ombre de contact). Le casque et la combinaison ne sont pas tout à fait les mêmes entre la vidéo de course et les deux photos ; les trois photos ne sont pas à la même échelle (facteurs mesurés à la main). Le changement de pose (course → assis, course → arrêt) est un fondu sous la poussière, pas une animation. Le sol est une image à plat découpée en trois bandes : ce n'est pas une vraie perspective.
 - Page d'équité : le contrôle du préavis manche par manche (`mayRoundUseNoticeBoundChange`) et la pagination du journal des manches invalidées au-delà de 50.

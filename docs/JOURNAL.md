@@ -2695,3 +2695,35 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 - Retour du propriétaire du produit : « j'aime bien l'image », puis « on peut rendre le taureau plus réaliste et le coureur qu'il ait un casque » ; casque choisi : casque de sport.
 - Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 991 réussis, 3 échecs attendus. Rendu regardé par le coordinateur sur les captures et la planche du galop (`apps/game-client/docs/taureau-galop.jpg`), pas rejoué sur la pile réelle.
 - À valider par le propriétaire du produit : la piste défile moins vite aux gros multiplicateurs (1,2 à 2,4 hauteurs de scène par seconde au lieu de 1,25 à 4,2), prix de la suppression du glissement des pieds.
+
+## 2026-12-03 — Inès — J4 : la poursuite en images (nuit, photoréaliste), bison, interface nuit et ambre
+
+**Décision appliquée** (propriétaire du produit, 2026-12-03) : le dessin vectoriel ne suffit plus ; ambiance nuit, cinématique, photoréaliste, à partir des vidéos et photos qu'il a fournies. Le poursuivant est désormais **un bison brun** (c'est l'animal de sa vidéo), le décor une **plaine de nuit**. Branche `j4/ines-images`. Je n'ai touché que `apps/game-client/` et cette entrée. Ni le protocole, ni la logique d'argent, ni le calcul du multiplicateur, ni les règles n'ont changé ; aucune dépendance ajoutée.
+
+**Fait.**
+1. **Chaîne de traitement** `apps/game-client/scripts/art-pipeline.py` (Python, OpenCV, numpy, Pillow ; `python3 -I apps/game-client/scripts/art-pipeline.py`, option `--check <dossier>` pour les planches de contrôle) : détourage du fond vert (masque doux, couleur des bords démélangée, reflet vert limité, trous refermés), choix de la boucle, stabilisation, planches WebP en deux qualités, trois poses fixes à l'échelle, décor en deux plans raccordés par fondu, description générée `src/scene/art.generated.ts`. Les bruts restent dans `art-source/`, ignoré par git.
+   - Coureur : boucle de **26 images, 1,08 s** (images 22 à 47 de la vidéo, une foulée complète) ; allégée 13 images. Bison : la vidéo est **un seul cycle de 96 images, 4 s** ; une sur quatre gardée, **24 images** ; allégée 12.
+   - Poids : **1,60 Mo en pleine, 0,22 Mo en allégée** (budgets 3,5 et 1,2 Mo), contrôlés par la chaîne et par `npm run size`. Premier chargement (code) : 121 ko.
+2. **Scène en images** (`src/scene/renderer.ts`, `planes.ts`, `art.ts`) : images chargées et décodées hors du fil d'animation, la scène dessine ce qui est arrivé, repli sobre si une image manque. Cadence du coureur = vitesse du sol / distance couverte par une boucle (mesurée sur la vidéo). Ombres de contact sous chaque pied et sabot, poussière, braises, piste lumineuse ambrée au sol, traînées, vignettage, flou de vitesse discret, tremblement au-delà de 10x. Fin de manche : nuage de poussière, coureur assis tourné vers le bison arrêté. Le code vectoriel (`runner.ts`, `bull.ts`, `backdrop.ts`, `bull-sheet.ts`) est supprimé.
+3. **Interface** : palette nuit (anthracite chaud) et ambre doré ; mise en page, libellés et comportements inchangés ; « le bison a rattrapé le coureur ». Le multiplicateur d'une manche finie est sable, plus rouge.
+4. **Vitesse du sol** : 1,15 à 1,8 hauteur de scène par seconde (au lieu de 1,2 à 2,4), pour que la boucle filmée du coureur ne dépasse pas trois foulées par seconde.
+
+**Regardé, puis corrigé.**
+- Détourage (planches sur noir et sur clair) : frange jaune-vert le long de la laine et reflet olive sur la combinaison et les mains → limite du vert resserrée, plus stricte sur le bord. Ni trou dans la laine, ni casque entamé.
+- Boucles (toutes les images côte à côte, première et dernière superposées) : casque sur une colonne, sabots sur la ligne de sol ; raccord du coureur propre à une image près.
+- Passe 1 dans la scène : un nuage de poussière permanent autour du coureur (défaut de mon code), traînées de vitesse qui barraient le bison, coureur trop sombre sur le sol, bison trop grand → corrigés ; étalonnage de chaque source dans la chaîne.
+- Passe 2 : deux bisons superposés pendant le changement de pose (les deux images alignées sur la croupe, fondu raccourci sous le nuage), mufle sur le pied du coureur à 100x (distance augmentée), poussière trop faible, photos du coureur trop pâles.
+- Passe 3 (gros plan à deux points par pixel, puis jeu réel en 1280 × 800 et 360 × 740) : braises carrées → rondes ; la lumière ajoutée virait au jaune-vert en saturant → ambre plus profond ; ombres de contact renforcées ; le grand multiplicateur rouge saumon de fin de manche → sable.
+- Parcours `npm run screenshots` complet dans les deux gabarits : soldes justes, rien ne déborde, aucune erreur de console. Captures remplacées dans `apps/game-client/docs/`.
+
+**Coût d'une image** (Chromium sans tête, sans carte graphique, cette machine ; temps de `drawFrame`, qui ne compte pas un éventuel tracé différé par le navigateur) : 1280 × 720, pleine 4,2 à 8,3 ms, allégée 1,6 à 2,4 ms ; 672 × 420 (téléphone 336 × 210 à deux points), pleine 0,8 à 3,0 ms, allégée moins de 1 ms.
+
+**Non vérifié.** Aucun vrai téléphone ; aucun autre navigateur que Chromium (WebP et `createImageBitmap` sont requis) ; le mouvement n'a été jugé qu'image par image, pas en vidéo ; le chargement lent ou en échec n'a été vérifié que par les essais et par `SHEET_ART=none`, pas sur un réseau réel.
+
+**Limites dues aux fichiers fournis — à redemander au propriétaire.**
+- **Bison** : la vidéo est une marche lente (4 s par cycle), pas une charge. Rejouée vite elle fait illusion, mais ce n'est pas un galop, et ses sabots glissent jusqu'à 16 % aux grandes vitesses. Il faudrait **une vraie charge au galop**, sur place, profil strict, d'un cycle court qui boucle.
+- **Coureur** : ses semelles sont coupées par le bas du cadre à chaque appui — il faudrait la même prise avec de la marge sous les pieds. Les foulées de la vidéo ne sont pas régulières (une seule boucle de 26 images se raccorde bien).
+- **Photos** : casque et combinaison diffèrent un peu de ceux de la vidéo ; les trois photos ne sont pas à la même échelle. Il manque les **transitions** (chute, arrêt du bison) : le jeu fait un fondu sous la poussière.
+- **Décor** : une seule image à plat ; pour une vraie profondeur il faudrait des plans séparés (ciel, lointain, sol) plus larges que hauts et qui bouclent.
+
+**Demandes aux autres.** **Awa** : `docs/SPEC.md` §10 parle encore de jungle, de taureau et de « aucune image » ; consigner la décision du 2026-12-03 (bison, plaine de nuit, images du propriétaire, budget d'images à part). **Seydou** : `poursuite-*-6-fin-bouscule.jpg` devient `…-6-fin-poussiere.jpg` ; `docs/taureau-galop.jpg` n'existe plus.
