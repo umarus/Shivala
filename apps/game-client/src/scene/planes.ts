@@ -423,41 +423,55 @@ export class Planes {
     {
       const near: Strip[] = [];
       const plant = (ctx: Ctx, x: number, base: number, tall: number, seed: number): void => {
-        const blades = 10 + Math.floor(9 * hash(seed, 601));
-        const lean = (hash(seed, 602) - 0.35) * tall * 0.5;
+        // A tuft of dry grass: blades of every length that droop to both sides, some caught by the light.
+        const blades = 16 + Math.floor(12 * hash(seed, 601));
+        const lean = (hash(seed, 602) - 0.4) * 0.5;
         for (let k = 0; k < blades; k += 1) {
-          const spread = (k / (blades - 1) - 0.5) * tall * 0.9;
-          const reach = tall * (0.45 + 0.55 * hash(seed + k, 603));
-          ctx.strokeStyle = hash(seed + k, 604) < 0.3 ? css([96, 64, 34], 0.85) : css(SILHOUETTE, 0.95);
-          ctx.lineWidth = Math.max(1, tall * (0.035 + 0.035 * hash(seed + k, 605)));
+          const angle = (hash(seed + k, 606) - 0.5) * 1.7 + lean;
+          const reach = tall * (0.35 + 0.65 * hash(seed + k, 603) ** 0.7) * (1 - 0.25 * Math.abs(angle));
+          const from = x + (hash(seed + k, 607) - 0.5) * tall * 0.3;
+          ctx.strokeStyle = hash(seed + k, 604) < 0.28 ? css([104, 68, 36], 0.8) : css(SILHOUETTE, 0.94);
+          ctx.lineWidth = Math.max(0.8, tall * (0.016 + 0.02 * hash(seed + k, 605)));
           ctx.beginPath();
-          ctx.moveTo(x + spread * 0.25, base);
-          ctx.quadraticCurveTo(x + spread * 0.5, base - reach * 0.6, x + spread + lean * (0.5 + hash(seed + k, 606)), base - reach);
+          ctx.moveTo(from, base);
+          ctx.quadraticCurveTo(from + Math.sin(angle * 0.25) * reach * 0.6, base - reach * 0.62, from + Math.sin(angle) * reach, base - Math.cos(angle) * reach);
           ctx.stroke();
         }
       };
-      const stone = (ctx: Ctx, x: number, base: number, rx: number, ry: number): void => {
+      const stone = (ctx: Ctx, x: number, base: number, rx: number, ry: number, seed: number): void => {
+        // A stone: a rough back, never a clean arc; the horizon lights its top.
+        const corners = 9;
+        const outline = (grow: number, from: number, to: number): void => {
+          ctx.beginPath();
+          for (let k = from; k <= to; k += 1) {
+            const angle = Math.PI + (k / corners) * Math.PI;
+            const radius = (0.78 + 0.34 * hash(seed + k, 608)) * grow;
+            const px = x + Math.cos(angle) * rx * radius;
+            const py = base + Math.sin(angle) * ry * radius;
+            if (k === from) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+        };
         ctx.fillStyle = css(SILHOUETTE, 0.96);
-        ctx.beginPath();
-        ctx.ellipse(x, base, rx, ry, 0, Math.PI, TAU);
+        outline(1, 0, corners);
         ctx.fill();
-        // The horizon lights its top.
-        ctx.strokeStyle = css([118, 78, 42], 0.7);
-        ctx.lineWidth = Math.max(0.8, ry * 0.12);
-        ctx.beginPath();
-        ctx.ellipse(x, base, rx * 0.92, ry * 0.92, 0, Math.PI * 1.15, Math.PI * 1.7);
+        ctx.strokeStyle = css([112, 74, 40], 0.6);
+        ctx.lineWidth = Math.max(0.8, ry * 0.1);
+        ctx.lineJoin = 'round';
+        outline(0.94, 2, 6);
         ctx.stroke();
       };
       const post = (ctx: Ctx, x: number, base: number, tall: number, seed: number): void => {
-        const lean = (hash(seed, 611) - 0.5) * 0.22;
-        const thick = tall * 0.075;
+        // An old post, leaning, thick and out of focus: it stays under the feet of the figures.
+        const lean = (hash(seed, 611) - 0.5) * 0.3;
+        const thick = tall * 0.16;
         ctx.save();
         ctx.translate(x, base);
         ctx.rotate(lean);
         ctx.fillStyle = css(SILHOUETTE, 0.96);
         ctx.fillRect(-thick / 2, -tall, thick, tall);
-        ctx.fillStyle = css([118, 78, 42], 0.55);
-        ctx.fillRect(thick / 2 - Math.max(0.8, thick * 0.18), -tall, Math.max(0.8, thick * 0.18), tall);
+        ctx.fillStyle = css([112, 74, 40], 0.5);
+        ctx.fillRect(thick / 2 - thick * 0.16, -tall, thick * 0.16, tall);
         ctx.restore();
       };
       const layer = (span: number, tall: number, bottom: number, shrink: number, parallax: number, salt: number, things: number, posts: boolean, size: number): void => {
@@ -470,10 +484,10 @@ export class Planes {
           const kind = hash(i, salt + 1);
           const reach = height * 0.14 * size;
           if (posts && kind > 0.88) {
-            around(layerWidth, x, reach, (at) => post(ctx, at, layerHeight, layerHeight * (0.9 + 0.08 * hash(i, salt + 2)), i + salt));
+            around(layerWidth, x, reach, (at) => post(ctx, at, layerHeight, layerHeight * (0.62 + 0.12 * hash(i, salt + 2)), i + salt));
           } else if (kind < 0.42) {
             const rx = height * (0.04 + 0.05 * hash(i, salt + 3)) * size;
-            around(layerWidth, x, reach, (at) => stone(ctx, at, layerHeight, rx, Math.min(height * 0.075, rx * (0.6 + 0.3 * hash(i, salt + 4)))));
+            around(layerWidth, x, reach, (at) => stone(ctx, at, layerHeight, rx, Math.min(height * 0.07, rx * (0.5 + 0.3 * hash(i, salt + 4))), i * 13 + salt));
           } else {
             const blades = height * (0.085 + 0.04 * hash(i, salt + 5)) * Math.min(size, 1.15);
             around(layerWidth, x, reach, (at) => {
@@ -485,8 +499,8 @@ export class Planes {
         const soft = grown(canvas, layerWidth, layerHeight);
         near.push(stripOf(soft, full ? smeared(soft, (height * ratio * 0.022 * parallax) / 2.3, 8) : null, height * bottom - layerHeight, parallax));
       };
-      layer(5.3, 0.17, 1.005, 2, NEAR_PARALLAX, 620, 12, true, 1);
-      if (full) layer(7.1, 0.16, 1.03, 3, NEAREST_PARALLAX, 660, 7, false, 1.35);
+      layer(5.3, 0.17, 1.005, 3, NEAR_PARALLAX, 620, 12, true, 1);
+      if (full) layer(7.1, 0.16, 1.03, 5, NEAREST_PARALLAX, 660, 7, false, 1.35);
       this.near = near;
     }
 

@@ -380,7 +380,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
 
   // --- The amber trail along the ground: a track of light, flat, under the feet.
   {
-    const strength = racing ? 0.4 + 0.6 * menace.glow : 0.25;
+    // Stronger than the lit ground it lies on: a ribbon of light with a bright core.
+    const strength = racing ? 0.62 + 0.38 * menace.glow : 0.34;
     const y = groundY + h * 0.012;
     const trail = ctx.createLinearGradient(0, 0, w, 0);
     const at = clamp01(heroX / w);
@@ -392,11 +393,11 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = trail;
     if (full) {
-      ctx.globalAlpha = 0.3;
-      ctx.fillRect(-margin, y - h * 0.011, w + margin * 2, h * 0.022);
+      ctx.globalAlpha = 0.38;
+      ctx.fillRect(-margin, y - h * 0.013, w + margin * 2, h * 0.026);
       ctx.globalAlpha = 1;
     }
-    ctx.fillRect(-margin, y - h * 0.0028, w + margin * 2, h * 0.0056);
+    ctx.fillRect(-margin, y - h * 0.0034, w + margin * 2, h * 0.0068);
     if (full) {
       // The light pools on the ground where he runs: his dark legs stand out against it.
       puff(ctx, planes, 'ember', heroX - h * 0.1, y - h * 0.006, h * 0.34, h * 0.036, (running ? 0.34 : 0.2) * strength);
