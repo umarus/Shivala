@@ -928,8 +928,11 @@ TEXTURE_ASPECT = 2.6
 # (blurred along the run): the far ground keeps the haze and light of the panorama.
 TEXTURE_FADE = 0.2
 # The texture is flatter than the panorama's ground (stones lit from one side, no cast
-# shadows): its contrast around the mean of each row is raised by this much.
+# shadows): its contrast around the mean of each row is raised by this much, and each level of
+# the mip chain keeps a little of the variance the averaging takes (the far rows keep some
+# sparkle, as the panorama's do), up to this factor in all.
 TEXTURE_CONTRAST = 1.5
+TEXTURE_SPARKLE = (1.12, 1.6)
 
 
 def project_ground(texture, reference, check=None):
@@ -953,16 +956,20 @@ def project_ground(texture, reference, check=None):
     # The top of the texture is its far side: the stones are lit from above in the texture,
     # and the light of the scene comes from the horizon.
     levels = [texture.astype(np.float32)[::-1].copy()]
+    mean = levels[0].reshape(-1, 3).mean(axis=0)
+    kept = 1.0
     while max(levels[-1].shape[:2]) > 1:
         last = levels[-1]
-        levels.append(cv2.resize(last, (max(1, last.shape[1] // 2), max(1, last.shape[0] // 2)), interpolation=cv2.INTER_AREA))
+        small = cv2.resize(last, (max(1, last.shape[1] // 2), max(1, last.shape[0] // 2)), interpolation=cv2.INTER_AREA)
+        gain = min(TEXTURE_SPARKLE[0], TEXTURE_SPARKLE[1] / kept)
+        kept *= gain
+        levels.append(np.clip(mean + (small - mean) * gain, 0, 255))
     # Sums of the rows of each level from its top: the box average over any range of depth,
     # even one longer than the texture, is a difference of two of them.
     prefixes = []
     for level in levels:
         total = np.cumsum(level.astype(np.float64), axis=0)
         prefixes.append(np.concatenate([np.zeros((1,) + level.shape[1:], np.float64), total]))
-    mean = levels[-1][0, 0]
 
     def integral(prefix, t):
         """Integral of the level over texture rows 0..t (t in rows, any length, periodic)."""
