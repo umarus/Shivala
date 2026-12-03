@@ -2727,3 +2727,11 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 - **Décor** : une seule image à plat ; pour une vraie profondeur il faudrait des plans séparés (ciel, lointain, sol) plus larges que hauts et qui bouclent.
 
 **Demandes aux autres.** **Awa** : `docs/SPEC.md` §10 parle encore de jungle, de taureau et de « aucune image » ; consigner la décision du 2026-12-03 (bison, plaine de nuit, images du propriétaire, budget d'images à part). **Seydou** : `poursuite-*-6-fin-bouscule.jpg` devient `…-6-fin-poussiere.jpg` ; `docs/taureau-galop.jpg` n'existe plus.
+
+## 2026-12-03 — Coordination : scène en images réelles, intégration de `j4/ines-images`
+
+- Décision du propriétaire du produit : ambiance nuit, cinématique, photoréaliste, à partir d'images et de vidéos qu'il a produites et fournies (coureur casqué en combinaison noire à liserés ambre ; bison brun ; plaine de nuit). Le poursuivant est donc un bison, et le décor n'est plus la jungle. Accent ambre doré ; ni courbe rouge ni graphique (le jeu reste distinct d'Aviator, refus déjà consigné).
+- Les fichiers bruts restent hors du dépôt (`apps/game-client/art-source/`, ignoré) ; seuls les fichiers traités de `public/art/` sont suivis (1,8 Mo).
+- Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 980 réussis, 3 échecs attendus. Rendu regardé par le coordinateur sur les captures, pas rejoué sur la pile réelle.
+- À redemander au propriétaire (liste d'Inès) : une vraie charge au galop du bison, la course avec de la marge sous les pieds, des transitions filmées, un décor en plans séparés. À vérifier par lui : la licence commerciale de son générateur.
+- À corriger : `docs/SPEC.md` §10 (jungle, taureau).
