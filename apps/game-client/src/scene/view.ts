@@ -1,6 +1,8 @@
 import { formatMultiplier, formatSeconds, percentOf } from '../format/units.js';
 import type { RoundView } from '../state/store.js';
 import { ArtStore, browserFetcher } from './art.js';
+import { nightGradeOf } from './grade.js';
+import type { NightGrade } from './grade.js';
 import { sceneModel, tierOf, tierProgress } from './model.js';
 import type { SceneModel, ScenePhase } from './model.js';
 import { Planes } from './planes.js';
@@ -51,6 +53,9 @@ export class SceneView {
   #stoppedAt: number | null = null;
   #lastRunElapsed = 0;
   #lastText = '';
+  #bisonStride = 0;
+  /** How dark the night is (`grade.ts`; `?nuit=` in the address to try a preset). */
+  readonly #grade: NightGrade = nightGradeOf(window.location.search);
 
   constructor(stage: HTMLElement, deps: SceneViewDeps, quality: Quality, art = new ArtStore(browserFetcher(new URL('art/', document.baseURI).href))) {
     this.#deps = deps;
@@ -83,6 +88,11 @@ export class SceneView {
   setQuality(quality: Quality): void {
     this.#quality = quality;
     this.#resize();
+  }
+
+  /** Strides of the gallop loop the last frame showed: the sound of the hooves follows it. */
+  get bisonStride(): number {
+    return this.#bisonStride;
   }
 
   start(): void {
@@ -140,7 +150,7 @@ export class SceneView {
         return canvas;
       });
     }
-    drawFrame(
+    const report = drawFrame(
       this.#ctx,
       this.#width,
       this.#height,
@@ -152,10 +162,12 @@ export class SceneView {
         idleMs: localNow,
         stoppedForMs: this.#stoppedAt === null ? null : localNow - this.#stoppedAt,
         quality: this.#quality,
+        grade: this.#grade,
       },
       art,
       this.#planes ?? undefined,
     );
+    this.#bisonStride = report.bisonStride;
     this.#overlay(model);
   }
 

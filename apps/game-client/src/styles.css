@@ -1,4 +1,4 @@
-/* Cavale — Bet360. Interface en français, aucune police ni image téléchargée. */
+/* Client du jeu (nom : src/brand.ts) — Bet360. Interface en français, aucune police ni image téléchargée. */
 :root {
   /* Nuit sur la plaine : fonds anthracite chauds, accent ambre doré. */
   --bg: #0b0a0c;
@@ -253,6 +253,60 @@ button:disabled {
   outline: 1px dashed var(--line);
   outline-offset: -1px;
   font-weight: 500;
+}
+
+/* ---------- Son ---------- */
+.sound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.sound-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sound-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.sound-speaker {
+  fill: currentColor;
+}
+
+.sound-waves,
+.sound-cross {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.sound-button[aria-pressed='true'] .sound-cross,
+.sound-button[aria-pressed='false'] .sound-waves {
+  display: none;
+}
+
+.sound-state {
+  font-weight: 500;
+}
+
+.sound-volume {
+  width: 88px;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
+.chip-button:focus-visible,
+.history-chip:focus-visible,
+.sound-volume:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 /* ---------- Scène ---------- */
@@ -1037,6 +1091,24 @@ button:disabled {
   .chip-button {
     padding: 6px 9px;
     font-size: 12px;
+  }
+
+  /* On a phone the « Son » button is its icon (crossed out or with waves) and its pressed look. */
+  .sound {
+    gap: 6px;
+  }
+
+  .sound-label,
+  .sound-state {
+    display: none;
+  }
+
+  .sound-button {
+    padding: 6px 8px;
+  }
+
+  .sound-volume {
+    width: 50px;
   }
 
   .wallet {

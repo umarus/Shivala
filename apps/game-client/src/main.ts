@@ -2,6 +2,10 @@ import { seedHash } from '@shivala/fairness';
 import { openRoundIdOf } from '@shivala/protocol';
 import type { ServerMessage } from '@shivala/protocol';
 
+import { SOUNDS_BASE } from './audio/catalogue.js';
+import { snapshotOf } from './audio/cues.js';
+import { GameAudio, localPrefsStorage } from './audio/engine.js';
+import { browserFileFetcher, WebAudioBackend } from './audio/web-backend.js';
 import { formatFrancs, formatMultiplier } from './format/units.js';
 import { GameController } from './game/controller.js';
 import type { FeedMessage } from './game/controller.js';
@@ -95,7 +99,13 @@ connectionRef.current = connection;
 // ---------------------------------------------------------------------------
 
 const QUALITY_KEY = 'cavale.quality';
-const storedQuality = window.localStorage.getItem(QUALITY_KEY);
+const storedQuality = ((): string | null => {
+  try {
+    return window.localStorage.getItem(QUALITY_KEY);
+  } catch {
+    return null;
+  }
+})();
 const slowDevice = window.matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.hardwareConcurrency ?? 8) <= 2;
 const scene = new SceneView(
   find('stage'),
@@ -108,9 +118,44 @@ const showQuality = (): void => {
 };
 qualityButton.addEventListener('click', () => {
   scene.setQuality(scene.quality === 'light' ? 'full' : 'light');
-  window.localStorage.setItem(QUALITY_KEY, scene.quality);
+  try {
+    window.localStorage.setItem(QUALITY_KEY, scene.quality);
+  } catch {
+    // Storage refused: the choice holds for this visit only.
+  }
+  audio.setQuality(scene.quality);
   showQuality();
 });
+
+// ---------------------------------------------------------------------------
+// Sound: off by default, started by a gesture of the player (see `src/audio/engine.ts`)
+// ---------------------------------------------------------------------------
+
+const audio = new GameAudio(
+  new WebAudioBackend(
+    () => new AudioContext({ latencyHint: 'interactive' }),
+    browserFileFetcher(new URL(SOUNDS_BASE, document.baseURI).href),
+  ),
+  localPrefsStorage('cavale.sound', () => window.localStorage),
+  scene.quality,
+);
+const soundButton = find<HTMLButtonElement>('sound-toggle');
+const soundState = find('sound-state');
+const soundVolume = find<HTMLInputElement>('sound-volume');
+const showSound = (): void => {
+  soundButton.setAttribute('aria-pressed', String(audio.on));
+  soundButton.title = audio.on ? 'Couper le son' : 'Activer le son';
+  soundState.textContent = audio.on ? 'activé' : 'coupé';
+  soundVolume.hidden = !audio.on;
+  soundVolume.value = String(audio.volume);
+};
+soundButton.addEventListener('click', () => audio.toggle());
+soundVolume.addEventListener('input', () => audio.setVolume(Number(soundVolume.value)));
+audio.subscribe(showSound);
+showSound();
+// Browsers start sound only after a gesture of the player: the first one starts it, if wanted.
+for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => audio.gesture(), { capture: true });
+document.addEventListener('visibilitychange', () => audio.setHidden(document.visibilityState === 'hidden'));
 showQuality();
 
 // ---------------------------------------------------------------------------
@@ -269,8 +314,10 @@ find('open-fairness').addEventListener('click', () => fairness.open());
 // Live values (possible payout on « Encaisser ») follow the server clock at every frame.
 function tick(): void {
   const state = controller.state;
-  const live = sceneModel(state.round, clock.now()).multiplierCents;
+  const model = sceneModel(state.round, clock.now());
+  const live = model.multiplierCents;
   for (const panel of panels) panel.update(state, state.round?.phase === 'RUNNING' ? live : null);
+  audio.frame(snapshotOf(state, model, scene.bisonStride));
   window.requestAnimationFrame(tick);
 }
 

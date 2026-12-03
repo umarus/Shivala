@@ -1,5 +1,7 @@
 import { BISON_STRIDE, HORIZON, RUNNER_SIZE, TRACK, emptyArt, figureScale, landingsOf } from './art.js';
 import type { ClipSpec, Contact, LoopSpec, Picture, SceneArt, StillSpec } from './art.js';
+import { NIGHT_GRADE, NIGHT_GRADES } from './grade.js';
+import type { NightGrade } from './grade.js';
 import { TAU, clamp01, css, frac, hash, lerp, smooth } from './kit.js';
 import type { Ctx, Quality } from './kit.js';
 import { tierSeconds } from './model.js';
@@ -76,6 +78,8 @@ export interface FrameInput {
   /** Milliseconds since the round stopped on this screen, or `null` while it has not. */
   readonly stoppedForMs: number | null;
   readonly quality: Quality;
+  /** How dark the night is; `NIGHT_GRADE` (`grade.ts`) when absent. */
+  readonly grade?: NightGrade;
 }
 
 /** Without the filmed transitions: time the bison takes to reach the runner once the round has stopped. */
@@ -124,6 +128,8 @@ const AMBER = [255, 176, 64] as const;
 /** Deeper, for the light that is ADDED to the picture: it stays amber where it piles up. */
 const GLOW = [255, 150, 40] as const;
 const NIGHT = [9, 8, 9] as const;
+/** Colour added by the `lisible` night grade: a warm grey, as the light of the horizon. */
+const LIFT = [150, 132, 112] as const;
 const EARTH = [26, 19, 14] as const;
 const STAR = [226, 230, 255] as const;
 const STAR_WARM = [255, 228, 196] as const;
@@ -277,7 +283,13 @@ function drawGhost(ctx: Ctx, x: number, groundY: number, halfWidth: number, heig
 // The frame
 // ---------------------------------------------------------------------------
 
-export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art: SceneArt = emptyArt(input.quality), planes?: Planes): void {
+/** What a frame showed that something else keeps in step with (the sound of the gallop). */
+export interface FrameReport {
+  /** Strides of the bison's gallop loop shown (its fractional part: where in the stride it is). */
+  readonly bisonStride: number;
+}
+
+export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art: SceneArt = emptyArt(input.quality), planes?: Planes): FrameReport {
   const full = input.quality === 'full';
   const { spec, pictures } = art;
   const racing = input.phase === 'RUNNING' || input.phase === 'CRASHED' || input.phase === 'VOIDED';
@@ -449,6 +461,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       shear(ctx, plain.blurred, plain, scroll);
       ctx.globalAlpha = 1;
     }
+    // Patches of darker and paler earth, on their own period: the pattern never comes back the same.
+    if (planes.patches !== null) shear(ctx, planes.patches.picture, planes.patches, scroll);
   } else if (planes !== undefined && planes.ground.length > 0) {
     for (const strip of planes.ground) {
       const smear = strip.blurred === null ? 0 : blur;
@@ -477,6 +491,19 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
+  }
+
+  // --- How dark the night is (`grade.ts`): the backdrop only, before the trail and the figures.
+  const grade = input.grade ?? NIGHT_GRADES[NIGHT_GRADE];
+  if (grade.veil > 0) {
+    ctx.fillStyle = css(NIGHT, grade.veil);
+    ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
+  }
+  if (grade.lift > 0) {
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = css(LIFT, grade.lift);
+    ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   // --- The amber trail along the ground: a track of light, flat, under the feet.
@@ -995,4 +1022,5 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
   }
   ctx.restore();
+  return { bisonStride };
 }
