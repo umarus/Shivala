@@ -428,6 +428,18 @@ def hoof_speed(alphas, floor, planted):
     return measures
 
 
+def muzzle_of(alpha, ground):
+    """Bison, head low: where its breath comes out. The foremost point of the lower half of
+    the figure is its brow; the nostril is just behind and at the bottom of the head, which is
+    the lowest thing in the columns right behind the brow. Source pixels (x, y)."""
+    top = top_row(alpha)
+    rows = slice(top + int((ground - top) * 0.5), ground - 70)
+    solid = alpha[rows] > 0.5
+    front = int(np.nonzero(solid.any(axis=0))[0].max())
+    under = np.nonzero(solid[:, front - 150:front - 95].any(axis=1))[0]
+    return front - 108, rows.start + int(under.max()) - 22
+
+
 def process_bison(src, check):
     """The charge: a gallop filmed in place by a camera that follows the animal at a constant
     speed. The video holds several strides; ONE whole stride is kept, the one whose end joins
@@ -472,6 +484,8 @@ def process_bison(src, check):
     ground_y = {i: ground for i in range(count)}
     out, geometry, _ = build_loop('taureau-galop', frames, picks, anchor_x, ground_y, BISON_SCALE, check, 'bison')
     contacts = [[[round(((l + r) / 2 - geometry['x0']) * BISON_SCALE, 1), round(max(8, (r - l) / 2) * BISON_SCALE, 1)] for l, r, b in hooves(alphas[i], floor) if b >= planted] for i in picks]
+    muzzles = [muzzle_of(alphas[i], ground) for i in picks]
+    muzzle = [[round((x - geometry['x0']) * BISON_SCALE, 1), round((y - geometry['y0']) * BISON_SCALE, 1)] for x, y in muzzles]
     log(f'bison: hooves planted between rows {min(bottoms)} and {max(bottoms)}, ground line {ground}; trunk {drift:+.1f} px after one stride (no drift to remove)')
     log(f'bison: a planted hoof goes back {speed:.1f} source px per frame ({len(measures)} measures, mean deviation {spread * 100:.1f} %) -> stride of {speed * length:.0f} px')
     after = None
@@ -479,7 +493,7 @@ def process_bison(src, check):
         backing = np.median([backing_of(frames[i]) for i in picks], axis=0)
         k = key(frames[start + length], backing, GRADE['taureau-galop'])
         after = k[geometry['y0']:geometry['y0'] + geometry['source_h'], geometry['x0']:geometry['x0'] + geometry['source_w']]
-    return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[drift], after=after)
+    return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[drift], after=after, muzzle=muzzle)
 
 
 def process_still(src, name, to_video):
@@ -588,6 +602,9 @@ def main():
                     'contacts': [[[round(c[0] * factor, 1), round(c[1] * factor, 1)] for c in frame] for frame in loop['contacts'][::every]],
                 },
             }
+            if loop.get('muzzle') is not None:
+                # Where the breath comes out, frame by frame.
+                manifest[quality][name]['run']['muzzle'] = [[round(m[0] * factor, 1), round(m[1] * factor, 1)] for m in loop['muzzle'][::every]]
             if quality == 'full':
                 cells[name] = (frames, round((geometry['ref_y'] - geometry['y0']) * s))
         if args.check:

@@ -32,6 +32,8 @@ export interface LoopSpec {
   /** Ground a foot covers while the loop plays once, in frame pixels. */
   readonly groundPerLoop: number;
   readonly contacts: readonly (readonly Contact[])[];
+  /** Bison: where its breath comes out in each frame, [x, y] in frame pixels. */
+  readonly muzzle?: readonly (readonly [number, number])[];
 }
 
 export interface StillSpec {
@@ -87,8 +89,35 @@ export function figureScale(spec: ArtSpec, sceneHeight: number): number {
 
 /** Ground one loop of the runner covers, in scene heights: his feet do not skate at this stride. */
 export const RUNNER_STRIDE = (ART.full.runner.run.groundPerLoop / ART.full.runner.run.h) * RUNNER_SIZE;
-/** The same for the bison. */
+/** The same for the bison: the length of one stride of its gallop, measured on the footage. */
 export const BISON_STRIDE = (ART.full.bison.run.groundPerLoop / ART.full.runner.run.h) * RUNNER_SIZE;
+
+/** A hoof coming down: when in the loop (0 to 1) and where in the frame (pixels). */
+export interface Landing {
+  readonly phase: number;
+  readonly x: number;
+}
+
+const landings = new WeakMap<LoopSpec, readonly Landing[]>();
+
+/**
+ * The moments of a loop when a foot lands: a contact that was not there one frame earlier
+ * (a planted foot goes back by one frame's worth of ground between two frames).
+ */
+export function landingsOf(loop: LoopSpec): readonly Landing[] {
+  const known = landings.get(loop);
+  if (known !== undefined) return known;
+  const step = loop.groundPerLoop / loop.frames;
+  const found: Landing[] = [];
+  loop.contacts.forEach((contacts, frame) => {
+    const before = loop.contacts[(frame + loop.frames - 1) % loop.frames] ?? [];
+    for (const [centre] of contacts) {
+      if (!before.some(([earlier]) => Math.abs(earlier - step - centre) < step * 0.6)) found.push({ phase: frame / loop.frames, x: centre });
+    }
+  });
+  landings.set(loop, found);
+  return found;
+}
 
 // ---------------------------------------------------------------------------
 // Loading

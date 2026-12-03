@@ -35,13 +35,16 @@ interface Shot {
 
 const shots: readonly Shot[] = [
   { name: 'attente', phase: 'BETTING', cents: 100, idleMs: 1_300 },
-  { name: 'depart', phase: 'RUNNING', cents: 101, extraMs: 0 },
+  { name: 'depart', phase: 'RUNNING', cents: 100, extraMs: 90 },
+  { name: 'depart-b', phase: 'RUNNING', cents: 100, extraMs: 170 },
+  { name: 'depart-c', phase: 'RUNNING', cents: 100, extraMs: 420 },
   { name: 'course-1x', phase: 'RUNNING', cents: 135, extraMs: 0 },
   { name: 'course-1x-b', phase: 'RUNNING', cents: 135, extraMs: 180 },
   { name: 'course-2x', phase: 'RUNNING', cents: 420, extraMs: 60 },
   { name: 'course-10x', phase: 'RUNNING', cents: 2_300, extraMs: 110 },
   { name: 'course-100x', phase: 'RUNNING', cents: 14_000, extraMs: 40 },
   { name: 'fin-contact', phase: 'CRASHED', cents: 420, stoppedForMs: 300 },
+  { name: 'fin-raccord', phase: 'CRASHED', cents: 420, stoppedForMs: 440 },
   { name: 'fin-nuage', phase: 'CRASHED', cents: 420, stoppedForMs: 520 },
   { name: 'fin-assis', phase: 'CRASHED', cents: 420, stoppedForMs: 2_600 },
   { name: 'annulee', phase: 'VOIDED', cents: 180, stoppedForMs: 2_000 },
