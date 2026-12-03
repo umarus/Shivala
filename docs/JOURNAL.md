@@ -2794,3 +2794,9 @@ Branche `j3/mariam-m1`. Dossiers touchés : `services/bets/`, `services/wallet-c
 - Le **ciel sans nuages** et **les nuages seuls** sur fond uni, même lumière : nappes sans approximation de détourage.
 - Deux ou trois **éléments de premier plan** photographiés sur fond vert dans la même lumière (touffe d'herbe sèche, rocher, piquet), et autant de **silhouettes lointaines** (arbre mort, butte).
 - Sa préférence : nuit plus noire ou plus lisible ? (j'ai choisi lisible sur téléphone ; c'est un réglage de deux nombres).
+
+## 2026-12-03 — Coordination : charge du bison et décor en profondeur (`j4/ines-charge`, `j4/ines-decor`)
+
+- Le propriétaire a fourni une vraie charge au galop du bison : intégrée (glissement des sabots dû à la cadence ramené à 0 %).
+- Il a refusé les décors de remplacement proposés par le coordinateur (piste, arène, rue) et demandé d'améliorer le décor qu'il avait fourni (plaine de nuit) : séparé en plans, sol en perspective, nuages, brume, premier plan, lumière, réaction aux paliers. Son décor à rayons et axes n'est pas intégré (ressemblance avec le fond d'Aviator, refus déjà consigné).
+- Branches fusionnées dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 987 réussis, 3 échecs attendus. Rendu regardé par le coordinateur sur la planche avant/après et les captures, pas rejoué sur la pile réelle.
