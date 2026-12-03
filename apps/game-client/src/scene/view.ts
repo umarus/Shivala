@@ -1,8 +1,9 @@
 import { formatMultiplier, formatSeconds, percentOf } from '../format/units.js';
 import type { RoundView } from '../state/store.js';
-import { Backdrop } from './backdrop.js';
+import { ArtStore, browserFetcher } from './art.js';
 import { sceneModel, tierOf, tierProgress } from './model.js';
 import type { SceneModel, ScenePhase } from './model.js';
+import { Planes } from './planes.js';
 import { drawFrame } from './renderer.js';
 import type { Quality } from './renderer.js';
 
@@ -34,8 +35,10 @@ export class SceneView {
   readonly #stage: HTMLElement;
   #quality: Quality;
   #ratio = 1;
-  /** The planes of the scenery, painted once off screen for the current size and mode. */
-  #backdrop: Backdrop | null = null;
+  /** The pictures of the scene, loaded in the background; the scene draws what has arrived. */
+  readonly #art: ArtStore;
+  /** What is derived from them once for the current size and mode (see `Planes`). */
+  #planes: Planes | null = null;
   #width = 0;
   #height = 0;
   #lastFrameAt = 0;
@@ -47,8 +50,9 @@ export class SceneView {
   #lastRunElapsed = 0;
   #lastText = '';
 
-  constructor(stage: HTMLElement, deps: SceneViewDeps, quality: Quality) {
+  constructor(stage: HTMLElement, deps: SceneViewDeps, quality: Quality, art = new ArtStore(browserFetcher(new URL('art/', document.baseURI).href))) {
     this.#deps = deps;
+    this.#art = art;
     this.#stage = stage;
     this.#quality = quality;
     const find = <T extends HTMLElement>(selector: string): T => {
@@ -119,8 +123,9 @@ export class SceneView {
     this.#lastPhase = model.phase;
     this.#lastRoundId = model.roundId;
 
-    if (this.#backdrop === null || !this.#backdrop.fits(this.#width, this.#height, this.#quality)) {
-      this.#backdrop = new Backdrop(this.#width, this.#height, this.#quality, this.#ratio, (width, height) => {
+    const art = this.#art.art(this.#quality);
+    if (this.#planes === null || !this.#planes.fits(this.#width, this.#height, this.#quality, this.#art.version)) {
+      this.#planes = new Planes(this.#width, this.#height, this.#quality, this.#ratio, art, this.#art.version, (width, height) => {
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
@@ -140,7 +145,8 @@ export class SceneView {
         stoppedForMs: this.#stoppedAt === null ? null : localNow - this.#stoppedAt,
         quality: this.#quality,
       },
-      this.#backdrop,
+      art,
+      this.#planes,
     );
     this.#overlay(model);
   }

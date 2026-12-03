@@ -50,13 +50,24 @@ HOLE_MAX_AREA = 500  # source pixels: smaller holes inside the matte are closed
 # Output scale of the figures: source pixels (1080p video) to sheet pixels, full quality. The
 # light sheets are half that, with every other frame.
 RUNNER_SCALE = 0.36
-# The bison stands about as high at the hump (1,8 m) as the runner with his helmet: its source
-# is 940 px high for 1056 px of runner, hence the larger scale.
-BISON_SCALE = 0.39
+# The bison keeps the scale of its source: 940 px at the hump for 1056 px of runner, helmet
+# included — a hump at about 1,65 m beside a man of 1,85 m, a credible adult bison.
+BISON_SCALE = 0.36
 # Stills (2720 x 1536) to video scale. The three stills were not shot at one scale: measured
 # by hand on rigid parts (width of the helmet, length of a shoe, horn and depth of the trunk),
 # which do not quite agree with each other from one source to the next; values in between.
-STILL_TO_VIDEO = {'coureur-arret': 0.71, 'coureur-au-sol': 0.47, 'taureau-arret': 0.67}
+STILL_TO_VIDEO = {'coureur-arret': 0.71, 'coureur-au-sol': 0.5, 'taureau-arret': 0.67}
+
+# Grade of each source, so that they sit together in the night scene: [gain, warmth]. The run
+# of the runner is lifted (a black suit on a dark plain), his stills, shot paler and greyer,
+# are brought down to it; warmth > 0 pushes red up and blue down.
+GRADE = {
+    'coureur-course': (1.22, 0.03),
+    'taureau-galop': (0.92, 0.0),
+    'coureur-arret': (0.74, 0.05),
+    'coureur-au-sol': (0.74, 0.05),
+    'taureau-arret': (0.92, 0.02),
+}
 
 RUNNER_LOOP_RANGE = (20, 32)  # frames: one full running cycle (two steps) is looked for here
 BISON_FRAMES_FULL = 24  # the whole video is one gait cycle of 96 frames: one frame in four
@@ -110,7 +121,7 @@ def matte(bgr, backing=None):
     return alpha, linear, backing
 
 
-def key(bgr, backing=None):
+def key(bgr, backing=None, grade=(1.0, 0.0)):
     """Keyed picture: premultiplied RGBA, float32 0..1 (R, G, B, A order)."""
     alpha, linear, backing = matte(bgr, backing)
     f = bgr.astype(np.float32) / 255.0
@@ -126,6 +137,10 @@ def key(bgr, backing=None):
     rim = np.clip((1.0 - rim) * 2.5, 0.0, 1.0)
     limit = SPILL_RED + (SPILL_RED_RIM - SPILL_RED) * rim
     g = np.minimum(g, np.maximum(b, limit * r))
+    gain, warmth = grade
+    r = np.clip(r * gain * (1.0 + warmth), 0.0, 1.0)
+    g = np.clip(g * gain, 0.0, 1.0)
+    b = np.clip(b * gain * (1.0 - 2.0 * warmth), 0.0, 1.0)
     out = np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1)
     return out.astype(np.float32)
 
@@ -258,7 +273,7 @@ def build_loop(name, frames, picks, anchor_x, ground_y, scale, check, label):
     for i in picks:
         dx = ref_x - int(round(anchor_x[i]))
         dy = ref_y - int(round(ground_y[i]))
-        keyed.append(shift(key(frames[i], backing), dx, dy))
+        keyed.append(shift(key(frames[i], backing, GRADE[name]), dx, dy))
     union = np.max([k[..., 3] for k in keyed], axis=0) > 0.02
     ys, xs = np.nonzero(union)
     x0, x1, y0 = int(xs.min()) - 4, int(xs.max()) + 5, int(ys.min()) - 4
@@ -357,7 +372,7 @@ def process_runner(src, check):
     anchor_x = {i: helmet_column(alphas[i]) for i in range(len(frames))}
     ground_y = {i: height - 1 for i in range(len(frames))}
     speed = stance_speed([alphas[i] for i in picks + [start + length]], [height - 1] * (length + 1))
-    out, geometry, contacts = build_loop('runner', frames, picks, anchor_x, ground_y, RUNNER_SCALE, check, 'runner')
+    out, geometry, contacts = build_loop('coureur-course', frames, picks, anchor_x, ground_y, RUNNER_SCALE, check, 'runner')
     log(f'runner: a foot on the ground goes back {speed:.1f} source px per frame -> {speed * length:.0f} px per loop')
     return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[anchor_x[i] for i in picks])
 
@@ -377,7 +392,7 @@ def process_bison(src, check):
     anchor_x = {i: xs[i] for i in range(length)}
     ground_y = {i: ys[i] for i in range(length)}
     speed = stance_speed([alphas[i] for i in range(length + 1)], [int(round(ys[i % length])) for i in range(length + 1)])
-    out, geometry, contacts = build_loop('bison', frames, picks, anchor_x, ground_y, BISON_SCALE, check, 'bison')
+    out, geometry, contacts = build_loop('taureau-galop', frames, picks, anchor_x, ground_y, BISON_SCALE, check, 'bison')
     log(f'bison: drift removed, columns {min(xs):.0f}..{max(xs):.0f}, ground rows {min(ys):.0f}..{max(ys):.0f}')
     log(f'bison: a hoof on the ground goes back {speed:.1f} source px per frame -> {speed * length:.0f} px per loop')
     return dict(frames=out, geometry=geometry, contacts=contacts, start=0, length=length, step=step, ground_per_loop=speed * length, drift=list(xs))
@@ -387,7 +402,7 @@ def process_still(src, name, to_video):
     bgr = cv2.imread(os.path.join(src, name + '.png'), cv2.IMREAD_COLOR)
     if bgr is None:
         raise SystemExit(f'cannot read {name}.png')
-    keyed = key(bgr)
+    keyed = key(bgr, None, GRADE[name])
     alpha = keyed[..., 3]
     ground = ground_row(alpha, 10)
     ys, xs = np.nonzero(alpha > 0.02)
