@@ -30,7 +30,7 @@ export const PUFF_COLOURS: Readonly<Record<PuffKind, Rgb>> = {
   dust: [150, 122, 94],
   lit: [232, 168, 96],
   pale: [236, 226, 210],
-  ember: [255, 176, 64],
+  ember: [255, 150, 40],
   shadow: [0, 0, 0],
 };
 

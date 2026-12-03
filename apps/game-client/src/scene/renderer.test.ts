@@ -188,12 +188,12 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
       for (const stoppedForMs of [0, 150, 320, 600, 1_000, 1_600, 5_000]) {
         const log = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality: 'full' });
         expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
-        // No colour of the scene is red: red never leads green by more than amber does.
+        // No colour of the scene is red: amber at the reddest, green at least half of the red.
         for (const entry of log) {
           const match = /rgba\((\d+),(\d+),(\d+)/.exec(entry);
           if (match === null) continue;
           const [red, green] = [Number(match[1]), Number(match[2])];
-          expect(red - green).toBeLessThan(90);
+          expect(green).toBeGreaterThanOrEqual(red * 0.5);
         }
       }
     }

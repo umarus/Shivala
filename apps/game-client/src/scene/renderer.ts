@@ -68,6 +68,8 @@ const NOSTRIL_RUN = [0.982, 0.55] as const;
 const NOSTRIL_HALT = [0.9, 0.8] as const;
 
 const AMBER = [255, 176, 64] as const;
+/** Deeper, for the light that is ADDED to the picture: it stays amber where it piles up. */
+const GLOW = [255, 150, 40] as const;
 const NIGHT = [9, 8, 9] as const;
 const EARTH = [26, 19, 14] as const;
 
@@ -146,10 +148,10 @@ function drawStill(ctx: Ctx, picture: Picture | null, spec: StillSpec, x: number
 /** Shadows where the figure touches the ground, and a wide soft one under its body. */
 function drawShadows(ctx: Ctx, planes: Planes | undefined, placed: Placed, groundY: number, h: number, bodyCentre: number, bodyHalf: number, alpha: number): void {
   if (alpha <= 0.01) return;
-  puff(ctx, planes, 'shadow', bodyCentre, groundY + h * 0.012, bodyHalf, h * 0.026, 0.62 * alpha);
+  puff(ctx, planes, 'shadow', bodyCentre, groundY + h * 0.012, bodyHalf, h * 0.028, 0.7 * alpha);
   for (const [centre, half] of placed.contacts) {
     const x = placed.flipped ? placed.left + placed.width - centre * placed.scale : placed.left + centre * placed.scale;
-    puff(ctx, planes, 'shadow', x, groundY + h * 0.004, half * placed.scale * 1.5 + h * 0.012, h * 0.013, 0.9 * alpha);
+    puff(ctx, planes, 'shadow', x, groundY + h * 0.004, half * placed.scale * 1.5 + h * 0.014, h * 0.016, 0.95 * alpha);
   }
 }
 
@@ -259,14 +261,14 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // --- The amber trail along the ground: a track of light, flat, under the feet.
   {
     const strength = racing ? 0.4 + 0.6 * menace.glow : 0.25;
-    const y = groundY + h * 0.016;
+    const y = groundY + h * 0.012;
     const trail = ctx.createLinearGradient(0, 0, w, 0);
     const at = clamp01(heroX / w);
-    trail.addColorStop(0, css(AMBER, 0.05 * strength));
-    trail.addColorStop(Math.max(0, at - 0.22), css(AMBER, 0.22 * strength));
-    trail.addColorStop(at, css(AMBER, (running ? 0.85 : 0.4) * strength));
-    trail.addColorStop(Math.min(1, at + 0.07), css(AMBER, 0.16 * strength));
-    trail.addColorStop(1, css(AMBER, 0.1 * strength));
+    trail.addColorStop(0, css(GLOW, 0.05 * strength));
+    trail.addColorStop(Math.max(0, at - 0.22), css(GLOW, 0.22 * strength));
+    trail.addColorStop(at, css(GLOW, (running ? 0.7 : 0.35) * strength));
+    trail.addColorStop(Math.min(1, at + 0.07), css(GLOW, 0.16 * strength));
+    trail.addColorStop(1, css(GLOW, 0.1 * strength));
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = trail;
     if (full) {
@@ -277,12 +279,12 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.fillRect(-margin, y - h * 0.0028, w + margin * 2, h * 0.0056);
     if (full) {
       // The light pools on the ground where he runs: his dark legs stand out against it.
-      puff(ctx, planes, 'ember', heroX - h * 0.1, y - h * 0.006, h * 0.34, h * 0.036, (running ? 0.5 : 0.28) * strength);
+      puff(ctx, planes, 'ember', heroX - h * 0.1, y - h * 0.006, h * 0.34, h * 0.036, (running ? 0.34 : 0.2) * strength);
     }
     // Marks of light laid on the track: they pass with the ground and give its speed.
     const spacing = h * 0.62;
     const length = h * (0.07 + 0.1 * clamp01(drift / TOP_SPEED));
-    ctx.fillStyle = css(AMBER, 0.26 * strength);
+    ctx.fillStyle = css(GLOW, 0.26 * strength);
     for (let x = -(scroll % spacing) - spacing; x < w + margin; x += spacing) ctx.fillRect(x, y - h * 0.004, length, h * 0.008);
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -502,8 +504,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       const alpha = Math.min(1, 4 * age) * (1 - age) ** 1.4 * (0.6 + 0.4 * Math.sin(seconds * 17 + i * 2.4));
       if (alpha <= 0.02) continue;
       if (full) puff(ctx, planes, 'ember', x, y, size * 4.5, size * 4.5, alpha * 0.8);
-      ctx.fillStyle = css([255, 214, 150], alpha);
-      ctx.fillRect(x - size / 2, y - size / 2, size * (1 + 0.5 * drift), size);
+      // Its bright core, a little drawn out by the speed.
+      puff(ctx, planes, 'pale', x, y, size * (1.1 + 0.6 * drift), size * 1.1, alpha);
     }
     ctx.globalCompositeOperation = 'source-over';
   }

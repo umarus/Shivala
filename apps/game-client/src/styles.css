@@ -319,7 +319,8 @@ button:disabled {
 }
 
 .stage[data-phase='CRASHED'] .multiplier {
-  color: var(--red);
+  /* Sable éteint, pas de rouge : la manche est finie, le chiffre ne monte plus. */
+  color: #d9c7ae;
   animation: thud 0.35s ease-out;
 }
 

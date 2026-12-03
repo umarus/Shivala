@@ -44,7 +44,7 @@ FPS = 24  # cadence of both source videos
 KEY_LOW = 0.10
 KEY_HIGH = 0.55
 SPILL_RED = 0.78
-SPILL_RED_RIM = 0.66
+SPILL_RED_RIM = 0.6
 HOLE_MAX_AREA = 500  # source pixels: smaller holes inside the matte are closed
 
 # Output scale of the figures: source pixels (1080p video) to sheet pixels, full quality. The
@@ -62,10 +62,10 @@ STILL_TO_VIDEO = {'coureur-arret': 0.71, 'coureur-au-sol': 0.5, 'taureau-arret':
 # of the runner is lifted (a black suit on a dark plain), his stills, shot paler and greyer,
 # are brought down to it; warmth > 0 pushes red up and blue down.
 GRADE = {
-    'coureur-course': (1.22, 0.03),
+    'coureur-course': (1.4, 0.03),
     'taureau-galop': (0.92, 0.0),
-    'coureur-arret': (0.74, 0.05),
-    'coureur-au-sol': (0.74, 0.05),
+    'coureur-arret': (0.86, 0.05),
+    'coureur-au-sol': (0.86, 0.05),
     'taureau-arret': (0.92, 0.02),
 }
 
@@ -76,10 +76,10 @@ SKY_WIDTH = 2048
 GROUND_WIDTH = 1792
 SEAM = 0.14  # share of the tile width cross-faded to make the plane tile
 
-WEBP_SPRITES = dict(quality=82, alpha_quality=90, method=6)
-WEBP_SPRITES_LIGHT = dict(quality=74, alpha_quality=80, method=6)
-WEBP_PLANES = dict(quality=80, method=6)
-WEBP_PLANES_LIGHT = dict(quality=68, method=6)
+WEBP_SPRITES = dict(quality=88, alpha_quality=92, method=6)
+WEBP_SPRITES_LIGHT = dict(quality=80, alpha_quality=85, method=6)
+WEBP_PLANES = dict(quality=90, method=6)
+WEBP_PLANES_LIGHT = dict(quality=80, method=6)
 
 PAD = 2  # transparent pixels around each frame of a sheet
 
