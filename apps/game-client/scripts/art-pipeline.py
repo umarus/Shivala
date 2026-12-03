@@ -24,8 +24,9 @@ What it does
      a standstill; the bison brakes and stands, head low): each is laid on the loop it leaves
      or joins (which frame of the loop, and where), so the game can cut from one to the other;
   5. the backdrop: the sky of the first picture cut in planes, the ground of the panorama
-     (or, when `v2/sol-texture.png` exists, that texture seen in true perspective), and the
-     objects shot on green (far landmarks, things close to the camera) on one sheet;
+     (or, when `v2/sol-texture.png` exists, that texture seen in true perspective, which the
+     game moves with a shear), and the objects shot on green (far landmarks, things close to
+     the camera) on one sheet;
   6. a generated TypeScript module describing everything: `src/scene/art.generated.ts`.
 """
 import argparse
@@ -907,49 +908,115 @@ def rgb_of(bgr):
     return Image.fromarray(cv2.cvtColor(np.clip(bgr, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB))
 
 
-# A top-down texture of the ground seen in perspective: tiles across the bottom row of the
-# plane, and how deep the plain goes for its width (focal length of the view, in widths).
-TEXTURE_REPEATS = 8
-TEXTURE_FOCAL = 0.14
+# The ground seen in true perspective from the top-down texture (`v2/sol-texture.png`). The
+# geometry is the game's (`art.ts`: HORIZON, TRACK; `planes.ts`: OVERSCAN), in scene heights.
+GROUND_HORIZON = 0.6
+GROUND_TRACK = 0.865
+GROUND_OVERSCAN = 0.014
+# Width of one tile of the texture on the row of the feet, in scene heights: the pattern of
+# the ground comes back after that much of run (1,5 to 2,4 s). Smaller: finer stones, and the
+# same stones sooner.
+TEXTURE_TILE = 2.6
+# Focal length of the view, in scene heights: how much the plain is foreshortened (a stone on
+# the row of the feet is 2,8 times wider than high; at the bottom of the picture, 1,8 times).
+TEXTURE_FOCAL = 0.6
+# Rows of the stored plane (full quality), horizon to bottom of the scene plus the overscan,
+# and the widest scene (width over height) it covers without a seam.
+TEXTURE_ROWS = 405
+TEXTURE_ASPECT = 2.6
+# From the horizon down, the share of the plane that fades into the panorama's own rows
+# (blurred along the run): the far ground keeps the haze and light of the panorama.
+TEXTURE_FADE = 0.2
+# The texture is flatter than the panorama's ground (stones lit from one side, no cast
+# shadows): its contrast around the mean of each row is raised by this much.
+TEXTURE_CONTRAST = 1.5
 
 
-def project_ground(texture, reference):
-    """The ground as a camera low over a plain sees it, from a texture shot from above that
-    tiles (`v2/sol-texture.png`, when the owner delivers it): each row of the plane shows the
-    texture at its depth — far rows many small tiles, near rows a few large ones — and keeps a
-    whole number of tiles across, so the plane still tiles. Where that number changes from one
-    row to the next the two are cross-faded. The light of `reference` (the ground of the
-    panorama, same size as the result) is kept: each row takes its mean colour."""
-    h, w = reference.shape[:2]
-    levels = [texture.astype(np.float32)]
-    while min(levels[-1].shape[:2]) > 16:
-        levels.append(cv2.resize(levels[-1], (levels[-1].shape[1] // 2, levels[-1].shape[0] // 2), interpolation=cv2.INTER_AREA))
-    mean = levels[0].reshape(-1, 3).mean(axis=0)
-    light = cv2.GaussianBlur(reference.astype(np.float32).mean(axis=1)[:, None, :], (1, 0), 3)[:, 0, :]
-    out = np.zeros((h, w, 3), np.float32)
-    xs = (np.arange(w, dtype=np.float32) + 0.5) / w
+def project_ground(texture, reference, check=None):
+    """The plain as a camera low over it sees it, from a texture shot from above that tiles on
+    its four edges. A point of the plain at depth Z is seen (y - horizon) = f / Z under the
+    horizon and slides sideways, when the camera moves along the plain, in proportion to
+    (y - horizon): each row of the result shows the texture at its depth (the depth the row
+    covers is box-filtered, the width is taken from the level of a mip chain that matches the
+    pixel) with a period proportional to its distance under the horizon. The game then moves
+    the whole picture with a shear: row y by (run modulo period) * (y - horizon) / (feet -
+    horizon). Nothing in the picture tiles sideways: it is as wide as the widest scene plus
+    the period of its bottom row. The light is the panorama's: each row takes the mean colour
+    of the panorama's row at the same height, and the far rows fade into the panorama itself.
+    Returns the picture (BGR float), the row of the feet and the period on that row."""
+    rows = TEXTURE_ROWS
+    px = rows / (1.0 - GROUND_HORIZON + GROUND_OVERSCAN)  # plane pixels per scene height
+    track = (GROUND_TRACK - GROUND_HORIZON) * px
+    period = TEXTURE_TILE * px
+    width = int(np.ceil((TEXTURE_ASPECT + 2 * GROUND_OVERSCAN) * px + period * rows / track))
+    focal = TEXTURE_FOCAL * px
+    # The top of the texture is its far side: the stones are lit from above in the texture,
+    # and the light of the scene comes from the horizon.
+    levels = [texture.astype(np.float32)[::-1].copy()]
+    while max(levels[-1].shape[:2]) > 1:
+        last = levels[-1]
+        levels.append(cv2.resize(last, (max(1, last.shape[1] // 2), max(1, last.shape[0] // 2)), interpolation=cv2.INTER_AREA))
+    # Sums of the rows of each level from its top: the box average over any range of depth,
+    # even one longer than the texture, is a difference of two of them.
+    prefixes = []
+    for level in levels:
+        total = np.cumsum(level.astype(np.float64), axis=0)
+        prefixes.append(np.concatenate([np.zeros((1,) + level.shape[1:], np.float64), total]))
+    mean = levels[-1][0, 0]
 
-    def row_of(depth, count):
-        # Pixels of the texture one pixel of the plane covers: the level that does not alias.
-        level = levels[int(np.clip(np.log2(max(1.0, count * texture.shape[1] / w)), 0, len(levels) - 1))]
-        th, tw = level.shape[:2]
-        v = (depth % 1.0) * th
-        v0 = int(v) % th
-        line = level[v0] * (1 - (v - int(v))) + level[(v0 + 1) % th] * (v - int(v))
-        u = (xs * count * tw) % tw
-        u0 = u.astype(np.int32) % tw
+    def integral(prefix, t):
+        """Integral of the level over texture rows 0..t (t in rows, any length, periodic)."""
+        th = prefix.shape[0] - 1
+        whole, part = np.divmod(t, th)
+        i = int(part)
+        frac = part - i
+        return whole * prefix[th] + prefix[i] * (1 - frac) + prefix[min(i + 1, th)] * frac
+
+    xs = np.arange(width, dtype=np.float64) + 0.5
+    out = np.zeros((rows, width, 3), np.float32)
+    for j in range(rows):
+        y = j + 0.5
+        spread = period * y / track  # tile width on this row
+        level = int(np.clip(round(np.log2(levels[0].shape[1] / spread)), 0, len(levels) - 1))
+        th, tw = levels[level].shape[:2]
+        # Depth in tiles at the near and far edges of the row (the far edge of the top row is
+        # at infinity: a long way is enough, the far rows average out anyway).
+        near = focal * track / (period * (j + 1))
+        far = min(focal * track / (period * max(j, 0.01)), near + 64)
+        line = (integral(prefixes[level], far * th) - integral(prefixes[level], near * th)) / ((far - near) * th)
+        u = (xs / spread) * tw
+        u0 = np.floor(u).astype(np.int64) % tw
         t = (u - np.floor(u))[:, None]
-        return line[u0] * (1 - t) + line[(u0 + 1) % tw] * t
+        out[j] = (line[u0] * (1 - t) + line[(u0 + 1) % tw] * t).astype(np.float32)
 
-    for y in range(h):
-        d = (y + 0.5) / h
-        across = TEXTURE_REPEATS / d
-        depth = TEXTURE_FOCAL * across
-        low = max(1, int(np.floor(across)))
-        blend = float(smoothstep(across - low, 0.35, 0.65))
-        row = row_of(depth, low) if blend < 1e-3 else row_of(depth, low + 1) if blend > 1 - 1e-3 else row_of(depth, low) * (1 - blend) + row_of(depth, low + 1) * blend
-        out[y] = row * (light[y] / np.maximum(mean, 1.0))[None, :]
-    return np.clip(out, 0, 255)
+    # The light of the panorama: the mean colour of its row at the same height, and its own
+    # rows, blurred along the run, in the far ground.
+    reference = reference.astype(np.float32)
+    at = np.clip((np.arange(rows) + 0.5) * reference.shape[0] / rows, 0, reference.shape[0] - 1)
+    light = cv2.GaussianBlur(reference.mean(axis=1)[:, None, :], (1, 0), 3)[:, 0, :]
+    light = np.stack([np.interp(at, np.arange(reference.shape[0]), light[:, c]) for c in range(3)], axis=-1)
+    smooth = cv2.resize(blur_wrapped(reference, reference.shape[1] * 0.04, 2), (width, rows), interpolation=cv2.INTER_AREA)
+    fade = (1.0 - smoothstep((np.arange(rows) + 0.5) / (TEXTURE_FADE * rows), 0.0, 1.0))[:, None, None]
+    gain = (light / np.maximum(mean, 1.0))[:, None, :]
+    lit = light[:, None, :] + (out - mean) * gain * TEXTURE_CONTRAST
+    lit = np.clip(lit, 0, 255) * (1 - fade) + smooth * fade
+    if check:
+        lifted = lambda picture: np.clip(picture * 2.2, 0, 255).astype(np.uint8)
+        cv2.imwrite(os.path.join(check, 'sol-projete.jpg'), lifted(lit), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        panorama = cv2.resize(reference, (width, rows), interpolation=cv2.INTER_AREA)
+        cv2.imwrite(os.path.join(check, 'sol-panorama-contre-texture.jpg'), lifted(np.vstack([panorama[:, :width // 2], lit[:, :width // 2]])), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    log(f'backdrop: ground projected from the texture, {width} x {rows}, feet on row {track:.1f}, period {period:.1f} px there')
+    return np.clip(lit, 0, 255), track, period
+
+
+# Which ground the game gets:
+# 'texture': the top-down texture (`v2/sol-texture.png`) projected in true perspective
+#            (`project_ground`), moved by the game with a shear; without the file, the bands;
+# 'bands':   the panorama's ground as a strip that tiles, cut in bands by the game.
+# (Moving the panorama's own rows with the shear was tried and dropped: each row is already a
+# straight-ahead perspective, so its periodic copies, whose period grows with the row, come out
+# slanted by one step per row — stones smeared into diagonals.)
+GROUND_MODE = 'texture'
 
 
 def build_props(args, manifest, emit):
@@ -993,9 +1060,9 @@ def build_backdrop(args, manifest, emit):
     two banks of clouds). The ground is the one of the panorama (`v2/decor-panorama.png`:
     four times longer before it repeats, and it tiles as it is), graded like the first; the
     game cuts it into bands that run faster towards the camera. When `v2/sol-texture.png`
-    exists, the ground is that texture seen in true perspective instead, under the light of
-    the panorama. The light quality keeps fewer planes: the far bank and the horizon stay in
-    its sky."""
+    exists, the ground is that texture seen in true perspective instead (`project_ground`),
+    under the light of the panorama, and the game moves it with a shear. The light quality
+    keeps fewer planes: the far bank and the horizon stay in its sky."""
     bgr = cv2.imread(os.path.join(args.src, 'decor.png'), cv2.IMREAD_COLOR)
     if bgr is None:
         raise SystemExit('cannot read decor.png')
@@ -1006,6 +1073,7 @@ def build_backdrop(args, manifest, emit):
     sky_source = tileable(bgr[: horizon_source + 40], SEAM)
     panorama_path = os.path.join(args.src, 'v2', 'decor-panorama.png')
     panorama = cv2.imread(panorama_path, cv2.IMREAD_COLOR) if os.path.exists(panorama_path) else None
+    projected, track, period = None, 0.0, 0.0
     if panorama is None:
         log('backdrop: no panorama, the ground is cut from the first backdrop')
         ground_source = tileable(bgr[horizon_source:], SEAM)
@@ -1014,11 +1082,12 @@ def build_backdrop(args, manifest, emit):
         log(f'backdrop: ground from the panorama, {ground_source.shape[1]} x {ground_source.shape[0]}, ends {np.abs(ground_source[:, 0] - ground_source[:, -1]).mean():.1f} levels apart (two columns in a row: {np.abs(ground_source[:, 0] - ground_source[:, 1]).mean():.1f})')
         texture_path = os.path.join(args.src, 'v2', 'sol-texture.png')
         texture = cv2.imread(texture_path, cv2.IMREAD_COLOR) if os.path.exists(texture_path) else None
-        if texture is None:
-            log('backdrop: no v2/sol-texture.png, the ground of the panorama is used as it is')
+        if GROUND_MODE == 'texture' and texture is not None:
+            ends = np.abs(texture[:, 0].astype(np.float32) - texture[:, -1]).mean(), np.abs(texture[0].astype(np.float32) - texture[-1]).mean()
+            log(f'backdrop: v2/sol-texture.png ({texture.shape[1]} x {texture.shape[0]}, edges {ends[0]:.1f} and {ends[1]:.1f} levels apart): ground projected in perspective from it')
+            projected, track, period = project_ground(texture, ground_source, args.check)
         else:
-            log(f'backdrop: v2/sol-texture.png found ({texture.shape[1]} x {texture.shape[0]}): ground projected in perspective from it')
-            ground_source = project_ground(texture, ground_source)
+            log('backdrop: the ground of the panorama is used as a strip that tiles (bands)' + ('' if GROUND_MODE == 'bands' else ', no v2/sol-texture.png'))
 
     sky_height = round(sky_source.shape[0] * SKY_WIDTH / sky_source.shape[1])
     sky = cv2.resize(sky_source, (SKY_WIDTH, sky_height), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -1027,8 +1096,13 @@ def build_backdrop(args, manifest, emit):
     look = lambda picture: grade(picture, *SKY_GRADE)
     sky_graded, clear_graded = look(sky), look(clear)
 
-    ground_height = round(ground_source.shape[0] * GROUND_WIDTH / ground_source.shape[1])
-    ground = grade(cv2.resize(ground_source, (GROUND_WIDTH, ground_height), interpolation=cv2.INTER_AREA).astype(np.float32), *GROUND_GRADE[:4], contrast=GROUND_GRADE[4])
+    if projected is None:
+        ground_height = round(ground_source.shape[0] * GROUND_WIDTH / ground_source.shape[1])
+        ground = grade(cv2.resize(ground_source, (GROUND_WIDTH, ground_height), interpolation=cv2.INTER_AREA).astype(np.float32), *GROUND_GRADE[:4], contrast=GROUND_GRADE[4])
+    else:
+        # Projected at its final size: nothing to resample, nothing tiles.
+        ground = grade(projected, *GROUND_GRADE[:4], contrast=GROUND_GRADE[4])
+    ground_width, ground_height = ground.shape[1], ground.shape[0]
 
     def layer(quality, name, picture, top, bottom, options, scale, small=1.0):
         """One plane of the sky: where it goes is given in shares of the height of the horizon."""
@@ -1053,14 +1127,18 @@ def build_backdrop(args, manifest, emit):
             behind = (1.0 - (1.0 - band_alpha) * (1.0 - far_alpha))[..., None]
             layer(quality, 'sky', rgb_of(clear_graded * (1 - behind) + sky_graded * behind), 0, sky_height, options, factor)
         layer(quality, 'cloudsNear', rgba_of(sky_graded, near_alpha), near_top, near_bottom, cloud_options, factor)
-        w = round(GROUND_WIDTH * factor)
+        w = round(ground_width * factor)
         h = round(ground_height * factor)
-        picture = rgb_of(cv2.resize(ground, (w, h), interpolation=cv2.INTER_AREA))
+        picture = rgb_of(cv2.resize(ground, (w, h), interpolation=cv2.INTER_AREA) if factor != 1.0 else ground)
         file = f'ground-{quality}.webp'
         emit(quality, file, picture, WEBP_GROUND if quality == 'full' else options, alpha=False)
         manifest[quality]['ground'] = {'file': file, 'w': w, 'h': h}
+        if projected is not None:
+            # The row of the feet and the width of one tile of the texture on it (picture pixels):
+            # the game shears the picture from them. Their absence means a ground that tiles.
+            manifest[quality]['ground'].update({'track': round(track * factor, 2), 'period': round(period * factor, 2)})
         if args.check and quality == 'full':
-            Image.fromarray(np.hstack([np.array(picture)] * 2)).save(os.path.join(args.check, 'ground-raccord.jpg'), quality=85)
+            Image.fromarray(np.hstack([np.array(picture)] * (1 if projected is not None else 2))).save(os.path.join(args.check, 'ground-raccord.jpg'), quality=85)
             cv2.imwrite(os.path.join(args.check, 'ciel-etalonne.jpg'), np.clip(np.hstack([sky_graded, sky_graded]), 0, 255).astype(np.uint8))
 
 

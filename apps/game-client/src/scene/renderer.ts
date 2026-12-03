@@ -26,7 +26,7 @@ import {
   speedAt,
 } from './motion.js';
 import { OVERSCAN, PUFF_COLOURS } from './planes.js';
-import type { FigureName, Planes, PuffKind, Strip } from './planes.js';
+import type { FigureName, Plain, Planes, PuffKind, Strip } from './planes.js';
 
 /**
  * The chase at night on the plain: a runner and ONE pursuer, a bison, seen in profile on the
@@ -147,6 +147,21 @@ function puff(ctx: Ctx, planes: Planes | undefined, kind: PuffKind, x: number, y
   ctx.beginPath();
   ctx.ellipse(x, y, rx * 0.7, ry * 0.7, 0, 0, TAU);
   ctx.fill();
+}
+
+/**
+ * Draws the plain in perspective, moved by `scroll` at the feet: its row `j` (from its top, the
+ * horizon) slides by `(scroll mod period) * j / track` — a shear, the one drawImage of the
+ * ground. Whole pixels (no smoothing): each row is copied as it is, shifted. One period at the
+ * feet brings every row back where it was, so the wrap never shows.
+ */
+function shear(ctx: Ctx, picture: Picture, plain: Plain, scroll: number): void {
+  const k = (((scroll % plain.period) + plain.period) % plain.period) / plain.track;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.transform(1, 0, -k, 1, k * plain.y, 0);
+  ctx.drawImage(picture, plain.x, plain.y, plain.width, plain.height);
+  ctx.restore();
 }
 
 /** Copies a strip across the scene, shifted by `offset`, wrapping around. */
@@ -423,10 +438,18 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     if (planes.cloudsNear !== null) tile(ctx, planes.cloudsNear.picture, planes.cloudsNear, scroll * planes.cloudsNear.parallax + h * (wind * WIND_NEAR + gusts * TIER_WIND_NEAR), w, margin);
     for (const strip of planes.distance) tile(ctx, strip.picture, strip, scroll * strip.parallax, w, margin);
   }
-  if (planes !== undefined && planes.ground.length > 0) {
-    // The blur of the speed on the bands that run fast: what one exposure of a camera smears.
-    // At full speed the smeared copy alone is drawn; the two only meet while the run starts or stops.
-    const blur = full && racing ? smooth(drift / START_SPEED) : 0;
+  // The blur of the speed on the ground that runs fast: what one exposure of a camera smears.
+  // At full speed the smeared copy alone is drawn; the two only meet while the run starts or stops.
+  const blur = full && racing ? smooth(drift / START_SPEED) : 0;
+  if (planes !== undefined && planes.plain !== null) {
+    const plain = planes.plain;
+    if (blur < 0.98 || plain.blurred === null) shear(ctx, plain.picture, plain, scroll);
+    if (blur > 0.02 && plain.blurred !== null) {
+      ctx.globalAlpha = blur < 0.98 ? blur : 1;
+      shear(ctx, plain.blurred, plain, scroll);
+      ctx.globalAlpha = 1;
+    }
+  } else if (planes !== undefined && planes.ground.length > 0) {
     for (const strip of planes.ground) {
       const smear = strip.blurred === null ? 0 : blur;
       if (smear < 0.98) tile(ctx, strip.picture, strip, scroll * strip.parallax, w, margin);
