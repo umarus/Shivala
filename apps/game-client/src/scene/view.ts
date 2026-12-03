@@ -39,6 +39,8 @@ export class SceneView {
   readonly #art: ArtStore;
   /** What is derived from them once for the current size and mode (see `Planes`). */
   #planes: Planes | null = null;
+  #planesAt = 0;
+  #planesVersion = -1;
   #width = 0;
   #height = 0;
   #lastFrameAt = 0;
@@ -124,7 +126,13 @@ export class SceneView {
     this.#lastRoundId = model.roundId;
 
     const art = this.#art.art(this.#quality);
-    if (this.#planes === null || !this.#planes.fits(this.#width, this.#height, this.#quality, this.#art.version)) {
+    // Preparing the planes takes a while: while the pictures are still arriving one by one,
+    // it is done again twice a second at most, and at once when the last one is there.
+    const stale = this.#planes === null || !this.#planes.fits(this.#width, this.#height, this.#quality, this.#art.version);
+    const resized = this.#planes === null || !this.#planes.fits(this.#width, this.#height, this.#quality, this.#planesVersion);
+    if (stale && (resized || this.#art.complete(this.#quality) || localNow - this.#planesAt > 500)) {
+      this.#planesAt = localNow;
+      this.#planesVersion = this.#art.version;
       this.#planes = new Planes(this.#width, this.#height, this.#quality, this.#ratio, art, this.#art.version, (width, height) => {
         const canvas = document.createElement('canvas');
         canvas.width = width;
@@ -146,7 +154,7 @@ export class SceneView {
         quality: this.#quality,
       },
       art,
-      this.#planes,
+      this.#planes ?? undefined,
     );
     this.#overlay(model);
   }

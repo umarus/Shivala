@@ -112,14 +112,36 @@ export const ART: ArtManifest = {
     },
     "sky": {
       "file": "sky-full.webp",
+      "w": 512,
+      "h": 137,
+      "top": 0.0,
+      "bottom": 1.0291
+    },
+    "horizon": {
+      "file": "horizon-full.webp",
       "w": 2048,
-      "h": 549,
-      "horizonY": 533.45
+      "h": 160,
+      "top": 0.7292,
+      "bottom": 1.0291
+    },
+    "cloudsFar": {
+      "file": "clouds-far-full.webp",
+      "w": 2048,
+      "h": 204,
+      "top": 0.4499,
+      "bottom": 0.8323
+    },
+    "cloudsNear": {
+      "file": "clouds-near-full.webp",
+      "w": 2048,
+      "h": 332,
+      "top": 0.0,
+      "bottom": 0.6224
     },
     "ground": {
       "file": "ground-full.webp",
-      "w": 1792,
-      "h": 414
+      "w": 2304,
+      "h": 532
     }
   },
   "light": {
@@ -220,12 +242,20 @@ export const ART: ArtManifest = {
       "file": "sky-light.webp",
       "w": 1024,
       "h": 274,
-      "horizonY": 266.73
+      "top": 0.0,
+      "bottom": 1.0291
+    },
+    "cloudsNear": {
+      "file": "clouds-near-light.webp",
+      "w": 1024,
+      "h": 166,
+      "top": 0.0,
+      "bottom": 0.6224
     },
     "ground": {
       "file": "ground-light.webp",
-      "w": 896,
-      "h": 207
+      "w": 1152,
+      "h": 266
     }
   }
 };

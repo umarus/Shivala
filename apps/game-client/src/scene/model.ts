@@ -100,3 +100,17 @@ export function sceneModel(round: RoundView | null, serverNow: number): SceneMod
       return { ...base, phase: 'VOIDED', elapsedMs: 0, multiplierCents: null, countdownMs: 0, bettingTotalMs: 0 };
   }
 }
+
+/**
+ * Seconds of race weighted by the tiers passed: the integral of `tierProgress` over the race.
+ * What speeds up with the tiers (the drift of the clouds) follows it, so it never jumps.
+ */
+export function tierSeconds(elapsedMs: number, growthRatePerMs: number): number {
+  let total = 0;
+  for (const threshold of TIER_THRESHOLDS_CENTS) {
+    const since = elapsedMs - elapsedMsToReach(threshold, growthRatePerMs);
+    if (since <= 0) continue;
+    total += since < TIER_FADE_MS ? (since * since) / (2 * TIER_FADE_MS) : since - TIER_FADE_MS / 2;
+  }
+  return total / 1_000;
+}

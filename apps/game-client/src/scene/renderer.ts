@@ -2,6 +2,7 @@ import { BISON_STRIDE, HORIZON, RUNNER_SIZE, TRACK, emptyArt, figureScale, landi
 import type { Contact, LoopSpec, Picture, SceneArt, StillSpec } from './art.js';
 import { TAU, clamp01, css, frac, hash, lerp, smooth } from './kit.js';
 import type { Ctx, Quality } from './kit.js';
+import { tierSeconds } from './model.js';
 import type { ScenePhase } from './model.js';
 import {
   START_NOSE_GAP,
@@ -18,8 +19,8 @@ import {
   shakeAt,
   speedAt,
 } from './motion.js';
-import { OVERSCAN, PUFF_COLOURS, SKY_PARALLAX } from './planes.js';
-import type { Planes, PuffKind, Strip } from './planes.js';
+import { OVERSCAN, PUFF_COLOURS } from './planes.js';
+import type { FigureName, Planes, PuffKind, Strip } from './planes.js';
 
 /**
  * The chase at night on the plain: a runner and ONE pursuer, a bison, seen in profile on the
@@ -27,6 +28,13 @@ import type { Planes, PuffKind, Strip } from './planes.js';
  * the owner's footage (`art.ts`); everything that ties them to the ground and to the speed is
  * drawn in code over them: contact shadows, dust, embers, the amber trail along the ground,
  * streaks of speed, the vignette.
+ *
+ * The backdrop is ONE picture of the owner, made into a place with depth (`planes.ts`): the
+ * open sky and its stars, the band of the horizon, two banks of clouds that drift apart, far
+ * silhouettes, low mist, the ground in bands that run faster towards the camera, grass and
+ * stones that pass close to it. The glow of the horizon lights the figures (amber rim, shadow
+ * cast towards the camera) and answers the tiers: it rises and warms, the clouds quicken, the
+ * mist thickens, and beyond 100x heat lightning flickers far away, discreetly.
  *
  * `drawFrame` is a pure function of its input: during the race the input is the elapsed time
  * of the round, so two rounds give the same pictures until one of them is stopped by the
@@ -47,7 +55,10 @@ export interface FrameInput {
   readonly tierProgress: number;
   /** Growth rate published with the round: it dates the tiers for the cadence of the bison. */
   readonly growthRatePerMs: number;
-  /** Local animation clock, for idle motion only (breathing, drifting embers). */
+  /**
+   * Local animation clock: idle motion (breathing, drifting embers) and the wind, which does
+   * not know about rounds (drift of the clouds and of the mist, twinkling of the stars).
+   */
   readonly idleMs: number;
   /** Milliseconds since the round stopped on this screen, or `null` while it has not. */
   readonly stoppedForMs: number | null;
@@ -70,12 +81,24 @@ const START_BURST_MS = 1_000;
 /** Nostril of the bison in its pictures, as shares of the frame (placed by hand; the gallop has its own, frame by frame). */
 const NOSTRIL_RUN = [0.91, 0.8] as const;
 const NOSTRIL_HALT = [0.9, 0.8] as const;
+/** The shadow a figure casts towards the camera: its height, as a share of the figure's. */
+const CAST_LENGTH = 0.3;
+/** Wind: scene heights per second the banks of clouds and the mist drift, and what each tier passed adds. */
+const WIND_FAR = 0.0035;
+const WIND_NEAR = 0.009;
+const WIND_MIST = 0.014;
+const TIER_WIND_FAR = 0.003;
+const TIER_WIND_NEAR = 0.008;
+/** Heat lightning beyond 100x: one may flicker in each period of this many seconds. */
+const LIGHTNING_PERIOD_S = 1.9;
 
 const AMBER = [255, 176, 64] as const;
 /** Deeper, for the light that is ADDED to the picture: it stays amber where it piles up. */
 const GLOW = [255, 150, 40] as const;
 const NIGHT = [9, 8, 9] as const;
 const EARTH = [26, 19, 14] as const;
+const STAR = [226, 230, 255] as const;
+const STAR_WARM = [255, 228, 196] as const;
 const CLOD = [34, 25, 18] as const;
 const CLOD_LIT = [120, 82, 46] as const;
 
@@ -101,10 +124,9 @@ function puff(ctx: Ctx, planes: Planes | undefined, kind: PuffKind, x: number, y
 /** Copies a strip across the scene, shifted by `offset`, wrapping around. */
 function tile(ctx: Ctx, picture: Picture, strip: Strip, offset: number, w: number, margin: number): void {
   const step = strip.width;
-  let x = -(((offset % step) + step) % step) - margin;
-  // Whole pixels for the planes that move fast: copied without resampling.
-  if (strip.parallax >= 0.2) x = Math.round(x);
-  for (; x < w + margin; x += step) ctx.drawImage(picture, x, strip.y, step, strip.height);
+  // On whole device pixels: copied without resampling.
+  const start = Math.round((-(((offset % step) + step) % step) - margin) * strip.snap) / strip.snap;
+  for (let x = start; x < w + margin; x += step) ctx.drawImage(picture, x, strip.y, step, strip.height);
 }
 
 interface Placed {
@@ -116,6 +138,8 @@ interface Placed {
   readonly height: number;
   readonly contacts: readonly Contact[];
   readonly flipped: boolean;
+  /** Where the frame is in its picture: [x, y, width, height]. */
+  readonly source: readonly [number, number, number, number];
 }
 
 /** One frame of a running loop, its body column on `x` and its ground row on `groundY`. */
@@ -123,12 +147,13 @@ function drawLoop(ctx: Ctx, picture: Picture | null, spec: LoopSpec, phase: numb
   const frame = Math.min(spec.frames - 1, Math.floor(frac(phase) * spec.frames));
   const left = x - spec.anchorX * scale;
   const top = groundY - spec.groundY * scale;
+  const source = [(frame % spec.columns) * spec.cellW + spec.pad, Math.floor(frame / spec.columns) * spec.cellH + spec.pad, spec.w, spec.h] as const;
   if (picture !== null && alpha > 0.004) {
     ctx.globalAlpha = alpha;
-    ctx.drawImage(picture, (frame % spec.columns) * spec.cellW + spec.pad, Math.floor(frame / spec.columns) * spec.cellH + spec.pad, spec.w, spec.h, left, top, spec.w * scale, spec.h * scale);
+    ctx.drawImage(picture, source[0], source[1], spec.w, spec.h, left, top, spec.w * scale, spec.h * scale);
     ctx.globalAlpha = 1;
   }
-  return { left, top, scale, width: spec.w * scale, height: spec.h * scale, contacts: spec.contacts[frame] ?? [], flipped: false };
+  return { left, top, scale, width: spec.w * scale, height: spec.h * scale, contacts: spec.contacts[frame] ?? [], flipped: false, source };
 }
 
 /**
@@ -148,7 +173,7 @@ function drawStill(ctx: Ctx, picture: Picture | null, spec: StillSpec, x: number
     ctx.drawImage(picture, -spec.anchorX * scale, -spec.groundY * scale, width, height);
     ctx.restore();
   }
-  return { left, top, scale, width, height, contacts: spec.contacts, flipped };
+  return { left, top, scale, width, height, contacts: spec.contacts, flipped, source: [0, 0, spec.w, spec.h] };
 }
 
 /** Shadows where the figure touches the ground, and a wide soft one under its body. */
@@ -159,6 +184,25 @@ function drawShadows(ctx: Ctx, planes: Planes | undefined, placed: Placed, groun
     const x = placed.flipped ? placed.left + placed.width - centre * placed.scale : placed.left + centre * placed.scale;
     puff(ctx, planes, 'shadow', x, groundY + h * 0.004, half * placed.scale * 1.5 + h * 0.014, h * 0.016, 0.95 * alpha);
   }
+}
+
+/**
+ * The light of the horizon on a figure, from what `Planes` prepared: the shadow it casts
+ * towards the camera (its dark copy laid on the ground, upside down and short), or its amber
+ * rim (added over it).
+ */
+function drawLight(ctx: Ctx, planes: Planes | undefined, kind: 'cast' | 'rim', name: FigureName, placed: Placed, groundY: number, alpha: number): void {
+  const picture = kind === 'cast' ? planes?.shadows[name] : planes?.rims[name];
+  if (planes === undefined || picture === undefined || alpha <= 0.01) return;
+  const k = kind === 'cast' ? planes.shadowScale : 1;
+  const [sx, sy, sw, sh] = placed.source;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.translate(placed.flipped ? placed.left + placed.width : placed.left, groundY);
+  ctx.scale(placed.flipped ? -1 : 1, kind === 'cast' ? -CAST_LENGTH : 1);
+  if (kind === 'rim') ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(picture, sx * k, sy * k, sw * k, sh * k, 0, placed.top - groundY, placed.width, placed.height);
+  ctx.restore();
 }
 
 /** A figure whose picture has not arrived (or never will): a dark shape with an amber rim. */
@@ -224,53 +268,120 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     shift = [Math.sin(stopped * 0.09) * k * h * 0.007, Math.cos(stopped * 0.13) * k * h * 0.007];
   }
   if (shift[0] !== 0 || shift[1] !== 0) {
-    shift = [Math.round(shift[0] * 2) / 2, Math.round(shift[1] * 2) / 2];
+    const snap = planes?.ratio ?? 2;
+    shift = [Math.round(shift[0] * snap) / snap, Math.round(shift[1] * snap) / snap];
     margin = Math.ceil(h * OVERSCAN);
     ctx.translate(shift[0], shift[1]);
   }
 
-  // --- The plain at night: sky and horizon, then the ground.
+  // --- The plain at night, far to near: open sky and stars, the horizon and its glow, the
+  // banks of clouds, silhouettes on the horizon, the ground in perspective, haze and mist.
+  const wind = input.idleMs / 1_000;
+  /** What the tiers passed have added to the drift of the clouds: it never jumps. */
+  const gusts = racing ? tierSeconds(elapsed, input.growthRatePerMs) : 0;
+  const glowNow = racing ? menace.glow : 0;
+  const across = w + margin * 2;
   const skyStrip = planes?.sky ?? null;
-  if (skyStrip !== null) {
-    tile(ctx, skyStrip.picture, skyStrip, scroll * SKY_PARALLAX + seconds * h * 0.004, w, margin);
+  if (planes !== undefined && skyStrip !== null) {
+    tile(ctx, skyStrip.picture, skyStrip, scroll * skyStrip.parallax, w, margin);
+    // Stars, fine, in the top of the sky: a few dozen points that twinkle; the clouds pass in front.
+    const stars = Math.round(((full ? 1 : 0.5) * (w * h)) / 6_500);
+    const dot = Math.max(1, h * 0.0022);
+    for (let i = 0; i < stars; i += 1) {
+      const depth = hash(i, 301) ** 1.7;
+      const shine = (0.3 + 0.6 * hash(i, 304)) * (1 - depth) ** 0.7 * (full ? 0.72 + 0.28 * Math.sin(wind * (1.1 + 2.3 * hash(i, 306)) + i) : 0.85);
+      const size = dot * (0.6 + 0.8 * hash(i, 302) ** 3);
+      ctx.fillStyle = css(hash(i, 303) < 0.25 ? STAR_WARM : STAR, Math.round(shine * 50) / 50);
+      ctx.fillRect(hash(i, 305) * w, depth * horizonY * 0.6, size, size);
+    }
   } else {
     const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
     sky.addColorStop(0, css(NIGHT));
     sky.addColorStop(0.72, 'rgb(30,26,30)');
     sky.addColorStop(1, 'rgb(122,78,44)');
     ctx.fillStyle = sky;
-    ctx.fillRect(-margin, -margin, w + margin * 2, horizonY + margin);
+    ctx.fillRect(-margin, -margin, across, horizonY + margin);
   }
-  if (full && menace.glow > 0.01) {
-    // The amber of the horizon sharpens with the tiers.
-    const glow = ctx.createLinearGradient(0, horizonY - h * 0.2, 0, horizonY + h * 0.03);
-    glow.addColorStop(0, css(AMBER, 0));
-    glow.addColorStop(0.82, css(AMBER, 0.2 * menace.glow));
-    glow.addColorStop(1, css(AMBER, 0));
+  if (planes === undefined) {
+    if (full && glowNow > 0.01) {
+      // No plane prepared: the amber of the horizon still sharpens with the tiers.
+      const glow = ctx.createLinearGradient(0, horizonY - h * 0.2, 0, horizonY + h * 0.03);
+      glow.addColorStop(0, css(AMBER, 0));
+      glow.addColorStop(0.82, css(AMBER, 0.2 * glowNow));
+      glow.addColorStop(1, css(AMBER, 0));
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = glow;
+      ctx.fillRect(-margin, horizonY - h * 0.2, across, h * 0.23);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  } else {
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = glow;
-    ctx.fillRect(-margin, horizonY - h * 0.2, w + margin * 2, h * 0.23);
+    if (glowNow > 0.01) {
+      // The glow of the horizon rises and warms with the tiers: its own light added to itself,
+      // and a wash of deeper amber above it.
+      if (full && planes.horizon !== null) {
+        ctx.globalAlpha = 0.42 * glowNow;
+        tile(ctx, planes.horizon.picture, planes.horizon, scroll * planes.horizon.parallax, w, margin);
+      }
+    }
+    if (full && running && level > 2) {
+      // Heat lightning, far behind the clouds: a soft flicker low in the sky, never a ray.
+      const t = elapsed / 1_000 / LIGHTNING_PERIOD_S;
+      const cell = Math.floor(t);
+      const age = (t - cell - 0.1 - 0.5 * hash(cell, 902)) * LIGHTNING_PERIOD_S;
+      if (hash(cell, 901) < 0.6 && age >= 0 && age < 0.5) {
+        const flicker = Math.exp(-age / 0.13) * (0.62 + 0.38 * Math.cos(age * 48));
+        puff(ctx, planes, 'lit', w * (0.08 + 0.84 * hash(cell, 903)), horizonY - h * (0.05 + 0.09 * hash(cell, 904)), h * 0.5, h * 0.13, 0.5 * clamp01(level - 2) * flicker);
+      }
+    }
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    // The banks of clouds: the far one slow, the near one faster, both pushed by the wind,
+    // by the run, and harder at each tier.
+    if (planes.cloudsFar !== null) {
+      const offset = scroll * planes.cloudsFar.parallax + h * (wind * WIND_FAR + gusts * TIER_WIND_FAR);
+      tile(ctx, planes.cloudsFar.picture, planes.cloudsFar, offset, w, margin);
+    }
+    if (planes.cloudsNear !== null) tile(ctx, planes.cloudsNear.picture, planes.cloudsNear, scroll * planes.cloudsNear.parallax + h * (wind * WIND_NEAR + gusts * TIER_WIND_NEAR), w, margin);
+    for (const strip of planes.distance) tile(ctx, strip.picture, strip, scroll * strip.parallax, w, margin);
   }
   if (planes !== undefined && planes.ground.length > 0) {
-    // A discreet blur of speed on the bands that run under the feet and in front.
-    const blur = full && racing ? menace.blur * clamp01(drift / START_SPEED) : 0;
+    // The blur of the speed on the bands that run fast: what one exposure of a camera smears.
+    // At full speed the smeared copy alone is drawn; the two only meet while the run starts or stops.
+    const blur = full && racing ? smooth(drift / START_SPEED) : 0;
     for (const strip of planes.ground) {
-      tile(ctx, strip.picture, strip, scroll * strip.parallax, w, margin);
-      if (blur > 0.02 && strip.blurred !== null) {
-        ctx.globalAlpha = blur;
+      const smear = strip.blurred === null ? 0 : blur;
+      if (smear < 0.98) tile(ctx, strip.picture, strip, scroll * strip.parallax, w, margin);
+      if (smear > 0.02 && strip.blurred !== null) {
+        ctx.globalAlpha = smear < 0.98 ? smear : 1;
         tile(ctx, strip.blurred, strip, scroll * strip.parallax, w, margin);
         ctx.globalAlpha = 1;
       }
     }
   } else {
     ctx.fillStyle = css(EARTH);
-    ctx.fillRect(-margin, horizonY, w + margin * 2, h - horizonY + margin);
+    ctx.fillRect(-margin, horizonY, across, h - horizonY + margin);
+  }
+  if (planes !== undefined) {
+    // Haze on the horizon and low mist lit by it, thicker at each tier; its light on the far ground.
+    const thick = racing ? 0.55 + 0.15 * level : 0.55;
+    ctx.globalAlpha = thick;
+    ctx.drawImage(planes.haze.picture, planes.haze.x, planes.haze.y, planes.haze.width, planes.haze.height);
+    if (planes.mist !== null) tile(ctx, planes.mist.picture, planes.mist, scroll * planes.mist.parallax + h * wind * WIND_MIST, w, margin);
+    if (glowNow > 0.01) {
+      // The glow rises over the horizon and spreads on the far ground: deeper amber, added.
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.8 * glowNow;
+      ctx.drawImage(planes.glow.picture, planes.glow.x, planes.glow.y, planes.glow.width, planes.glow.height);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = 1;
   }
 
   // --- The amber trail along the ground: a track of light, flat, under the feet.
   {
-    const strength = racing ? 0.4 + 0.6 * menace.glow : 0.25;
+    // Stronger than the lit ground it lies on: a ribbon of light with a bright core.
+    const strength = racing ? 0.62 + 0.38 * menace.glow : 0.34;
     const y = groundY + h * 0.012;
     const trail = ctx.createLinearGradient(0, 0, w, 0);
     const at = clamp01(heroX / w);
@@ -282,20 +393,21 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = trail;
     if (full) {
-      ctx.globalAlpha = 0.3;
-      ctx.fillRect(-margin, y - h * 0.011, w + margin * 2, h * 0.022);
+      ctx.globalAlpha = 0.38;
+      ctx.fillRect(-margin, y - h * 0.013, w + margin * 2, h * 0.026);
       ctx.globalAlpha = 1;
     }
-    ctx.fillRect(-margin, y - h * 0.0028, w + margin * 2, h * 0.0056);
+    ctx.fillRect(-margin, y - h * 0.0034, w + margin * 2, h * 0.0068);
     if (full) {
       // The light pools on the ground where he runs: his dark legs stand out against it.
       puff(ctx, planes, 'ember', heroX - h * 0.1, y - h * 0.006, h * 0.34, h * 0.036, (running ? 0.34 : 0.2) * strength);
     }
-    // Marks of light laid on the track: they pass with the ground and give its speed.
-    const spacing = h * 0.62;
-    const length = h * (0.07 + 0.1 * clamp01(drift / TOP_SPEED));
-    ctx.fillStyle = css(GLOW, 0.26 * strength);
-    for (let x = -(scroll % spacing) - spacing; x < w + margin; x += spacing) ctx.fillRect(x, y - h * 0.004, length, h * 0.008);
+    if (planes !== undefined) {
+      // Marks of light lying on the track: they pass with the ground and give its speed.
+      ctx.globalAlpha = Math.min(1, 0.55 * strength);
+      tile(ctx, planes.marks.picture, planes.marks, scroll, w, margin);
+      ctx.globalAlpha = 1;
+    }
     ctx.globalCompositeOperation = 'source-over';
   }
 
@@ -388,16 +500,23 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // --- Shadows on the ground first, then the dust behind the figures.
   const bisonLoop = drawLoop(ctx, null, spec.bison.run, bisonStride, bisonRunX, bisonGround, bisonScale, 0);
   const bisonStill = drawStill(ctx, null, spec.bison.halt, bisonHaltX, bisonGround, bisonScale, 0);
+  /** Strength of the light of the horizon on the figures: their rim, and the shadow they cast. */
+  const lit = full ? 0.5 + 0.4 * glowNow : 0;
+  const cast = planes === undefined ? 0 : full ? 0.42 : 0.3;
   drawShadows(ctx, planes, bisonHalt > 0.5 ? bisonStill : bisonLoop, bisonGround, h * sizeRatio, bisonBodyX, bisonLength * 0.43, 1);
+  drawLight(ctx, planes, 'cast', bisonHalt > 0.5 ? 'bisonHalt' : 'bisonRun', bisonHalt > 0.5 ? bisonStill : bisonLoop, bisonGround, cast);
   const runnerLoop = drawLoop(ctx, null, spec.runner.run, runnerStride, heroX, groundY, scale, 0);
+  const runnerStanding = drawStill(ctx, null, spec.runner.halt, heroX - h * 0.045, groundY, scale, 0);
+  const runnerSitting = drawStill(ctx, null, spec.runner.down, downX, groundY, scale, 0, 0, true);
   if (runnerDown > 0.5) {
-    const sitting = drawStill(ctx, null, spec.runner.down, downX, groundY, scale, 0, 0, true);
-    puff(ctx, planes, 'shadow', sitting.left + sitting.width * 0.5, groundY + h * 0.006, sitting.width * 0.56, h * 0.024, 0.85);
+    puff(ctx, planes, 'shadow', runnerSitting.left + runnerSitting.width * 0.5, groundY + h * 0.006, runnerSitting.width * 0.56, h * 0.024, 0.85);
+    drawLight(ctx, planes, 'cast', 'runnerDown', runnerSitting, groundY, cast);
   } else if (runnerHalt > 0.5) {
-    const standing = drawStill(ctx, null, spec.runner.halt, heroX - h * 0.045, groundY, scale, 0);
-    drawShadows(ctx, planes, standing, groundY, h, heroX - h * 0.045, h * 0.075, 1);
+    drawShadows(ctx, planes, runnerStanding, groundY, h, heroX - h * 0.045, h * 0.075, 1);
+    drawLight(ctx, planes, 'cast', 'runnerHalt', runnerStanding, groundY, cast);
   } else {
     drawShadows(ctx, planes, runnerLoop, groundY, h, heroX - h * 0.07, h * 0.085, 1);
+    drawLight(ctx, planes, 'cast', 'runnerRun', runnerLoop, groundY, cast);
   }
 
   if (hoofDust > 0.01) {
@@ -452,6 +571,9 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       drawLoop(ctx, runPicture, spec.bison.run, bisonStride, bisonRunX, bisonGround, bisonScale, 0.42 * menace.glow * (1 - showHalt));
       ctx.globalCompositeOperation = 'source-over';
     }
+    // The horizon behind it draws its back in amber.
+    drawLight(ctx, planes, 'rim', 'bisonRun', bisonLoop, bisonGround, lit * (1 - showHalt));
+    drawLight(ctx, planes, 'rim', 'bisonHalt', bisonStill, bisonGround, lit * showHalt);
   }
   if (running && elapsed < START_BURST_MS) {
     // It springs from a standstill: the dust it kicks up hides the change of picture.
@@ -543,6 +665,9 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     if (showRun > 0.004) drawLoop(ctx, runPicture, spec.runner.run, runnerStride, heroX, groundY, scale, showRun);
     if (showHalt > 0.004) drawStill(ctx, haltPicture, spec.runner.halt, heroX - h * 0.045, groundY, scale, showHalt, breathing);
     if (showDown > 0.004) drawStill(ctx, downPicture, spec.runner.down, downX, groundY, scale, showDown, 0, true);
+    drawLight(ctx, planes, 'rim', 'runnerRun', runnerLoop, groundY, lit * showRun);
+    drawLight(ctx, planes, 'rim', 'runnerHalt', runnerStanding, groundY, lit * showHalt);
+    drawLight(ctx, planes, 'rim', 'runnerDown', runnerSitting, groundY, lit * showDown);
   }
 
   if (sinceImpact >= -120 && sinceImpact < 1_700) {
@@ -591,9 +716,30 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
 
   if (full && drift > 0.05) drawStreaks(TRACK + 0.035, 1, 41, Math.round(2 + 3 * effort + level));
 
+  // --- Close to the camera: dry grass, stones, a post, dark and out of focus. They pass
+  // faster than the ground and are smeared by the speed; from 2x on a nearer row joins in.
+  if (planes !== undefined) {
+    const moving = clamp01(drift / START_SPEED);
+    planes.near.forEach((strip, index) => {
+      const presence = index === 0 ? 1 : racing ? smooth((level - 0.4) / 1.4) : 0;
+      if (presence <= 0.01) return;
+      const offset = scroll * strip.parallax;
+      const smear = strip.blurred === null ? 0 : moving;
+      if (smear < 0.98) {
+        ctx.globalAlpha = presence * (1 - smear);
+        tile(ctx, strip.picture, strip, offset, w, margin);
+      }
+      if (smear > 0.02 && strip.blurred !== null) {
+        ctx.globalAlpha = presence * smear;
+        tile(ctx, strip.blurred, strip, offset, w, margin);
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
   // --- In front of everything.
   const vignette = planes?.vignette ?? null;
-  if (vignette !== null) ctx.drawImage(vignette, -margin, -margin, w + margin * 2, h + margin * 2);
+  if (vignette !== null) ctx.drawImage(vignette.picture, vignette.x, vignette.y, vignette.width, vignette.height);
   if (input.phase === 'VOIDED') {
     ctx.fillStyle = css(NIGHT, 0.5);
     ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
