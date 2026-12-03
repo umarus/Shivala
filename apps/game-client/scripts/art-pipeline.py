@@ -1013,9 +1013,11 @@ def project_ground(texture, reference, check=None):
 # 'texture': the top-down texture (`v2/sol-texture.png`) projected in true perspective
 #            (`project_ground`), moved by the game with a shear; without the file, the bands;
 # 'bands':   the panorama's ground as a strip that tiles, cut in bands by the game.
-# (Moving the panorama's own rows with the shear was tried and dropped: each row is already a
-# straight-ahead perspective, so its periodic copies, whose period grows with the row, come out
-# slanted by one step per row — stones smeared into diagonals.)
+# Two ways of moving the panorama's own ground with the shear were tried and dropped (see the
+# journal): its rows made periodic one by one (each is already a straight-ahead perspective:
+# the periodic copies, whose period grows with the row, come out slanted by one step per row),
+# and a top-down tile unprojected from its near rows (its stones, seen at a grazing angle,
+# stretch into radial streaks: a fan of rays).
 GROUND_MODE = 'texture'
 
 
