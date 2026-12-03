@@ -1,15 +1,13 @@
-import { elapsedMsToReach } from '@shivala/fairness';
-
 import { BISON_STRIDE, RUNNER_STRIDE } from './art.js';
-import { TIER_FADE_MS, TIER_THRESHOLDS_CENTS } from './model.js';
+import { tierProgress } from './model.js';
 
 /**
  * Motion of the chase: speed of the scenery, cadence of the runner and of the bison, and how
  * threatening the bison is. Pure functions of the elapsed time of the round (and of its public
  * growth rate): two rounds move identically until the server stops one of them (SPEC §10).
  *
- * There is ONE pursuer in the whole game, a bison. At 2x, 10x and 100x it does not turn into
- * another animal: it gets closer, faster, dustier, and the embers fly thicker.
+ * There is ONE pursuer in the whole game, a bison at a full gallop. At 2x, 10x and 100x it does
+ * not turn into another animal: it gets closer, faster, dustier, and the embers fly thicker.
  */
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
@@ -58,43 +56,37 @@ export function runnerStrideAt(elapsedMs: number): number {
 }
 
 /**
- * Bison: loops of its footage per second. At the start its hooves cover the ground exactly
- * (speed over `BISON_STRIDE`); the footage is a slow gait, and played fast enough to keep up
- * with the top speed it would only blur: the cadence rises less than the speed, and a little
- * more at each tier.
+ * Ground the bison has gained on the runner since the start, in scene heights: how much the
+ * gap between them has closed. It grows at each tier, and comes and goes with its lunges.
  */
-const BISON_BASE_CADENCE = START_SPEED / BISON_STRIDE;
-const BISON_CADENCE_PER_SPEED = 0.75;
-export const BISON_TIER_CADENCE_BOOST = [0.1, 0.12, 0.15] as const;
-
-/** Milliseconds elapsed since each threshold (2x, 10x, 100x) was passed; negative before. */
-export function sinceTiersMs(elapsedMs: number, growthRatePerMs: number): readonly number[] {
-  return TIER_THRESHOLDS_CENTS.map((threshold) => elapsedMs - elapsedMsToReach(threshold, growthRatePerMs));
-}
-
-/** Loops per second of the bison: it rises with the speed, and again at each tier. */
-export function bisonCadenceAt(elapsedMs: number, growthRatePerMs: number): number {
-  let cadence = BISON_BASE_CADENCE + BISON_CADENCE_PER_SPEED * (speedAt(elapsedMs) - START_SPEED);
-  sinceTiersMs(elapsedMs, growthRatePerMs).forEach((since, index) => {
-    cadence += (BISON_TIER_CADENCE_BOOST[index] ?? 0) * clamp01(since / TIER_FADE_MS);
-  });
-  return cadence;
+export function bisonAdvanceAt(elapsedMs: number, tierProgress: number, startGap = START_NOSE_GAP): number {
+  return startGap - noseGapAt(elapsedMs, tierProgress, startGap);
 }
 
 /**
- * Loops played by the bison since the start: the exact integral of its cadence, so the
- * legs never jump when a tier is passed.
+ * Strides galloped by the bison since the start. Its footage is a real gallop, one stride per
+ * loop, and one stride covers `BISON_STRIDE` of ground: the strides played are exactly the
+ * ground it has covered — the ground that ran under the chase, plus what it gained on the
+ * runner — over that length. A planted hoof therefore goes back with the ground at every
+ * speed of the round, and when the bison closes in (at 2x, 10x, 100x, or in a lunge) its legs
+ * quicken by exactly what the extra ground asks. Continuous: the legs never jump.
  */
-export function bisonStrideAt(elapsedMs: number, growthRatePerMs: number): number {
-  const t = elapsedMs / 1_000;
-  let strides = BISON_BASE_CADENCE * t + BISON_CADENCE_PER_SPEED * (distanceAt(elapsedMs) - START_SPEED * t);
-  sinceTiersMs(elapsedMs, growthRatePerMs).forEach((since, index) => {
-    if (since <= 0) return;
-    // Integral of a ramp from 0 to 1 over TIER_FADE_MS, then 1.
-    const ramp = since < TIER_FADE_MS ? (since * since) / (2 * TIER_FADE_MS) : since - TIER_FADE_MS / 2;
-    strides += ((BISON_TIER_CADENCE_BOOST[index] ?? 0) * ramp) / 1_000;
-  });
-  return strides;
+export function bisonStrideAt(elapsedMs: number, tierProgress: number, startGap = START_NOSE_GAP): number {
+  const t = Math.max(0, elapsedMs);
+  return (distanceAt(t) + bisonAdvanceAt(t, tierProgress, startGap)) / BISON_STRIDE;
+}
+
+/**
+ * Strides per second of the bison: the speed of the ground plus the speed at which it closes
+ * in, over the length of its stride. It rises with the speed of the round, and surges while
+ * each tier brings it closer.
+ */
+export function bisonCadenceAt(elapsedMs: number, growthRatePerMs: number, startGap = START_NOSE_GAP): number {
+  const at = (t: number): number => bisonAdvanceAt(t, tierProgress(t, growthRatePerMs), startGap);
+  const half = 8;
+  const from = Math.max(0, elapsedMs - half);
+  const closing = ((at(from + 2 * half) - at(from)) / (2 * half)) * 1_000;
+  return (speedAt(elapsedMs) + closing) / BISON_STRIDE;
 }
 
 // ---------------------------------------------------------------------------

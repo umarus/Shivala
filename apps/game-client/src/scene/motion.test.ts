@@ -2,9 +2,10 @@ import { elapsedMsToReach } from '@shivala/fairness';
 import { TEST_GAME_CONFIG } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { BISON_STRIDE, RUNNER_STRIDE } from './art.js';
+import { ART_SPEC, BISON_STRIDE, RUNNER_STRIDE, landingsOf } from './art.js';
 import { tierProgress } from './model.js';
 import {
+  bisonAdvanceAt,
   bisonCadenceAt,
   bisonStrideAt,
   distanceAt,
@@ -65,11 +66,11 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
     expect(menaceAt(1.5).shake).toBeGreaterThan(0);
     expect(menaceAt(3).shake).toBeGreaterThan(menaceAt(2).shake);
     for (let t = 0; t < AT_10X; t += 137) {
-      expect(shakeAt(t, tierProgress(t, GROWTH), bisonStrideAt(t, GROWTH))).toEqual([0, 0]);
+      expect(shakeAt(t, tierProgress(t, GROWTH), bisonStrideAt(t, tierProgress(t, GROWTH)))).toEqual([0, 0]);
     }
     let moved = false;
     for (let t = AT_10X + 2_000; t < AT_100X + 20_000; t += 137) {
-      const [x, y] = shakeAt(t, tierProgress(t, GROWTH), bisonStrideAt(t, GROWTH));
+      const [x, y] = shakeAt(t, tierProgress(t, GROWTH), bisonStrideAt(t, tierProgress(t, GROWTH)));
       // Never more than one percent of the scene height.
       expect(Math.hypot(x, y)).toBeLessThan(0.01);
       if (x !== 0 || y !== 0) moved = true;
@@ -114,24 +115,37 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
     }
   });
 
-  it('speeds the bison up at 2x, 10x and 100x without ever making the legs jump', () => {
-    const settled = 2_000;
-    expect(bisonCadenceAt(AT_2X + settled, GROWTH) - bisonCadenceAt(AT_2X - 1, GROWTH)).toBeGreaterThan(0.09);
-    expect(bisonCadenceAt(AT_10X + settled, GROWTH) - bisonCadenceAt(AT_10X - 1, GROWTH)).toBeGreaterThan(0.11);
-    expect(bisonCadenceAt(AT_100X + settled, GROWTH) - bisonCadenceAt(AT_100X - 1, GROWTH)).toBeGreaterThan(0.14);
+  it('gallops the bison faster as the round speeds up, and faster still while each tier brings it closer, without ever making the legs jump', () => {
+    const ground = (t: number): number => speedAt(t) / BISON_STRIDE;
+    // With the speed of the ground.
+    expect(bisonCadenceAt(31_000, GROWTH)).toBeGreaterThan(bisonCadenceAt(5_000, GROWTH) + 0.4);
+    // While a tier closes the gap, the legs turn faster than the ground alone asks.
+    const surge = (from: number): number => {
+      let sum = 0;
+      for (let t = from; t < from + 1_600; t += 50) sum += bisonCadenceAt(t, GROWTH) - ground(t);
+      return sum / 32;
+    };
+    const lull = (surge(AT_2X - 5_600) + surge(AT_2X - 3_600) + surge(AT_2X - 1_600)) / 3;
+    expect(surge(AT_2X)).toBeGreaterThan(lull + 0.05);
     for (let t = 0; t < AT_100X + 10_000; t += 16) {
-      const done = bisonStrideAt(t + 16, GROWTH) - bisonStrideAt(t, GROWTH);
+      const done = bisonStrideAt(t + 16, tierProgress(t + 16, GROWTH)) - bisonStrideAt(t, tierProgress(t, GROWTH));
       expect(done).toBeGreaterThan(0);
-      // One frame never moves the legs by more than a small fraction of a loop.
+      // One frame never moves the legs by more than a small fraction of a stride.
       expect(done).toBeLessThan(0.07);
-      expect(done).toBeCloseTo(bisonCadenceAt(t + 8, GROWTH) * 0.016, 4);
+      expect(done).toBeCloseTo(bisonCadenceAt(t + 8, GROWTH) * 0.016, 3);
+    }
+    // A gallop, never a blur of legs: under three and a half strides a second, wide scene included.
+    for (let t = 0; t < AT_100X + 10_000; t += 50) {
+      expect(bisonCadenceAt(t, GROWTH, 1.4)).toBeLessThan(3.5);
+      expect(bisonCadenceAt(t, GROWTH)).toBeGreaterThan(1);
     }
   });
 
   it('follows the growth rate published with the round for the tiers of the bison', () => {
     const fast = GROWTH * 2;
     const at2xFast = elapsedMsToReach(200, fast);
-    expect(bisonCadenceAt(at2xFast + 2_000, fast)).toBeGreaterThan(bisonCadenceAt(at2xFast + 2_000, GROWTH));
+    const t = at2xFast + 2_000;
+    expect(bisonAdvanceAt(t, tierProgress(t, fast))).toBeGreaterThan(bisonAdvanceAt(t, tierProgress(t, GROWTH)));
   });
 
   it('gives the runner the cadence his speed asks for: his feet do not skate on the ground', () => {
@@ -147,15 +161,50 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
     expect(TOP_SPEED).toBeGreaterThan(START_SPEED);
   });
 
-  it('starts the bison with hooves that cover the ground, then lets them slide a little rather than blur', () => {
-    // At the start: no slide at all.
-    expect(bisonCadenceAt(0, GROWTH) * BISON_STRIDE).toBeCloseTo(speedAt(0), 9);
-    for (const t of [AT_2X + 3_000, AT_10X + 3_000, AT_100X + 3_000, 600_000]) {
-      const covered = bisonCadenceAt(t, GROWTH) * BISON_STRIDE;
-      // Never faster than the ground, never less than three quarters of it, never a blur of legs.
-      expect(covered).toBeLessThanOrEqual(speedAt(t) * 1.02);
-      expect(covered).toBeGreaterThan(speedAt(t) * 0.75);
-      expect(bisonCadenceAt(t, GROWTH)).toBeLessThan(3.6);
+  it('plays the gallop of the bison with the ground: its planted hooves do not slide, at any speed of the round', () => {
+    // One loop of the footage is one stride of a real gallop: 19 frames, about 0,8 s, and a
+    // stride some two body lengths long (measured on the footage by the art pipeline).
+    const run = ART_SPEC.full.bison.run;
+    expect(run.frames).toBe(Math.round(run.duration * 24));
+    expect(run.duration).toBeGreaterThan(0.5);
+    expect(run.duration).toBeLessThan(1.1);
+    expect(BISON_STRIDE).toBeGreaterThan(0.5);
+    expect(BISON_STRIDE).toBeLessThan(0.9);
+    // Ground the bison covers = ground that ran under the chase + what it gained on the runner.
+    // Ground its hooves cover = strides played x length of a stride. The two are the same at
+    // every instant: before, between and after the tiers, in a lunge, on a wide scene.
+    let worst = 0;
+    for (const startGap of [undefined, 1.4]) {
+      for (let t = 0; t <= AT_100X + 30_000; t += 97) {
+        const progress = (at: number): number => tierProgress(at, GROWTH);
+        const body = distanceAt(t + 16) - distanceAt(t) + bisonAdvanceAt(t + 16, progress(t + 16), startGap) - bisonAdvanceAt(t, progress(t), startGap);
+        const hooves = (bisonStrideAt(t + 16, progress(t + 16), startGap) - bisonStrideAt(t, progress(t), startGap)) * BISON_STRIDE;
+        worst = Math.max(worst, Math.abs(hooves - body) / (speedAt(t) * 0.016));
+      }
     }
+    expect(worst).toBeLessThan(1e-9);
+    expect(bisonStrideAt(0, 0)).toBe(0);
+    // Away from the tiers and the lunges, the cadence is the speed over the stride.
+    expect(bisonCadenceAt(600_000, GROWTH) * BISON_STRIDE).toBeGreaterThan(TOP_SPEED * 0.97);
+    expect(bisonCadenceAt(600_000, GROWTH) * BISON_STRIDE).toBeLessThan(TOP_SPEED * 1.03);
+  });
+
+  it('knows when each hoof of the gallop comes down: four strikes a stride, in both qualities', () => {
+    for (const quality of ['full', 'light'] as const) {
+      const run = ART_SPEC[quality].bison.run;
+      const landings = landingsOf(run);
+      expect(landings).toHaveLength(4);
+      for (const landing of landings) {
+        expect(landing.phase).toBeGreaterThanOrEqual(0);
+        expect(landing.phase).toBeLessThan(1);
+        expect(landing.x).toBeGreaterThan(0);
+        expect(landing.x).toBeLessThan(run.w);
+      }
+      // A phase of suspension: at least one frame with no hoof on the ground.
+      expect(run.contacts.some((contacts) => contacts.length === 0)).toBe(true);
+      // The breath has a place in every frame, inside the picture.
+      expect(run.muzzle).toHaveLength(run.frames);
+    }
+    expect(landingsOf(ART_SPEC.full.bison.run)).toBe(landingsOf(ART_SPEC.full.bison.run));
   });
 });

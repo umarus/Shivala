@@ -11,8 +11,10 @@ the same files. The raw sources are DATA: nothing in them is executed.
 What it does
   1. chroma key: soft matte from the green excess, colour un-mixed from the backing, green
      spill removed, small holes of the matte closed;
-  2. running loops: picks in each video the segment that loops best, pins the body in the
-     frame (integer shifts at source resolution), puts the feet on one ground line, crops
+  2. running loops: picks in each video the segment that loops best (runner: one cycle,
+     helmet pinned on a column; bison: the period of its gallop is measured, one whole stride
+     is kept, untouched since its planted hooves already go back at a constant speed), puts
+     the feet on one ground line, measures the ground a planted foot covers per loop, crops
      every frame to the same box;
   3. sprite sheets (WebP with alpha) in two qualities, the three still poses at the same scale
      and on the same ground line;
@@ -48,7 +50,7 @@ SPILL_RED_RIM = 0.6
 HOLE_MAX_AREA = 500  # source pixels: smaller holes inside the matte are closed
 
 # Output scale of the figures: source pixels (1080p video) to sheet pixels, full quality. The
-# light sheets are half that, with every other frame.
+# light sheets are half that, with every other frame when the loop has an even number of them.
 RUNNER_SCALE = 0.36
 # The bison keeps the scale of its source: 940 px at the hump for 1056 px of runner, helmet
 # included — a hump at about 1,65 m beside a man of 1,85 m, a credible adult bison.
@@ -70,7 +72,6 @@ GRADE = {
 }
 
 RUNNER_LOOP_RANGE = (20, 32)  # frames: one full running cycle (two steps) is looked for here
-BISON_FRAMES_FULL = 24  # the whole video is one gait cycle of 96 frames: one frame in four
 
 SKY_WIDTH = 2048
 GROUND_WIDTH = 1792
@@ -277,7 +278,8 @@ def build_loop(name, frames, picks, anchor_x, ground_y, scale, check, label):
     union = np.max([k[..., 3] for k in keyed], axis=0) > 0.02
     ys, xs = np.nonzero(union)
     x0, x1, y0 = int(xs.min()) - 4, int(xs.max()) + 5, int(ys.min()) - 4
-    y1 = ref_y + 1 + 4
+    # Down to the ground line, or lower when a near hoof lands under it.
+    y1 = max(ref_y, int(ys.max())) + 1 + 4
     x0, y0 = max(0, x0), max(0, y0)
     # A ground below the picture (feet cut by the frame): pad with transparency.
     out = []
@@ -377,25 +379,121 @@ def process_runner(src, check):
     return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[anchor_x[i] for i in picks])
 
 
+def gait_period(small, shortest=8, longest=48):
+    """Frames of one stride: the lag at which the silhouettes repeat best."""
+    count = len(small)
+    scores = {lag: float(np.mean([np.abs(small[i] - small[i + lag]).mean() for i in range(count - lag)])) for lag in range(shortest, min(longest, count - 2) + 1)}
+    return min(scores, key=scores.get), scores
+
+
+def hooves(alpha, floor, reach=52):
+    """Hooves near the ground in a frame: (left, right, bottom row) of the tip of each."""
+    top = floor - reach
+    band = (alpha[top:floor + 9] > 0.5).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(band, connectivity=8)
+    found = []
+    for k in range(1, count):
+        if stats[k, cv2.CC_STAT_AREA] < 150:
+            continue
+        ys, xs = np.nonzero(labels == k)
+        bottom = int(ys.max())
+        tip = xs[ys >= bottom - 5]
+        found.append((int(tip.min()), int(tip.max()), bottom + top))
+    return sorted(found)
+
+
+def hoof_speed(alphas, floor, planted):
+    """Source pixels per source frame a planted hoof goes back, one measure per hoof and per
+    pair of frames: the shift that best lays the patch of the hoof on the next frame."""
+    measures = []
+    for i in range(len(alphas) - 1):
+        after = hooves(alphas[i + 1], floor)
+        for left, right, bottom in hooves(alphas[i], floor):
+            if bottom < planted:
+                continue
+            centre = (left + right) / 2
+            if not any(60 < centre - (l2 + r2) / 2 < 150 and abs(b2 - bottom) <= 4 for l2, r2, b2 in after):
+                continue
+            x0, y0 = int(centre) - 70, bottom - 20
+            patch = alphas[i][y0:bottom + 3, x0:x0 + 140]
+            errors = []
+            for s in range(60, 150):
+                other = alphas[i + 1][y0:bottom + 3, x0 - s:x0 - s + 140]
+                errors.append(float(np.abs(patch - other).mean()) if other.shape == patch.shape else 9.0)
+            k = int(np.argmin(errors))
+            if errors[k] > 0.2 or k == 0 or k == len(errors) - 1:
+                continue
+            a, b, c = errors[k - 1], errors[k], errors[k + 1]
+            measures.append(60 + k + (0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c > 1e-9 else 0.0))
+    return measures
+
+
+def muzzle_of(alpha, ground):
+    """Bison, head low: where its breath comes out. The foremost point of the lower half of
+    the figure is its brow; the nostril is just behind and at the bottom of the head, which is
+    the lowest thing in the columns right behind the brow. Source pixels (x, y)."""
+    top = top_row(alpha)
+    rows = slice(top + int((ground - top) * 0.5), ground - 70)
+    solid = alpha[rows] > 0.5
+    front = int(np.nonzero(solid.any(axis=0))[0].max())
+    under = np.nonzero(solid[:, front - 150:front - 95].any(axis=1))[0]
+    return front - 108, rows.start + int(under.max()) - 22
+
+
 def process_bison(src, check):
+    """The charge: a gallop filmed in place by a camera that follows the animal at a constant
+    speed. The video holds several strides; ONE whole stride is kept, the one whose end joins
+    its start best. Nothing is shifted: in the footage the planted hooves already go back at a
+    constant speed (measured below), so pinning the trunk — which rocks and surges within a
+    stride, as it does in a real gallop — would make them slide."""
     frames = read_video(os.path.join(src, 'taureau-galop.mp4'))
     alphas = [matte(f)[0] for f in frames]
-    small = np.array([cv2.resize(a, (240, 135), interpolation=cv2.INTER_AREA) for a in alphas]).reshape(len(alphas), -1)
-    length = len(frames) - 1
-    join = float(np.abs(small[0] - small[length]).mean())
-    typical = float(np.mean([np.abs(small[i] - small[i + 1]).mean() for i in range(length)]))
-    log(f'bison: the video is one gait cycle of {length} frames ({length / FPS:.2f} s); last frame vs first {join:.4f} (frame to frame {typical:.4f})')
-    step = length // BISON_FRAMES_FULL
-    picks = list(range(0, length, step))
-    xs = circular_smooth([trunk_column(alphas[i]) for i in range(length)], 2)
-    ys = circular_smooth([ground_row(alphas[i]) for i in range(length)], 1)
-    anchor_x = {i: xs[i] for i in range(length)}
-    ground_y = {i: ys[i] for i in range(length)}
-    speed = stance_speed([alphas[i] for i in range(length + 1)], [int(round(ys[i % length])) for i in range(length + 1)])
-    out, geometry, contacts = build_loop('taureau-galop', frames, picks, anchor_x, ground_y, BISON_SCALE, check, 'bison')
-    log(f'bison: drift removed, columns {min(xs):.0f}..{max(xs):.0f}, ground rows {min(ys):.0f}..{max(ys):.0f}')
-    log(f'bison: a hoof on the ground goes back {speed:.1f} source px per frame -> {speed * length:.0f} px per loop')
-    return dict(frames=out, geometry=geometry, contacts=contacts, start=0, length=length, step=step, ground_per_loop=speed * length, drift=list(xs))
+    count = len(frames)
+    small = np.array([cv2.resize(a, (240, 135), interpolation=cv2.INTER_AREA) for a in alphas]).reshape(count, -1)
+    typical = float(np.median([np.abs(small[i] - small[i + 1]).mean() for i in range(count - 1)]))
+    period, scores = gait_period(small)
+    log(f'bison: {count} frames; one stride of the gallop is {period} frames ({period / FPS:.3f} s): silhouettes {period} frames apart differ by {scores[period]:.4f} (frame to frame {typical:.4f})')
+    # Start of the loop: the best join; frames repeated by the encoder are not a start.
+    best = None
+    for strides in (1, 2):
+        length = period * strides
+        for start in range(1, count - length - 1):
+            if np.abs(small[start] - small[start - 1]).mean() < 0.2 * typical or np.abs(small[start] - small[start + 1]).mean() < 0.2 * typical:
+                continue
+            join = np.abs(small[start] - small[start + length]).mean()
+            before = np.abs(small[start - 1] - small[start + length - 1]).mean()
+            after = np.abs(small[start + 1] - small[start + length + 1]).mean()
+            score = float(join + 0.5 * (before + after))
+            if strides == 1 and (best is None or score < best[0]):
+                best = (score, start, length)
+        if strides == 1:
+            log(f'bison: best loop of one stride starts at frame {best[1]}, join score {best[0]:.4f} (two frames in a row score about {2 * typical:.4f})')
+    _, start, length = best
+    picks = list(range(start, start + length))
+    # Ground: the lowest row a hoof reaches is the near fore hoof; the far legs land a little
+    # higher in the picture (perspective). The ground line is the median of the planted hooves.
+    floor = max(ground_row(a) for a in alphas)
+    planted = floor - 36
+    bottoms = [b for i in picks for _, _, b in hooves(alphas[i], floor) if b >= planted]
+    ground = int(round(float(np.median(bottoms))))
+    measures = hoof_speed(alphas, floor, planted)
+    speed = float(np.median(measures))
+    spread = float(np.mean(np.abs(np.array(measures) - speed))) / speed
+    drift = trunk_column(alphas[start + length]) - trunk_column(alphas[start])
+    anchor_x = {i: trunk_column(alphas[start]) for i in range(count)}
+    ground_y = {i: ground for i in range(count)}
+    out, geometry, _ = build_loop('taureau-galop', frames, picks, anchor_x, ground_y, BISON_SCALE, check, 'bison')
+    contacts = [[[round(((l + r) / 2 - geometry['x0']) * BISON_SCALE, 1), round(max(8, (r - l) / 2) * BISON_SCALE, 1)] for l, r, b in hooves(alphas[i], floor) if b >= planted] for i in picks]
+    muzzles = [muzzle_of(alphas[i], ground) for i in picks]
+    muzzle = [[round((x - geometry['x0']) * BISON_SCALE, 1), round((y - geometry['y0']) * BISON_SCALE, 1)] for x, y in muzzles]
+    log(f'bison: hooves planted between rows {min(bottoms)} and {max(bottoms)}, ground line {ground}; trunk {drift:+.1f} px after one stride (no drift to remove)')
+    log(f'bison: a planted hoof goes back {speed:.1f} source px per frame ({len(measures)} measures, mean deviation {spread * 100:.1f} %) -> stride of {speed * length:.0f} px')
+    after = None
+    if check:
+        backing = np.median([backing_of(frames[i]) for i in picks], axis=0)
+        k = key(frames[start + length], backing, GRADE['taureau-galop'])
+        after = k[geometry['y0']:geometry['y0'] + geometry['source_h'], geometry['x0']:geometry['x0'] + geometry['source_w']]
+    return dict(frames=out, geometry=geometry, contacts=contacts, start=start, length=length, step=1, ground_per_loop=speed * length, drift=[drift], after=after, muzzle=muzzle)
 
 
 def process_still(src, name, to_video):
@@ -470,12 +568,15 @@ def main():
             verify_alpha(path)
 
     # ---- Figures: loops.
-    figures = {'runner': (process_runner(args.src, args.check), RUNNER_SCALE, 7), 'bison': (process_bison(args.src, args.check), BISON_SCALE, 4)}
+    figures = {'runner': (process_runner(args.src, args.check), RUNNER_SCALE, 7), 'bison': (process_bison(args.src, args.check), BISON_SCALE, 5)}
     cells = {}
     for name, (loop, scale, columns) in figures.items():
         geometry = loop['geometry']
         for quality, factor, every, options in (('full', 1.0, 1, WEBP_SPRITES), ('light', 0.5, 2, WEBP_SPRITES_LIGHT)):
             s = scale * factor
+            # A loop with an odd number of frames cannot drop every other one evenly: it keeps
+            # them all (the light frames are four times smaller anyway).
+            every = every if len(loop['frames']) % every == 0 else 1
             frames = [to_pil(scaled(frame, s)) for frame in loop['frames'][::every]]
             sheet, cell_w, cell_h = sheet_of(frames, columns)
             file = f'{name}-run-{quality}.webp'
@@ -501,6 +602,9 @@ def main():
                     'contacts': [[[round(c[0] * factor, 1), round(c[1] * factor, 1)] for c in frame] for frame in loop['contacts'][::every]],
                 },
             }
+            if loop.get('muzzle') is not None:
+                # Where the breath comes out, frame by frame.
+                manifest[quality][name]['run']['muzzle'] = [[round(m[0] * factor, 1), round(m[1] * factor, 1)] for m in loop['muzzle'][::every]]
             if quality == 'full':
                 cells[name] = (frames, round((geometry['ref_y'] - geometry['y0']) * s))
         if args.check:
@@ -514,6 +618,12 @@ def main():
             over[..., 1] = last[..., 3]
             over[..., 2] = first[..., 3]
             Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord.png'))
+            if loop.get('after') is not None:
+                # The join itself: the first frame (magenta) under the frame that FOLLOWS the
+                # last one in the footage (green). White where they agree.
+                following = np.array(to_pil(scaled(loop['after'], scale))).astype(np.float32)
+                over[..., 1] = following[..., 3]
+                Image.fromarray(over.astype(np.uint8)).save(os.path.join(args.check, f'{name}-raccord-suite.png'))
             big = [to_pil(scaled(frame, 1.0)) for frame in loop['frames'][:: max(1, len(loop['frames']) // 3)]][:3]
             for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
                 contact_sheet(big, 3, colour).save(os.path.join(args.check, f'{name}-detourage-{tag}.png'))

@@ -1,4 +1,4 @@
-import { HORIZON, RUNNER_SIZE, TRACK, emptyArt, figureScale } from './art.js';
+import { BISON_STRIDE, HORIZON, RUNNER_SIZE, TRACK, emptyArt, figureScale, landingsOf } from './art.js';
 import type { Contact, LoopSpec, Picture, SceneArt, StillSpec } from './art.js';
 import { TAU, clamp01, css, frac, hash, lerp, smooth } from './kit.js';
 import type { Ctx, Quality } from './kit.js';
@@ -62,9 +62,13 @@ const FAR_SCALE = 0.8;
 const BACK_ROOM = 0.16;
 /** Where the runner ends up sitting, ahead of where he ran (scene heights). */
 const FALL_AHEAD = 0.08;
+/** Seconds the dust and the clods of one hoof strike stay in the air. */
+const STRIKE_S = 0.5;
+/** Time the dust of its start hangs around the bison. */
+const START_BURST_MS = 1_000;
 
-/** Nostril of the bison in its pictures, as shares of the frame (placed by hand). */
-const NOSTRIL_RUN = [0.982, 0.55] as const;
+/** Nostril of the bison in its pictures, as shares of the frame (placed by hand; the gallop has its own, frame by frame). */
+const NOSTRIL_RUN = [0.91, 0.8] as const;
 const NOSTRIL_HALT = [0.9, 0.8] as const;
 
 const AMBER = [255, 176, 64] as const;
@@ -72,6 +76,8 @@ const AMBER = [255, 176, 64] as const;
 const GLOW = [255, 150, 40] as const;
 const NIGHT = [9, 8, 9] as const;
 const EARTH = [26, 19, 14] as const;
+const CLOD = [34, 25, 18] as const;
+const CLOD_LIT = [120, 82, 46] as const;
 
 // ---------------------------------------------------------------------------
 // Small drawing tools
@@ -187,10 +193,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   const scroll = (racing ? distanceAt(elapsed) + coast : 0) * h;
   /** Speed the ground still has on screen, in scene heights per second. */
   const drift = running ? speedNow : stopped !== null && racing ? speedNow * Math.exp(-stopped / 240) : 0;
-  const bisonCadence = bisonCadenceAt(elapsed, input.growthRatePerMs);
   // The legs keep going for the instant between the stop and the contact.
   const carry = Math.min(stopped ?? 0, IMPACT_MS) / 1_000;
-  const bisonStride = bisonStrideAt(elapsed, input.growthRatePerMs) + (racing ? bisonCadence * carry : 0);
   const runnerStride = runnerStrideAt(elapsed) + (racing ? runnerCadenceAt(elapsed) * carry : 0);
   /** Clock of the decoration: the race time while racing, the local clock otherwise. */
   const seconds = racing ? (elapsed + (stopped ?? 0)) / 1_000 : input.idleMs / 1_000;
@@ -201,6 +205,12 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // The runner stands right of the middle, with room ahead of him to fall on a narrow phone.
   const heroX = Math.min(w * 0.68, w - h * 0.47);
   const backX = heroX - h * BACK_ROOM;
+  // Before the start the bison waits near the left edge, however wide the scene is.
+  const bisonFront = (spec.bison.run.w - spec.bison.run.anchorX) * scale;
+  const startGap = Math.max(START_NOSE_GAP, (backX - w * 0.1 - (bisonFront + spec.bison.run.anchorX * scale) * FAR_SCALE) / h);
+  // Its strides are the ground it covers: what runs under the chase plus what it gains.
+  const bisonCadence = bisonCadenceAt(elapsed, input.growthRatePerMs, startGap);
+  const bisonStride = bisonStrideAt(elapsed, level, startGap) + (racing ? bisonCadence * carry : 0);
 
   ctx.save();
   let margin = 0;
@@ -317,9 +327,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
 
   // --- The bison: where it is and which picture it shows.
   const farRise = (TRACK - HORIZON) * (1 - FAR_SCALE);
-  const bisonFront = (spec.bison.run.w - spec.bison.run.anchorX) * scale;
-  // Before the start the bison waits near the left edge, however wide the scene is.
-  const startGap = Math.max(START_NOSE_GAP, (backX - w * 0.1 - (bisonFront + spec.bison.run.anchorX * scale) * FAR_SCALE) / h);
   let settle = racing ? settleAt(elapsed) : 0;
   let noseX = backX - h * (racing ? noseGapAt(elapsed, level, startGap) : startGap);
   /** 0: the running loop; 1: the standing pose. */
@@ -357,8 +364,9 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   const bisonGround = groundY - h * farRise * (1 - settle);
   const sizeRatio = bisonScale / scale;
   const bisonRunX = noseX - bisonFront * sizeRatio;
-  // The standing pose takes the place of the running one rump on rump: the change does not jump.
-  const bisonHaltX = bisonRunX + (spec.bison.halt.anchorX - spec.bison.run.anchorX) * bisonScale;
+  // The standing pose takes the place of the galloping one brow on brow (the gallop stretches
+  // the animal out behind, its head stays where it was): the change does not jump.
+  const bisonHaltX = noseX - (spec.bison.halt.w - spec.bison.halt.anchorX) * bisonScale;
   const bisonBodyX = lerp(bisonRunX, bisonHaltX, bisonHalt);
   const bisonLength = spec.bison.run.w * bisonScale;
 
@@ -393,17 +401,37 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   }
 
   if (hoofDust > 0.01) {
-    // Dust torn off by the hooves, left behind as the ground runs under the bison.
-    const count = full ? Math.round(5 + 9 * hoofDust) : Math.round(3 + 3 * hoofDust);
+    // A haze of dust left behind as the ground runs under the bison.
+    const count = full ? Math.round(3 + 5 * hoofDust) : Math.round(2 + 2 * hoofDust);
     for (let i = 0; i < count; i += 1) {
       const u = seconds * 1.7 + i * 0.618;
       const age = frac(u);
       const cell = Math.floor(u) * 37 + i;
-      const origin = bisonBodyX + bisonLength * (i % 2 === 0 ? -0.3 : 0.14) + (hash(cell, 11) - 0.5) * h * 0.05;
+      const origin = bisonBodyX + bisonLength * (i % 2 === 0 ? -0.3 : 0.1) + (hash(cell, 11) - 0.5) * h * 0.05;
       const x = origin - age * (0.2 + drift * 0.34) * h;
       const y = bisonGround - h * (0.012 + 0.1 * age * (0.4 + hash(cell, 12)));
       const radius = h * (0.03 + 0.11 * age) * (0.6 + 0.7 * hoofDust);
-      puff(ctx, planes, i % 4 === 0 ? 'lit' : 'dust', x, y, radius * 1.5, radius, (0.4 + 0.5 * hoofDust) * Math.min(1, age * 6) * (1 - age) ** 1.2);
+      puff(ctx, planes, 'dust', x, y, radius * 1.5, radius, (0.25 + 0.4 * hoofDust) * Math.min(1, age * 6) * (1 - age) ** 1.2);
+    }
+  }
+  /** Each hoof that came down lately: where it struck, carried back with the ground since. */
+  const strikes: { x: number; age: number; seed: number }[] = [];
+  if (hoofDust > 0.01 && bisonCadence > 0) {
+    const strideOnScreen = BISON_STRIDE * h * sizeRatio;
+    landingsOf(spec.bison.run).forEach((landing, index) => {
+      for (let back = 0; back < 2; back += 1) {
+        const stride = Math.floor(bisonStride - landing.phase) - back;
+        const since = bisonStride - landing.phase - stride;
+        const age = since / bisonCadence / STRIKE_S;
+        if (stride < 0 || age >= 1) continue;
+        strikes.push({ x: bisonLoop.left + landing.x * bisonScale - since * strideOnScreen, age, seed: stride * 7 + index });
+      }
+    });
+    for (const strike of strikes) {
+      // The burst of dust of the strike: it swells and rises where the hoof hit.
+      const radius = h * sizeRatio * (0.028 + 0.1 * strike.age) * (0.7 + 0.5 * hoofDust);
+      const alpha = (0.6 + 0.4 * hoofDust) * Math.min(1, strike.age * 9) * (1 - strike.age) ** 1.1;
+      puff(ctx, planes, strike.seed % 3 === 0 ? 'lit' : 'dust', strike.x - radius * 0.3, bisonGround - radius * (0.55 + 0.5 * strike.age), radius * 1.5, radius, alpha);
     }
   }
 
@@ -425,10 +453,61 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       ctx.globalCompositeOperation = 'source-over';
     }
   }
+  if (running && elapsed < START_BURST_MS) {
+    // It springs from a standstill: the dust it kicks up hides the change of picture.
+    const a = elapsed / START_BURST_MS;
+    const size = h * sizeRatio;
+    const count = full ? 7 : 4;
+    for (let i = 0; i < count; i += 1) {
+      const x = bisonBodyX + (i / (count - 1) - 0.55) * bisonLength * 0.8 - a * size * 0.12;
+      const y = bisonGround - size * (0.03 + 0.1 * hash(i, 601) + 0.07 * a);
+      const radius = size * (0.05 + 0.04 * hash(i, 602) + 0.1 * a);
+      puff(ctx, planes, i % 3 === 1 ? 'lit' : 'dust', x, y, radius * 1.4, radius, 0.8 * Math.min(1, a * 7) * (1 - a) ** 1.2);
+    }
+  }
+  if (stopped !== null && (input.phase === 'CRASHED' || input.phase === 'VOIDED')) {
+    // It pulls up: its hooves plough the ground, and that dust hides the change of picture
+    // along its whole length (the cloud of the fall only covers its head).
+    const since = input.phase === 'CRASHED' ? sinceImpact + 30 : stopped - 130;
+    if (since > -90 && since < 1_000) {
+      const size = h * sizeRatio;
+      const rise = clamp01((since + 90) / 110);
+      const fade = 1 - smooth((since - 140) / 860);
+      const a = clamp01((since + 90) / 1_090);
+      const count = full ? 8 : 5;
+      for (let i = 0; i < count; i += 1) {
+        const x = bisonBodyX + (i / (count - 1) - 0.5) * bisonLength * 0.95 + (hash(i, 701) - 0.5) * size * 0.04 + a * size * 0.05;
+        const y = bisonGround - size * (0.04 + 0.12 * hash(i, 702) + 0.07 * a);
+        const radius = size * (0.07 + 0.05 * hash(i, 703) + 0.08 * a);
+        puff(ctx, planes, i % 4 === 2 ? 'lit' : 'dust', x, y, radius * 1.35, radius, 0.9 * rise * fade);
+      }
+    }
+  }
+  if (strikes.length > 0) {
+    // Clods of earth thrown up and back by each strike: more of them, and higher, at each tier.
+    const perStrike = full ? Math.round(2 + 3 * hoofDust) : 2;
+    const size = h * sizeRatio;
+    for (const strike of strikes) {
+      const t = strike.age * STRIKE_S;
+      for (let k = 0; k < perStrike; k += 1) {
+        const up = (0.3 + 0.5 * hash(strike.seed, 61 + k)) * (0.7 + 0.5 * hoofDust);
+        const y = bisonGround - size * (up * t - 1.5 * t * t);
+        if (y > bisonGround) continue;
+        const x = strike.x - size * (0.08 + 0.3 * hash(strike.seed, 71 + k)) * t;
+        const radius = size * (0.002 + 0.003 * hash(strike.seed, 81 + k));
+        ctx.fillStyle = css(k % 3 === 0 ? CLOD_LIT : CLOD, Math.min(1, 1.6 * (1 - strike.age)));
+        ctx.beginPath();
+        ctx.ellipse(x, y, radius * 1.5, radius * 0.8, hash(strike.seed, 91 + k) * 3 + t * 9, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
   {
     // Its breath: bursts from the nostril, in time with the stride or with its blowing.
-    const nostril = bisonHalt > 0.5 ? NOSTRIL_HALT : NOSTRIL_RUN;
     const frame = bisonHalt > 0.5 ? bisonStill : bisonLoop;
+    const run = spec.bison.run;
+    const muzzle = run.muzzle?.[Math.min(run.frames - 1, Math.floor(frac(bisonStride) * run.frames))];
+    const nostril = bisonHalt > 0.5 ? NOSTRIL_HALT : muzzle === undefined ? NOSTRIL_RUN : ([muzzle[0] / run.w, muzzle[1] / run.h] as const);
     const nx = frame.left + frame.width * nostril[0];
     const ny = frame.top + frame.height * nostril[1];
     const size = h * sizeRatio;
