@@ -51,6 +51,7 @@ export class SceneView {
   #stoppedAt: number | null = null;
   #lastRunElapsed = 0;
   #lastText = '';
+  #bisonStride = 0;
 
   constructor(stage: HTMLElement, deps: SceneViewDeps, quality: Quality, art = new ArtStore(browserFetcher(new URL('art/', document.baseURI).href))) {
     this.#deps = deps;
@@ -83,6 +84,11 @@ export class SceneView {
   setQuality(quality: Quality): void {
     this.#quality = quality;
     this.#resize();
+  }
+
+  /** Strides of the gallop loop the last frame showed: the sound of the hooves follows it. */
+  get bisonStride(): number {
+    return this.#bisonStride;
   }
 
   start(): void {
@@ -140,7 +146,7 @@ export class SceneView {
         return canvas;
       });
     }
-    drawFrame(
+    const report = drawFrame(
       this.#ctx,
       this.#width,
       this.#height,
@@ -156,6 +162,7 @@ export class SceneView {
       art,
       this.#planes ?? undefined,
     );
+    this.#bisonStride = report.bisonStride;
     this.#overlay(model);
   }
 

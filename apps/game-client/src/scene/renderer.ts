@@ -277,7 +277,13 @@ function drawGhost(ctx: Ctx, x: number, groundY: number, halfWidth: number, heig
 // The frame
 // ---------------------------------------------------------------------------
 
-export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art: SceneArt = emptyArt(input.quality), planes?: Planes): void {
+/** What a frame showed that something else keeps in step with (the sound of the gallop). */
+export interface FrameReport {
+  /** Strides of the bison's gallop loop shown (its fractional part: where in the stride it is). */
+  readonly bisonStride: number;
+}
+
+export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art: SceneArt = emptyArt(input.quality), planes?: Planes): FrameReport {
   const full = input.quality === 'full';
   const { spec, pictures } = art;
   const racing = input.phase === 'RUNNING' || input.phase === 'CRASHED' || input.phase === 'VOIDED';
@@ -995,4 +1001,5 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
   }
   ctx.restore();
+  return { bisonStride };
 }
