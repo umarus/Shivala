@@ -70,6 +70,77 @@ export interface Plain {
   readonly period: number;
 }
 
+/**
+ * Patches of the plain: wide, soft areas of darker (damp, in shadow) and paler (dusty) earth,
+ * pre-rendered once and moved with the same shear as the plain but on a longer period
+ * (`PATCH_PERIOD_RATIO` times the period of the stones, a number that shares no small
+ * multiple with 1): the stones come back every period, never under the same patches.
+ */
+export const PATCH_PERIOD_RATIO = 1.618;
+/** How much the patches show (alpha of their darkest and palest places). */
+export const PATCH_STRENGTH = 0.3;
+/** The patches are computed this many times smaller than the scene, and stretched back. */
+const PATCH_SHRINK = 2;
+const PATCH_DUST: Rgb = [150, 122, 94];
+const PATCH_DARK: Rgb = [6, 5, 4];
+/** Cells of the noise across one period of a row, and per unit of depth (1: the row of the feet). */
+const PATCH_CELLS: readonly (readonly [number, number, number])[] = [
+  [3, 1.6, 0.7],
+  [7, 3.4, 0.3],
+];
+
+/**
+ * The patches as RGBA pixels, `width` × `height`, the horizon on the top row. Row `j` repeats
+ * every `period * (j + 0.5) / track` pixels — exactly what the shear needs to bring it back
+ * where it was after one period at the feet — and shows the noise at its depth (`track / row`).
+ * Absent near the horizon, where the plain fades into the panorama. Pure and deterministic.
+ */
+export function groundPatches(width: number, height: number, track: number, period: number, strength = PATCH_STRENGTH): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4);
+  const smoothstep = (t: number): number => {
+    const u = Math.max(0, Math.min(1, t));
+    return u * u * (3 - 2 * u);
+  };
+  for (let j = 0; j < height; j += 1) {
+    const row = j + 0.5;
+    const fade = smoothstep((row / track - 0.18) / 0.3);
+    if (fade <= 0) continue;
+    const rowPeriod = (period * row) / track;
+    const depth = track / row;
+    for (let x = 0; x < width; x += 1) {
+      const turns = (x + 0.5) / rowPeriod;
+      let n = 0;
+      for (let octave = 0; octave < PATCH_CELLS.length; octave += 1) {
+        const [across, deep, weight] = PATCH_CELLS[octave] ?? [1, 1, 0];
+        const u = (turns - Math.floor(turns)) * across;
+        const v = depth * deep;
+        const i0 = Math.floor(u);
+        const k0 = Math.floor(v);
+        const fu = smoothstep(u - i0);
+        const fv = smoothstep(v - k0);
+        const i1 = (i0 + 1) % across;
+        const a = hash(i0 + across * k0, 71 + octave);
+        const b = hash(i1 + across * k0, 71 + octave);
+        const c = hash(i0 + across * (k0 + 1), 71 + octave);
+        const d = hash(i1 + across * (k0 + 1), 71 + octave);
+        const top = a + (b - a) * fu;
+        const bottom = c + (d - c) * fu;
+        n += weight * ((top + (bottom - top) * fv) * 2 - 1);
+      }
+      // Distinct patches with soft edges, plain earth between them.
+      const shaped = Math.sign(n) * smoothstep((Math.abs(n) - 0.12) / 0.4);
+      const colour = shaped < 0 ? PATCH_DARK : PATCH_DUST;
+      const alpha = Math.abs(shaped) * strength * fade * (shaped < 0 ? 1 : 0.55);
+      const o = (j * width + x) * 4;
+      out[o] = colour[0];
+      out[o + 1] = colour[1];
+      out[o + 2] = colour[2];
+      out[o + 3] = Math.round(alpha * 255);
+    }
+  }
+  return out;
+}
+
 export type PuffKind = 'dust' | 'lit' | 'pale' | 'ember' | 'shadow';
 
 export const PUFF_COLOURS: Readonly<Record<PuffKind, Rgb>> = {
@@ -165,6 +236,8 @@ export class Planes {
   readonly ground: readonly Strip[];
   /** The ground in true perspective, when the pipeline projected it; `null` otherwise. */
   readonly plain: Plain | null;
+  /** Patches of darker and paler earth over the plain, on their own period (`groundPatches`); `null` without the plain. */
+  readonly patches: Plain | null;
   /** Marks of light lying on the track: they pass with the ground. */
   readonly marks: Strip;
   /** What passes close to the camera, back to front. */
@@ -423,6 +496,7 @@ export class Planes {
     const groundTop = horizonY;
     const groundHeight = height - groundTop + margin;
     let plain: Plain | null = null;
+    let patches: Plain | null = null;
     if (groundPicture !== null && groundSpec.track !== undefined && groundSpec.period !== undefined) {
       const scale = groundHeight / groundSpec.h;
       const track = groundSpec.track * scale;
@@ -435,6 +509,15 @@ export class Planes {
       for (let at = 0; at < canvas.width; at += copyWidth) ctx.drawImage(groundPicture, at, 0, copyWidth, canvas.height);
       const blurred = full ? smearedRows(canvas, reachAt, 16, 10) : null;
       plain = { picture: canvas, blurred, x: -margin - pad, y: Math.round(groundTop * ratio) / ratio, width: canvas.width / ratio, height: canvas.height / ratio, track, period };
+      // The patches: soft, so one pixel for two CSS pixels is enough (a quarter of the work).
+      const patchPeriod = period * PATCH_PERIOD_RATIO;
+      const patchWidth = Math.ceil((width + 2 * margin + 2 * pad + (patchPeriod * groundHeight) / track) / PATCH_SHRINK);
+      const patchHeight = Math.ceil(groundHeight / PATCH_SHRINK);
+      const [patchCanvas, patchCtx] = raw(patchWidth, patchHeight);
+      const pixels = patchCtx.createImageData(patchWidth, patchHeight);
+      pixels.data.set(groundPatches(patchWidth, patchHeight, track / PATCH_SHRINK, patchPeriod / PATCH_SHRINK));
+      patchCtx.putImageData(pixels, 0, 0);
+      patches = { picture: patchCanvas, blurred: null, x: -margin - pad, y: plain.y, width: patchWidth * PATCH_SHRINK, height: patchHeight * PATCH_SHRINK, track, period: patchPeriod };
     } else if (groundPicture !== null) {
       const scale = groundHeight / art.spec.ground.h;
       const stripWidth = Math.round(art.spec.ground.w * scale);
@@ -463,6 +546,7 @@ export class Planes {
     }
     this.ground = strips;
     this.plain = plain;
+    this.patches = patches;
 
     // --- Marks of light on the track: scuffs that glow, of every length, never evenly spaced.
     {

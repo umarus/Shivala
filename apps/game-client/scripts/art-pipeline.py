@@ -933,6 +933,57 @@ TEXTURE_FADE = 0.2
 # sparkle, as the panorama's do), up to this factor in all.
 TEXTURE_CONTRAST = 1.5
 TEXTURE_SPARKLE = (1.12, 1.6)
+# Relief of the stones (`relief`): the texture is shot from above under flat light, so the
+# near stones read as flat discs. Each stone (a blob that stands out from the soil, cracks
+# excluded) becomes a dome lit at a grazing angle from the horizon, as the scene is: its face
+# towards the camera darkens by up to RELIEF_FACE, and it casts a short shadow towards the
+# camera, RELIEF_SHADOW deep and RELIEF_LENGTH texture pixels long (of 4096). 0, 0: no relief.
+RELIEF_FACE = 0.4
+RELIEF_SHADOW = 0.6
+RELIEF_LENGTH = 48
+
+
+def relief(texture, check=None):
+    """Grazing light from the far side of a texture whose top row is the far side: domes on
+    the stones, darker faces towards the camera, short shadows cast towards it. The soil and
+    its cracks are left as they are. Tiles as the texture does (every filter wraps)."""
+    if RELIEF_FACE <= 0 and RELIEF_SHADOW <= 0:
+        return texture
+    size = texture.shape[0]
+    pad = 96
+    wrapped = np.pad(texture, ((pad, pad), (pad, pad), (0, 0)), mode='wrap')
+    lum = cv2.cvtColor(np.clip(wrapped, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    # A stone stands out from the soil around it (lighter or darker) and is round: the
+    # opening keeps blobs and drops the thin cracks and specks.
+    deviation = np.abs(lum - cv2.GaussianBlur(lum, (0, 0), 28))
+    stones = (cv2.GaussianBlur(deviation, (0, 0), 2) > 13).astype(np.uint8)
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23))
+    stones = cv2.morphologyEx(stones, cv2.MORPH_OPEN, disk)
+    # Dome: the distance to the edge of the stone, rounded.
+    height = cv2.distanceTransform(stones, cv2.DIST_L2, 5)
+    height = cv2.GaussianBlur(np.sqrt(height), (0, 0), 2.5)
+    height /= max(float(height.max()), 1e-6)
+    # Rows grow towards the camera: a negative slope along them is a face turned to the camera,
+    # away from the light.
+    slope = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=5) / 16.0
+    # Only the lower edge of the face darkens (a dark band all over the near half reads as a crater).
+    face = np.clip(-slope * 9.0, 0, 1) * np.clip(1.0 - height * 1.6, 0, 1)
+    lit = np.clip(slope * 9.0, 0, 1)
+    # Cast shadow: a point is in the shadow of a stone up to RELIEF_LENGTH pixels before it
+    # (on the far side) that stands higher than the grazing ray.
+    shadow = np.zeros_like(height)
+    for d in range(1, RELIEF_LENGTH + 1):
+        ray = np.roll(height, d, axis=0) - height - d / RELIEF_LENGTH * 0.9
+        shadow = np.maximum(shadow, np.clip(ray * 3.0, 0, 1))
+    shadow = cv2.GaussianBlur(shadow, (0, 0), 2.0) * (1 - np.clip(height * 4, 0, 1))
+    gain = (1 - RELIEF_FACE * face) * (1 - RELIEF_SHADOW * shadow) * (1 + 0.18 * lit)
+    out = wrapped * gain[:, :, None]
+    out = out[pad:pad + size, pad:pad + size]
+    if check:
+        crop = lambda picture: np.clip(picture[1150:1550, 900:1700] * 1.6, 0, 255).astype(np.uint8)
+        cv2.imwrite(os.path.join(check, 'sol-relief-avant-apres.jpg'), np.vstack([crop(texture), crop(out)]), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    log(f'backdrop: relief of the stones, {float(stones[pad:-pad, pad:-pad].mean()) * 100:.1f} % of the texture')
+    return out
 
 
 def project_ground(texture, reference, check=None):
@@ -955,7 +1006,7 @@ def project_ground(texture, reference, check=None):
     focal = TEXTURE_FOCAL * px
     # The top of the texture is its far side: the stones are lit from above in the texture,
     # and the light of the scene comes from the horizon.
-    levels = [texture.astype(np.float32)[::-1].copy()]
+    levels = [relief(texture.astype(np.float32)[::-1].copy(), check)]
     mean = levels[0].reshape(-1, 3).mean(axis=0)
     kept = 1.0
     while max(levels[-1].shape[:2]) > 1:
