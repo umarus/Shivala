@@ -429,8 +429,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     });
     for (const strike of strikes) {
       // The burst of dust of the strike: it swells and rises where the hoof hit.
-      const radius = h * sizeRatio * (0.022 + 0.085 * strike.age) * (0.7 + 0.5 * hoofDust);
-      const alpha = (0.5 + 0.45 * hoofDust) * Math.min(1, strike.age * 9) * (1 - strike.age) ** 1.3;
+      const radius = h * sizeRatio * (0.028 + 0.1 * strike.age) * (0.7 + 0.5 * hoofDust);
+      const alpha = (0.6 + 0.4 * hoofDust) * Math.min(1, strike.age * 9) * (1 - strike.age) ** 1.1;
       puff(ctx, planes, strike.seed % 3 === 0 ? 'lit' : 'dust', strike.x - radius * 0.3, bisonGround - radius * (0.55 + 0.5 * strike.age), radius * 1.5, radius, alpha);
     }
   }
