@@ -50,7 +50,7 @@ export const SOUND_FILES: Readonly<Record<string, SoundFileSpec>> = {
     "lufs": -18.1
   },
   "impact.mp3": {
-    "seconds": 2.1781,
+    "seconds": 2.1782,
     "loop": false,
     "channels": 1,
     "lufs": -16.0

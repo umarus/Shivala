@@ -103,7 +103,7 @@ export const SOUNDS: Readonly<Record<SoundName, SoundEntry>> = {
   betAccepted: { file: 'mise.mp3', synth: 'betAccepted', loop: false, bus: 'effects', seconds: 0.16, gain: 0.6, description: 'Mise acceptée par le serveur.' },
   betRefused: { file: null, synth: 'betRefused', loop: false, bus: 'effects', seconds: 0.32, gain: 0.55, description: 'Mise refusée : deux notes graves descendantes, neutres, pas agressives.' },
   click: { file: 'clic.mp3', synth: null, loop: false, bus: 'effects', seconds: 0.06, gain: 0.4, description: 'Clic sur un bouton de la page.' },
-  caught: { file: 'impact.mp3', synth: 'caught', loop: false, bus: 'effects', seconds: 1, gain: 1, description: 'Choc du bison sur le coureur, sur l’image du contact.' },
+  caught: { file: 'impact.mp3', synth: 'caught', loop: false, bus: 'effects', seconds: 1, gain: 0.5, description: 'Choc du bison sur le coureur, sur l’image du contact.' },
   fall: { file: 'chute.mp3', synth: null, loop: false, bus: 'effects', seconds: 1.4, gain: 0.5, after: 0.45, description: 'Le coureur retombe et roule, après le choc (coupé à 1,4 s : fini quand il s’assoit).' },
   lost: { file: 'perdu.mp3', synth: null, loop: false, bus: 'effects', seconds: 1.49, gain: 0.75, after: 1.3, description: 'Manche perdue pour le joueur qui avait une mise en cours : après le choc, quand le coureur s’assoit.' },
   bisonBrake: { file: 'bison-freinage.mp3', synth: null, loop: false, bus: 'effects', seconds: 2, gain: 0.6, description: 'Le bison freine et s’arrête : manche annulée pendant la course.' },

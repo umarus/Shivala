@@ -38,7 +38,7 @@ import subprocess
 import sys
 
 import numpy as np
-from scipy.signal import lfilter
+from scipy.signal import butter, lfilter, sosfiltfilt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIENT = os.path.dirname(HERE)
@@ -71,7 +71,10 @@ FILES = {
     'taureau-galop-boucle.mp3': {'out': 'galop.mp3', 'loop': True, 'segment': (1.65, 4.0), 'xfade': 0.12, 'channels': 1, 'kbps': 64},
     # The runner's steps: the first half-second is quieter; the loop is 0,55 to 4 s.
     'coureur-course-boucle.mp3': {'out': 'pas.mp3', 'loop': True, 'segment': (0.55, 4.0), 'xfade': 0.12, 'channels': 1, 'kbps': 64},
-    'crash-impact.mp3': {'out': 'impact.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
+    # The blow, softened at the owner's request (2026-12-04, « assez violent ») : the sharp top is
+    # filtered out (`lowpass`, Hz) and the attack rounded (`fade_in`, s); its level in the mix
+    # is lowered in catalogue.ts.
+    'crash-impact.mp3': {'out': 'impact.mp3', 'loop': False, 'channels': 1, 'kbps': 64, 'lowpass': 1800, 'fade_in': 0.035},
     'crash-perdu.mp3': {'out': 'perdu.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'cashout-gain.mp3': {'out': 'encaisse.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'cashout-gros-gain.mp3': {'out': 'gros-gain.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
@@ -245,11 +248,18 @@ def process(name, spec, write):
         x = x[int(start * RATE) : int(end * RATE)]
     if spec['channels'] == 1:
         x = x.mean(axis=1, keepdims=True)
+    if 'lowpass' in spec:
+        sos = butter(4, spec['lowpass'], btype='low', fs=RATE, output='sos')
+        x = sosfiltfilt(sos, x, axis=0)
     cut_lead = cut_tail = 0.0
     if spec['loop']:
         x = make_loop(x, spec['xfade'])
     else:
         x, cut_lead, cut_tail = trim(x, spec.get('fade_out', FADE_OUT_S))
+        if 'fade_in' in spec:
+            n = min(len(x), int(spec['fade_in'] * RATE))
+            x = x.copy()
+            x[:n] *= np.linspace(0.0, 1.0, n, endpoint=False)[:, None]
     before = loudness(x, spec['loop'])
     gain_db = TARGET_LUFS - before
     peak_db = db(np.abs(x).max())
