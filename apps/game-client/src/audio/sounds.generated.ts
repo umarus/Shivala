@@ -62,7 +62,7 @@ export const SOUND_FILES: Readonly<Record<string, SoundFileSpec>> = {
     "lufs": -16.0
   },
   "depart.mp3": {
-    "seconds": 1.3812,
+    "seconds": 1.3693,
     "loop": false,
     "channels": 1,
     "lufs": -16.0
