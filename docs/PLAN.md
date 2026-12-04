@@ -49,9 +49,10 @@ flowchart LR
     J1 --> J4a[J4 Client<br/>sur serveur scripté]
     J3 --> J4b[J4 Client<br/>sur pile réelle]
     J4a --> J4b
-    J3 --> J6[J6 Back-office et<br/>multi-opérateurs<br/>conception à valider]
-    J4b --> J6
-    J6 --> J5[J5 Vérification<br/>complète]
+    J2 --> J6[J6 Back-office et<br/>multi-opérateurs<br/>validé, en construction]
+    J3 --> J5[J5 Vérification<br/>complète]
+    J4b --> J5
+    J6 --> J5
 ```
 
 Règles d'ordre :
@@ -61,7 +62,7 @@ Règles d'ordre :
 3. **J4 commence dès la fin de J1**, en parallèle de J2 et J3, contre un serveur scripté (J4-I1 à J4-I5). Seule la validation sur la pile réelle (J4-I6, J4-S1) attend J3.
 4. **Au sein d'un jalon**, les tâches de propriétaires différents sont parallélisables sauf dépendance explicite ; les « vagues » de chaque jalon donnent l'ordre.
 5. **Un jalon est clos** quand ses tâches `S` sont passées, que les écarts ouverts sont soit corrigés soit acceptés par écrit, et qu'Awa a fait sa relecture de clôture.
-6. **Jalon 6 (ajouté le 2026-12-04, D-099, D-100).** Le back-office et le multi-opérateurs touchent le cœur du jeu : J6 se construit après la clôture de J3, et **J5 vérifie la version multi-opérateurs, donc passe après J6**. J6 ne démarre qu'après la validation de `BACKOFFICE.md` par le propriétaire du produit (§8 bis, placé avant le §8 pour suivre l'ordre d'exécution).
+6. **Jalon 6 (ajouté le 2026-12-04, D-099, D-100 ; porte franchie le même jour, D-113).** Le back-office et le multi-opérateurs touchent le cœur du jeu. Le dossier `BACKOFFICE.md` est validé et la construction lancée ; **J6 se construit en parallèle de la fin de J3** (le propriétaire veut avancer : la condition « après la clôture de J3 » est levée, ce qui reste de J3 est listé au §8 bis), et **J5 vérifie la version multi-opérateurs, donc passe après J3, J4 et J6** (§8 bis, placé avant le §8 pour suivre l'ordre d'exécution).
 
 ---
 
@@ -840,132 +841,175 @@ J4-I1 à J4-I5 commencent **dès la clôture de J1**, en parallèle de J2 et J3,
 
 ## 8 bis. Jalon 6 — Back-office et plateforme multi-opérateurs
 
-But : à la fin de J6, deux opérateurs de démonstration (XOF et XAF) jouent la même salle, chacun avec son portefeuille simulé, ses limites et ses joueurs ; leur personnel suit le direct, change une limite à deux personnes avec préavis, suspend son jeu, sort ses chiffres et ses exports, traite un joueur ; aucun ne voit les données de l'autre ; les livres de chaque opérateur sont justes au franc près. Référence : [`BACKOFFICE.md`](BACKOFFICE.md) ; décisions D-099 à D-112.
+But : à la fin de J6, deux opérateurs de démonstration, **`demo-xof` (XOF) et `demo-eur` (EUR, avec des centimes)**, jouent la même salle, chacun avec son portefeuille simulé, ses limites et ses joueurs ; leur personnel suit le direct, change une limite à deux personnes avec préavis, suspend son jeu, sort ses chiffres et ses exports CSV, traite un joueur ; aucun ne voit les données de l'autre ; les livres de chaque opérateur sont justes **à l'unité mineure près** (le franc, le centime). Référence : [`BACKOFFICE.md`](BACKOFFICE.md) (validé le 2026-12-04) ; décisions D-099 à D-118.
 
-**Porte d'entrée (D-100).** Aucune tâche de construction ne commence avant que le propriétaire du produit ait **validé `BACKOFFICE.md`** et répondu à **Q-28, Q-29, Q-30, Q-31, Q-34 et Q-37**. Le jalon se construit **après la clôture de J3** (J3-A2) ; **J5 passe après J6** et vérifie la version multi-opérateurs. Si Q-28 ou Q-32 demandent plusieurs salles dès la V1, les tâches conditionnelles J6-K2, J6-M6 et J6-Y3 entrent dans la vague 2.
+**Porte d'entrée (D-100) : franchie le 2026-12-04 (D-113).** Dossier validé, Q-28 à Q-31 et Q-33 à Q-37 tranchées, Q-32 retirée, construction lancée. **La condition « après la clôture de J3 » est levée** : le propriétaire veut avancer (ce qui reste ouvert de J3 est ci-dessous). **J5 passe toujours après J6** et vérifie la version multi-opérateurs. Une seule salle partagée (D-102) : les trois tâches conditionnelles J6-K2, J6-M6, J6-Y3 sortent de la V1.
 
-**Ampleur.** 20 tâches en 6 vagues (0 à 5), plus 3 conditionnelles. Par personne : Awa 2, Mariam 5 (6), Koffi 1 (2), Yao 2 (3), Inès 7, Seydou 3.
+**Ampleur.** 20 tâches en 6 vagues (0 à 5). Par personne : Awa 2, Mariam 5, Koffi 1, Yao 2, Inès 7, Seydou 3.
+
+### Ce qui reste ouvert du jalon 3, et pourquoi cela ne bloque pas J6 (2026-12-04)
+
+| Reste de J3 | Qui | Effet sur J6 |
+| --- | --- | --- |
+| **J3-M2** — rapprochement quotidien (débit tardif de EC-21, annulation de sûreté qui a rendu de l'argent) | Mariam | Ne bloque que **J6-M4** (rapprochement par opérateur) : Mariam le fait d'abord en mono-opérateur, puis l'étend en J6-M4, ou directement par opérateur si J6-M3 est intégrée avant. Aucune autre tâche J6 n'en dépend |
+| **J3-M3** — détection des encaissements systématiques (signalement seul, D-028 ; seuils : Q-6) | Mariam | Aucun. Le signalement apparaîtra dans la fiche joueur (D2) quand il existera ; l'écran affiche « aucun signalement » en attendant |
+| **J3-S2** — sécurité de la passerelle (injection dans les flux, EC-30 ; archive servie, EC-25, EC-34 ; appels internes forgés) | Seydou | Aucun pour construire. Seydou la fait sur la passerelle mono-opérateur ou la reprend sur la version 8 ; à faire avant J6-S1 de préférence (même terrain) |
+| Validation de la **version 7** du protocole par Awa (« à valider par la relecture d'Awa », trois mentions dans `PROTOCOL.md`) ; `CHANGELOG.md` et README du protocole à la version 7 (EC-58) | Awa | Aucun : la version 8 part de la version 7 telle qu'elle tourne ; la relecture de la 7 se fait avec celle de la 8 (J6-Y1), au plus tard en J6-A2 |
+| **EC-55** — essais d'intégration qui tombent encore (trois essais du service de mises et de la base) ; dix exécutions vertes de suite non démontrées | Mariam, Seydou | Aucun pour construire ; mais toute tâche J6 qui touche `services/bets` ou `db` hérite du risque : ses essais d'intégration tournent au moins trois fois de suite avant livraison |
+| **EC-57** côté service de mises ; **EC-36** à l'exécution (essai à deux passerelles) ; EC-21 (P-3), EC-50 (d), EC-12, EC-51, EC-43 | Mariam, Yao, Seydou ; Bet360 pour P-3 | Aucun pour construire. EC-36 se rejoue en J6-S1 avec la clé de session (opérateur, joueur) |
+| **J3-A1** — la suite d'intégration sur l'image `postgres:17-alpine` (Docker, D-089) | Coordinateur | Aucun pour construire ; reste une condition de clôture, de J3 comme de J6 |
+| **J3-A2** — relecture et clôture de J3 ; **J4-A1** — clôture de J4 | Awa | Se font en parallèle de J6 ; J6-A2 ne clôt pas J6 avant J3-A2 |
+
+**Ordre conseillé par personne**, pour que les deux jalons ne se marchent pas dessus : Mariam termine J3-M2 avant J6-M3 (même fichiers du service de mises) ; Yao relit avec Awa la version 7 au début de J6-Y1 ; Seydou fait J3-S2 avant J6-S1.
+
+### Devises à centimes : ce que chaque service doit migrer (D-114)
+
+Tout le code d'argent actuel suppose des **francs entiers**. Après J6, un montant est un **entier d'unités mineures de la devise de son opérateur** (franc pour XOF, centime pour EUR et USD) et voyage avec sa `currency`. Les formules ne changent pas (gain = ⌊ mise × multiplicateur en centièmes / 100 ⌋ ; exposition et seuil d'encaissement d'office idem) : elles s'appliquent en unités mineures, donc le gain est arrondi au centime inférieur en EUR et en USD. Ce qui doit changer, propriétaire par propriétaire (détail dans chaque fiche) :
+
+| Où | Aujourd'hui | Après J6 | Tâche |
+| --- | --- | --- | --- |
+| Base (`db/`) | `BIGINT` de francs ; devise implicite | `BIGINT` d'unités mineures ; `operators.currency` ; colonne `currency` sur `bets`, `wallet_tx`, crédits refusés et versements, égale à celle de l'opérateur (déclencheur) ; limites de configuration en unités mineures | J6-M1 |
+| Connecteur portefeuille | `amount` en francs, `currency` absente des mouvements, `session/validate` refuse tout sauf XOF | Contrat `1.1.0` : `amount` en unités mineures, `currency` obligatoire et vérifiée dans `debit`, `credit`, `rollback` ; devise de l'opérateur acceptée dans `session/validate` ; plateforme simulée : comptes `demo-xof` (5 000 000 F) et `demo-eur` (5 000,00 € = `500000`) | J6-M2, J6-M5 |
+| Service de mises | `amountXofSchema`, configuration globale, limites en francs | Limites de l'opérateur en unités mineures ; refus d'une mise dont la `currency` n'est pas celle de l'opérateur ; gain, exposition, seuil d'encaissement d'office calculés en unités mineures (`BigInt` si le produit dépasse l'entier sûr) ; fil public et mesures avec la devise | J6-M3 |
+| Rapports | — | Chiffres par devise ; relevé mensuel dans la devise de l'opérateur ; consolidé indicatif seulement (D-115) ; CSV avec unités mineures, `currency` et unités principales | J6-M4 |
+| Moteur | Aucun montant hormis la mise et le seuil en multiplicateur | **Rien à migrer** pour l'argent : il reçoit `amount` (opaque pour lui) et `forcedCashoutCents` ; il ne connaît plus que la configuration de salle | J6-K1 |
+| Passerelle et protocole | `amount` en francs dans `bet.place`, `bet.*`, `feed.*`, `state.sync` | Version 8 : même champ `amount`, entier d'unités mineures de la devise de la session ; la session et `state.sync` portent `currency` et son exposant ; aucune décimale dans une trame | J6-Y1 |
+| Client de jeu | Affiche des francs | Affiche et saisit en unités principales selon l'exposant (« 12,50 € ») ; convertit avec `parseDecimalAmount` ; refuse une saisie XOF avec des centimes | J6-I7 |
+| Back-office | — | Montants en unités mineures avec `currency` ; affichage selon l'exposant ; consolidé marqué « indicatif » | J6-Y2, J6-I1 à J6-I6 |
+| Essais du testeur | Comptes au franc près | Comptes à l'unité mineure près ; un opérateur en EUR dans chaque essai à deux opérateurs | J6-S1, J6-S3 |
 
 ### Ordre et parallélisme
 
 | Vague | Tâches | En parallèle ? |
 | --- | --- | --- |
-| 0 | **J6-A1** (contrats) | Non : tout en dépend |
+| 0 | **J6-A1** (contrats) — **faite le 2026-12-04** | Non : tout en dépend |
 | 1 | J6-M1 (schéma), J6-M2 (portefeuilles), J6-K1 (salle, pause), J6-Y1 (passerelle, protocole 8, lanceur), J6-I1 (socle de l'application, contre des doublures) | Oui, entre elles |
-| 2 | J6-M3 (mises multi-opérateurs, après J6-M1 et J6-M2), J6-Y2 (API du back-office, après J6-M1), J6-M5 (contrat portefeuille 1.1, kit de conformité) ; conditionnelles J6-K2, J6-M6, J6-Y3 | Oui, entre elles |
+| 2 | J6-M3 (mises multi-opérateurs, après J6-M1, J6-M2, J6-K1), J6-Y2 (API du back-office, après J6-M1), J6-M5 (contrat portefeuille 1.1) | Oui, entre elles |
 | 3 | J6-M4 (rapports, clôtures, exports ; après J6-M3 et J3-M2), J6-I2, J6-I3, J6-I4, J6-I5, J6-I6 (écrans, branchés sur J6-Y2 au fil de l'eau), J6-I7 (client de jeu, après J6-Y1) | Oui, sauf au sein des tâches d'Inès (une développeuse : I2 → I3 → I5 → I4 → I6, I7 quand J6-Y1 est intégrée) |
 | 4 | J6-S1, J6-S2, J6-S3 | Oui, entre elles ; après l'intégration des vagues 1 à 3 |
 | 5 | J6-A2 | Non : clôture |
 
-### J6-A1 — Contrats du multi-opérateurs et du back-office
+**Règle de migration (D-118).** Chaque service passe des contrats mono-opérateurs de la racine de `@shivala/protocol` à ceux de l'entrée **`@shivala/protocol/multi-operator`**, qui portent les mêmes noms : changer l'import, puis suivre le compilateur. Les contrats mono-opérateurs restent jusqu'à J6-A2, pour qu'aucun service ne casse celui d'un autre en route. Les codes réservés (`RESERVED_MULTI_OPERATOR_ERROR_CODES`, `RESERVED_MULTI_OPERATOR_ALERTS`) entrent dans `ERROR_CODES` et `OPERATIONAL_ALERTS` — par un commit d'Awa — au moment où la tâche qui les lève est intégrée. Les données de développement (base, Redis) sont effacées au passage.
 
-- **Propriétaire :** Awa. **Dossiers :** `packages/protocol/src/shared/`, `src/internal/`, `src/backoffice/` (nouveau), `docs/`.
-- **À produire :** `operatorIdSchema`, `roomIdSchema` ; `CURRENCIES` = `XOF`, `XAF` avec leur exposant ; schéma de montant générique ; répartition des seize clés par portée (`ROOM_GAME_CONFIG_KEYS`, `OPERATOR_GAME_CONFIG_KEYS`), cinq clés liées réparties, plages autorisées ; `operatorId` dans l'API interne des mises (requêtes et réponses) ; contrats de la suspension, du blocage, de la pause (commande durable du moteur) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` et alertes nouvelles ; clés Redis préfixées par la salle ; contrat du lanceur (`POST /operator/v1/launch`, ticket) ; **contrat de l'API du back-office** (`/bo/v1` : routes, schémas, codes, droits requis par route) ; proposition du protocole version 8 avec Yao. `ARCHITECTURE.md` : section multi-opérateurs. `CHANGELOG.md`.
-- **Dépendances :** porte d'entrée (D-100).
-- **Validation :** essais de contrat : un joueur sans opérateur est refusé par chaque schéma interne qui nomme un joueur ; un montant XAF passe là où XOF passait ; aucune clé de configuration n'appartient aux deux portées et les seize sont couvertes ; chaque route `/bo/v1` déclare ses droits ; exemples valides pour chaque schéma ; `npm test` vert, ou la liste exacte des essais du testeur à reprendre écrite au journal.
+### J6-A1 — Contrats du multi-opérateurs et du back-office (faite le 2026-12-04)
+
+- **Propriétaire :** Awa. **Dossiers :** `packages/protocol/src/shared/`, `src/internal/multi-operator/` (nouveau), `src/backoffice/` (nouveau), `docs/`.
+- **Produit (D-118).** *Racine, ajouts seulement* : `operatorIdSchema`, `roomIdSchema`, `DEFAULT_ROOM_ID` (`main`), `playerRefSchema` ; `CURRENCIES` = XOF, EUR, USD, `CURRENCY_EXPONENTS` (0, 2, 2), `operatorCurrencySchema` ; montants en unités mineures (`minorUnitsSchema`, `moneySchema`, `signedMoneySchema`…), `parseDecimalAmount`, `formatMinorUnits` ; répartition des seize clés (`GAME_CONFIG_KEY_SCOPES`, `ROOM_GAME_CONFIG_KEYS`, `OPERATOR_GAME_CONFIG_KEYS`), configurations de salle et d'opérateur, cinq clés liées réparties, plages autorisées, entrée de configuration avec sa portée (`scopedGameConfigEntrySchema`) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` et alertes nouvelles, réservés. *Entrée `multi-operator`* : contrats internes avec (`operatorId`, `playerId`) sous les mêmes noms qu'à la racine (API interne des mises `/internal/v2`, événements avec `roomId`, commande d'encaissement, diffusion, session vérifiée, titulaire de session, crédits refusés) ; noms Redis par salle ; commandes durables **pause** et **reprise** de la salle ; état de jeu d'un opérateur, blocage d'un joueur ; lanceur `POST /operator/v1/launch` (ticket de 60 s) ; routes d'exploitation appelées par le back-office. *Entrée `backoffice`* : rôles et portées, actions avec droits, nombre de validations, réauthentification et audit ; routes `/bo/v1` avec leurs schémas ; codes d'erreur ; préavis de 30 jours aux opérateurs (D-117) ; relevé mensuel (D-117) ; taux et consolidé indicatif (D-115) ; exemples.
+- **Pas fait dans J6-A1, et pourquoi.** Le protocole client version 8 (`src/client/`, Yao) : il se propose en J6-Y1 avec Awa, sur la base de ces contrats. `ARCHITECTURE.md` §10 : décrit le contrat ; l'état réel s'écrira en J6-A2.
+- **Validation (faite).** Essais de contrat : un joueur sans opérateur est refusé par chaque schéma interne multi-opérateurs qui nomme un joueur ; un montant EUR ou USD en centimes passe, un montant décimal ou flottant est refusé, un montant XOF avec des centimes est refusé ; aucune clé de configuration sans portée ni dans les deux ; chaque route `/bo/v1` déclare ses droits ; exemples valides pour chaque schéma ; `npm test` (liste des essais du testeur à reprendre au journal).
 
 ### J6-M1 — Schéma multi-opérateurs et rôle du back-office
 
 - **Propriétaire :** Mariam. **Dossiers :** `db/`.
-- **À produire :** migrations nouvelles (`BACKOFFICE.md` §10.2) : opérateurs et leurs portefeuilles (sans secret) ; `operator_id` obligatoire et immuable sur les tables d'argent ; unicité des emplacements par opérateur ; exposition par (manche, opérateur) avec le plafond de l'opérateur en vigueur à l'ouverture ; configuration par portée, préavis et plafond des changements en attente par (portée, clé) ; `rounds.room_id` ; joueurs, blocages, suspensions, notes ; demandes de changement ; utilisateurs, rôles, secrets du second facteur chiffrés ; `audit_log` enrichi et chaîné ; taux, clôtures, exports ; rôle `shivala_backoffice` ; politiques de sécurité au niveau des lignes.
+- **À produire :** migrations nouvelles (`BACKOFFICE.md` §10.2) : opérateurs (devise fixée à la création, fuseau, pourcentage de la plateforme daté) et leurs portefeuilles (sans secret) ; `operator_id` obligatoire et immuable sur les tables d'argent ; unicité des emplacements par opérateur ; exposition par (manche, opérateur) avec le plafond de l'opérateur en vigueur à l'ouverture ; configuration par portée, préavis et plafond des changements en attente par (portée, clé) ; `rounds.room_id` ; joueurs, blocages, suspensions, notes ; demandes de changement ; utilisateurs, rôles, secrets du second facteur chiffrés ; `audit_log` enrichi et chaîné ; taux (ajout seul, datés), clôtures, relevés mensuels, exports ; rôle `shivala_backoffice` ; politiques de sécurité au niveau des lignes.
+- **Devises à centimes (D-114).** Tous les montants en unités mineures (`BIGINT`) ; `currency` sur chaque table d'argent, égale à celle de l'opérateur (déclencheur), jamais modifiable ; `operators.currency` dans `CURRENCIES` (contrainte), jamais modifiable ; les limites d'opérateur de `game_config` en unités mineures de sa devise ; aucune colonne `NUMERIC` ni flottante pour un montant. Les taux de consolidation sont du texte décimal (ou `NUMERIC` exact), jamais lus par une règle d'argent.
+- **Migration attendue.** Les lignes existantes (développement seulement) sont effacées ou rattachées à `demo-xof` ; la configuration globale actuelle se répartit entre la salle `main` et l'opérateur `demo-xof` (`GAME_CONFIG_KEY_SCOPES`).
 - **Dépendances :** J6-A1.
-- **Validation (`npm run test:integration`) :** sous `shivala_backoffice` avec la portée de l'opérateur A, aucune ligne de B n'est lisible, par aucune table, même par une requête écrite à la main ; `shivala_backoffice` ne peut ni écrire dans `bets`, `wallet_tx`, `rounds`, ni supprimer, ni désactiver une politique ; deux mises de A et de B au bord de leur plafond respectif dans la même manche : chaque plafond tient seul (essai de concurrence) ; un changement de `maxBet` de A annoncé à 23 h 59 min 59 s est refusé, à 24 h accepté, et ne touche pas B ; un cinquième changement en attente de (A, `maxBet`) est refusé ; une ligne d'`audit_log` modifiée hors droits rompt la chaîne d'empreintes et la vérification le dit ; toute la suite existante passe.
+- **Validation (`npm run test:integration`) :** sous `shivala_backoffice` avec la portée de l'opérateur A, aucune ligne de B n'est lisible, par aucune table, même par une requête écrite à la main ; `shivala_backoffice` ne peut ni écrire dans `bets`, `wallet_tx`, `rounds`, ni supprimer, ni désactiver une politique ; deux mises de A et de B au bord de leur plafond respectif dans la même manche : chaque plafond tient seul (essai de concurrence) ; une mise EUR dont la `currency` n'est pas celle de son opérateur est refusée par la base ; un changement de `maxBet` de A annoncé à 23 h 59 min 59 s est refusé, à 24 h accepté, et ne touche pas B ; un cinquième changement en attente de (A, `maxBet`) est refusé ; une ligne d'`audit_log` modifiée hors droits rompt la chaîne d'empreintes et la vérification le dit ; toute la suite existante passe, trois fois de suite (EC-55).
 
 ### J6-M2 — Connecteur multi-portefeuilles et plateforme simulée à deux opérateurs
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/wallet-connector/`.
-- **À produire :** un client de portefeuille par opérateur (URL, clé, délais, mesures), choisi par `operatorId` ; aucun appel sans opérateur ; refus de démarrer hors développement si un opérateur actif n'a pas sa clé ou partage un secret avec un autre ; plateforme simulée : deux opérateurs de démonstration (`demo-xof` avec Jon Do, `demo-xaf` avec un second compte de 5 000 000 XAF), le lanceur simulé (D-111) ; garde-fous de D-097 inchangés.
+- **À produire :** un client de portefeuille par opérateur (URL, clé, délais, mesures), choisi par `operatorId` ; aucun appel sans opérateur ; refus de démarrer hors développement si un opérateur actif n'a pas sa clé ou partage un secret avec un autre ; plateforme simulée : deux opérateurs de démonstration, **`demo-xof`** avec Jon Do (5 000 000 F) et **`demo-eur`** avec un second compte de 5 000,00 € (`500000` centimes) ; le lanceur simulé (D-111) ; garde-fous de D-097 inchangés.
+- **Devises à centimes.** Le connecteur passe à `operatorCurrencySchema` pour la devise de la session, vérifie qu'elle est celle de l'opérateur, et envoie `amount` en unités mineures avec `currency` (contrat `1.1.0`, J6-M5). Le portefeuille simulé tient ses soldes en unités mineures.
 - **Dépendances :** J6-A1.
-- **Validation :** un débit de A part vers l'URL de A, signé avec la clé de A, jamais vers B (doublure qui enregistre) ; une réponse de B à une requête de A est illisible (`txId` ou devise différente) ; une panne du portefeuille de A ne retarde aucun appel de B ; les essais existants du connecteur passent.
+- **Validation :** un débit de A part vers l'URL de A, signé avec la clé de A, jamais vers B (doublure qui enregistre) ; une réponse de B à une requête de A est illisible (`txId` ou devise différente) ; un débit EUR de `1` (0,01 €) passe et se retrouve au centime dans le solde simulé ; une session `demo-eur` dont `session/validate` répond `XOF` est refusée ; une panne du portefeuille de A ne retarde aucun appel de B ; les essais existants du connecteur passent.
 
 ### J6-K1 — Salle, configuration de salle, pause et reprise
 
 - **Propriétaire :** Koffi. **Dossiers :** `services/engine/`, `docs/FAIRNESS.md` (si la page publique change), `docs/RUNBOOK.md` (sa part).
-- **À produire :** le moteur ne lit plus que la configuration de salle ; `roomId` dans ses événements, son état public, ses clés Redis et ses mesures ; `publicConfig` réduite à la salle ; commandes durables **pause** et **reprise** : la pause laisse finir la manche en cours puis n'en ouvre plus (selon la réponse à Q-27) ; l'état « en pause » est public (état de la manche) ; la reprise ouvre la manche suivante à l'indice de chaîne suivant.
-- **Dépendances :** J6-A1 ; réponse à Q-27 (sinon : pause en fin de manche, recommandation de l'équipe, marquée provisoire).
-- **Validation (`npm test -w @shivala/engine`, horloge simulée) :** pause reçue pendant `BETTING` ou `RUNNING` → la manche va au bout, aucune manche n'est ouverte ensuite, aucune graine n'est consommée ; reprise → manche suivante à l'indice suivant ; pause rejouée deux fois → un seul effet ; pause puis panne du moteur → le secours reste en pause ; les 10 000 manches de l'essai d'ordre des états passent ; aucun point d'arrêt ni graine dans l'état « en pause ».
+- **À produire :** le moteur ne lit plus que la configuration de salle (`roomGameConfigSchema`, `bets.room_config_published`) ; `roomId` dans ses événements, son état public, ses clés Redis (`roomRedisKeys`, `roomRedisStreams`, `roomPubSubChannels` de l'entrée `multi-operator`) et ses mesures ; `publicConfig` réduite à la salle (`roomPublicConfigSchema`) ; commandes durables `ops.room_pause_requested` et `ops.room_resume_requested` : la pause laisse finir la manche en cours puis n'en ouvre plus (recommandation de Q-27, **provisoire** tant que Q-27 n'est pas tranchée) ; l'état de la salle (`roomPlayStateSchema`) est public ; la reprise ouvre la manche suivante à l'indice de chaîne suivant.
+- **Devises à centimes.** Rien à migrer : `amount` reste un entier opaque pour le moteur ; `forcedCashoutCents` arrive tout calculé.
+- **Migration attendue.** Noms Redis `shivala:room:main:…` au lieu des noms globaux (données de développement effacées) ; `engine.round_opened.config` = configuration de salle.
+- **Dépendances :** J6-A1.
+- **Validation (`npm test -w @shivala/engine`, horloge simulée) :** pause reçue pendant `BETTING` ou `RUNNING` → la manche va au bout, aucune manche n'est ouverte ensuite, aucune graine n'est consommée ; reprise → manche suivante à l'indice suivant ; pause rejouée deux fois (même `requestId`) → un seul effet ; pause puis panne du moteur → le secours reste en pause ; les 10 000 manches de l'essai d'ordre des états passent ; aucun point d'arrêt ni graine dans l'état « en pause ».
 
 ### J6-Y1 — Passerelle multi-opérateurs, protocole version 8, lanceur
 
 - **Propriétaire :** Yao. **Dossiers :** `services/gateway/`, `packages/protocol/src/client/`, `docs/PROTOCOL.md`.
-- **À produire :** protocole version 8 (D-111) ; `POST /operator/v1/launch` signé par opérateur, tickets à usage unique de 60 s ; session vérifiée avec `operatorId` ; vérification auprès du portefeuille de l'opérateur ; clé de session (opérateur, joueur) ; envoi à chaque joueur de la configuration et de l'état de son opérateur ; refus `GAME_SUSPENDED`, `PLAYER_EXCLUDED` ; connexions comptées par opérateur.
+- **À produire :** protocole version 8 (D-111), proposé avec Awa, qui relit en même temps la version 7 ; `POST /operator/v1/launch` signé par opérateur (`OPERATOR_LAUNCH_API`, en-têtes `x-operator-*`), tickets à usage unique de 60 s ; session vérifiée avec `operatorId` (entrée `multi-operator`) ; vérification auprès du portefeuille de l'opérateur ; clé de session (opérateur, joueur) ; envoi à chaque joueur de la configuration et de l'état de son opérateur ; refus `GAME_SUSPENDED`, `PLAYER_EXCLUDED` ; connexions comptées par opérateur ; fil commun de la salle, pseudos masqués, sans nom d'opérateur, devise de chaque montant (Q-36, D-117).
+- **Devises à centimes.** Tous les `amount` des trames deviennent des entiers d'unités mineures de la devise de la session ; l'ouverture et `state.sync` portent `currency` et l'exposant ; aucune trame ne porte de décimale. Les codes `GAME_SUSPENDED` et `PLAYER_EXCLUDED` entrent dans `ERROR_CODES` dans le même lot que les libellés de J6-I7 (commit d'Awa), sinon le client de jeu ne compile plus.
 - **Dépendances :** J6-A1 ; J6-M2 pour l'essai commun.
-- **Validation :** ticket rejoué, expiré, d'un autre opérateur, mal signé → refusé, sans détail au joueur ; deux joueurs `12345` de A et de B connectés en même temps ne s'évincent pas ; un joueur de A reçoit les limites de A, jamais celles de B ; suspension de A → les joueurs de A reçoivent le message, ceux de B rien ; aucun ticket ni jeton dans Redis, les journaux ou une URL ; essais de la passerelle existants passés ou réécrits en version 8 avec la liste au journal.
+- **Validation :** ticket rejoué, expiré, d'un autre opérateur, mal signé → refusé, sans détail au joueur ; deux joueurs `12345` de A et de B connectés en même temps ne s'évincent pas ; un joueur de `demo-eur` reçoit les limites de `demo-eur` en centimes, jamais celles de `demo-xof` ; suspension de A → les joueurs de A reçoivent le message, ceux de B rien ; aucun ticket ni jeton dans Redis, les journaux ou une URL ; essais de la passerelle existants passés ou réécrits en version 8 avec la liste au journal.
 
 ### J6-M3 — Mises multi-opérateurs
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/bets/`.
-- **À produire :** configuration résolue par opérateur et par salle (préavis, verdicts) ; validation contre les limites de l'opérateur ; exposition par opérateur ; refus de suspension et de blocage ; routage des mouvements ; `operatorId` dans l'API interne ; fil public avec devise ; mesures par opérateur ; route d'exploitation « appliquer un changement validé » (insertion contrôlée sous `shivala_config`) ; routes d'exploitation par opérateur (gains à verser, mesures).
-- **Dépendances :** J6-M1, J6-M2, J6-K1.
-- **Validation (`npm run test:integration`) :** **essai de bout en bout à deux opérateurs** : une même manche, mises de A en XOF et de B en XAF, encaissements, une manche invalidée ; pour chaque opérateur, le solde de chaque compte du portefeuille simulé est égal au compte fait depuis `wallet_tx` de cet opérateur, au franc près ; une mise de A au-dessus de `maxBet` de A mais sous celui de B est refusée ; un joueur bloqué ne mise plus et sa mise active est payée ; rejeu en double de chaque demande d'argent : aucun second mouvement ; la suite existante passe.
+- **À produire :** configuration résolue par opérateur et par salle (préavis, verdicts) ; validation contre les limites de l'opérateur ; exposition par opérateur ; refus de suspension et de blocage ; routage des mouvements ; API interne `/internal/v2` de l'entrée `multi-operator` (servie à côté de `v1` le temps que la passerelle migre) ; fil public avec devise ; mesures par opérateur ; routes d'exploitation de `BETS_OPS_API` (appliquer un changement validé sous `shivala_config`, mesures et gains à verser par opérateur).
+- **Devises à centimes.** Montants en unités mineures partout ; une demande dont la `currency` n'est pas celle de l'opérateur est refusée (`INVALID_MESSAGE` côté passerelle, rien de débité) ; gain = ⌊ mise × multiplicateur / 100 ⌋ en unités mineures, exposition et `forcedCashoutCents` idem ; produits calculés en `BigInt` au-delà de l'entier sûr.
+- **Dépendances :** J6-M1, J6-M2, J6-K1 ; J3-M2 fait avant (mêmes fichiers).
+- **Validation (`npm run test:integration`) :** **essai de bout en bout à deux opérateurs** : une même manche, mises de A en XOF et de B en EUR (dont des montants à centimes : 0,01 €, 12,34 €), encaissements à 1,37x et à la cible, une manche invalidée ; pour chaque opérateur, le solde de chaque compte du portefeuille simulé est égal au compte fait depuis `wallet_tx` de cet opérateur, **à l'unité mineure près** ; un gain EUR est arrondi au centime inférieur (12,34 € à 1,37x → 16,90 €, `1690`) ; une mise de A au-dessus de `maxBet` de A mais sous celui de B est refusée ; un joueur bloqué ne mise plus et sa mise active est payée ; rejeu en double de chaque demande d'argent : aucun second mouvement ; la suite existante passe.
 
 ### J6-Y2 — API du back-office
 
-- **Propriétaire :** Yao (à confirmer, Q-37). **Dossiers :** `services/backoffice-api/` (nouveau).
-- **À produire :** le service de D-110 : comptes, mot de passe et second facteur, sessions, anti-falsification, réauthentification, verrouillage ; droits par rôle et portée sur chaque route, conformément au contrat ; portée fixée dans chaque transaction de base (`SET LOCAL`) ; double validation ; journal d'audit de chaque action ; flux SSE du direct ; appels signés aux routes d'exploitation des mises ; commandes de pause au moteur ; exports en tâche de fond.
+- **Propriétaire :** Yao (D-112, D-113). **Dossiers :** `services/backoffice-api/` (nouveau ; `TEAM.md` à compléter par le propriétaire).
+- **À produire :** le service de D-110, conforme à l'entrée `@shivala/protocol/backoffice` (`BACKOFFICE_API`, `BACKOFFICE_ACTIONS`, `mayPerform`) : comptes, mot de passe et second facteur, sessions, anti-falsification, réauthentification, verrouillage ; droits par rôle et portée sur chaque route ; au moins deux super-administrateurs actifs (`MIN_PLATFORM_SUPER_ADMINS`) ; portée fixée dans chaque transaction de base (`SET LOCAL`) ; double validation ; préavis de 30 jours aux opérateurs pour la marge et le multiplicateur maximal de la salle (`OPERATOR_NOTICE_TOO_SHORT`, D-117) ; journal d'audit de chaque action ; flux SSE du direct ; appels signés aux routes d'exploitation des mises ; commandes de pause au moteur ; exports CSV en tâche de fond.
+- **Devises à centimes.** Montants en unités mineures avec `currency` dans chaque réponse ; aucun total entre devises hors des routes « consolidé », qui portent le taux, sa date et `indicative: true` (`consolidateIndicative`, D-115).
 - **Dépendances :** J6-A1, J6-M1 ; J6-M3 et J6-K1 pour les routes qui les appellent.
-- **Validation :** chaque route refuse sans session, sans second facteur, sans le droit, hors portée (`403` sans dire si l'objet existe) ; une personne ne valide jamais sa propre demande, même en rejouant la requête ; validation sans réauthentification → refusée ; chaque route qui écrit laisse exactement une ligne d'audit, et sa répétition avec le même `requestId` n'en laisse pas de seconde ; aucune réponse ne contient de secret, de mot de passe, de code ni de clé ; cinq échecs → verrouillage.
+- **Validation :** chaque route refuse sans session, sans second facteur, sans le droit, hors portée (`403` sans dire si l'objet existe) ; une personne ne valide jamais sa propre demande, même en rejouant la requête ; validation sans réauthentification → refusée ; désactiver l'avant-dernier super-administrateur → refusé ; marge de la salle à 29 jours → refusée, à 30 jours → acceptée ; chaque route qui écrit laisse exactement une ligne d'audit, et sa répétition avec le même `requestId` n'en laisse pas de seconde ; aucune réponse ne contient de secret, de mot de passe, de code ni de clé ; cinq échecs → verrouillage.
 
 ### J6-M4 — Rapports, clôtures journalières, exports, rapprochement par opérateur
 
 - **Propriétaire :** Mariam. **Dossiers :** `services/bets/`, `db/`.
-- **À produire :** calculs du `BACKOFFICE.md` §6, exactement ; journée comptable dans le fuseau de l'opérateur ; clôture 2 heures après la fin de la journée, en ajout seul, avec empreintes ; ajustements datés ; exports CSV (comptable, détail des mises, relevé mensuel, consolidé) avec empreinte ; rapprochement de J3-M2 par opérateur ; format LONACI dès que Q-32 y répond.
+- **À produire :** calculs du `BACKOFFICE.md` §6, exactement, **par devise** ; journée comptable dans le fuseau de l'opérateur ; clôture 2 heures après la fin de la journée, en ajout seul, avec empreintes ; ajustements datés ; **relevé mensuel** avec report des mois négatifs (§6.7, D-117, `monthlyStatementSchema`) ; consolidé indicatif au taux saisi et daté (D-115) ; **exports CSV génériques** (journées, détail des mises, relevé mensuel, consolidé indicatif) avec empreinte ; rapprochement de J3-M2 par opérateur. ~~Format LONACI~~ : **hors périmètre (D-116)**.
+- **Devises à centimes.** Chiffres en unités mineures de la devise de l'opérateur ; ratios en points de base ; CSV : montant en unités mineures, `currency`, et le même montant en unités principales (`formatMinorUnits`).
 - **Dépendances :** J6-M3, J3-M2.
-- **Validation :** sur un jeu de mises écrit à la main (manche invalidée avec un encaissement acquis, crédit refusé puis versé, manche à cheval sur minuit dans deux fuseaux), chaque chiffre est celui calculé à la main dans l'essai ; une journée close recalculée redonne les mêmes chiffres ; un versement inscrit après la clôture ne change pas le GGR ; un export rejoué donne le même fichier et la même empreinte.
+- **Validation :** sur un jeu de mises écrit à la main (manche invalidée avec un encaissement acquis, crédit refusé puis versé, manche à cheval sur minuit dans deux fuseaux, mises EUR à centimes), chaque chiffre est celui calculé à la main dans l'essai ; trois mois de relevé (positif, négatif, positif) donnent le report et la part attendus ; une journée close recalculée redonne les mêmes chiffres ; un versement inscrit après la clôture ne change pas le GGR ; aucun total n'additionne XOF et EUR ; un export rejoué donne le même fichier et la même empreinte.
 
-### J6-M5 — Contrat portefeuille 1.1 et kit de conformité
+### J6-M5 — Contrat portefeuille 1.1
 
 - **Propriétaire :** Mariam. **Dossiers :** `docs/WALLET-API.md`, `services/wallet-connector/`.
-- **À produire :** `WALLET-API.md` `1.1.0` (D-111) ; le kit de conformité : un outil qui vise l'URL de recette d'un portefeuille et rend un rapport (signature, rejeu, idempotence, P-3, crédit toujours accepté, champs, délais).
+- **À produire :** `WALLET-API.md` `1.1.0` (D-111, D-114) : `currency` obligatoire dans `debit`, `credit`, `rollback` ; **`amount` en unités mineures** de `currency` ; devise de l'opérateur acceptée dans `session/validate` (XOF, EUR, USD) ; une clé par opérateur et par environnement ; schémas et exemples du connecteur à jour. ~~Kit de conformité~~ : **hors périmètre de cette version (D-116)** ; question Q-38 ouverte (essai technique, pas réglementaire) ; la liste de `BACKOFFICE.md` §8.4 sert de fiche de recette manuelle.
 - **Dépendances :** J6-A1, J6-M2.
-- **Validation :** le kit passe contre le portefeuille simulé dans son réglage par défaut ; il échoue, en nommant la règle, contre le portefeuille simulé réglé « débit tardif appliqué » (EC-21) et contre une doublure qui ne vérifie pas la signature.
+- **Validation :** les exemples de `WALLET-API.md` 1.1 valident contre les schémas du connecteur ; un mouvement sans `currency` ou dans une autre devise que la session est refusé par le portefeuille simulé ; un `amount` décimal est refusé ; les essais existants passent (ceux du testeur qui exigent XOF seul dans `session/validate` sont à reprendre par Seydou : liste au journal).
 
 ### J6-I1 à J6-I6 — Application du back-office
 
-- **Propriétaire :** Inès (à confirmer, Q-37). **Dossiers :** `apps/backoffice/` (nouveau).
-- **J6-I1 — Socle.** Connexion et second facteur, navigation selon les droits, choix de l'opérateur (plateforme), tableaux paginés, formats de montants par devise, français ; développé contre une doublure de l'API générée depuis le contrat. *Validation :* un utilisateur ne voit que les menus de ses droits ; aucune donnée en dur ; aucun secret stocké dans le navigateur hors du cookie de session.
+- **Propriétaire :** Inès (D-112, D-113). **Dossiers :** `apps/backoffice/` (nouveau ; `TEAM.md` à compléter par le propriétaire).
+- **J6-I1 — Socle.** Connexion et second facteur, navigation selon les droits (`mayPerform`), choix de l'opérateur (plateforme), tableaux paginés, **formats de montants par devise** (unités mineures → « 5 000 F CFA », « 12,34 € », « 3,00 $ » selon `CURRENCY_EXPONENTS` ; saisie par `parseDecimalAmount`), français ; développé contre une doublure de l'API générée depuis le contrat (`BACKOFFICE_API`, exemples). *Validation :* un utilisateur ne voit que les menus de ses droits ; aucune donnée en dur ; aucun secret stocké dans le navigateur hors du cookie de session ; une saisie XOF avec des centimes est refusée avant envoi.
 - **J6-I2 — Direct et exposition** (module A, écrans A1 à A4). *Validation :* face à la pile réelle, le direct suit une manche de bout en bout ; l'exposition et le pire cas affichés égalent ceux calculés par l'essai ; un utilisateur de A ne voit aucun chiffre de B ; aucun point d'arrêt avant l'arrêt dans les trames reçues par la page.
-- **J6-I3 — Réglages et validations** (module B). *Validation :* proposition, validation par une seconde personne, annonce visible ; l'auteur ne voit pas de bouton « valider » sur sa demande **et** l'API la refuse ; l'entrée en vigueur au plus tôt affichée est celle de la base.
-- **J6-I4 — Rapports et exports** (module C). *Validation :* chiffres affichés égaux à ceux de J6-M4 sur le même jeu d'essai ; un export téléchargé a l'empreinte affichée.
+- **J6-I3 — Réglages et validations** (module B). *Validation :* proposition, validation par une seconde personne, annonce visible ; l'auteur ne voit pas de bouton « valider » sur sa demande **et** l'API la refuse ; l'entrée en vigueur au plus tôt affichée est celle de la base (et 30 jours pour la marge de la salle) ; l'annonce aux opérateurs de la salle est visible.
+- **J6-I4 — Rapports et exports** (module C). *Validation :* chiffres affichés égaux à ceux de J6-M4 sur le même jeu d'essai, par devise ; le consolidé porte « indicatif », le taux et sa date ; le relevé mensuel montre le report ; un export téléchargé a l'empreinte affichée.
 - **J6-I5 — Joueurs et service client** (module D). *Validation :* recherche, fiche, historique, blocage et déblocage à deux, gain à verser inscrit, vérification d'une manche (`VERIFIED` sur une manche réelle, `FAILED` sur une manche falsifiée).
-- **J6-I6 — Administration** (opérateurs, portefeuille, utilisateurs, journal d'audit). *Validation :* création d'un opérateur jusqu'à la production à deux personnes ; un secret n'est montré qu'une fois ; la vérification de la chaîne d'audit est affichée.
+- **J6-I6 — Administration** (opérateurs, portefeuille, utilisateurs, taux, journal d'audit). *Validation :* création d'un opérateur (devise choisie parmi XOF, EUR, USD, puis figée) jusqu'à la production à deux personnes ; un secret n'est montré qu'une fois ; la vérification de la chaîne d'audit est affichée.
 - **Dépendances :** J6-A1 pour I1 ; J6-Y2 pour brancher I2 à I6.
 
 ### J6-I7 — Client de jeu : devise, limites et état de l'opérateur
 
 - **Propriétaire :** Inès. **Dossiers :** `apps/game-client/`.
-- **À produire :** protocole version 8 ; devise et limites de l'opérateur reçues du serveur ; affichage de la pause, de la suspension, du blocage ; fil avec devise ; lancement par ticket.
+- **À produire :** protocole version 8 ; devise, exposant et limites de l'opérateur reçus du serveur ; affichage de la pause, de la suspension, du blocage ; fil avec la devise de chaque montant ; lancement par ticket ; libellés de `GAME_SUSPENDED` et `PLAYER_EXCLUDED` (dans le même lot que leur entrée dans `ERROR_CODES`).
+- **Devises à centimes.** Affichage selon l'exposant ; saisie en unités principales convertie par `parseDecimalAmount` ; boutons de mise rapide exprimés dans la devise (ce qui vaut 100 F ne vaut pas 100 €) ; aucune décimale envoyée au serveur.
 - **Dépendances :** J6-Y1.
-- **Validation :** un joueur `demo-xaf` voit « F CFA » et les limites XAF ; un message de suspension s'affiche sans recharger ; essais du client existants passés.
+- **Validation :** un joueur `demo-eur` voit « € », des centimes et les limites EUR ; une saisie « 12,345 » est refusée, « 12,34 » part comme `1234` ; un joueur `demo-xof` ne peut pas saisir de centimes ; un message de suspension s'affiche sans recharger ; essais du client existants passés.
 
-### J6-K2, J6-M6, J6-Y3 — Plusieurs salles en même temps (conditionnelles)
+### J6-K2, J6-M6, J6-Y3 — Plusieurs salles en même temps (hors V1)
 
-- **Seulement si** la réponse à Q-28 ou à Q-32 l'exige pour la V1. Koffi : une instance du moteur par salle, chaîne et sel par salle. Mariam : consommation des flux de chaque salle, configuration et rapports par salle. Yao : abonnement aux salles, rattachement d'un opérateur à sa salle. *Validation :* deux salles tournent ensemble, aucune graine ni aucun événement de l'une n'apparaît dans l'autre, chaque manche se revérifie avec la chaîne de sa salle.
+- **Sortent de la V1** : une seule salle partagée (Q-28, D-113) et aucune exigence réglementaire (D-116). Gardées pour plus tard : Koffi, une instance du moteur par salle, chaîne et sel par salle ; Mariam, consommation des flux de chaque salle, configuration et rapports par salle ; Yao, abonnement aux salles, rattachement d'un opérateur à sa salle. Les contrats de J6-A1 portent déjà `roomId` partout.
 
 ### J6-S1 — Cloisonnement et argent à deux opérateurs
 
 - **Propriétaire :** Seydou. **Dossiers :** `tests/`, `docs/TEST-REPORT.md`.
-- **À produire :** vérification indépendante par la vraie porte : deux opérateurs, des joueurs aux mêmes identifiants, simulation de plusieurs centaines de manches avec pannes ; livres de chaque opérateur tenus depuis les messages reçus et comparés à son portefeuille ; tentatives de lecture croisée par chaque route `/bo/v1` et en SQL sous `shivala_backoffice` ; tickets et jetons d'un opérateur présentés pour l'autre.
+- **À produire :** vérification indépendante par la vraie porte : deux opérateurs (XOF et EUR), des joueurs aux mêmes identifiants, simulation de plusieurs centaines de manches avec pannes ; livres de chaque opérateur tenus depuis les messages reçus et comparés à son portefeuille ; tentatives de lecture croisée par chaque route `/bo/v1` et en SQL sous `shivala_backoffice` ; tickets et jetons d'un opérateur présentés pour l'autre ; **relecture des noms Redis et des constructeurs de clés de l'entrée `multi-operator`**, que la liste figée de `secrecy.test.ts` (racine seulement) ne voit pas (D-118).
 - **Dépendances :** vagues 1 à 3 intégrées.
-- **Validation :** écart 0 F pour chaque compte de chaque opérateur ; aucune donnée de B obtenue par A, par aucun chemin ; aucun ticket accepté hors de son opérateur.
+- **Validation :** écart 0 unité mineure pour chaque compte de chaque opérateur ; aucune donnée de B obtenue par A, par aucun chemin ; aucun ticket accepté hors de son opérateur.
 
 ### J6-S2 — Sécurité du back-office
 
 - **Propriétaire :** Seydou. **Dossiers :** `tests/`, `docs/TEST-REPORT.md`.
-- **À produire :** attaques de l'authentification (second facteur contourné, session fixée ou volée, falsification de requête, force brute), des droits (élévation de rôle, double validation par la même personne, demande modifiée entre proposition et validation), du journal d'audit (trou, modification), des exports (lien rejoué, expiré) ; secret du point d'arrêt dans tout ce que le back-office reçoit.
+- **À produire :** attaques de l'authentification (second facteur contourné, session fixée ou volée, falsification de requête, force brute), des droits (élévation de rôle, double validation par la même personne, demande modifiée entre proposition et validation, dernier super-administrateur retiré), du journal d'audit (trou, modification), des exports (lien rejoué, expiré) ; secret du point d'arrêt dans tout ce que le back-office reçoit.
 - **Validation :** chaque attaque est refusée et journalisée, ou devient un écart nommé.
 
 ### J6-S3 — Les chiffres recalculés par une seconde implémentation
 
 - **Propriétaire :** Seydou. **Dossiers :** `tests/`, `docs/TEST-REPORT.md`.
-- **À produire :** une implémentation indépendante des définitions du `BACKOFFICE.md` §6 (comme l'oracle du tirage en J1-S1), appliquée aux mises brutes de la simulation de J6-S1.
-- **Validation :** mises, gains, GGR, marges, joueurs actifs, journées et exports égaux, au franc et au point de base près, à ceux du service ; bande de fluctuation de la marge réelle calculée pour J6-I4.
+- **À produire :** une implémentation indépendante des définitions du `BACKOFFICE.md` §6 (dont le relevé mensuel du §6.7 et la conversion indicative de D-115), appliquée aux mises brutes de la simulation de J6-S1.
+- **Validation :** mises, gains, GGR, marges, joueurs actifs, journées, relevés et exports égaux, à l'unité mineure et au point de base près, à ceux du service ; bande de fluctuation de la marge réelle calculée pour J6-I4.
 
 ### J6-A2 — Relecture et clôture de J6
 
-- **Propriétaire :** Awa. **Dossiers :** `docs/`, `CHANGELOG.md`.
-- **À produire :** relecture de chaque tâche ; état des écarts ; mise à jour de `ARCHITECTURE.md`, `GAME-RULES.md`, `RUNBOOK.md` (demandes aux auteurs) ; liste de ce qui reste avant de brancher un vrai opérateur tiers ; dossier pour le propriétaire.
-- **Validation :** critères communs (§1.3) ; tâches `S` passées ; écarts corrigés ou acceptés par écrit.
+- **Propriétaire :** Awa. **Dossiers :** `docs/`, `CHANGELOG.md`, `packages/protocol/`.
+- **À produire :** relecture de chaque tâche ; état des écarts ; retrait des contrats mono-opérateurs de la racine (`amountXofSchema`, `currencySchema` limité à XOF, routes `/internal/v1`…), la racine réexportant l'entrée `multi-operator` (D-118) ; mise à jour de `ARCHITECTURE.md`, `GAME-RULES.md`, `RUNBOOK.md` (demandes aux auteurs) ; liste de ce qui reste avant de brancher un vrai opérateur tiers (dont Q-38) ; dossier pour le propriétaire.
+- **Validation :** critères communs (§1.3) ; tâches `S` passées ; écarts corrigés ou acceptés par écrit ; J3-A2 faite.
 
 ---
 
@@ -1052,7 +1096,7 @@ Créées par Awa à partir des écarts de `TEST-REPORT.md`, une par écart, attr
 | J2 Moteur, mises, portefeuille simulé, base (**relu le 2026-12-01, clôture proposée avec réserves** : D-078 à D-089 ; fusion dans `main` par le coordinateur) | J2-A1, J2-M1, J2-M2, J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-K4, J2-Y1, J2-Y2, J2-S1, J2-S2, J2-A2 | Awa, Mariam, Koffi, Yao, Seydou | **Oui** entre Mariam et Koffi, de bout en bout. **Non** au sein d'une même file (J2-M1/M2 → M3 → M4 ; J2-K1 → K2, K3), ni pour J2-S1, J2-S2 (après le développement), J2-A2 |
 | J3 Passerelle et bout en bout | **J3-A0, J3-CK1, J3-M0**, J3-Y1, J3-Y2, J3-Y3, J3-M1, J3-M2, J3-M3, J3-K1, J3-K2, J3-A1, J3-S1, J3-S2, J3-A2 | Yao, Mariam, Koffi, Awa, Seydou | **Oui** entre Yao, Mariam et Koffi. **Non** pour J3-A1 (après J3-Y2, J3-M1, J3-K2), J3-S1 et J3-S2 (après J3-A1), J3-A2 |
 | J4 Client de jeu | J4-I1, J4-I2, J4-I3, J4-I4, J4-I5, J4-I6, J4-S1, J4-A1 | Inès, Seydou, Awa | **Oui** par rapport à J2 et J3 (J4-I1 à J4-I5 démarrent dès la fin de J1). **Non** en interne (une seule développeuse) ; J4-I6 et J4-S1 attendent J3-A1 |
-| J6 Back-office et multi-opérateurs (**conception à valider**, D-099 à D-112) | J6-A1, J6-M1, J6-M2, J6-M3, J6-M4, J6-M5, J6-K1, J6-Y1, J6-Y2, J6-I1 à J6-I7, J6-S1, J6-S2, J6-S3, J6-A2 ; conditionnelles J6-K2, J6-M6, J6-Y3 | Awa, Mariam, Koffi, Yao, Inès, Seydou | **Oui** entre propriétaires en vagues 1 à 3. **Non** pour J6-A1 (d'abord), J6-S* (après intégration), J6-A2 ; les écrans d'Inès se suivent |
+| J6 Back-office et multi-opérateurs (**validé le 2026-12-04, en construction** : D-099 à D-118 ; J6-A1 faite) | J6-A1, J6-M1, J6-M2, J6-M3, J6-M4, J6-M5, J6-K1, J6-Y1, J6-Y2, J6-I1 à J6-I7, J6-S1, J6-S2, J6-S3, J6-A2 ; J6-K2, J6-M6, J6-Y3 hors V1 | Awa, Mariam, Koffi, Yao, Inès, Seydou | **Oui** entre propriétaires en vagues 1 à 3. **Non** pour J6-A1 (d'abord, faite), J6-S* (après intégration), J6-A2 ; les écrans d'Inès se suivent |
 | J5 Vérification complète | J5-S1, J5-S2, J5-S3, J5-S4, J5-S5, J5-K1, J5-M1, J5-C*, J5-A1 | Seydou, Koffi, Mariam, Awa (corrections : tous) | **Oui** pour J5-S1, J5-K1, J5-M1 et les corrections. **Non** pour J5-S4 (charge seule sur la machine), J5-S5 (état final), J5-A1 |
 
 ## 10. Décisions produit qui bloquent un jalon
@@ -1101,10 +1145,10 @@ Les trois dernières lignes du tableau sont les décisions du 2026-11-28 au soir
 | J3 | Q-6 (partie ouverte) — Seuils de détection ; suite donnée par Bet360 à un signalement | J3-M3 (clôture) |
 | J4 | Q-7 — Nom du jeu affiché, langue de l'écran, animaux des paliers | J4-I3, J4-I4 (libellés) |
 | J5 | `expectedPeakPlayers` — pic de joueurs simultanés | J5-S4 |
-| J6 (porte d'entrée, D-100) | Validation de `BACKOFFICE.md` ; Q-28 (manches partagées ou séparées), Q-29 (hébergement), Q-30 (devises), Q-31 (authentification du back-office), Q-34 (Bet360 plateforme / opérateur, super-administrateurs), Q-37 (qui construit `apps/backoffice` et `services/backoffice-api` ; `TEAM.md`) | **Tout J6** |
+| J6 (porte d'entrée, D-100) | **Franchie le 2026-12-04 (D-113)** : dossier validé ; Q-28 à Q-31, Q-33 à Q-37 tranchées ; Q-32 retirée | Plus rien |
 | J6 | Q-27 (arrêt volontaire du moteur) | J6-K1 (la pause en fin de manche est construite sur la recommandation, marquée provisoire, sans réponse) |
-| J6 | Q-32 (exigences des régulateurs, pays par pays ; format LONACI d'abord) | J6-M4 (export réglementaire : générique en attendant) ; peut déclencher J6-K2, J6-M6, J6-Y3 |
-| J6 | Q-33 (modèle commercial avec les tiers), Q-35 (préavis aux opérateurs), Q-36 (fil public d'une salle partagée) | J6-M4 (relevé mensuel), J6-I3 (annonce aux opérateurs), J6-Y1 (fil) |
+| J6 | Q-38 (le kit de conformité technique du portefeuille est-il retiré lui aussi ? D-116) | Rien en J6 (retiré en attendant) ; l'embarquement du premier opérateur tiers |
+| J6 | R-8 (format du pseudo masqué) : la source du pseudo devient l'opérateur | J6-Y1 (fil commun) |
 | J5 | Q-5 — Qui assure le déploiement, la relecture humaine du code d'argent, le test d'intrusion, le coffre de secrets | J5-A1 (dossier de décision) |
 | Mise en ligne (hors jalons) | `minBet`, `maxBet`, `maxPayoutPerBet`, `maxMultiplierCents`, `maxRoundExposure`, `requestsPerSecondLimit` (D-038) ; bonus et freebets ; R-9 ; R-10 (sel public, et preuve datée de l'ordre de publication : EC-12) ; Q-19 (fréquence des changements des paramètres soumis au préavis : **non décidée**) ; Q-22 (le principe de D-063 couvre-t-il `minBet`, `bettingDurationMs`, `slotsPerPlayer` ?) ; Q-23 (canal de l'alerte et de l'état des gains à verser, inscription du versement, information du joueur : D-066) ; Q-24 (preuve du préavis opposable à l'opérateur : EC-46) ; documentation du portefeuille réel (Q-3) ; Q-18 (renvois à ajouter dans `SPEC.md`, que seul le décideur modifie ; numérotée Q-16 dans l'entrée J1-A2) | L'ouverture au public, pas le développement |
 

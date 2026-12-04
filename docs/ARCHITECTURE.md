@@ -582,14 +582,26 @@ sequenceDiagram
 - **Aucun flux n'est tronqué** (D-079). J5.
 - **Rien n'a tourné** sous Docker, sur PostgreSQL 17, en HTTPS, contre un portefeuille réel ni en charge.
 
-## 10. Multi-opérateurs et back-office — conception, à valider (2026-12-04)
+## 10. Multi-opérateurs et back-office — validé, en construction (2026-12-04)
 
-**Rien de ce paragraphe n'est construit.** Décision du propriétaire du produit du 2026-12-04 (D-099, lève D-033) : un back-office, et une plateforme qui sert Bet360 **et des opérateurs tiers**, chacun avec son portefeuille, sa devise, ses limites, ses joueurs, ses rapports et son personnel, cloisonnés. Le dossier de conception est [`BACKOFFICE.md`](BACKOFFICE.md) ; le plan, `PLAN.md` §8 bis (jalon 6) ; les choix, D-100 à D-112, dont plusieurs attendent les réponses Q-28 à Q-37.
+**Seuls les contrats sont écrits (J6-A1) ; rien d'autre n'est construit.** Décision du propriétaire du produit du 2026-12-04 (D-099, lève D-033) : un back-office, et une plateforme qui sert Bet360 **et des opérateurs tiers**, chacun avec son portefeuille, sa devise, ses limites, ses joueurs, ses rapports et son personnel, cloisonnés. Dossier : [`BACKOFFICE.md`](BACKOFFICE.md), **validé le même jour** (D-113) ; plan : `PLAN.md` §8 bis (jalon 6) ; choix : D-100 à D-118.
 
-Ce qui changerait dans ce document une fois le jalon 6 construit, en résumé :
+Ce qui change dans ce document à mesure que le jalon 6 est construit, en résumé :
 
 - **Un joueur est le couple (opérateur, identifiant)** dans toute l'API interne, la base et Redis (D-101). Le moteur n'est pas concerné : il ne connaît que des mises.
-- **La salle** (un moteur, une chaîne, une marge) devient l'unité du moteur ; une seule salle, partagée par tous les opérateurs, en V1 (D-102, proposée). Les seize clés de configuration se répartissent entre la salle et l'opérateur (D-106).
-- **Le connecteur portefeuille route chaque appel vers le portefeuille de l'opérateur du joueur** (une URL, une clé par opérateur) ; un opérateur a une seule devise, XOF ou XAF en V1, jamais convertie (D-104).
-- **Deux composants nouveaux** : `services/backoffice-api` (API du personnel, séparée de la passerelle des joueurs) et `apps/backoffice` (D-110) ; un lanceur `POST /operator/v1/launch` sur la passerelle (D-111).
-- **Base** : `operator_id` sur toute ligne d'argent ou de joueur, exposition par (manche, opérateur), rôle `shivala_backoffice` soumis à la sécurité au niveau des lignes (D-105), journal d'audit chaîné (D-108), clôtures journalières en ajout seul (D-109).
+- **La salle** (un moteur, une chaîne, une marge) devient l'unité du moteur ; une seule salle, `main`, partagée par tous les opérateurs, en V1 (D-102, actée). Les seize clés de configuration se répartissent entre la salle et l'opérateur (D-106, `GAME_CONFIG_KEY_SCOPES`). Les noms Redis du moteur prennent la salle (`shivala:room:<roomId>:…`).
+- **Devises (D-114, D-115).** XOF, EUR et USD ; un opérateur a une seule devise, jamais convertie. **Un montant est un entier d'unités mineures** de cette devise (le franc pour XOF, le centime pour EUR et USD) et voyage avec sa `currency` ; le gain est arrondi à l'unité mineure inférieure. Les rapports sont par devise ; un consolidé n'est qu'indicatif, au taux saisi et daté.
+- **Le connecteur portefeuille route chaque appel vers le portefeuille de l'opérateur du joueur** (une URL, une clé par opérateur), avec la devise dans chaque mouvement (contrat `1.1.0`).
+- **Deux composants nouveaux** : `services/backoffice-api` (API du personnel, séparée de la passerelle des joueurs, Yao) et `apps/backoffice` (Inès) (D-110, D-112) ; un lanceur `POST /operator/v1/launch` sur la passerelle (D-111).
+- **Base** : `operator_id` sur toute ligne d'argent ou de joueur, exposition par (manche, opérateur), rôle `shivala_backoffice` soumis à la sécurité au niveau des lignes (D-105), journal d'audit chaîné (D-108), clôtures journalières en ajout seul (D-109), relevés mensuels (D-117).
+- **Aucune fonctionnalité réglementaire** dans cette version (D-116).
+
+### 10.1 Où sont les contrats (D-118)
+
+| Où | Contenu | Utilisé par |
+| --- | --- | --- |
+| Racine de `@shivala/protocol` (`src/shared/`) | Ajouts : `operatorIdSchema`, `roomIdSchema`, `playerRefSchema` ; `CURRENCIES`, `CURRENCY_EXPONENTS`, montants en unités mineures, `parseDecimalAmount` ; portées des clés, configurations de salle et d'opérateur, plages autorisées ; codes et alertes réservés | Tous |
+| `@shivala/protocol/multi-operator` (`src/internal/multi-operator/`) | Contrats internes multi-opérateurs, sous les mêmes noms que les contrats mono-opérateurs de la racine : API interne des mises `/internal/v2`, événements et commandes avec `roomId`, pause et reprise de la salle, diffusion, session, crédits refusés, noms Redis par salle, lanceur, routes d'exploitation appelées par le back-office | Moteur, service de mises, connecteur, passerelle, API du back-office |
+| `@shivala/protocol/backoffice` (`src/backoffice/`) | Rôles et portées, actions et droits (`BACKOFFICE_ACTIONS`, `mayPerform`), routes `/bo/v1` et leurs schémas, codes d'erreur, relevé mensuel, taux et consolidé indicatif, exemples | API et application du back-office, testeur |
+
+Les contrats mono-opérateurs de la racine restent valables jusqu'à la clôture du jalon (J6-A2) : chaque service migre dans sa tâche, sans casser les autres.

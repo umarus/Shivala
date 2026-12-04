@@ -1,6 +1,6 @@
 # Back-office et plateforme multi-opérateurs — dossier de conception
 
-Auteur : Awa. Statut : **dossier de conception, à valider par le propriétaire du produit.** Rien de ce qui est décrit ici n'est construit ; aucune ligne de code ni aucune migration n'accompagne ce document. Référence : [`SPEC.md`](SPEC.md) (fait foi pour le jeu), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`WALLET-API.md`](WALLET-API.md), [`INTEGRATION-SIMULEE.md`](INTEGRATION-SIMULEE.md), [`DECISIONS.md`](DECISIONS.md) (D-099 à D-112), plan de construction : [`PLAN.md`](PLAN.md) §8 bis (jalon 6).
+Auteur : Awa. Statut : **dossier VALIDÉ par le propriétaire du produit le 2026-12-04 (D-113) ; construction lancée (jalon 6).** Réponses du propriétaire : D-113 à D-117 ; forme du contrat : D-118. Les recommandations du dossier sont devenues des décisions ; ce qui a changé par rapport à la version soumise est signalé « (2026-12-04) ». Rien n'est encore construit hormis les contrats (J6-A1) : voir `PLAN.md` §8 bis. Référence : [`SPEC.md`](SPEC.md) (fait foi pour le jeu), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`WALLET-API.md`](WALLET-API.md), [`INTEGRATION-SIMULEE.md`](INTEGRATION-SIMULEE.md), [`DECISIONS.md`](DECISIONS.md) (D-099 à D-118), plan de construction : [`PLAN.md`](PLAN.md) §8 bis (jalon 6).
 
 Origine : décision du propriétaire du produit du 2026-12-04, « il faut les back-offices maintenant », qui lève D-033 (D-099). Ses réponses : le jeu sera exploité par **Bet360 et par des opérateurs tiers** ; la première version contient **les quatre modules** — suivi en direct et exposition, réglages et limites, rapports et finance, joueurs et service client.
 
@@ -21,13 +21,13 @@ Origine : décision du propriétaire du produit du 2026-12-04, « il faut les ba
 | Coût d'exploitation | Un moteur (et son secours) | Un moteur et son secours par opérateur |
 | Conformité | Convient si les régulateurs l'acceptent | Nécessaire si un régulateur exige des manches propres au pays |
 
-**Recommandation : manches partagées par défaut, dans une « salle » commune ; une salle séparée seulement quand un régulateur ou un contrat l'exige.** La « salle » (un moteur, une chaîne de graines, une marge) devient l'unité du jeu : on construit d'abord une seule salle partagée, mais le découpage est prévu partout, pour pouvoir ouvrir une salle dédiée (un pays, un opérateur) sans tout refaire.
+**Décidé (D-102, D-113) : manches partagées, dans une « salle » commune.** La « salle » (un moteur, une chaîne de graines, une marge) devient l'unité du jeu : on construit une seule salle partagée, mais le découpage est prévu partout, pour pouvoir ouvrir une salle dédiée plus tard sans tout refaire.
 
-**Les autres choix recommandés.** Une plateforme centrale exploitée par Bet360, pas une installation par opérateur (sauf obligation légale). Un opérateur = une devise ; aucune conversion d'argent, jamais ; XOF et XAF dans la première version. Une seule base de données par installation, chaque ligne marquée de son opérateur, et un cloisonnement imposé par la base elle-même. Connexion au back-office par mot de passe **et** code à usage unique (application d'authentification) pour tout le monde.
+**Les autres choix, décidés le 2026-12-04.** Une plateforme centrale exploitée par Bet360 (D-103). Un opérateur = une devise ; aucune conversion d'argent, jamais ; **XOF, EUR et USD** dans la première version, EUR et USD avec leurs centimes (D-114) ; rapports par devise, consolidation seulement indicative (D-115). Une seule base de données par installation, chaque ligne marquée de son opérateur, et un cloisonnement imposé par la base elle-même. Connexion au back-office par mot de passe **et** code à usage unique pour tout le monde (D-110). **Aucune fonctionnalité réglementaire** dans cette version, exports génériques seulement (D-116).
 
-**L'ampleur.** Environ **20 tâches en 6 vagues** (jalon 6), plus 3 tâches si plusieurs salles doivent tourner dès la première version. Tous les membres de l'équipe y participent ; l'interface du back-office est confiée à Inès, son API à Yao (à confirmer, Q-37).
+**L'ampleur.** **20 tâches en 6 vagues** (jalon 6) ; les trois tâches « plusieurs salles à la fois » sortent de la V1 (D-113). Tous les membres de l'équipe y participent ; l'interface du back-office est construite par Inès, son API et le lanceur par Yao (D-112, D-113).
 
-**Ce qu'il faut décider** (détail et recommandations au §12) : Q-28 manches partagées ou séparées ; Q-29 hébergement ; Q-30 devises ; Q-31 authentification ; Q-32 exigences des régulateurs, pays par pays ; Q-33 modèle commercial avec les tiers ; Q-34 séparer Bet360 « plateforme » et Bet360 « opérateur » ; Q-35 préavis donné aux opérateurs avant un changement de marge ; Q-36 fil public d'une salle partagée ; Q-37 qui construit quoi.
+**Ce qui a été décidé** (détail au §12) : Q-28 à Q-31 et Q-33 à Q-37 tranchées le 2026-12-04, Q-32 retirée (« oublie les exigences réglementaires »). **Reste ouvert** : Q-27 (pause en fin de manche, construite sur la recommandation, provisoire), R-8 (format du pseudo masqué), Q-38 (le kit de conformité technique du portefeuille est-il retiré lui aussi ?).
 
 ---
 
@@ -37,7 +37,7 @@ Origine : décision du propriétaire du produit du 2026-12-04, « il faut les ba
 
 1. **Voir** : à tout instant, savoir ce qui se joue, combien est misé, combien la maison risque et combien elle gagne ou perd, pour la plateforme entière et pour chaque opérateur.
 2. **Régler** sans risque : changer une limite selon les règles déjà décidées (préavis de 24 heures, D-055 et D-063), à deux personnes, et toujours pouvoir **suspendre** le jeu immédiatement.
-3. **Rendre des comptes** : chiffres exacts par jour, par opérateur et par pays, exportables pour la comptabilité et pour le régulateur (en Côte d'Ivoire, la LONACI), identiques quel que soit le moment où on les recalcule une fois la journée close.
+3. **Rendre des comptes** : chiffres exacts par jour, par opérateur et par pays, exportables en CSV pour la comptabilité (aucun format réglementaire en V1, D-116), identiques quel que soit le moment où on les recalcule une fois la journée close.
 4. **Servir le joueur** : retrouver l'historique d'un joueur, le bloquer, verser un gain dont le crédit a été refusé (D-066), prouver le résultat d'une manche.
 5. **Accueillir un opérateur tiers** en quelques étapes connues : clés, portefeuille, URL de lancement, environnement d'essai, vérification de conformité de son portefeuille.
 
@@ -89,7 +89,7 @@ Origine : décision du propriétaire du produit du 2026-12-04, « il faut les ba
 
 - Tout est cloisonné, chaque opérateur peut avoir sa marge ; mais chaque opérateur coûte un moteur et son secours, une chaîne à générer et à publier (avec sa preuve datée, R-10), une surveillance, et le fil public d'un petit opérateur est vide.
 
-**Option C, recommandée — des salles : A par défaut, B quand il le faut (D-102, Q-28).** La salle devient l'unité du moteur. La première version tourne avec **une seule salle partagée** ; le `roomId` figure dès le départ dans les contrats, les clés Redis, les événements et la base, pour qu'ouvrir une seconde salle (un pays dont le régulateur l'exige, un opérateur qui veut une autre marge) soit une tâche d'exploitation et non une refonte. Faire tourner **plusieurs salles en même temps** est chiffré à part (trois tâches conditionnelles, `PLAN.md` J6) et n'entre dans la V1 que si la réponse à Q-28 ou à Q-32 l'exige.
+**Option C, retenue (D-102, D-113) — des salles : A par défaut, B quand il le faut.** La salle devient l'unité du moteur. La première version tourne avec **une seule salle partagée** ; le `roomId` figure dès le départ dans les contrats, les clés Redis, les événements et la base, pour qu'ouvrir une seconde salle (un pays dont le régulateur l'exige, un opérateur qui veut une autre marge) soit une tâche d'exploitation et non une refonte. Faire tourner **plusieurs salles en même temps** n'entre pas dans la V1 (D-113) ; les trois tâches correspondantes restent décrites dans `PLAN.md` J6 pour plus tard.
 
 ### 3.3 Hébergement (D-103, Q-29)
 
@@ -98,16 +98,20 @@ Origine : décision du propriétaire du produit du 2026-12-04, « il faut les ba
 | **Plateforme centrale** exploitée par Bet360, qui sert tous les opérateurs par Internet (modèle « serveur de jeux à distance ») — **recommandé** | Une seule exploitation, une seule mise à jour, salle partagée possible, rapports consolidés | Bet360 devient prestataire technique des tiers : disponibilité, sécurité et contrats à la hauteur ; certains régulateurs peuvent exiger un serveur dans le pays |
 | Une installation par opérateur | Cloisonnement total, conformité « serveur local » simple | Autant d'exploitations et de mises à jour que d'opérateurs ; pas de salle partagée entre eux ; coût multiplié |
 
-**Recommandation : plateforme centrale.** Le même code doit **aussi** pouvoir être installé à part (une « installation nationale » qui sert un ou plusieurs opérateurs d'un pays) : rien dans la conception ne suppose qu'il n'existe qu'une installation. C'est ce qui permet de répondre « oui » à un régulateur qui exige un serveur dans son pays, sans second produit. Chaque installation est multi-opérateurs ; elle a sa base, son Redis, sa ou ses salles.
+**Décidé (D-103, D-113) : plateforme centrale.** Le même code doit **aussi** pouvoir être installé à part (une « installation nationale » qui sert un ou plusieurs opérateurs d'un pays) : rien dans la conception ne suppose qu'il n'existe qu'une installation. Rien ne la construit en V1 (D-116). Chaque installation est multi-opérateurs ; elle a sa base, son Redis, sa ou ses salles.
 
-### 3.4 Devises (D-104, Q-30)
+### 3.4 Devises (D-114, D-115 ; Q-30 tranchée le 2026-12-04)
 
-- **Un opérateur a une seule devise**, fixée à sa création : celle des comptes de ses joueurs (XOF pour la Côte d'Ivoire, le Burkina Faso, le Togo, le Bénin, le Mali ; XAF pour le Cameroun et le Tchad). Bet360 ouvrant une entité par pays, c'est le cas naturel. Un opérateur qui aurait des joueurs dans deux devises est enregistré comme deux opérateurs.
-- **Aucune conversion d'argent, jamais.** Un joueur mise, gagne et est remboursé dans la devise de son compte ; le portefeuille de son opérateur ne voit que sa devise. Le `currency` de `session/validate` doit être celui de l'opérateur (la passerelle refuse sinon, comme aujourd'hui pour XOF).
-- **Montants entiers dans la plus petite unité de la devise.** La V1 n'accepte que des devises **sans décimales** (exposant ISO 4217 égal à 0) : XOF et XAF. Une devise à centimes (USD, GHS, NGN…) demandera une décision (unité mineure, arrondis du gain : D-021 est écrit pour le franc) : hors V1.
-- **Limites par opérateur, dans sa devise** : `minBet`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure` sont des réglages d'opérateur (§5.2). Le moteur n'en voit rien d'autre que le seuil d'encaissement d'office de chaque mise, déjà exprimé en multiplicateur.
-- **Consolidation seulement pour l'affichage et les rapports plateforme**, dans une devise de référence, au **taux déclaré** et daté (table des taux, saisie par la finance de la plateforme, à deux personnes). XOF et XAF ont la même parité fixe avec l'euro (655,957) : 1 XOF = 1 XAF en valeur. Recommandation : consolider en XOF. Une conversion n'est jamais appliquée à un montant d'argent, à un plafond ni à une limite.
-- **Le fil public d'une salle partagée** porte la devise de chaque montant (« 5 000 F CFA » pour XOF comme pour XAF, le code ISO pour une autre devise).
+Réponse du propriétaire : « pour les devises : XOF, euro, dollars ».
+
+- **Trois devises en V1, structure ouverte.** `XOF` (exposant ISO 4217 : 0, pas de décimales), `EUR` (exposant 2), `USD` (exposant 2). Pas de XAF pour l'instant. Ajouter une devise, c'est une ligne au contrat (`CURRENCY_EXPONENTS`) et une décision.
+- **Un opérateur a une seule devise**, fixée à sa création : celle des comptes de ses joueurs. Un opérateur qui aurait des joueurs dans deux devises est enregistré comme deux opérateurs.
+- **Aucune conversion d'argent, jamais.** Un joueur mise, gagne et est remboursé dans la devise de son compte ; le portefeuille de son opérateur ne voit que sa devise. Le `currency` de `session/validate` doit être celui de l'opérateur (la passerelle refuse sinon).
+- **Montants entiers en unités mineures.** Un montant est un entier du franc pour XOF, du **centime** pour EUR et USD (12,34 € s'écrit `1234`). Jamais un nombre à virgule, jamais un texte décimal dans un contrat ; chaque montant voyage avec sa devise. **Un montant XOF avec des centimes est refusé** à la saisie, comme un montant EUR à trois décimales.
+- **Arrondis.** Les formules du gain, de l'exposition et de l'encaissement d'office (D-021, D-031, D-032) s'écrivent en unités mineures : le gain est arrondi au franc inférieur pour XOF, **au centime inférieur** pour EUR et USD.
+- **Limites par opérateur, dans sa devise et en unités mineures** : `minBet`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure` sont des réglages d'opérateur (§5.2). Le moteur n'en voit rien d'autre que le seuil d'encaissement d'office de chaque mise, déjà exprimé en multiplicateur.
+- **Rapports par devise, toujours ; consolidé seulement indicatif (D-115).** Aucun total n'additionne deux devises. Un écran et un export « consolidé » montrent, dans une devise de référence choisie (XOF par défaut), chaque montant converti avec **le taux employé, sa date et la mention « indicatif »** ; les taux sont saisis et datés à deux personnes par la finance de la plateforme ; sans taux pour une date, pas de montant consolidé. La parité fixe EUR/XOF (655,957) est saisie comme un taux daté. **Un taux ne sert jamais à un mouvement d'argent**, ni à une limite, un plafond, une clôture ou un relevé mensuel.
+- **Le fil public d'une salle partagée** porte la devise de chaque montant (« 5 000 F CFA », « 12,50 € », « 3,00 $ »).
 
 ### 3.5 Isolation des données (D-105)
 
@@ -122,7 +126,7 @@ Origine : décision du propriétaire du produit du 2026-12-04, « il faut les ba
 2. **Tables propres à un opérateur** (`operator_id` obligatoire, jamais modifiable) : mises (`bets`), mouvements (`wallet_tx`), exposition par manche et par opérateur, crédits refusés et versements, joueurs, blocages, suspensions, configuration de l'opérateur, demandes de changement, clôtures journalières, utilisateurs et rôles d'opérateur, journal d'audit (avec `operator_id` nul pour une action de plateforme).
 3. **Le service de mises** (rôle `shivala_bets`) écrit pour tous les opérateurs : il voit toutes les lignes, comme aujourd'hui. Son code filtre par opérateur, mais **le cloisonnement du back-office ne repose pas sur lui**.
 4. **Le back-office lit sous un rôle dédié** (`shivala_backoffice`, sans droit de suppression, sans droit sur les tables d'argent autre que la lecture), **soumis à la sécurité au niveau des lignes** : chaque transaction du back-office fixe, par `SET LOCAL`, la portée de l'utilisateur (`shivala.scope_operator_ids`) ; les politiques n'exposent que les lignes de ces opérateurs. Un utilisateur de plateforme a une portée « tous ». Un défaut dans le code de l'API ne peut donc pas montrer les joueurs d'un opérateur à un autre.
-5. **Installation séparée** (§3.3) quand un régulateur exige que les données de ses joueurs restent dans le pays.
+5. **Installation séparée** (§3.3) si un jour la loi exige que les données des joueurs restent dans un pays : possible par l'architecture, hors V1 (D-116).
 6. **Données personnelles.** Le jeu ne détient aucune donnée d'identité : un identifiant opaque et un pseudo, fournis par l'opérateur. La connaissance du client (KYC), les coordonnées, l'auto-exclusion restent chez l'opérateur. Le back-office n'en ajoute pas (les notes de dossier, §5.4, sont bornées et avertissent de ne pas y écrire de donnée personnelle).
 
 ### 3.6 Identité d'un joueur de bout en bout (D-101)
@@ -151,7 +155,7 @@ Chaque rôle est attribué **avec une portée** : la plateforme (P) ou un opéra
 | **Gestion des risques** | P ou O | Responsable risques | Suit l'exposition, suspend, propose et valide les limites |
 | **Finance** | P ou O | Comptabilité, contrôle de gestion | Rapports, exports, rapprochement, versements manuels |
 | **Service client** | P ou O | Agents du support | Fiche joueur, blocage, gains à verser, vérification d'une manche |
-| **Lecture seule** | P ou O | Direction, auditeur, régulateur (Q-32) | Voit sans agir ; exports si la case « exports » est cochée |
+| **Lecture seule** | P ou O | Direction, auditeur interne (aucun accès de régulateur en V1, D-116) | Voit sans agir ; exports si la case « exports » est cochée |
 
 ### 4.2 Qui peut quoi
 
@@ -166,8 +170,7 @@ Chaque rôle est attribué **avec une portée** : la plateforme (P) ou un opéra
 | Proposer ou valider un changement de **réglage d'opérateur** | 2 | 2 | 2 | — | — | — |
 | Proposer ou valider un changement de **réglage de salle** (marge, multiplicateur maximal, durées) | 2 | — | 2 (P seulement) | — | — | — |
 | Fixer les **plages autorisées** d'un opérateur (§5.2) | 2 | — | 2 (P seulement) | — | — | — |
-| Rapports et exports comptables | Oui | Oui | Lecture | Oui | — | Si autorisé |
-| Exports pour le régulateur | Oui | Oui | — | Oui | — | Si autorisé |
+| Rapports et exports CSV | Oui | Oui | Lecture | Oui | — | Si autorisé |
 | Saisir un taux de consolidation | 2 | — | — | 2 (P seulement) | — | — |
 | Fiche et historique d'un joueur | Oui | Oui | Oui | Oui | Oui | Oui |
 | **Bloquer** un joueur au jeu | 1 | 1 | 1 | — | 1 | — |
@@ -201,7 +204,7 @@ Chaque rôle est attribué **avec une portée** : la plateforme (P) ou un opéra
 
 ## 5. Les modules, écran par écran
 
-Conventions communes : chaque écran indique la portée affichée (un opérateur, ou « tous » pour la plateforme) ; un utilisateur de plateforme choisit l'opérateur dans une liste, ou « tous » ; les montants sont affichés dans la devise de l'opérateur, jamais additionnés entre devises sauf sur les écrans « consolidé » qui disent le taux employé ; toute action ouvre une confirmation qui dit son effet en une phrase.
+Conventions communes : chaque écran indique la portée affichée (un opérateur, ou « tous » pour la plateforme) ; un utilisateur de plateforme choisit l'opérateur dans une liste, ou « tous » ; les montants sont affichés dans la devise de l'opérateur, avec ses décimales (aucune pour XOF, deux pour EUR et USD), jamais additionnés entre devises sauf sur les écrans « consolidé », marqués « indicatif », qui disent le taux employé et sa date (D-115) ; toute action ouvre une confirmation qui dit son effet en une phrase.
 
 ### 5.1 Module A — Suivi en direct et exposition
 
@@ -256,27 +259,26 @@ Les règles déjà décidées s'appliquent **à chaque portée** : préavis de 2
 
 Toutes les définitions sont au §6 ; un rapport n'invente aucun chiffre qui n'y est pas défini.
 
-**C1. Synthèse.** Pour une période, un opérateur (ou plusieurs de même devise), un pays : mises, nombre de mises, gains, **GGR**, **marge réelle**, marge théorique et écart, RTP réel, remboursements (mises de manches invalidées), nombre de manches et de manches invalidées, joueurs actifs, mise moyenne, plus gros gain ; courbe par jour. Une période qui contient la journée en cours la marque « provisoire ».
+**C1. Synthèse.** Pour une période, un opérateur (ou plusieurs, regroupés par devise), un pays : mises, nombre de mises, gains, **GGR**, **marge réelle**, marge théorique et écart, RTP réel, remboursements (mises de manches invalidées), nombre de manches et de manches invalidées, joueurs actifs, mise moyenne, plus gros gain ; courbe par jour. Une période qui contient la journée en cours la marque « provisoire ».
 
-**C2. Journées.** Une ligne par opérateur et par journée comptable (§6.6), avec son état : *ouverte*, *close* (chiffres figés, empreinte de contrôle), *close avec ajustement* (§6.6). C'est la source unique des exports comptables et réglementaires.
+**C2. Journées.** Une ligne par opérateur et par journée comptable (§6.6), avec son état : *ouverte*, *close* (chiffres figés, empreinte de contrôle), *close avec ajustement* (§6.6). C'est la source unique des exports.
 
 **C3. Par manche.** Pour une manche : mises, gains, GGR par opérateur ; utile au rapprochement et aux contestations.
 
 **C4. Paiements et rapprochement.** Pour un opérateur et une journée : crédits aboutis, en attente (et depuis quand), refusés puis versés à la main, refusés à verser et en retard (D-066) ; débits annulés sans issue connue (D-057) ; résultat du **rapprochement** avec le portefeuille de l'opérateur (J3-M2, par opérateur) : nombre de mouvements comparés, écarts nommés un par un.
 
-**C5. Exports.** Générés à la demande, en tâche de fond ; fichier CSV (UTF-8, séparateur `;`, montants entiers, une colonne `currency`) ; empreinte SHA-256 du fichier inscrite au journal d'audit et affichée ; lien de téléchargement valable 24 heures.
+**C5. Exports génériques (D-116).** Générés à la demande, en tâche de fond ; fichier CSV (UTF-8, séparateur `;`) ; chaque montant en **unités mineures entières**, avec une colonne `currency` et, pour la lecture humaine, une colonne du même montant en unités principales (texte, point décimal) ; empreinte SHA-256 du fichier inscrite au journal d'audit et affichée ; lien de téléchargement valable 24 heures. **Aucun format réglementaire en V1** (pas d'export LONACI) : les exports ci-dessous contiennent les chiffres qu'un tel format reprendrait.
 
 | Export | Contenu | Pour qui |
 | --- | --- | --- |
-| Comptable journalier | Une ligne par opérateur et journée close : mises, gains, GGR, remboursements, nombre de mises, de manches, de joueurs actifs, empreinte de la clôture | Finance |
-| Détail des mises | Une ligne par mise comptée : manche, joueur, emplacement, montant, cible, multiplicateur, gain, instants, statuts des mouvements | Finance, régulateur |
-| Régulateur — Côte d'Ivoire (LONACI) | **Format à obtenir de la conformité** (Q-32). En attendant : la synthèse journalière et le détail des mises ci-dessus, qui contiennent ce qu'un régulateur demande d'ordinaire (chiffre d'affaires, gains, produit brut, nombre de joueurs) | Finance, conformité |
-| Relevé mensuel d'un opérateur tiers | GGR du mois, ajustements, base de la facturation de la plateforme selon le modèle commercial (Q-33) | Finance plateforme, l'opérateur |
-| Consolidé plateforme | Tous les opérateurs, en devise de référence au taux déclaré, taux indiqué | Plateforme seulement |
+| Journées | Une ligne par opérateur et journée close : mises, gains, GGR, remboursements, nombre de mises, de manches, de joueurs actifs, empreinte de la clôture | Finance |
+| Détail des mises | Une ligne par mise comptée : manche, joueur, emplacement, montant, cible, multiplicateur, gain, instants, statuts des mouvements | Finance |
+| Relevé mensuel d'un opérateur | GGR du mois, report des mois négatifs, base, part de la plateforme (§6.7, D-117) ; dans la devise de l'opérateur | Finance plateforme, l'opérateur |
+| Consolidé plateforme (**indicatif**) | Tous les opérateurs, par devise, puis converti dans une devise de référence au taux saisi et daté ; taux, date et mention « indicatif » sur chaque ligne (D-115) | Plateforme seulement |
 
-**C6. Taux de consolidation** (plateforme, finance, à deux personnes) : un taux par devise et par date ; XAF = XOF à la parité par défaut.
+**C6. Taux de consolidation** (plateforme, finance, à deux personnes ; D-115) : un taux par couple de devises et par date, saisi en texte décimal (9 décimales au plus), en ajout seul ; il s'applique aux journées à partir de sa date. La parité fixe EUR/XOF (655,957) se saisit comme les autres. Sans taux, pas de consolidé pour la date. Un taux ne sert jamais à un mouvement d'argent.
 
-**Prélèvements et taxes.** La V1 fournit le **produit brut des jeux (GGR)** et la base que le régulateur demande ; elle ne calcule ni redevance ni impôt : leur taux et leur assiette dépendent du pays et du régulateur (Q-32). Une colonne « prélèvement indicatif » à taux paramétrable est envisageable dès que la conformité a donné la règle exacte.
+**Prélèvements et taxes : hors V1 (D-116).** La V1 fournit le **produit brut des jeux (GGR)** ; elle ne calcule ni redevance ni impôt, et n'a pas de colonne « prélèvement indicatif ».
 
 ### 5.4 Module D — Joueurs et service client
 
@@ -294,9 +296,9 @@ Toutes les définitions sont au §6 ; un rapport n'invente aucun chiffre qui n'y
 
 ### 5.5 Administration (nécessaire aux quatre modules)
 
-**E1. Opérateurs** (plateforme). Liste et fiche : nom, entité juridique, pays, devise, fuseau horaire de la journée comptable, régulateur, salle, statut (*brouillon* → *recette* → *production* → *suspendu* → *fermé* ; passage en production à deux personnes), plages autorisées, contacts techniques.
+**E1. Opérateurs** (plateforme). Liste et fiche : nom, entité juridique, pays, devise (fixée à la création), fuseau horaire de la journée comptable, pourcentage de la plateforme (§6.7), salle, statut (*brouillon* → *recette* → *production* → *suspendu* → *fermé* ; passage en production à deux personnes), plages autorisées, contacts techniques.
 
-**E2. Portefeuille de l'opérateur.** URL de base (production et recette), identifiant de clé, état des clés (deux valides au plus pendant une rotation, D-093 et `WALLET-API.md` §7.6), date de dernière rotation, résultat du dernier essai de connexion et du kit de conformité (§8.4). **Les secrets ne sont jamais affichés** : générés par la plateforme, montrés une fois à la création pour transmission par un canal sûr, gardés dans le coffre de secrets ; le back-office n'en garde qu'une référence et une empreinte courte.
+**E2. Portefeuille de l'opérateur.** URL de base (production et recette), identifiant de clé, état des clés (deux valides au plus pendant une rotation, D-093 et `WALLET-API.md` §7.6), date de dernière rotation, résultat du dernier essai de connexion et compte rendu de la recette du portefeuille (le kit automatique du §8.4 est hors V1, D-116). **Les secrets ne sont jamais affichés** : générés par la plateforme, montrés une fois à la création pour transmission par un canal sûr, gardés dans le coffre de secrets ; le back-office n'en garde qu'une référence et une empreinte courte.
 
 **E3. Utilisateurs et rôles.** Création (invitation par lien à usage unique, valable 24 heures, enrôlement obligatoire du code à usage unique avant tout accès), rôles et portée, désactivation immédiate, réinitialisation du second facteur (à deux personnes), dernière connexion.
 
@@ -306,7 +308,7 @@ Toutes les définitions sont au §6 ; un rapport n'invente aucun chiffre qui n'y
 
 ## 6. Données et calculs exacts
 
-Tous les montants sont des **entiers** dans l'unité de la devise de l'opérateur ; tous les ratios sont en **points de base entiers, arrondis à l'inférieur** (comme `/ops/v1/measures`) ; aucun nombre à virgule n'entre dans un montant.
+Tous les montants sont des **entiers en unités mineures** de la devise de l'opérateur (le franc pour XOF, le centime pour EUR et USD, D-114) et se rapportent **par devise** (D-115) ; tous les ratios sont en **points de base entiers, arrondis à l'inférieur** (comme `/ops/v1/measures`) ; aucun nombre à virgule n'entre dans un montant.
 
 ### 6.1 Ce qui compte comme une mise
 
@@ -339,7 +341,7 @@ Bonus, freebets, promotions (non gérés : P-2, D-098) ; prélèvements, redevan
 
 - **Exposition d'une mise** (D-031, inchangé) : le plus petit de `maxPayoutPerBet` **de son opérateur**, ⌊ `amount` × `maxMultiplierCents` **de la salle** / 100 ⌋, et ⌊ `amount` × cible / 100 ⌋ si une cible automatique est fixée.
 - **Exposition d'un opérateur sur une manche** : Σ des expositions des mises non `CANCELLED` de ses joueurs dans la manche. **Plafond : `maxRoundExposure` de l'opérateur**, en vigueur à l'ouverture de la manche, imposé par la base comme aujourd'hui (D-061), désormais par couple (manche, opérateur).
-- **Exposition consolidée d'une manche** (plateforme) : Σ des expositions des opérateurs converties au taux de consolidation. **Indicateur seulement en V1** : aucun plafond global n'arrête une mise, puisque chaque opérateur paie ses propres gagnants. Si le modèle commercial fait porter à la plateforme une part des pertes (Q-33), un plafond global peut être ajouté.
+- **Exposition consolidée d'une manche** (plateforme) : Σ des expositions des opérateurs converties au taux de consolidation. **Indicateur seulement en V1** : aucun plafond global n'arrête une mise, puisque chaque opérateur paie ses propres gagnants. Le modèle commercial retenu (D-117) ne fait porter aucune perte à la plateforme : pas de plafond global en V1.
 - **Résultat courant de la maison sur la manche** (par opérateur) : Σ des mises acceptées − Σ des gains déjà décidés. C'est le résultat si la manche s'arrêtait à l'instant.
 - **Pire cas de la manche** : Σ des mises acceptées − Σ des gains déjà décidés − Σ des expositions des mises encore actives. C'est le résultat si toutes les mises actives atteignaient leur gain maximal possible.
 - **GGR du jour en direct** : GGR des mises comptées de la journée comptable en cours + résultat courant de la manche en cours, marqué « provisoire ».
@@ -354,6 +356,21 @@ Bonus, freebets, promotions (non gérés : P-2, D-098) ; prélèvements, redevan
 - Une journée est **close** 2 heures après sa fin (délai de grâce pour les manches en clôture et les crédits en cours ; valeur proposée). La clôture calcule les chiffres du §6.2, les écrit **en ajout seul** dans une table des clôtures, avec l'empreinte SHA-256 de leur contenu et celle de la dernière ligne du journal d'audit.
 - **Une journée close ne change plus.** Recalculer ses chiffres depuis les mises redonne les mêmes valeurs (essai de Seydou, J6-S3) ; s'ils différaient, c'est un défaut, signalé par une alerte.
 - Un fait connu après la clôture (versement manuel d'un gain refusé) **ne change pas le GGR**, qui comptait déjà le gain ; il change seulement l'état des paiements (C4). Si une erreur venait à exiger une correction, elle s'inscrit comme **ajustement daté** rattaché à la journée d'origine, visible dans les exports, jamais comme une réécriture.
+
+### 6.7 Relevé mensuel d'un opérateur (Q-33, D-117)
+
+Par opérateur, par mois calendaire de ses journées comptables (§6.5), **dans sa devise**, en unités mineures :
+
+| Chiffre | Définition exacte |
+| --- | --- |
+| `ggr` | GGR du mois : somme des GGR de ses journées closes du mois (§6.2) ; peut être négatif |
+| `carriedLossIn` | Perte reportée du mois précédent (≥ 0) ; 0 pour le premier mois |
+| `net` | `ggr` − `carriedLossIn` |
+| **Base** | max(`net`, 0) |
+| `carriedLossOut` | max(−`net`, 0) : la perte reportée au mois suivant |
+| **Part de la plateforme** | ⌊ base × `feeRateBps` / 10 000 ⌋, `feeRateBps` étant le pourcentage du contrat de l'opérateur (saisi et daté à deux personnes) |
+
+Un mois négatif ne donne rien à la plateforme et augmente le report ; un mois positif absorbe d'abord le report. La V1 produit le relevé, pas la facture ; ni minimum mensuel ni taxe. Le contrat (`monthlyStatementSchema`) refuse un relevé qui ne suit pas ces égalités.
 
 ---
 
@@ -391,7 +408,7 @@ flowchart LR
 - La pause d'une salle passe au moteur par un **canal durable** (une commande d'exploitation dans le flux des commandes du moteur), jamais par Pub/Sub.
 - Le **contrat** de l'API (routes, schémas, codes d'erreur) est écrit d'abord, par Awa, dans `packages/protocol/src/backoffice/` : il est partagé entre le service et l'application, comme le protocole du jeu l'est entre la passerelle et le client.
 
-### 7.2 Authentification (Q-31, recommandation)
+### 7.2 Authentification (Q-31 tranchée le 2026-12-04 : D-110, D-113)
 
 - **Comptes propres au back-office** : identifiant (adresse électronique), mot de passe de 12 caractères au moins, haché par une fonction lente (scrypt de `node:crypto`), **second facteur obligatoire pour tous** : code à usage unique d'une application d'authentification (TOTP, RFC 6238), dix codes de secours à usage unique remis à l'enrôlement.
 - **Session** : cookie `HttpOnly`, `Secure`, `SameSite=Strict`, valeur aléatoire de 256 bits, gardée côté serveur ; expiration après 30 minutes d'inactivité et 10 heures au plus ; jeton anti-falsification (CSRF) sur toute requête qui écrit.
@@ -402,7 +419,7 @@ flowchart LR
 
 ### 7.3 Conventions
 
-- Préfixe `/bo/v1`. JSON, `camelCase`, montants entiers avec leur `currency`, instants en millisecondes UTC **et** journée comptable explicite là où elle compte.
+- Préfixe `/bo/v1`. JSON, `camelCase`, montants entiers en unités mineures avec leur `currency` (D-114), instants en millisecondes UTC **et** journée comptable explicite là où elle compte.
 - Requêtes **strictes** (champ inconnu refusé), réponses validées par le contrat avant envoi, comme l'API interne.
 - **Toute requête qui écrit porte un `requestId`** (idempotence : la rejouer rend la même réponse, aucun second effet).
 - Pagination par curseur ; aucune liste sans borne.
@@ -416,7 +433,7 @@ flowchart LR
 | Session | `POST /bo/v1/auth/login`, `POST /bo/v1/auth/second-factor`, `POST /bo/v1/auth/reauth`, `POST /bo/v1/auth/logout`, `GET /bo/v1/me` |
 | Direct (A) | `GET /bo/v1/live`, `GET /bo/v1/live/stream`, `GET /bo/v1/rounds/current/bets`, `GET /bo/v1/rounds`, `POST /bo/v1/rooms/{roomId}/pause`, `POST /bo/v1/rooms/{roomId}/resume`, `POST /bo/v1/operators/{operatorId}/suspend`, `POST /bo/v1/operators/{operatorId}/resume` |
 | Réglages (B) | `GET /bo/v1/settings`, `GET /bo/v1/settings/history`, `POST /bo/v1/change-requests`, `GET /bo/v1/change-requests`, `POST /bo/v1/change-requests/{id}/approve`, `…/reject`, `…/withdraw` |
-| Rapports (C) | `GET /bo/v1/reports/summary`, `GET /bo/v1/reports/days`, `GET /bo/v1/reports/rounds/{roundId}`, `GET /bo/v1/reports/payments`, `POST /bo/v1/exports`, `GET /bo/v1/exports/{id}`, `GET /bo/v1/fx-rates` |
+| Rapports (C) | `GET /bo/v1/reports/summary`, `GET /bo/v1/reports/days`, `GET /bo/v1/reports/rounds/{roundId}`, `GET /bo/v1/reports/payments`, `GET /bo/v1/reports/monthly`, `GET /bo/v1/reports/consolidated`, `POST /bo/v1/exports`, `GET /bo/v1/exports/{id}`, `GET /bo/v1/fx-rates`, `POST /bo/v1/fx-rates` (demande à deux personnes) |
 | Joueurs (D) | `GET /bo/v1/players/search`, `GET /bo/v1/operators/{operatorId}/players/{playerId}`, `…/bets`, `…/balance`, `…/block`, `…/unblock`, `…/notes`, `GET /bo/v1/refused-credits`, `POST /bo/v1/refused-credits/{betId}/payouts`, `GET /bo/v1/rounds/{roundId}/verification` |
 | Administration | `GET/POST /bo/v1/operators`, `GET/PATCH /bo/v1/operators/{operatorId}` (par demande à deux personnes), `…/wallet`, `…/wallet/test`, `…/keys/rotate`, `GET/POST /bo/v1/users`, `…/roles`, `…/disable`, `…/reset-second-factor`, `GET /bo/v1/audit` |
 
@@ -442,7 +459,7 @@ Le serveur de l'opérateur appelle la plateforme pour **lancer** le jeu (§8.3) 
 
 1. **Brouillon** (plateforme) : fiche créée, salle choisie, plages autorisées, devise et fuseau.
 2. **Recette** : l'opérateur branche son portefeuille de recette sur **l'environnement de recette** de la plateforme (une installation à part, avec ses propres clés : jamais la simulation de développement, D-097) ; il passe le **kit de conformité** (§8.4) ; il intègre le lanceur dans sa page ; ses équipes jouent avec de l'argent de test.
-3. **Production** (à deux personnes, plateforme) : conditions : kit de conformité réussi sur la recette, au moins deux utilisateurs du back-office avec le second facteur enrôlé, limites validées, réponses écrites aux questions bloquantes de `WALLET-API.md` (P-3 en tête) pour **son** portefeuille, accord écrit sur le modèle commercial (Q-33).
+3. **Production** (à deux personnes, plateforme) : conditions : recette du portefeuille faite et consignée dans sa fiche (à la main en V1 : le kit automatique du §8.4 est hors V1, D-116), au moins deux utilisateurs du back-office avec le second facteur enrôlé, limites validées, réponses écrites aux questions bloquantes de `WALLET-API.md` (P-3 en tête) pour **son** portefeuille, accord écrit sur le modèle commercial (Q-33).
 4. **Suspendu**, **fermé** : un opérateur fermé garde ses données et ses rapports ; il ne peut plus lancer de session.
 
 ### 8.3 Le lancement du jeu chez l'opérateur (D-111)
@@ -456,19 +473,20 @@ Le jeu est affiché dans la page de l'opérateur (cadre intégré). Le jeton de 
 
 Ce que cela apporte : la plateforme sait **quel opérateur** lance la session (sa signature), le jeton de l'opérateur ne transite pas par le navigateur au-delà de sa propre page, et un ticket volé dans un journal ne sert plus à rien. **Alternative**, si un opérateur ne peut pas appeler un serveur : le jeton remis au cadre par un message de page (`postMessage`) et présenté dans `session.open`, comme aujourd'hui. Les deux chemins aboutissent à la même session vérifiée.
 
-**Bet360 Côte d'Ivoire** suit le même chemin que les tiers ; la plateforme simulée de développement (D-098) apprend à jouer deux opérateurs de démonstration (XOF et XAF), pour que tout se construise sans Bet360 réel.
+**Bet360 Côte d'Ivoire** suit le même chemin que les tiers ; la plateforme simulée de développement (D-098) apprend à jouer deux opérateurs de démonstration, `demo-xof` (XOF) et `demo-eur` (EUR, avec des centimes), pour que tout se construise sans Bet360 réel.
 
-### 8.4 Kit de conformité du portefeuille
+### 8.4 Kit de conformité du portefeuille — hors V1 (D-116, Q-38)
 
-Une suite d'essais automatiques que la plateforme exécute contre le portefeuille de **recette** d'un opérateur, et dont le rapport est rangé dans sa fiche : signature et refus des appels mal signés, rejoués ou périmés ; idempotence par `txId` des cinq appels ; débit refusé sans mouvement ; **débit reçu après son annulation refusé (P-3)** ; annulation d'un débit inconnu ; crédit toujours accepté pour une mise débitée ; champs obligatoires ; délais. Une partie existe déjà sous forme d'essais de contrat (`tests/src/contracts/wallet-contract.test.ts`) et du portefeuille simulé ; il reste à en faire un outil qui vise une URL réelle (J6-M5).
+**Retiré de la V1 le 2026-12-04** avec le réglementaire (« oublie les exigences réglementaires »). Ce kit n'était pas une exigence d'un régulateur mais un essai technique ; la question de le garder sous le nom « recette technique du portefeuille » est posée (Q-38). En attendant, la liste ci-dessous sert de fiche de recette manuelle. Texte d'origine : une suite d'essais automatiques que la plateforme exécute contre le portefeuille de **recette** d'un opérateur, et dont le rapport est rangé dans sa fiche : signature et refus des appels mal signés, rejoués ou périmés ; idempotence par `txId` des cinq appels ; débit refusé sans mouvement ; **débit reçu après son annulation refusé (P-3)** ; annulation d'un débit inconnu ; crédit toujours accepté pour une mise débitée ; champs obligatoires ; délais. Une partie existe déjà sous forme d'essais de contrat (`tests/src/contracts/wallet-contract.test.ts`) et du portefeuille simulé ; il reste à en faire un outil qui vise une URL réelle (J6-M5).
 
 ### 8.5 Évolution du contrat du portefeuille
 
 `WALLET-API.md` devient le contrat **de tous les opérateurs**. Changements proposés pour une version `1.1.0` (Mariam, J6-M5), **additifs** :
 
 - `currency` dans chaque requête `debit`, `credit`, `rollback` (le portefeuille refuse un mouvement dans une autre devise que le compte) : garde-fou contre une erreur de routage entre deux opérateurs ;
+- `amount` en **unités mineures** de `currency` (le centime pour EUR et USD, D-114), entier ; un portefeuille qui compte autrement s'adapte chez l'opérateur ;
 - l'en-tête `X-Game-Key-Id` identifie l'opérateur côté plateforme : une clé par opérateur et par environnement ;
-- `session/validate` accepte la devise de l'opérateur (`XOF` ou `XAF` en V1), plus seulement `XOF` ;
+- `session/validate` accepte la devise de l'opérateur (`XOF`, `EUR` ou `USD` en V1), plus seulement `XOF` ;
 - toutes les questions P-1 à P-14 se posent **à chaque opérateur** ; ses réponses sont rangées dans sa fiche.
 
 ---
@@ -487,7 +505,7 @@ Une suite d'essais automatiques que la plateforme exécute contre le portefeuill
 | Audit | Toute action, ajout seul, chaîné (§4.4) |
 | Navigateur | Politique de sécurité du contenu stricte, pas de script tiers, pas de cadre (le back-office ne s'affiche dans aucune page), cookies `SameSite=Strict`, en-têtes de sécurité HTTP |
 | Exports | Générés côté serveur, empreinte au journal, lien à durée limitée, téléchargement journalisé |
-| Données personnelles | Aucune donnée d'identité dans le jeu ; notes bornées ; durée de conservation à fixer par pays (Q-32) |
+| Données personnelles | Aucune donnée d'identité dans le jeu ; notes bornées ; durée de conservation : hors V1 (D-116) |
 | Vérification | Revue de sécurité du back-office par Seydou (J6-S2) ; test d'intrusion par un tiers avant ouverture, comme pour le jeu (SPEC §9) |
 
 ---
@@ -532,7 +550,7 @@ Configuration résolue **par opérateur** (et par salle) avec le préavis ; vali
 
 ### 10.4 Connecteur portefeuille (Mariam)
 
-Un client de portefeuille **par opérateur** (URL, clé, délais, mesures), choisi par `operatorId` ; aucun appel sans opérateur ; refus de démarrer hors développement si un opérateur en production n'a pas sa clé. Plateforme simulée : deux opérateurs de démonstration (XOF, XAF) et leurs comptes. Kit de conformité (§8.4).
+Un client de portefeuille **par opérateur** (URL, clé, délais, mesures), choisi par `operatorId` ; aucun appel sans opérateur ; refus de démarrer hors développement si un opérateur en production n'a pas sa clé. Plateforme simulée : deux opérateurs de démonstration (`demo-xof`, `demo-eur`) et leurs comptes ; montants en unités mineures. Kit de conformité (§8.4) : hors V1 (D-116).
 
 ### 10.5 Moteur (Koffi)
 
@@ -540,24 +558,24 @@ Peu de chose, parce que le moteur ignore les joueurs et les devises : (1) **ne r
 
 ### 10.6 Passerelle, protocole, client (Yao, Inès)
 
-- **Protocole version 8** (Yao, avec Awa) : `session.open` porte le ticket de lancement (ou le jeton) ; la réponse d'ouverture et `state.sync` portent la configuration **de l'opérateur du joueur** (devise, `minBet`, `maxBet`, `maxPayoutPerBet`), séparée de la configuration de salle ; `feed.bet` et `feed.cashout` portent la devise ; messages d'état du jeu (pause de la salle, suspension de l'opérateur, blocage du joueur) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` ; `drawParameterSchedule` par salle et par opérateur.
+- **Protocole version 8** (Yao, avec Awa) : `session.open` porte le ticket de lancement (ou le jeton) ; la réponse d'ouverture et `state.sync` portent la configuration **de l'opérateur du joueur** (devise et son exposant, `minBet`, `maxBet`, `maxPayoutPerBet` en unités mineures), séparée de la configuration de salle ; `feed.bet` et `feed.cashout` portent la devise ; messages d'état du jeu (pause de la salle, suspension de l'opérateur, blocage du joueur) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` ; `drawParameterSchedule` par salle et par opérateur.
 - **Passerelle** : lanceur `POST /operator/v1/launch` ; tickets à usage unique ; vérification auprès du portefeuille de l'opérateur ; clé de session (opérateur, joueur) ; diffusion du fil commun ; envoi à chaque joueur de la configuration et de l'état de son opérateur ; connexions comptées par opérateur.
-- **Client de jeu** : afficher la devise et les limites reçues (aucune n'est codée en dur aujourd'hui, D-046 : le changement est petit) ; afficher la pause et la suspension ; libellé de la devise (« F CFA » pour XOF et XAF).
+- **Client de jeu** : afficher la devise et les limites reçues (aucune n'est codée en dur aujourd'hui, D-046 : le changement est petit) ; afficher la pause et la suspension ; libellé et décimales de la devise (« F CFA » sans décimales, « € » et « $ » avec deux) ; saisie en unités principales convertie en unités mineures, une saisie XOF avec des centimes refusée.
 
-### 10.7 Contrats partagés (Awa)
+### 10.7 Contrats partagés (Awa) — écrits en J6-A1 (D-118)
 
-`operatorIdSchema`, `roomIdSchema` ; `CURRENCIES` étendu à `XAF` avec l'exposant de chaque devise ; un schéma de montant générique (`amountXofSchema` garde son nom pour la compatibilité) ; répartition des clés de configuration par portée ; nouveaux codes d'erreur et d'alerte ; contrats internes avec `operatorId` ; contrat de l'API du back-office (`src/backoffice/`) ; contrat du lanceur.
+Racine de `@shivala/protocol`, ajouts seulement : `operatorIdSchema`, `roomIdSchema`, `playerRefSchema` ; `CURRENCIES` (XOF, EUR, USD), `CURRENCY_EXPONENTS`, montants en unités mineures (`moneySchema`, `parseDecimalAmount`) ; répartition des seize clés par portée, configurations de salle et d'opérateur, plages autorisées ; codes d'erreur et alertes réservés. Entrée `@shivala/protocol/multi-operator` : contrats internes avec `operatorId` (mêmes noms que leurs équivalents mono-opérateurs), routes internes `v2`, noms Redis par salle, pause et reprise de la salle, lanceur. Entrée `@shivala/protocol/backoffice` : rôles, actions et droits, routes `/bo/v1` et leurs schémas, codes d'erreur. Les contrats mono-opérateurs restent jusqu'à la clôture de J6.
 
 ---
 
 ## 11. Ce qui n'est PAS dans la première version
 
 - **Bonus, freebets, promotions, tournois, « pluie » de gains** : non gérés par le jeu (P-2, D-098) ; décision produit et nouvelle version du contrat portefeuille d'abord.
-- **Plusieurs salles en même temps** : la conception les permet ; leur mise en œuvre est conditionnelle (Q-28, Q-32).
-- **Devises à décimales** (USD, GHS, NGN…) et toute conversion d'argent.
-- **Calcul des taxes et redevances** et **facturation automatique** des opérateurs : la V1 fournit le GGR et les relevés ; les montants dus se calculent hors du jeu tant que les règles ne sont pas écrites (Q-32, Q-33).
-- **Transmission automatique au régulateur** (API, dépôt de fichier) : exports téléchargés seulement.
-- **SSO** (connexion par le compte de l'entreprise) : recommandé plus tard (Q-31).
+- **Plusieurs salles en même temps** : la conception les permet ; hors V1 (une seule salle partagée, D-113).
+- **Toute conversion d'argent**, et toute devise autre que XOF, EUR et USD (une ligne au contrat et une décision suffiront, D-114).
+- **Toute fonctionnalité réglementaire** (D-116) : export LONACI ou d'un autre régulateur, accès d'un régulateur, prélèvements, durée de conservation par pays, salle ou installation imposée par un régulateur ; et le kit de conformité du portefeuille (§8.4, Q-38).
+- **Calcul des taxes et redevances** et **facturation automatique** des opérateurs : la V1 fournit le GGR et les relevés ; la part de la plateforme figure au relevé (§6.7) ; la facture et les taxes se font hors du jeu (D-116, D-117).
+- **SSO** (connexion par le compte de l'entreprise) : plus tard (D-110).
 - **Habillage du jeu par opérateur** (logo, couleurs, nom du jeu différent) : un seul habillage Bet360 en V1 ; seuls la devise et les limites changent.
 - **Arrêt immédiat de la salle depuis le back-office** (invalidation volontaire) : procédure d'exploitation, pas un bouton.
 - **Action automatique contre un joueur** (blocage sur détection) : signalement seul (D-028).
@@ -565,11 +583,13 @@ Peu de chose, parce que le moteur ignore les joueurs et les devises : (1) **ne r
 - **Entrepôt de données, tableaux d'analyse libres** : exports seulement.
 - **Application mobile du back-office** : navigateur sur ordinateur ; l'écran du direct reste lisible sur tablette.
 - **Langues** : français en V1 ; l'anglais pour des opérateurs tiers anglophones viendra avec le premier qui le demande.
-- **Certification du générateur et du jeu par un laboratoire indépendant** : à décider avec Q-32 ; hors du périmètre de l'équipe.
+- **Certification du générateur et du jeu par un laboratoire indépendant** : hors du périmètre de l'équipe.
 
 ---
 
 ## 12. Questions au propriétaire du produit
+
+**Réponses du 2026-12-04 (D-113 à D-117).** Dossier validé, construction lancée. Q-30 : « pour les devises : XOF, euro, dollars » (D-114, D-115). Q-32 : « oublie les exigences réglementaires » (retirée, D-116). Toutes les autres : recommandation de l'équipe validée en bloc (D-117). Question nouvelle : **Q-38** (le kit de conformité technique du portefeuille est-il retiré lui aussi ?). Le tableau ci-dessous est gardé tel qu'il a été soumis.
 
 Chacune est formulée simplement, avec la recommandation de l'équipe et ce qu'elle change. Elles sont aussi dans `DECISIONS.md` (décisions D-102 à D-112, « Proposée ») et dans l'index de `JOURNAL.md`.
 
