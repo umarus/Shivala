@@ -50,7 +50,8 @@ function browserSocket(url: string): SocketLike {
 }
 
 // A monotonic local clock expressed as a wall time: the display never jumps with the system clock.
-const clock = new ServerClock(() => performance.timeOrigin + performance.now());
+// The screen reads `displayNow()`: after the page slept, it waits for a fresh message (EC-65).
+const clock = new ServerClock(() => performance.timeOrigin + performance.now(), 8, () => document.visibilityState === 'hidden');
 
 const connectionRef: { current: GameConnection | null } = { current: null };
 const controller = new GameController({
@@ -109,7 +110,7 @@ const storedQuality = ((): string | null => {
 const slowDevice = window.matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.hardwareConcurrency ?? 8) <= 2;
 const scene = new SceneView(
   find('stage'),
-  { round: () => controller.state.round, serverNow: () => clock.now() },
+  { round: () => controller.state.round, serverNow: () => clock.displayNow(true) },
   storedQuality === 'light' || storedQuality === 'full' ? storedQuality : slowDevice ? 'light' : 'full',
 );
 const qualityButton = find<HTMLButtonElement>('quality');
@@ -314,7 +315,7 @@ find('open-fairness').addEventListener('click', () => fairness.open());
 // Live values (possible payout on « Encaisser ») follow the server clock at every frame.
 function tick(): void {
   const state = controller.state;
-  const model = sceneModel(state.round, clock.now());
+  const model = sceneModel(state.round, clock.displayNow());
   const live = model.multiplierCents;
   for (const panel of panels) panel.update(state, state.round?.phase === 'RUNNING' ? live : null);
   audio.frame(snapshotOf(state, model, scene.bisonStride));

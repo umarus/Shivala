@@ -78,9 +78,10 @@ export function sceneModel(round: RoundView | null, serverNow: number): SceneMod
       };
     }
     case 'RUNNING': {
-      const elapsedMs = Math.max(0, serverNow - (round.startedAt ?? serverNow));
       // The curve of the protocol, from the server's start time and THIS round's growth rate.
-      // The display never passes the published maximum of the round.
+      // The display never passes the published maximum of the round: neither does the time of
+      // the race (a page left without news must not push the curve beyond what it can count).
+      const elapsedMs = Math.min(Math.max(0, serverNow - (round.startedAt ?? serverNow)), elapsedMsToReach(round.maxMultiplierCents, growthRatePerMs));
       const cents = Math.min(multiplierCentsAt(elapsedMs, growthRatePerMs), round.maxMultiplierCents);
       return { ...base, phase: 'RUNNING', elapsedMs, multiplierCents: cents, countdownMs: 0, bettingTotalMs: 0 };
     }
