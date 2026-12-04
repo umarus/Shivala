@@ -2936,3 +2936,8 @@ Demande du propriétaire : « il manque de réalisme quand le bison rattrape le 
 **Poids de l'art** : 3,43 Mo en pleine (prise 0,86), 0,94 Mo en allégée (prise 0,34). Racine : `typecheck`, `lint`, `build` réussis ; `npm test` 3 066 réussis, 3 échecs attendus.
 
 **Imparfait.** À la coupe, la pose du coureur n'est qu'approchée (aucune image de sa boucle ne ressemble à son pas dans la prise) et ses jambes ralentissent ; sa luminosité baisse un peu au contact ; une fois l'échelle commune atteinte il est 7 % plus petit que dans sa boucle. À 1,00x le bison grandit vite en chargeant depuis le lointain. Sur téléphone, soulevé, son casque passe sous la pastille « Graine révélée ». Aucun vrai téléphone ; son pas réécouté.
+
+## 2026-12-04 — Coordination : fin de manche en une prise (`j4/ines-impact`)
+
+- Le propriétaire a trouvé le choc peu réaliste et fait produire `impact.mp4` (bison et coureur dans le même plan : percussion, coureur soulevé, roulade, assis indemne). Inès l'a intégré à la place de la chute et du freinage filmés séparément (retirés pour tenir le budget : art 3,43 Mo / 0,94 Mo).
+- Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 3 066 réussis, 3 échecs attendus. Regardé par le coordinateur sur `apps/game-client/docs/fin-de-manche-12-images.jpg`. Pas rejoué sur la pile réelle ; jamais vu sur un vrai téléphone.
