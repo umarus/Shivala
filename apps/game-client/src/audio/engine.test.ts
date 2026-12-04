@@ -266,8 +266,8 @@ describe('game audio: the rules of the sound', () => {
 });
 
 describe('game audio: for now, the music only (owner, 2026-12-04)', () => {
-  it('plays only « musique-ambiance » by default: no effect, no other loop, no click', async () => {
-    expect([...ACTIVE_SOUNDS]).toEqual(['music']);
+  it('plays only « musique-ambiance » and the impact by default: no other effect, no other loop, no click', async () => {
+    expect([...ACTIVE_SOUNDS]).toEqual(['music', 'caught']);
     const backend = new FakeBackend();
     const audio = new GameAudio(backend, memory(), 'full');
     audio.gesture();
@@ -276,7 +276,7 @@ describe('game audio: for now, the music only (owner, 2026-12-04)', () => {
     audio.frame(runningFrame);
     audio.frame(caughtFrame);
     audio.click();
-    expect(backend.played).toEqual([]);
+    expect(backend.played).toEqual(['caught']);
     const sounding = new Set(backend.loops.filter((entry) => entry.target.gain > 0).map((entry) => entry.name));
     expect([...sounding]).toEqual(['music']);
   });
