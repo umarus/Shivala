@@ -38,6 +38,14 @@ export type SoundName =
 
 export type LoopName = Extract<SoundName, 'music' | 'night' | 'tension' | 'gallop' | 'steps'>;
 
+/**
+ * The sounds the game actually plays, for now. Owner, 2026-12-04: « supprimer tous les sons et
+ * musiques et garder uniquement musique-ambiance.mp3 pour l'instant ». Every other sound stays
+ * described here, wired and tested, but is neither fetched nor played (no synthesized stand-in
+ * either); bringing one back is adding its name to this set.
+ */
+export const ACTIVE_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['music']);
+
 export const LOOP_NAMES: readonly LoopName[] = ['music', 'night', 'tension', 'gallop', 'steps'];
 
 /** The two sub-levels the player sets under the general one. */

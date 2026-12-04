@@ -126,6 +126,7 @@ function setup(options: { missing?: readonly string[]; throwing?: readonly strin
       if (options.throwing?.includes(file) === true) return Promise.reject(new Error('network'));
       return Promise.resolve(options.missing?.includes(file) === true ? null : bytesOf(file));
     },
+    new Set(SOUND_NAMES),
   );
   /** The bus a gain node feeds (the gain nodes of the buses are created right after the master's). */
   const busOf = (node: FakeNode): 'music' | 'effects' | 'other' => {
