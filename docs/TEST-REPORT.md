@@ -4,7 +4,7 @@ Auteur : Seydou (tests et sécurité, indépendant des développeurs). Référen
 
 Règle de ce document : une ligne n'est marquée « prouvé » que si le test cité a été **exécuté** et a réussi sur le code intégré. Une case vide veut dire « aucune preuve à ce jour ».
 
-Dernière mise à jour : 2026-11-30 (**J2-S1 et J2-S2** : vérification du jalon 2 par l'exécution — **§9** preuves et volumes, **§10** RTP à travers le moteur, **§11** état de chaque écart et écarts nouveaux EC-52 à EC-55, **§12 : avis sur la clôture du jalon 2** ; §1 mis à jour ; réexamen des contrats des versions 4 à 6 du protocole : `tests/src/contracts/`). Mise à jour précédente : 2026-11-28 (J1-CS1 : §4.7, §4.8, §5.6, §5.7, §8).
+Dernière mise à jour : 2026-12-04 (**J4-S1** : le client de jeu en images vérifié dans Chrome sur la pile réelle — **§15**, écarts nouveaux EC-64 à EC-68). Avant : 2026-12-02 (J3-S1, §13 et §14). Avant : 2026-11-30 (**J2-S1 et J2-S2** : vérification du jalon 2 par l'exécution — **§9** preuves et volumes, **§10** RTP à travers le moteur, **§11** état de chaque écart et écarts nouveaux EC-52 à EC-55, **§12 : avis sur la clôture du jalon 2** ; §1 mis à jour ; réexamen des contrats des versions 4 à 6 du protocole : `tests/src/contracts/`). Mise à jour précédente : 2026-11-28 (J1-CS1 : §4.7, §4.8, §5.6, §5.7, §8).
 
 ## 1. Matrice « règle critique → test qui la prouve »
 
@@ -1026,3 +1026,130 @@ Mes quatre fichiers nouveaux sont tous en seconde passe (ils diffusent sur les v
 **À dire au propriétaire du produit avant qu'il joue** : son solde repart de 5 000 000 F à chaque lancement (EC-60) ; le message de fin après Ctrl+C n'est pas une panne (EC-61) ; pour lire son solde, la commande affichée ne suffit pas (EC-59) ; ne pas lancer deux fois ; ne pas lancer avec les variables d'un autre environnement dans le terminal (EC-62).
 
 **Ce qui manque avant de vraies mises** n'a pas changé de nature, et rien de ce que j'ai fait ici ne le lève : le **vrai jeton** de Bet360 et sa vérification (Q-13 ; tout ce que j'ai prouvé sur le jeton vaut pour le jeton simulé) ; **P-3** (EC-21 : un débit appliqué après son annulation) ; un jeton à usage unique ou une garantie de Bet360 (C-1) ; les limites du jeu, qui sont des valeurs de démonstration (D-038) ; le coffre des graines (aucun n'existe : le moteur ne démarre pas hors développement) ; les comptes Redis et l'authentification des flux (EC-30, J3-A1) ; la validation de la version 7 par Awa ; la reprise des écritures comptables (EC-63) ; les essais de charge et de longue durée (J5) ; et, pour le joueur, de quoi savoir ce qu'est devenue une mise après une absence (C-3).
+
+## 15. Le client en images, dans Chrome, sur la pile réelle (J4-S1 ; 2026-12-03 et 04)
+
+Branche `j4/seydou-s1`, après la refonte du client par Inès (scène en images du propriétaire, interface nuit et ambre ; protocole 7 et logique d'argent inchangés). Je n'ai modifié que `tests/`, ce document et mon entrée au journal. PostgreSQL 16.15 et Redis 7.0.15 locaux (ports 5443 et 6383), machine à 2 processeurs **sans carte graphique** (Chrome 153 sans écran, rendu WebGL par `llvmpipe`, logiciel), Node 22.
+
+**Méthode.** Le client est servi par son propre serveur de développement (Vite), comme `npm run play` le sert ; moteur, service de mises et passerelle en processus, Bet360 simulé réel ; Chrome piloté par `playwright-core` (dépendance de développement du client, rien d'ajouté). **Toutes** les WebSocket de la page passent par l'essai, qui enregistre chaque trame dans les deux sens, peut couper le lien ou perdre une trame. L'essai joue **par l'écran** (champs, boutons, doigt sur téléphone) et relit l'écran ; il compare chaque valeur affichée aux trames reçues, au portefeuille (API et mémoire) et à la base (`bets`, `wallet_tx`), et chaque point d'arrêt à **mon propre oracle** (chaîne de graines et seconde implémentation du tirage). Rien n'est lu dans l'état interne de la page.
+
+| Fichier | Contenu | Essais |
+| --- | --- | --- |
+| `tests/src/integration/client-screen.exclusive.integration.test.ts` | Points 1 et 2 : ce que l'écran affiche, ce que la page ne peut pas obtenir | 14, 120 s |
+| `tests/src/integration/client-degraded.exclusive.integration.test.ts` | Point 3 (et le téléphone : EC-67, EC-68) | 14 dont 4 `it.fails`, 240 s |
+| `tests/src/integration/browser.ts` | Banc : serveur du client, Chrome, trames, coupure, perte de trame, onglet caché ou gelé, images refusées ou lentes | — |
+| `tests/browser/mobile-and-weight.mjs` | Points 4 et 5 contre `npm run play` (et le lot de production servi par `vite preview`) | 15 contrôles |
+| `tests/browser/client-vs-server.mjs` | Ma première passe (J3-S1), rejouée contre `npm run play` | 24 contrôles |
+| `tests/src/contracts/client-originality.test.ts`, `launcher.test.ts` | Point 5 dans ce que le client livre ; EC-66 | 4 + 1 `it.fails` |
+
+### 15.1 L'écran dit ce que le serveur décide
+
+Exécutions complètes vertes, après mise au point : `client-screen` deux fois, `client-degraded` trois fois (dont une, chacun, dans `npm run test:integration`). Chiffres de la dernière : `client-screen` 15 manches, Jon Do (par l'écran) 7 mises — 3 encaissées, 3 perdues, 1 annulée — 20 200 F débités, 21 470 F crédités, 2 000 F rendus ; Awa (par WebSocket, pour le fil et pour être volée) 2 mises, 4 000 F et 4 490 F. `client-degraded` 28 manches dont 1 invalidée, 8 mises de Jon Do (6 encaissées, 1 perdue, 1 remboursée), 23 500 F débités, 20 765 F crédités, 6 000 F rendus. **Écart entre l'écran, mes livres, le portefeuille (API et mémoire) et la base (`bets`, `wallet_tx`) : 0 F**, après chaque essai. S'y ajoutent 24 contrôles sur 24 de `client-vs-server.mjs` sur le vrai `npm run play`.
+
+| Valeur affichée | Comparée à | Résultat |
+| --- | --- | --- |
+| Solde (en-tête) | `state.sync`, `bet.accepted`, `balance.updated`, portefeuille, base | Égal après chaque mouvement (débit, crédit, remboursement, annulation) |
+| Gain **avant** encaissement (bouton « Encaisser », « ≈ … F ») | Gain payé | Marqué « ≈ » : c'est une estimation. Écart constaté −150 à −400 F (le moteur décide à la réception, 48 à 113 ms après le clic, la courbe a monté) |
+| Gain **crédité** (« Encaissé à 1,58x : 7 900 F », « Encaissement automatique à 1,10x : 11 000 F », bulle « +11 000 F à 1,10x ») | `bet.cashed`, `bets.payout`, crédit `SUCCEEDED` de `wallet_tx` | Égal ; gain = mise × multiplicateur arrondi vers le bas ; multiplicateur < point d'arrêt |
+| Multiplicateur d'arrêt | `round.crashed`, `rounds.crash_point`, **mon oracle** | Égal |
+| Historique (pastilles) | Manches de la base, dans l'ordre, et oracle | Égal, « annulée » pour la manche invalidée |
+| Fil « En direct » | `feed.bet`, `feed.cashout`, `bets` | Égal ; le joueur est nommé par un pseudonyme, jamais par son identifiant |
+| Journal des manches invalidées | `voided.rounds`, base, oracle | « aurait fini à 10,52x · bascule du moteur · pendant la course » = base = oracle ; graine révélée → SHA-256 = empreinte annoncée |
+| Page d'équité | Graine, empreinte, point d'arrêt ; `parameters.schedule` (marge, maximum, limites) ; compteur des invalidées | « Manche vérifiée » et 8 manches sur 8 « ✔ vérifiée » **quand le sel proposé est celui du moteur** ; une graine modifiée d'un chiffre échoue. **Sous `npm run play`, le sel proposé est faux : EC-66** |
+
+**Le client n'envoie jamais de solde, de gain ni de multiplicateur.** Toutes les trames de toutes les connexions d'une session complète (ouverture, mises, encaissements manuel et automatique, annulation, équité) : `session.open` 1, `bet.place` 3, `bet.cashout` 1, `bet.cancel` 1, `parameters.request` 1, `voided.request` 1 ; chacune a **exactement** les champs du protocole ; aucune ne contient `balance`, `payout`, `multiplier`, `crashPoint`, `seed`, `playerId`, `player`, `kind`, `status`. Le jeton : jamais dans l'adresse, la page, un témoin ni le stockage ; un jeton neuf par connexion.
+
+### 15.2 Ce que la page ne peut pas faire
+
+| Attaque, depuis la page elle-même | Résultat |
+| --- | --- |
+| Récrire le DOM (solde 99 999 999, « Encaissé à 100,00x : 1 000 000 F »), écrire `balance`, `payout`, un faux jeton dans `localStorage` et `sessionStorage` | Aucun franc ne bouge ; le solde du serveur revient au message suivant. **Le jeu n'expose aucune variable globale** (0, comparé à un cadre vierge) |
+| Trames forgées sur la WebSocket de la page : `bet.cashed` et `balance.updated` envoyés par le client, `bet.place` avec `balance`, `payout` ou `playerId`, emplacement 3, montant négatif, cible 1,00x | `INVALID_MESSAGE` à chacune, session conservée, 0 F |
+| Dépasser les limites : 10¹² F, 99 F ; bouton forcé au-delà du maximum | `AMOUNT_ABOVE_MAX`, `AMOUNT_BELOW_MIN` ; le bouton est désactivé et forcé n'envoie rien |
+| Miser hors fenêtre (pendant la course) | `BETTING_CLOSED` |
+| **Rejouer un encaissement** (même demande trois fois, puis une demande neuve sur la mise encaissée) | **Un seul crédit** ; la demande neuve : `BET_NOT_ACTIVE`. Les rejeux du même `requestId` : **aucune réponse, puis `SERVICE_UNAVAILABLE`** au bout de 2 s alors que la mise est encaissée : **EC-64** |
+| Encaisser ou annuler **la mise d'un autre** (identifiant connu) | `BET_NOT_FOUND` aux deux ; Awa encaisse la sienne avec le `requestId` du voleur ; aucune trame sur sa mise n'arrive à Jon |
+| 60 `bet.place` d'un coup | 31 à 36 `RATE_LIMITED`, 0 mise prise, fermeture 4003 ; la page revient seule, solde = portefeuille |
+| Seconde connexion ouverte depuis la page avec **son propre jeton** (déjà servi) | 4002 |
+| …avec un jeton neuf | La page est évincée, l'écran le dit (« ouverte sur un autre appareil »), elle ne se reconnecte pas d'elle-même ; « Reprendre ici » évince l'intrus (4001) |
+
+### 15.3 Conditions dégradées
+
+| Situation | Ce que voit le joueur, et l'argent |
+| --- | --- |
+| **Coupure réseau** en pleine course, mise active | « Reconnexion… », de retour en **513 à 577 ms** avec un jeton neuf ; `state.sync` nomme la mise `ACTIVE` ; bouton « Encaisser » là ; encaissé 1,42x → 4 260 F = serveur ; solde = portefeuille |
+| **Page rechargée** en pleine course, mise active | En ligne **440 à 492 ms** après le rechargement, bouton d'encaissement de la mise à **562 à 595 ms** ; encaissée au multiplicateur du serveur |
+| **Éviction** par un second appareil (téléphone) en pleine course | Le premier écran : « Session ailleurs », ne bouge plus (aucune connexion en 3 s) ; le téléphone montre la mise du premier et l'encaisse (1,34x → 3 350 F) ; « Reprendre ici » évince le téléphone ; 0 F d'écart |
+| **Manche invalidée** (moteur arrêté en pleine course) | Bandeau « Manche annulée — mises remboursées », panneau « Manche annulée : 6 000 F remboursés », pastille « annulée », ligne au journal des invalidées ; solde = avant la mise |
+| `bet.cashed` **perdu** en route | Bouton « Encaissement… », puis « Encaissé à 1,23x : 6 150 F » dès `balance.updated` ; aucun message d'erreur ; argent juste. (Si `balance.updated` se perdait aussi, la page rejouerait et recevrait `SERVICE_UNAVAILABLE` : EC-64) |
+| **Aucune image** (toutes refusées par le réseau) | En ligne en 0,6 à 1,1 s, une manche jouée, scène de repli dessinée ; 12 erreurs de console, toutes « échec de chargement » des fichiers refusés ; chiffres justes |
+| **Images 8 s en retard** | Panneau de mise utilisable en **0,5 à 0,8 s**, avant toute image ; manche jouée ; 0 erreur |
+| Onglet **caché** 2 s en course, ou pendant l'arrêt (8 s) | Au retour, le multiplicateur reprend sur la courbe du serveur : écart de **0 à 38 ms** de courbe, jamais au-dessus du point d'arrêt ; après une manche finie pendant l'absence, l'écran montre directement l'état courant |
+| Onglet **gelé** 2 s en course (JavaScript arrêté) | Idem : 0 à 36 ms |
+| Onglet **gelé pendant l'arrêt** (8 s) | Au réveil, la page dessine **la course d'une manche déjà finie** : **9,31x à 10,58x pendant 0,4 s** pour des manches arrêtées à 1,69x, 1,78x et 2,32x, avant de lire les trames qui attendaient : **EC-65**. Un joueur peut voir « Encaisser ≈ » un gain que la manche n'a jamais atteint ; le serveur refusera, l'argent reste juste |
+
+Comment l'onglet est mis à l'arrière-plan : Chrome sans écran garde tout onglet « visible » et refuse de geler une page visible. « Caché » est donc imité (avant le code du jeu : `visibilityState` = `hidden`, aucune image d'animation, le reste continue) ; « gelé » arrête vraiment tout le JavaScript de la page (`Debugger.pause` du protocole de Chrome), comme un téléphone qui suspend un onglet.
+
+### 15.4 Téléphone et performance
+
+**360 × 740, tactile, deux points par pixel** (`mobile-and-weight.mjs`, contre `npm run play`) : rien de plus large que l'écran, aucun contrôle coupé (la bande d'historique défile d'elle-même), **chaque contrôle atteignable et touchable** (rien posé dessus) ; une manche jouée au doigt, solde et gain = portefeuille. Sur cette machine (2 processeurs) le jeu choisit seul le mode **« Allégé »** ; un toucher sur le bouton le change et il s'en souvient. Boutons « Miser » et « Encaisser » 322 × 54 px. **Sous 44 px : sept sortes de cibles, 17 à 40 selon le nombre de pastilles d'historique** (« Allégé » 57 × 30, pastilles d'historique 56 × 28, « Vérifier l'équité » 108 × 30, montants rapides 50 × 39, montant 104 × 43, cible automatique 84 × 34, interrupteur 322 × 34) : **EC-68**. **« argent fictif · 18+ » est masqué sur téléphone** : **EC-67**. Le fil « En direct » n'existe pas sous 900 px de large (choix de mise en page ; constat).
+
+**Poids à la première ouverture** (cache vide, octets reçus) :
+
+| Servi par | Qualité | Code et styles | Images | Total | Jouable après | Toutes les images après |
+| --- | --- | --- | --- | --- | --- | --- |
+| `npm run play` (serveur de développement, modules non regroupés) | pleine | 2,3 Mo (88 requêtes) | 3,26 Mo | 5,6 Mo | 0,6 s | 2,1 s |
+| `npm run play` | allégée | 2,3 Mo | 0,85 Mo | 3,2 Mo | 0,9 s | 2,4 s |
+| Lot de production (`vite preview`) | pleine | **50 Ko** | 3,26 Mo | 3,3 Mo | 0,47 s | 2,0 s |
+| Lot de production | allégée | **50 Ko** | 0,85 Mo | 0,9 Mo | 0,35 s | 1,8 s |
+| Lot de production, **3G lente** (2 s de latence, 50 Ko/s) | pleine ou allégée | 50 Ko | — | — | **9,9 s** | calcul : ~65 s en pleine, ~17 s en allégée |
+
+SPEC §9 (« < 1 Mo au premier chargement, jouable en 3G ») : **tenu par le lot de production** (50 Ko de code ; jouable en 9,9 s sous 3G lente, première image peinte à 4,2 s), images à part comme l'a décidé le propriétaire. Ce que le propriétaire montrera avec `npm run play` pèse 2,3 Mo de code : c'est le serveur de développement, sans conséquence sur une machine locale.
+
+**Coût d'une image et mémoire** (Chrome sans tête, **rendu logiciel** `llvmpipe`, 2 processeurs, début de course ; fil principal seulement) :
+
+| Cas | Images par seconde | Fil principal | Soit par image | Tas JS | Mémoire du processus de la page |
+| --- | --- | --- | --- | --- | --- |
+| Bureau 1280 × 800, pleine | 60 | 188 à 207 ms/s | ~3,3 ms | 5 Mio | **635 à 676 Mio** |
+| Téléphone 360 × 740 ×2, pleine | 60 | 173 à 181 ms/s | ~3 ms | 5 Mio | 453 à 678 Mio |
+| Téléphone 360 × 740 ×2, allégée (30 images/s dessinées) | 60 (30 dessinées) | 44 ms/s | ~1,5 ms | 5 Mio | **212 à 216 Mio** |
+
+**Ce que valent ces chiffres.** Sans carte graphique, le canevas est tramé par le processeur, en partie hors du fil principal (non compté ici) : les millisecondes disent **l'ordre de grandeur et le rapport entre les modes** (pleine ≈ 2 fois l'allégée), pas ce que fera un téléphone, qui a un processeur plus lent mais un GPU. La mémoire est celle du processus de rendu **tout compris** ; les images décodées pèsent à elles seules **116 Mio en pleine** (planches de 3 000 à 6 500 px de large : chute du coureur 28,8 Mio, départ du bison 18,6, course 17,6, galop 16,5, sol 10,1) et **28 Mio en allégée**. Sur un téléphone d'entrée de gamme, la qualité pleine est lourde : le choix automatique de l'allégé (≤ 2 processeurs ou mouvement réduit) est le bon garde-fou ; il ne regarde pas la mémoire. Aucun vrai téléphone essayé.
+
+### 15.5 Originalité
+
+- **Textes et ressources** (`client-originality.test.ts`) : aucun nom de jeu ou d'opérateur tiers (Aviator, Spribe, JetX, Spaceman, Lucky Jet, 1xBet, Betclic…) dans la page, le code livré, les styles ni les noms des fichiers d'art ; la scène **n'écrit aucun texte sur le canevas** (ni graduation ni étiquette d'axe) ; aucun rouge saturé en fond.
+- **Images de la course** (bureau et téléphone, regardées et comptées) : **0 % de pixels rouges saturés**, ambre 0,05 à 0,16 % ; une plaine de nuit, un bison, un coureur casqué, le multiplicateur en grand ; **ni courbe, ni axes, ni fond à rayons**, rien qui reprenne la signature visuelle d'Aviator.
+- **Avertissements** : « Jeu de démonstration · argent fictif · 18+ » au pied de la page sur ordinateur ; **absent sur téléphone (EC-67)**. « Bet360 · démonstration » dans l'en-tête ; « Cavale » reste un nom provisoire (Q-7).
+
+### 15.6 `npm run play`, tel que l'utilisateur le lance
+
+Sur mes ports (`CLIENT_PORT=5373 GATEWAY_PORT=8180 BETS_PORT=8181 WALLET_CONNECTOR_PORT=8182`, ma base et mon Redis) : **« Le jeu est prêt » en 30,2 s** (construction incrémentale, base démarrée), **39,3 s** juste après un redémarrage de la machine. **Jouable** : 24 contrôles sur 24 de `client-vs-server.mjs` (solde, gains automatique et manuel, coupures, jeton), une manche au doigt sur téléphone, aucune erreur de console. **Arrêt** par Ctrl+C (signal au groupe) : « Arrêt… Tout est arrêté. » en **1,5 s**, aucun processus restant, les quatre ports fermés. EC-61 et EC-62 corrigés par le coordinateur : **confirmés**. EC-59 confirmé pour les ports par défaut ; avec d'autres ports, la commande de solde affichée ne les reprend pas (constat, sans conséquence pour le propriétaire). **EC-66** vu ici.
+
+**Incident de banc** : par deux fois pendant cette passe, la machine elle-même a redémarré (durée de fonctionnement remise à zéro), tuant PostgreSQL, Redis et `npm run play` sans un mot dans leurs journaux. Rien n'indique une cause dans le jeu ; chaque essai a été refait après.
+
+### 15.7 Écarts nouveaux
+
+| N° | Gravité | Constat | Reproduction | Propriétaire |
+| --- | --- | --- | --- | --- |
+| **EC-64** | Mineur (aucun argent) | Un `bet.cashout` **rejoué avec le même `requestId` après sa décision** ne reçoit aucune réponse du moteur (`round-machine.ts` : la réponse `DECIDED` n'est pas renvoyée, contrairement à son propre commentaire « gets the answer it got the first time »), et la passerelle répond au bout de 2 s `SERVICE_UNAVAILABLE` — « issue inconnue, rejouez » — alors que la mise est encaissée. Un client qui a perdu `bet.cashed` (et `balance.updated`) rejoue en boucle jusqu'à la fin de la manche | `client-degraded…` : `it.fails` « EC-64 » ; vu aussi depuis la page (`client-screen`) | Koffi (moteur), Yao (passerelle) |
+| **EC-65** | Moyen (affichage ; argent juste) | Onglet **gelé pendant l'arrêt** d'une manche : au réveil la page dessine la course d'une manche finie, 9,31x à 10,58x pendant 0,4 s pour un arrêt à 1,69x à 2,32x, avant de lire les trames en attente ; le bouton « Encaisser ≈ » suit. Source de contestation (« j'ai vu 10x ») | `client-degraded…` : `it.fails` « EC-65 » (trois essais) | Inès |
+| **EC-66** | **Moyen (démonstration)** | Sous `npm run play`, la page d'équité propose le sel `shivala-test-public-salt-v1` alors que le moteur reçoit `dev-public-salt-not-for-production` : **toutes les manches « ✘ échec », « Échec de la vérification » en rouge**. Le lanceur ne donne pas `VITE_PUBLIC_SALT` au client. Avec le bon sel, tout se vérifie | `launcher.test.ts` : `it.fails` « EC-66 » ; dans Chrome sur `npm run play` | Coordinateur (lanceur), Inès (valeur par défaut) |
+| **EC-67** | Moyen (conformité) | Sur téléphone (≤ 560 px), « Jeu de démonstration · argent fictif · 18+ » est **masqué** (`.foot span:first-child { display: none }`) : aucun avertissement à l'écran | `client-degraded…` : `it.fails` « EC-67 » | Inès |
+| **EC-68** | Mineur (ergonomie) | Sur téléphone, 17 à 40 cibles tactiles sous 44 px, de sept sortes (« Allégé », historique, « Vérifier l'équité », montants rapides, montant, cible automatique, interrupteur) | `client-degraded…` : `it.fails` « EC-68 » ; `mobile-and-weight.mjs` | Inès |
+
+### 15.8 Commandes de la racine
+
+| Commande | Résultat |
+| --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | Réussis |
+| `npm test` | 140 fichiers, **2 996 réussis, 4 échecs attendus** (EC-43, EC-50, EC-58, EC-66), 16 à faire |
+| `npm run test:integration` | **Code 0.** Passe parallèle : 38 fichiers, 381 réussis, 2 échecs attendus (EC-21, EC-57), 66 s. Seconde passe : 11 fichiers, 156 réussis, 6 échecs attendus (EC-60, EC-63, EC-64, EC-65, EC-67, EC-68), 1 109 s |
+
+Mes deux fichiers nouveaux sont en seconde passe (ils diffusent sur les vrais canaux) : la seconde passe dure maintenant **18 minutes**. Entiers et verts : `client-screen` deux fois, `client-degraded` trois fois, après mise au point (EC-55 reste ouvert).
+
+**Non fait** : aucun vrai téléphone, aucun autre navigateur que Chrome ; le coût d'une image aux paliers 10x et 100x (mesuré au début de la course seulement) ; une longue séance (fuite de mémoire) ; l'inspection du lot livré pour le secret du point d'arrêt (code, cadence) demandée par la fiche J4-S1 — seules les trames l'ont été ; un réseau réellement dégradé (pertes de paquets) au-delà de la 3G simulée.
+
+### 15.9 Avis
+
+**Le jeu peut être montré, et l'argent y est juste** : dans toutes les situations essayées — coupure, rechargement, éviction, manche invalidée, trame perdue, images absentes, onglet caché ou gelé, attaques depuis la page — l'écran a fini sur le solde et le gain que le serveur a décidés, 0 F d'écart. **Avant de le montrer, corriger EC-66** (une ligne du lanceur) : sinon le bouton « Vérifier l'équité » affiche « échec » partout. **Sur téléphone**, EC-67 (pas d'avertissement « argent fictif · 18+ ») et EC-68 (petites cibles) gêneront ; EC-65 seulement après un passage en arrière-plan ; EC-64 seulement si deux messages se perdent.

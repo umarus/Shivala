@@ -2854,3 +2854,29 @@ Session coupée par la limite d'usage ; le coordinateur a committé et fusionné
 - Inès a rendu le bilan de la livraison V2 (retenus : course, poses, chute, départ, freinage, sol du panorama, éléments lointains, herbe, piquet ; écartés : ciel nu, nappes de nuages, rocher, ciel du panorama) et intégré `sol-texture.png` en vraie perspective (un seul `drawImage` cisaillé). Agents désormais lancés depuis Fable 5.1 (limite d'usage de Fable 5.2 atteinte le 3 décembre).
 - Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 2 992 réussis, 3 échecs attendus ; art 3,34 Mo / 0,86 Mo. Rendu regardé par le coordinateur sur `docs/sol-avant-apres.jpg`. Toujours pas de partie rejouée sur la pile réelle depuis le passage aux images : à faire.
 - Partie rejouée par le coordinateur sur la pile réelle (`npm run play`, Chromium sans écran) avec le visuel en images : deux mises de 1 000 F encaissées à 1,20x et 1,18x, solde affiché 5 000 300 F, portefeuille simulé 5 000 300 F ; aucune erreur console.
+
+## 2026-12-04 — Seydou — J4-S1 : le client en images, dans Chrome, sur la pile réelle
+
+**Fait.** Branche `j4/seydou-s1`, reprise d'une session coupée par la limite d'usage (ses fichiers non committés relus : banc `browser.ts` gardé et complété, `client-screen` corrigé — un sel d'oracle, une fenêtre restée ouverte, des sockets d'intrus comptées comme celles de la page). Je n'ai touché que `tests/`, `docs/TEST-REPORT.md` (§15, nouveau) et cette entrée. Aucun code d'un autre n'est modifié.
+
+1. **L'écran dit ce que le serveur décide** (`client-screen.exclusive…`, Chrome sans écran, pile en processus, toutes les WebSocket de la page interceptées) : solde, gain « ≈ » avant encaissement, gain crédité, multiplicateur d'arrêt, historique, fil en direct, journal des invalidées, page d'équité — comparés aux trames, au portefeuille, à la base et à mon oracle. Dernière exécution : 15 manches, 9 mises, 24 200 F débités, 25 960 F crédités, **0 F d'écart**. La page n'a envoyé que les champs du protocole (8 trames, ni solde, ni gain, ni multiplicateur).
+2. **Ce que la page ne peut pas faire** : DOM, stockage et globales récrits, 11 trames forgées, rejeu d'encaissement, mise d'un autre, mise en course, limites, 60 mises d'un coup, connexion parallèle : tout refusé, aucun franc bougé.
+3. **Conditions dégradées** (`client-degraded.exclusive…`) : coupure (retour en 0,5 s, jeton neuf), rechargement (encaissable 0,6 s après), éviction par un téléphone, manche invalidée, `bet.cashed` perdu, aucune image, images 8 s en retard, onglet caché ou gelé : écran juste, 0 F d'écart ; sauf l'affichage après un gel pendant l'arrêt (EC-65).
+4. **Téléphone et poids** (`tests/browser/mobile-and-weight.mjs`, contre `npm run play`) : 360 × 740 au doigt, tout atteignable, rien de coupé ; lot de production 50 Ko de code, 3,3 Mo d'images en pleine, 0,85 Mo en allégée, jouable en 0,35 à 0,47 s, 9,9 s en 3G lente ; ~3 ms de fil principal par image en pleine, ~1,5 ms en allégée, 212 à 676 Mio de mémoire de rendu (rendu logiciel : ordres de grandeur seulement).
+5. **Originalité** : ni nom tiers, ni texte sur le canevas, 0 % de rouge saturé dans la course, ni courbe, ni axes, ni rayons.
+6. **`npm run play`** sur mes ports : prêt en 30 s (39 s après un redémarrage de la machine), 24 contrôles sur 24, arrêt propre en 1,5 s. EC-61 et EC-62 confirmés corrigés.
+
+**Vérifié** depuis la racine : `typecheck`, `lint`, `build` réussis ; `npm test` 140 fichiers, 2 996 réussis, 4 échecs attendus (EC-43, EC-50, EC-58, EC-66) ; `npm run test:integration` code 0 (381 réussis et 2 attendus ; seconde passe 11 fichiers, 156 réussis et 6 attendus : EC-60, EC-63, EC-64, EC-65, EC-67, EC-68 ; 1 109 s).
+
+**Non vérifié.** Aucun vrai téléphone ni autre navigateur ; coût d'une image aux paliers hauts ; longue séance ; inspection du lot livré pour le secret du point d'arrêt (seules les trames). Par deux fois la machine a redémarré pendant la passe (PostgreSQL, Redis et `npm run play` tués sans trace) : essais refaits.
+
+**Écarts nouveaux** (`TEST-REPORT.md` §15.7).
+- **EC-64** (mineur ; Koffi, Yao) : un encaissement rejoué après sa décision n'a pas de réponse du moteur ; la passerelle dit `SERVICE_UNAVAILABLE` alors que la mise est encaissée.
+- **EC-65** (moyen, affichage ; Inès) : onglet gelé pendant l'arrêt → au réveil, 0,4 s d'un multiplicateur jamais atteint (jusqu'à 10,58x pour un arrêt à 1,78x).
+- **EC-66** (moyen, démonstration ; coordinateur, Inès) : sous `npm run play`, la page d'équité propose un autre sel que le moteur : toutes les manches « ✘ échec ».
+- **EC-67** (moyen ; Inès) : « argent fictif · 18+ » masqué sur téléphone.
+- **EC-68** (mineur ; Inès) : cibles tactiles sous 44 px sur téléphone.
+
+**Demandes aux autres.** **Coordinateur** : EC-66 avant toute démonstration (`VITE_PUBLIC_SALT="$PUBLIC_SALT"` dans le bloc du client de `play.sh`) ; la seconde passe d'intégration dure maintenant 18 minutes. **Inès** : EC-65, EC-67, EC-68 ; mes deux fichiers se relancent seuls (`npx vitest run --config vitest.integration.exclusive.config.ts tests/src/integration/client-`). **Koffi, Yao** : EC-64. **Awa** : SPEC §10 et §9 (« < 1 Mo » : tenu par le lot de production, images à part) à mettre au niveau de la décision du 3 décembre.
+
+**Avis.** Le jeu peut être montré : l'argent y est juste partout où je l'ai poussé. À corriger avant : EC-66. Ce qui gênerait un joueur : sur téléphone, l'absence d'avertissement et de petites cibles ; après un passage en arrière-plan, un multiplicateur fantôme d'une demi-seconde.

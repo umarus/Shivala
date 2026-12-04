@@ -630,4 +630,22 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
       await checkMoney('after the intruder');
     }, 120_000);
   });
+
+  const PLAYERS = [JON, AWA.playerId];
+  const OPENING_OF = (playerId: string): number => OPENING[playerId] ?? 0;
+
+  it('SUMMARY — rounds, bets, francs moved and the gap between the five counts, for TEST-REPORT §15', async () => {
+    await settled();
+    const database = await stack.database();
+    const lines: string[] = [];
+    for (const playerId of PLAYERS) {
+      const sum = (type: string): number => database.walletTx.filter((tx) => tx.playerId === playerId && tx.type === type && tx.status === 'SUCCEEDED').reduce((total, tx) => total + tx.amount, 0);
+      const bets = database.bets.filter((bet) => bet.playerId === playerId);
+      const byStatus = Object.fromEntries([...new Set(bets.map((bet) => bet.status))].map((status) => [status, bets.filter((bet) => bet.status === status).length]));
+      const counts = [await stack.walletBalance(playerId), stack.ledgerBalance(playerId), database.balanceFromBets(playerId, OPENING_OF(playerId)), database.balanceFromWalletTx(playerId, OPENING_OF(playerId))];
+      lines.push(`${playerId}: ${String(bets.length)} bets ${JSON.stringify(byStatus)}, debits ${String(sum('DEBIT'))} F, credits ${String(sum('CREDIT'))} F, rollbacks ${String(sum('ROLLBACK'))} F, balance ${String(counts[0])} F, gap ${String(Math.max(...counts) - Math.min(...counts))} F`);
+      expect(new Set(counts).size).toBe(1);
+    }
+    fact(`client-screen: ${String(database.rounds.length)} rounds in the database (${String(database.rounds.filter((row) => row.voided).length)} voided); ${lines.join(' ; ')}`);
+  });
 });
