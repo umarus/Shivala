@@ -47,7 +47,7 @@ export interface AudioSnapshot {
 }
 
 /** The countdown ticks on each of its last seconds, this many at most. */
-export const TICK_FROM_SECONDS = 5;
+export const TICK_FROM_SECONDS = 10;
 
 export type OneShot = Exclude<SoundName, LoopName>;
 
