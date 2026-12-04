@@ -203,7 +203,7 @@ export class SceneView {
         break;
       }
       case 'RUNNING':
-        this.#caption.textContent = 'Encaissez avant qu’il soit rattrapé !';
+        this.#caption.textContent = '';
         break;
       case 'CRASHED':
         this.#caption.textContent = caughtOnScreen ? 'Rattrapé !' : '';
