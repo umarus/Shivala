@@ -1,4 +1,4 @@
-import { SOUNDS, SOUND_NAMES } from './catalogue.js';
+import { ACTIVE_SOUNDS, SOUNDS, SOUND_NAMES } from './catalogue.js';
 import type { Bus, LoopName, SoundName } from './catalogue.js';
 import type { LoopTarget, OneShot } from './cues.js';
 import type { AudioBackend } from './engine.js';
@@ -72,7 +72,11 @@ export class WebAudioBackend implements AudioBackend {
   readonly #scheduled = new Set<{ source: AudioBufferSourceNode; at: number }>();
   #loading: Promise<void> | null = null;
 
-  constructor(createContext: () => BaseAudioContext, fetchFile: FileFetcher) {
+  readonly #active: ReadonlySet<SoundName>;
+
+  /** `active`: the sounds fetched and played (by default `ACTIVE_SOUNDS`; the essays pass them all). */
+  constructor(createContext: () => BaseAudioContext, fetchFile: FileFetcher, active: ReadonlySet<SoundName> = ACTIVE_SOUNDS) {
+    this.#active = active;
     this.#createContext = createContext;
     this.#fetchFile = fetchFile;
   }
@@ -131,6 +135,8 @@ export class WebAudioBackend implements AudioBackend {
   async #load(context: BaseAudioContext): Promise<void> {
     await Promise.all(
       SOUND_NAMES.map(async (name) => {
+        // A sound the game does not play for now is not even fetched.
+        if (!this.#active.has(name)) return;
         const entry = SOUNDS[name];
         if (entry.file !== null) {
           try {

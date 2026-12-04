@@ -1,6 +1,6 @@
 import type { Quality } from '../scene/kit.js';
-import { LOOP_NAMES } from './catalogue.js';
-import type { Bus, LoopName } from './catalogue.js';
+import { ACTIVE_SOUNDS, LOOP_NAMES } from './catalogue.js';
+import type { Bus, LoopName, SoundName } from './catalogue.js';
 import { cuesBetween } from './cues.js';
 import type { AudioSnapshot, LoopTarget, OneShot } from './cues.js';
 
@@ -89,6 +89,16 @@ export function parsePrefs(text: string | null): AudioPrefs {
   }
 }
 
+/**
+ * A loop as it should sound with only the sounds of `ACTIVE_SOUNDS`: the others are silent, and
+ * the music no longer steps back for a tension that does not play.
+ */
+function activeLoop(active: ReadonlySet<SoundName>, name: LoopName, target: LoopTarget): LoopTarget {
+  if (!active.has(name)) return { ...target, gain: 0 };
+  if (name === 'music' && !active.has('tension')) return { ...target, gain: 1 };
+  return target;
+}
+
 export class GameAudio {
   readonly #backend: AudioBackend;
   readonly #storage: PrefsStorage;
@@ -101,7 +111,11 @@ export class GameAudio {
   #loops: Record<LoopName, LoopTarget> = Object.fromEntries(LOOP_NAMES.map((name) => [name, { gain: 0, rate: 1, phase: 0 }])) as Record<LoopName, LoopTarget>;
   readonly #listeners = new Set<() => void>();
 
-  constructor(backend: AudioBackend, storage: PrefsStorage, quality: Quality) {
+  readonly #active: ReadonlySet<SoundName>;
+
+  /** `active`: the sounds that play (by default `ACTIVE_SOUNDS`; the essays pass them all). */
+  constructor(backend: AudioBackend, storage: PrefsStorage, quality: Quality, active: ReadonlySet<SoundName> = ACTIVE_SOUNDS) {
+    this.#active = active;
     this.#backend = backend;
     this.#storage = storage;
     this.#quality = quality;
@@ -222,19 +236,19 @@ export class GameAudio {
   frame(now: AudioSnapshot): void {
     const cues = cuesBetween(this.#before, now);
     this.#before = now;
-    this.#loops = Object.fromEntries(LOOP_NAMES.map((name) => [name, cues[name]])) as Record<LoopName, LoopTarget>;
+    this.#loops = Object.fromEntries(LOOP_NAMES.map((name) => [name, activeLoop(this.#active, name, cues[name])])) as Record<LoopName, LoopTarget>;
     if (!this.active) return;
-    for (const name of cues.oneShots) this.#backend.play(name);
-    for (const name of LOOP_NAMES) this.#backend.loop(name, cues[name]);
+    for (const name of cues.oneShots) if (this.#active.has(name)) this.#backend.play(name);
+    for (const name of LOOP_NAMES) this.#backend.loop(name, this.#loops[name]);
   }
 
   /** A click on a button of the page: its sound, only once the sound runs (never before a gesture). */
   click(): void {
-    if (this.active) this.#backend.play('click');
+    if (this.active && this.#active.has('click')) this.#backend.play('click');
   }
 
   /** Plays one sound by hand (used by the essays and the check scripts). */
   play(name: OneShot): void {
-    if (this.active) this.#backend.play(name);
+    if (this.active && this.#active.has(name)) this.#backend.play(name);
   }
 }
