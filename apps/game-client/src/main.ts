@@ -132,30 +132,68 @@ qualityButton.addEventListener('click', () => {
 // Sound: off by default, started by a gesture of the player (see `src/audio/engine.ts`)
 // ---------------------------------------------------------------------------
 
+// The sound files are fetched once the sound is on (after a gesture) AND the first playable
+// frame is drawn: they never compete with the first load.
+let firstFrameDrawn: () => void = () => undefined;
+const firstFrame = new Promise<void>((resolve) => {
+  firstFrameDrawn = resolve;
+});
 const audio = new GameAudio(
   new WebAudioBackend(
     () => new AudioContext({ latencyHint: 'interactive' }),
-    browserFileFetcher(new URL(SOUNDS_BASE, document.baseURI).href),
+    browserFileFetcher(new URL(SOUNDS_BASE, document.baseURI).href, firstFrame),
   ),
   localPrefsStorage('cavale.sound', () => window.localStorage),
   scene.quality,
 );
 const soundButton = find<HTMLButtonElement>('sound-toggle');
 const soundState = find('sound-state');
-const soundVolume = find<HTMLInputElement>('sound-volume');
+const mixButton = find<HTMLButtonElement>('sound-mix-toggle');
+const mixPanel = find('sound-mix');
+const sliders = [
+  { input: find<HTMLInputElement>('sound-volume'), value: find('sound-volume-value'), read: () => audio.volume, write: (level: number) => audio.setVolume(level) },
+  { input: find<HTMLInputElement>('sound-music'), value: find('sound-music-value'), read: () => audio.mix('music'), write: (level: number) => audio.setMix('music', level) },
+  { input: find<HTMLInputElement>('sound-effects'), value: find('sound-effects-value'), read: () => audio.mix('effects'), write: (level: number) => audio.setMix('effects', level) },
+];
+const percentFormat = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
+const percent = (level: number): string => percentFormat.format(level);
+const openMix = (open: boolean): void => {
+  mixPanel.hidden = !open;
+  mixButton.setAttribute('aria-expanded', String(open));
+};
 const showSound = (): void => {
   soundButton.setAttribute('aria-pressed', String(audio.on));
   soundButton.title = audio.on ? 'Couper le son' : 'Activer le son';
   soundState.textContent = audio.on ? 'activé' : 'coupé';
-  soundVolume.hidden = !audio.on;
-  soundVolume.value = String(audio.volume);
+  // The settings (general, music, effects) are offered while the sound is on.
+  mixButton.hidden = !audio.on;
+  if (!audio.on) openMix(false);
+  for (const slider of sliders) {
+    const level = slider.read();
+    if (document.activeElement !== slider.input) slider.input.value = String(level);
+    slider.value.textContent = percent(level);
+  }
 };
 soundButton.addEventListener('click', () => audio.toggle());
-soundVolume.addEventListener('input', () => audio.setVolume(Number(soundVolume.value)));
+mixButton.addEventListener('click', () => openMix(mixButton.getAttribute('aria-expanded') !== 'true'));
+for (const slider of sliders) slider.input.addEventListener('input', () => slider.write(Number(slider.input.value)));
+// The panel closes with Échap (focus back on its button) or a touch elsewhere.
+mixPanel.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  openMix(false);
+  mixButton.focus();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (mixButton.getAttribute('aria-expanded') === 'true' && event.target instanceof Node && !mixPanel.contains(event.target) && !mixButton.contains(event.target)) openMix(false);
+});
 audio.subscribe(showSound);
 showSound();
 // Browsers start sound only after a gesture of the player: the first one starts it, if wanted.
 for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => audio.gesture(), { capture: true });
+// A click on any button of the page: a short click, once the sound runs.
+document.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('button') !== null) audio.click();
+});
 document.addEventListener('visibilitychange', () => audio.setHidden(document.visibilityState === 'hidden'));
 showQuality();
 
@@ -319,6 +357,7 @@ function tick(): void {
   const live = model.multiplierCents;
   for (const panel of panels) panel.update(state, state.round?.phase === 'RUNNING' ? live : null);
   audio.frame(snapshotOf(state, model, scene.bisonStride, scene.caught));
+  firstFrameDrawn();
   window.requestAnimationFrame(tick);
 }
 

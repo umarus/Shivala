@@ -1,8 +1,9 @@
 import { GALLOP_REFERENCE_CADENCE, SOUNDS } from './catalogue.js';
-import type { SoundName } from './catalogue.js';
+import type { SynthName } from './catalogue.js';
 
 /**
- * Provisional sounds, synthesized in code: oscillators, filtered noise and envelopes, rendered
+ * Stand-in sounds, synthesized in code (the first, provisional set; they still play where no
+ * recording exists, and when a file fails): oscillators, filtered noise and envelopes, rendered
  * sample by sample into plain arrays. Pure and deterministic (a seeded generator): the same
  * sound comes out at every run, so the essays can check it and the WAV files of `docs/sons/`
  * are reproducible. Nothing here touches the Web Audio API: the backend wraps the samples in
@@ -287,12 +288,12 @@ function fadeTail(out: Float32Array, rate: number, seconds: number): Float32Arra
 }
 
 /** Renders one sound at `rate` samples per second: mono samples in [-1, 1]. */
-export function renderSound(name: SoundName, rate: number): Float32Array {
+export function renderSound(name: SynthName, rate: number): Float32Array {
   const samples = render(name, rate);
   return SOUNDS[name].loop ? samples : fadeTail(samples, rate, 0.03);
 }
 
-function render(name: SoundName, rate: number): Float32Array {
+function render(name: SynthName, rate: number): Float32Array {
   const seconds = SOUNDS[name].seconds;
   switch (name) {
     case 'night':

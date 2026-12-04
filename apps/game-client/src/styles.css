@@ -257,6 +257,7 @@ button:disabled {
 
 /* ---------- Son ---------- */
 .sound {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -296,10 +297,75 @@ button:disabled {
   font-weight: 500;
 }
 
-.sound-volume {
-  width: 88px;
+.sound-mix-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+}
+
+.sound-mix-button[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--amber);
+}
+
+.sound-sliders {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.sound-knob {
+  fill: var(--panel);
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+/* The small panel of the three levels: under the button, over the scene. */
+.sound-mix {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 260px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 55%);
+}
+
+.sound-mix[hidden] {
+  display: none;
+}
+
+.sound-mix-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sound-mix-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sound-slider {
+  width: 100%;
+  height: 44px;
+  margin: 0;
   accent-color: var(--amber);
   cursor: pointer;
+}
+
+.sound-mix-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .fair-short {
@@ -308,7 +374,7 @@ button:disabled {
 
 .chip-button:focus-visible,
 .history-chip:focus-visible,
-.sound-volume:focus-visible {
+.sound-slider:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
@@ -1130,7 +1196,7 @@ button:disabled {
     gap: 6px;
   }
 
-  /* The history keeps its room with the sound on (« Son » is an icon, the volume a short slider). */
+  /* The history keeps its room with the sound on (« Son » and its settings are two icons). */
   .history-strip {
     gap: 3px;
     align-items: center;
@@ -1178,10 +1244,13 @@ button:disabled {
     height: 18px;
   }
 
-  .sound-volume {
-    width: 48px;
-    height: 44px;
-    margin: 0;
+  .sound-mix-button {
+    width: 44px;
+    padding: 0;
+  }
+
+  .sound-mix {
+    width: min(250px, calc(100vw - 24px));
   }
 
   .wallet {

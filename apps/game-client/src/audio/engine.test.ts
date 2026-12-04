@@ -1,7 +1,7 @@
 import { TEST_GAME_CONFIG } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
-import type { LoopName } from './catalogue.js';
+import type { Bus, LoopName } from './catalogue.js';
 import type { AudioSnapshot, LoopTarget, OneShot } from './cues.js';
 import { DEFAULT_PREFS, GameAudio, localPrefsStorage, parsePrefs } from './engine.js';
 import type { AudioBackend, PrefsStorage } from './engine.js';
@@ -27,6 +27,10 @@ class FakeBackend implements AudioBackend {
   }
   setMasterVolume(volume: number): void {
     this.volume = volume;
+  }
+  readonly buses: Partial<Record<Bus, number>> = {};
+  setBusVolume(bus: Bus, volume: number): void {
+    this.buses[bus] = volume;
   }
   play(name: OneShot): void {
     this.played.push(name);
@@ -95,9 +99,9 @@ describe('game audio: the rules of the sound', () => {
     await backend.grant();
     expect(audio.active).toBe(true);
     // The loops start once it runs; the « top » it missed is not replayed late.
-    expect(backend.loops.map((entry) => entry.name)).toEqual(['night', 'gallop']);
+    expect(backend.loops.map((entry) => entry.name)).toEqual(['music', 'night', 'tension', 'gallop', 'steps']);
     audio.frame(caughtFrame);
-    expect(backend.played).toEqual(['caught']);
+    expect(backend.played).toEqual(['caught', 'fall']);
     expect(parsePrefs(storage.value)).toEqual({ ...DEFAULT_PREFS, full: true });
   });
 
@@ -113,7 +117,7 @@ describe('game audio: the rules of the sound', () => {
     audio.gesture();
     await backend.grant();
     audio.frame(caughtFrame);
-    expect(backend.played).toEqual(['caught']);
+    expect(backend.played).toEqual(['caught', 'fall']);
   });
 
   it('a click on the button while waiting for a gesture starts the sound instead of cutting it', async () => {
@@ -144,7 +148,7 @@ describe('game audio: the rules of the sound', () => {
     audio.toggle();
     expect(audio.active).toBe(true);
     audio.frame(caughtFrame);
-    expect(backend.played).toEqual(['caught']);
+    expect(backend.played).toEqual(['caught', 'fall']);
     // Back in full quality: the choice made there.
     audio.setQuality('full');
     expect(audio.on).toBe(true);
@@ -188,6 +192,36 @@ describe('game audio: the rules of the sound', () => {
     audio.setVolume(0.3);
     expect(parsePrefs(storage.value).volume).toBe(0.3);
     expect(new GameAudio(new FakeBackend(), storage, 'full').volume).toBe(0.3);
+  });
+
+  it('the two sub-levels (music, effects) are clamped, kept and passed on; an older choice without them reads the defaults', () => {
+    const backend = new FakeBackend();
+    const storage = memory(JSON.stringify({ full: true, light: false, volume: 0.5 }));
+    const audio = new GameAudio(backend, storage, 'full');
+    expect(backend.buses).toEqual({ music: DEFAULT_PREFS.music, effects: DEFAULT_PREFS.effects });
+    audio.setMix('music', -2);
+    audio.setMix('effects', 0.35);
+    expect(backend.buses).toEqual({ music: 0, effects: 0.35 });
+    expect(parsePrefs(storage.value)).toEqual({ full: true, light: false, volume: 0.5, music: 0, effects: 0.35 });
+    const again = new GameAudio(new FakeBackend(), storage, 'full');
+    expect(again.mix('music')).toBe(0);
+    expect(again.mix('effects')).toBe(0.35);
+  });
+
+  it('a click on a button plays « click » only once the sound runs, never before the gesture', async () => {
+    const backend = new FakeBackend();
+    const audio = new GameAudio(backend, memory(JSON.stringify({ full: true, light: false, volume: 0.8 })), 'full');
+    audio.click();
+    expect(backend.played).toEqual([]);
+    audio.gesture();
+    audio.click();
+    expect(backend.played).toEqual([]);
+    await backend.grant();
+    audio.click();
+    expect(backend.played).toEqual(['click']);
+    audio.setOn(false);
+    audio.click();
+    expect(backend.played).toEqual(['click']);
   });
 
   it('reads damaged preferences as the defaults', () => {
