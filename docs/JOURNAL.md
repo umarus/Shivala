@@ -2941,3 +2941,7 @@ Demande du propriétaire : « il manque de réalisme quand le bison rattrape le 
 
 - Le propriétaire a trouvé le choc peu réaliste et fait produire `impact.mp4` (bison et coureur dans le même plan : percussion, coureur soulevé, roulade, assis indemne). Inès l'a intégré à la place de la chute et du freinage filmés séparément (retirés pour tenir le budget : art 3,43 Mo / 0,94 Mo).
 - Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build` réussis ; `npm test` 3 066 réussis, 3 échecs attendus. Regardé par le coordinateur sur `apps/game-client/docs/fin-de-manche-12-images.jpg`. Pas rejoué sur la pile réelle ; jamais vu sur un vrai téléphone.
+
+## 2026-12-04 — Coordination : « Rattrapé ! » synchronisé avec le contact
+
+- Remarque du propriétaire : décalage entre l'impact et le « Rattrapé ! ». Le libellé s'affichait dès l'arrêt du multiplicateur, avant que le bison touche le coureur dans la prise filmée. Correction du coordinateur dans `apps/game-client/src/scene/view.ts` : le libellé attend l'image du contact (même signal que le son et la secousse) ; le multiplicateur final s'affiche toujours immédiatement. Vérifié dans la démonstration : libellé absent à 15 et 258 ms, présent à partir de 469 ms, à l'image du choc. `npm test` 3 066 réussis, 3 échecs attendus. **À relire par Inès.**
