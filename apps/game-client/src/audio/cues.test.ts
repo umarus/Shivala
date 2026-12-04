@@ -41,7 +41,7 @@ describe('audio cues: which game event plays which sound', () => {
     expect(oneShotsBetween(snap({ roundId: 'r-0' }), running(800, 104))).toEqual([]);
   });
 
-  it('ticks once per second over the last seconds of the betting countdown, never before', () => {
+  it('ticks once per second over the whole betting countdown (owner, 2026-12-04)', () => {
     const ticks: number[] = [];
     let before = snap({ countdownMs: 9_000 });
     for (let ms = 8_980; ms >= 0; ms -= 20) {
@@ -49,7 +49,7 @@ describe('audio cues: which game event plays which sound', () => {
       if (oneShotsBetween(before, now).includes('tick')) ticks.push(countdownSeconds(ms));
       before = now;
     }
-    expect(ticks).toEqual([5, 4, 3, 2, 1].filter((s) => s <= TICK_FROM_SECONDS));
+    expect(ticks).toEqual([8, 7, 6, 5, 4, 3, 2, 1].filter((s) => s <= TICK_FROM_SECONDS));
   });
 
   it('each tier (2x, 10x, 100x) sounds, then the bison blows; only then', () => {
@@ -145,7 +145,7 @@ describe('audio cues: which game event plays which sound', () => {
       sounds.push(...oneShotsBetween(before, frame));
       before = frame;
     }
-    expect(sounds).toEqual(['betAccepted', 'tick', 'tick', 'tick', 'tick', 'tick', 'start', 'bisonStart', 'tier', 'breath', 'cashout', 'tier', 'breath', 'caught', 'fall']);
+    expect(sounds).toEqual(['betAccepted', 'tick', 'tick', 'tick', 'tick', 'tick', 'tick', 'start', 'bisonStart', 'tier', 'breath', 'cashout', 'tier', 'breath', 'caught', 'fall']);
   });
 });
 

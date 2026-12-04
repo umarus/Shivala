@@ -45,7 +45,7 @@ export interface AudioPrefs {
   readonly effects: number;
 }
 
-export const DEFAULT_PREFS: AudioPrefs = { full: false, light: false, volume: 0.9, music: 1, effects: 1 };
+export const DEFAULT_PREFS: AudioPrefs = { full: true, light: true, volume: 0.9, music: 1, effects: 1 };
 
 export interface PrefsStorage {
   get(): string | null;
@@ -82,7 +82,8 @@ export function parsePrefs(text: string | null): AudioPrefs {
       const value = record[key];
       return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : DEFAULT_PREFS[key];
     };
-    return { full: record['full'] === true, light: record['light'] === true, volume: level('volume'), music: level('music'), effects: level('effects') };
+    const flag = (key: 'full' | 'light'): boolean => (typeof record[key] === 'boolean' ? (record[key] as boolean) : DEFAULT_PREFS[key]);
+    return { full: flag('full'), light: flag('light'), volume: level('volume'), music: level('music'), effects: level('effects') };
   } catch {
     return DEFAULT_PREFS;
   }

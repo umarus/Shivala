@@ -72,10 +72,25 @@ const runningFrame: AudioSnapshot = { ...base, phase: 'RUNNING', countdownMs: 0,
 const caughtFrame: AudioSnapshot = { ...base, phase: 'CRASHED', countdownMs: 0, multiplierCents: 100 };
 
 describe('game audio: the rules of the sound', () => {
-  it('is off by default: no gesture unlocks it, no game event plays', async () => {
+  it('is on by default (owner, 2026-12-04), yet nothing plays before a gesture of the player', async () => {
     const backend = new FakeBackend();
     const audio = new GameAudio(backend, memory(), 'full');
-    expect(audio.on).toBe(false);
+    expect(audio.on).toBe(true);
+    audio.frame(base);
+    audio.frame(runningFrame);
+    expect(backend.unlocks).toBe(0);
+    expect(backend.played).toEqual([]);
+    expect(backend.loops).toEqual([]);
+    audio.gesture();
+    await backend.grant();
+    expect(backend.unlocks).toBe(1);
+    expect(audio.active).toBe(true);
+  });
+
+  it('turned off by the player: no gesture unlocks it, no game event plays', async () => {
+    const backend = new FakeBackend();
+    const audio = new GameAudio(backend, memory(), 'full');
+    audio.setOn(false);
     audio.gesture();
     audio.frame(base);
     audio.frame(runningFrame);
@@ -132,24 +147,20 @@ describe('game audio: the rules of the sound', () => {
     expect(backend.silenced).toBe(1);
   });
 
-  it('the light mode stays silent until the sound is turned on in it', async () => {
+  it('the light mode keeps its own choice: turned off there, it stays silent; full quality keeps its own', async () => {
     const backend = new FakeBackend();
     const audio = new GameAudio(backend, memory(), 'full');
-    audio.toggle();
+    audio.gesture();
     await backend.grant();
+    expect(audio.active).toBe(true);
     audio.setQuality('light');
-    expect(audio.on).toBe(false);
+    expect(audio.on).toBe(true);
+    audio.setOn(false);
     expect(audio.active).toBe(false);
-    expect(backend.silenced).toBe(1);
     audio.frame(base);
     audio.frame(runningFrame);
-    audio.gesture();
-    expect(backend.played).toEqual([]);
-    audio.toggle();
-    expect(audio.active).toBe(true);
     audio.frame(caughtFrame);
-    expect(backend.played).toEqual(['caught', 'fall']);
-    // Back in full quality: the choice made there.
+    expect(backend.played).toEqual([]);
     audio.setQuality('full');
     expect(audio.on).toBe(true);
   });
