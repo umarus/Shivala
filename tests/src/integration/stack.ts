@@ -252,7 +252,7 @@ export class Client {
     return this.#opened;
   }
 
-  sendRaw(data: string | Uint8Array): void {
+  sendRaw(data: string | Uint8Array<ArrayBuffer>): void {
     this.#ws.send(data);
   }
 

@@ -414,7 +414,7 @@ describe('J3-S1 — what a player may not do: refusals that move no money', () =
     const before = await checkMoney('before the malformed frames');
     const round = await nextRound(jon);
     const good = placeMessage(round.roundId, 1_000);
-    const frames: (string | Uint8Array)[] = [
+    const frames: (string | Uint8Array<ArrayBuffer>)[] = [
       '',
       'not json',
       'null',
