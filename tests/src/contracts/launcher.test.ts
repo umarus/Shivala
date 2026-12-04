@@ -80,4 +80,13 @@ describe('scripts/play.sh — defects found by running it', () => {
     expect(script).toMatch(/(127\.0\.0\.1|localhost)[\s\S]{0,400}(refus|ERREUR|fail)/);
     expect(script).toMatch(/DATABASE_URL[\s\S]{0,200}(127\.0\.0\.1|localhost)[\s\S]{0,200}fail /);
   });
+  it.fails('EC-66 — the fairness page served by `npm run play` should propose the public salt the engine was given, or every round shows "✘ échec"', () => {
+    // The engine gets PUBLIC_SALT (default `dev-public-salt-not-for-production`); the client's
+    // fairness page proposes VITE_PUBLIC_SALT, which the launcher never sets, so the client's
+    // default `shivala-test-public-salt-v1` is used: every round of the demonstration is listed
+    // "✘ échec" and its detail says "Échec de la vérification" in red (seen in Chrome on the real
+    // `npm run play`, TEST-REPORT §15). The money is not concerned. Medium (demonstration).
+    // Owner: coordinator (launcher), Inès (client default).
+    expect(script).toMatch(/VITE_PUBLIC_SALT="?\$\{?PUBLIC_SALT/);
+  });
 });

@@ -450,6 +450,41 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     }, 300_000);
   });
 
+  describe('the phone, 360 x 740, touch', () => {
+    let phone: GamePage;
+    beforeAll(async () => {
+      phone = await openPage({ viewport: { width: 360, height: 740 }, mobile: true });
+      await phone.goto();
+      await phone.waitOnline(30_000);
+      await phone.freshBetting();
+    }, 120_000);
+    afterAll(async () => {
+      await phone.close();
+      await game.page.click('[data-role="blocker-action"]').catch(() => undefined);
+      await game.waitOnline(30_000);
+    }, 60_000);
+
+    // EC-67 (Inès): styles.css, `@media (max-width: 560px) { .foot span:first-child { display: none } }`.
+    it.fails('EC-67 — "argent fictif" and "18+" should be shown on a phone as they are on a computer', async () => {
+      const shown = await phone.page.evaluate(() => [...document.querySelectorAll('body *')].filter((node) => node.children.length === 0 && /argent fictif/.test(node.textContent ?? '') && /18\+/.test(node.textContent ?? '') && node.checkVisibility()).length);
+      expect(shown).toBeGreaterThan(0);
+    });
+
+    // EC-68 (Inès): touch targets of 28 to 43 px on a phone.
+    it.fails('EC-68 — every touch target of the phone screen should be at least 44 x 44 px', async () => {
+      const small = await phone.page.evaluate(() =>
+        [...document.querySelectorAll('button, input')]
+          .filter((node): node is HTMLElement => node instanceof HTMLElement && node.checkVisibility())
+          .map((node) => (node instanceof HTMLInputElement && node.type === 'checkbox' ? (node.closest('label') ?? node) : node))
+          .map((node) => ({ role: node.getAttribute('data-role') ?? node.className, rect: node.getBoundingClientRect() }))
+          .filter((entry) => entry.rect.width > 2 && (entry.rect.height < 44 || entry.rect.width < 44))
+          .map((entry) => `${entry.role} ${String(Math.round(entry.rect.width))}x${String(Math.round(entry.rect.height))}`),
+      );
+      fact(`client-degraded: phone touch targets under 44 px: ${String(small.length)} — ${JSON.stringify([...new Set(small)])}`);
+      expect(small).toEqual([]);
+    });
+  });
+
   it('every page of the file: no frame outside the protocol, no console error on the main page', () => {
     for (const page of pages) expect(page.validated().foreign).toEqual([]);
     expect(game.consoleErrors).toEqual([]);
