@@ -2,6 +2,17 @@
 
 Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement de contrat (`packages/protocol`, API portefeuille, schéma de base) y figure explicitement, sous « Contrats ».
 
+## Conception — jalon 6 (back-office et plateforme multi-opérateurs), 2026-12-04
+
+**Documentation seulement : aucun code, aucun contrat, aucune migration ne change.** Décision du propriétaire du produit : « il faut les back-offices maintenant », exploitation par Bet360 et des opérateurs tiers, quatre modules (D-099, remplace D-033).
+
+- **Nouveau : `docs/BACKOFFICE.md`**, le dossier de conception à valider : architecture multi-opérateurs (manches partagées dans une « salle » commune, plateforme centrale, un opérateur = une devise, `operator_id` et sécurité au niveau des lignes), rôles et droits, double validation, journal d'audit chaîné, les quatre modules écran par écran, définitions exactes des chiffres (GGR, marges, exposition, journée comptable), API du back-office, embarquement d'un opérateur, sécurité, ce qui existe déjà et ce qui change, ce qui n'est pas dans la V1.
+- **`DECISIONS.md`** : D-099 à D-112 ; D-033 marquée remplacée. Plusieurs décisions sont « Proposées » et attendent les réponses Q-28 à Q-37.
+- **`PLAN.md`** : jalon 6 (§8 bis), 20 tâches en 6 vagues, plus 3 conditionnelles ; J6 après la clôture de J3 ; **J5 passe après J6**.
+- **`ARCHITECTURE.md`** : §10, renvoi à la conception (rien n'est construit).
+- **`JOURNAL.md`** : index des questions mis à jour (Q-28 à Q-37) ; entrée du 2026-12-04.
+- **Changements de contrat à venir** (J6-A1, après validation) : `operatorId` et `roomId`, devise XAF, configuration par portée, protocole client version 8, contrat portefeuille `1.1.0`, contrat de l'API du back-office. Aucun n'est fait aujourd'hui.
+
 ## En cours — jalon 3 (passerelle temps réel, bout en bout)
 
 Version `0.3.0` à la clôture du jalon. Protocole client ↔ serveur : **version 6, inchangée**. Contrat portefeuille `1.0.0-draft.2`, inchangé. Schéma de base : inchangé.

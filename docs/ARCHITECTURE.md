@@ -581,3 +581,15 @@ sequenceDiagram
 - **Délai d'un encaissement manuel quand des milliers de mises ont la même cible** : jusqu'à 75 ms mesurés (D-086 point 1). J3-K2, J5-S4.
 - **Aucun flux n'est tronqué** (D-079). J5.
 - **Rien n'a tourné** sous Docker, sur PostgreSQL 17, en HTTPS, contre un portefeuille réel ni en charge.
+
+## 10. Multi-opérateurs et back-office — conception, à valider (2026-12-04)
+
+**Rien de ce paragraphe n'est construit.** Décision du propriétaire du produit du 2026-12-04 (D-099, lève D-033) : un back-office, et une plateforme qui sert Bet360 **et des opérateurs tiers**, chacun avec son portefeuille, sa devise, ses limites, ses joueurs, ses rapports et son personnel, cloisonnés. Le dossier de conception est [`BACKOFFICE.md`](BACKOFFICE.md) ; le plan, `PLAN.md` §8 bis (jalon 6) ; les choix, D-100 à D-112, dont plusieurs attendent les réponses Q-28 à Q-37.
+
+Ce qui changerait dans ce document une fois le jalon 6 construit, en résumé :
+
+- **Un joueur est le couple (opérateur, identifiant)** dans toute l'API interne, la base et Redis (D-101). Le moteur n'est pas concerné : il ne connaît que des mises.
+- **La salle** (un moteur, une chaîne, une marge) devient l'unité du moteur ; une seule salle, partagée par tous les opérateurs, en V1 (D-102, proposée). Les seize clés de configuration se répartissent entre la salle et l'opérateur (D-106).
+- **Le connecteur portefeuille route chaque appel vers le portefeuille de l'opérateur du joueur** (une URL, une clé par opérateur) ; un opérateur a une seule devise, XOF ou XAF en V1, jamais convertie (D-104).
+- **Deux composants nouveaux** : `services/backoffice-api` (API du personnel, séparée de la passerelle des joueurs) et `apps/backoffice` (D-110) ; un lanceur `POST /operator/v1/launch` sur la passerelle (D-111).
+- **Base** : `operator_id` sur toute ligne d'argent ou de joueur, exposition par (manche, opérateur), rôle `shivala_backoffice` soumis à la sécurité au niveau des lignes (D-105), journal d'audit chaîné (D-108), clôtures journalières en ajout seul (D-109).
