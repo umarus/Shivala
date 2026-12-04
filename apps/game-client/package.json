@@ -13,6 +13,7 @@
     "screenshots": "node scripts/run-ts.mjs scripts/screenshots.ts",
     "scene-sheet": "node scripts/run-ts.mjs scripts/scene-sheet.ts",
     "sounds": "node scripts/run-ts.mjs scripts/sounds.ts",
+    "sound-files": "python3 -I scripts/sound-pipeline.py",
     "art": "python3 -I scripts/art-pipeline.py",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
     "test": "vitest run --root ../.. apps/game-client/src/",
