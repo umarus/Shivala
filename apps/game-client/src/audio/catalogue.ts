@@ -42,9 +42,10 @@ export type LoopName = Extract<SoundName, 'music' | 'night' | 'tension' | 'gallo
  * The sounds the game actually plays, for now. Owner, 2026-12-04: « supprimer tous les sons et
  * musiques et garder uniquement musique-ambiance.mp3 pour l'instant ». Every other sound stays
  * described here, wired and tested, but is neither fetched nor played (no synthesized stand-in
- * either); bringing one back is adding its name to this set.
+ * either); bringing one back is adding its name to this set. Owner, later the same day: the
+ * impact sound (`crash-impact.mp3`, here `caught`) plays too, on the frame of the blow.
  */
-export const ACTIVE_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['music']);
+export const ACTIVE_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['music', 'caught']);
 
 export const LOOP_NAMES: readonly LoopName[] = ['music', 'night', 'tension', 'gallop', 'steps'];
 
