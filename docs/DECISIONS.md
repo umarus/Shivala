@@ -40,7 +40,7 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 | D-030 | 2026-11-28 | Q-9 — Configuration et position dans la chaîne transmises au moteur sans SQL | Actée — produit |
 | D-031 | 2026-11-28 | Q-10 — Exposition d'une mise : le plus petit de trois montants | Actée — produit |
 | D-032 | 2026-11-28 | Q-11 — Encaissement d'office au gain maximal : exactement le plafond | Actée — produit |
-| D-033 | 2026-11-28 | Q-12 — Back-office hors périmètre de cette version | Actée — produit |
+| D-033 | 2026-11-28 | Q-12 — Back-office hors périmètre de cette version | **Remplacée par D-099** (décision produit du 2026-12-04 : le back-office entre dans le périmètre) |
 | D-034 | 2026-11-28 | Dérivation déterministe des `txId` | Actée — technique |
 | D-035 | 2026-11-28 | Fermeture des mises : le moteur a le dernier mot | Actée — technique |
 | D-036 | 2026-11-28 | Demande d'encaissement passerelle → moteur par flux Redis | Actée — technique |
@@ -265,6 +265,8 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Mise en œuvre.** Le service de mises calcule, à la mise, le multiplicateur auquel `amount × multiplicateur` atteint le plafond (`forcedCashoutCents`, premier centième qui l'atteint) et le transmet au moteur, qui décide l'encaissement d'office (`MAX_PAYOUT`) à ce multiplicateur. Le gain versé est `min(floor(amount × multiplierCents / 100), maxPayoutPerBet)`. Le moteur ne fait aucun calcul d'argent.
 
 ## D-033 — Q-12 : back-office
+
+> **Remplacée par D-099** (décision du propriétaire du produit du 2026-12-04 : « il faut les back-offices maintenant »). Le texte ci-dessous est gardé tel quel ; il reste exact pour l'état du code jusqu'à la livraison du jalon 6.
 
 - **Origine.** Produit, 2026-11-28.
 - **Choix.** Le back-office est **hors périmètre de cette version**. La configuration se change par insertion contrôlée dans `game_config` (J2-M5), tracée dans `audit_log`.
@@ -1209,3 +1211,99 @@ Origine d'une décision : **produit** (tranchée par le décideur produit, Oumar
 - **Contrat.** `packages/protocol/src/internal/simulated/platform.ts` : `JON_DO_DEMO_ACCOUNT`, `SIMULATED_PLATFORM_API`, `SIMULATED_INTEGRATION_DEFAULTS`, `SIMULATED_PLATFORM_DEV_KEY`, `listSimulationStartRefusals`.
 - **Le pseudo affiché.** Le jeton porte le pseudo (« Jon Do ») : en simulation, la **source** du pseudo de R-8 est donc le jeton. Son **format masqué** dans le fil public reste la question R-8, non tranchée ; rien n'est ajouté à l'API des mises aujourd'hui.
 
+
+## D-099 — Le back-office entre dans le périmètre ; plateforme multi-opérateurs (lève D-033)
+
+- **Origine.** Produit (Oumarou Sabaly), 2026-12-04. **Remplace D-033.**
+- **Décision, mot pour mot.** « il faut les back-offices maintenant ». Réponses du propriétaire aux deux questions de cadrage :
+  1. **Exploitation** : « Bet360 ET des opérateurs tiers ». Le jeu sera aussi proposé à d'autres sites de paris : il faut une vraie plateforme **multi-opérateurs** — chaque opérateur avec son portefeuille (son API, ses clés), sa devise, ses réglages et limites, ses joueurs, ses rapports, ses utilisateurs du back-office, cloisonnés. Contexte donné : Bet360 (Noventis SAS, Côte d'Ivoire, XOF) vise aussi le Burkina Faso, le Cameroun, le Togo, le Bénin, le Tchad et le Mali ; une entité par pays est probable (XOF et XAF au moins).
+  2. **Modules de la première version, tous** : (a) suivi en direct et exposition, avec la pause du jeu ; (b) réglages et limites, avec préavis et validation à deux personnes ; (c) rapports et finance, par jour, opérateur et pays, exports comptables et réglementaires (LONACI en Côte d'Ivoire) ; (d) joueurs et service client (historique, blocage, crédits refusés à payer, vérification d'une manche).
+- **Ce qui suit de la décision.** Un dossier de conception (`docs/BACKOFFICE.md`), à valider par le propriétaire avant toute construction (D-100) ; un jalon 6 au plan ; des décisions techniques (D-101 à D-112) dont plusieurs attendent une réponse du propriétaire (Q-28 à Q-37).
+- **Ce qui ne change pas.** Toutes les règles d'argent et d'équité en vigueur (SPEC §7, §8 ; D-027, D-055, D-063, D-066…). Le back-office ne modifie jamais une ligne d'argent ; il passe par les mêmes garde-fous qu'une personne qui écrirait en base.
+- **Jusqu'à la livraison du jalon 6**, la configuration se change toujours par insertion contrôlée (`RUNBOOK.md` §3), comme le décrivait D-033.
+
+## D-100 — La conception d'abord ; le jalon 6 ne démarre qu'après la validation du propriétaire
+
+- **Origine.** Technique (Awa), 2026-12-04.
+- **Choix.** `docs/BACKOFFICE.md` est soumis au propriétaire du produit. **Aucune tâche de construction du jalon 6 ne commence avant sa validation et avant ses réponses à Q-28, Q-29, Q-30, Q-31, Q-34 et Q-37**, qui changent les contrats. Les autres (Q-32, Q-33, Q-35, Q-36) ne bloquent qu'une partie (exports réglementaires, relevé mensuel, annonce aux opérateurs, fil public) et peuvent arriver pendant la construction.
+- **Ordre ensuite.** Les contrats d'abord (J6-A1), comme aux jalons 1 à 3 ; puis le schéma, le portefeuille, le moteur et la passerelle ; puis les services ; puis l'interface ; puis la vérification indépendante (`PLAN.md` §8 bis).
+- **Place dans le plan.** Le multi-opérateurs touche le cœur (identité d'un joueur, limites, exposition, portefeuille). Le jalon 6 se construit **après la clôture du jalon 3** (J3-A2), et la vérification complète du jalon 5 porte sur la version multi-opérateurs : **J5 passe après J6**.
+
+## D-101 — Vocabulaire ; un joueur est le couple (opérateur, identifiant)
+
+- **Origine.** Technique (Awa), 2026-12-04. Actée pour la conception ; s'applique quelle que soit la réponse à Q-28.
+- **Choix.** *Plateforme* : l'installation qui sert plusieurs opérateurs. *Opérateur* (`operatorId`, identifiant court et stable, par exemple `bet360-ci`) : une entité qui propose le jeu, avec son portefeuille, sa devise, sa licence. *Salle* (`roomId`) : un moteur, une chaîne de graines, un sel, une configuration de tirage ; tous les joueurs d'une salle voient la même course. **Joueur** : le couple (`operatorId`, `playerId`) — deux opérateurs peuvent avoir chacun un joueur `12345`.
+- **Règle.** Tout contrat, toute table, toute clé Redis qui nomme un joueur nomme aussi son opérateur. Le moteur, qui ne connaît que des mises, n'est pas concerné. `request_id` reste unique pour toute l'installation (D-062).
+
+## D-102 — Manches partagées dans une salle commune ; la salle est l'unité du moteur
+
+- **Origine.** Technique (Awa), 2026-12-04. **Proposée — attend Q-28.**
+- **Constat.** Le jeu est déjà, par construction, en manches partagées : un moteur, une chaîne, une manche diffusée à toutes les passerelles ; le moteur ignore joueurs et devises (`BACKOFFICE.md` §3.1).
+- **Choix proposé.** (1) La **salle** devient l'unité du moteur ; `roomId` entre dès le jalon 6 dans les contrats, les événements, les clés Redis et la base. (2) La V1 fonctionne avec **une seule salle, partagée par tous les opérateurs**. (3) Une salle séparée s'ouvre quand un régulateur ou un contrat l'exige ; faire tourner plusieurs salles à la fois est chiffré à part (trois tâches conditionnelles du jalon 6).
+- **Conséquences à connaître.** La marge, le multiplicateur maximal et les durées sont **communs à tous les opérateurs d'une salle** (ils entrent dans le tirage ou l'horloge du moteur). Le risque des opérateurs est corrélé (une grosse manche les touche tous) ; chacun reste borné par son propre plafond. Une seule chaîne à publier et à vérifier.
+- **Écarté par défaut.** Manches séparées pour chaque opérateur : un moteur, une chaîne, un sel, une preuve datée (R-10) et une page de vérification par opérateur ; coût et exploitation multipliés ; fil vide chez un petit opérateur. Reste possible par la salle dédiée.
+
+## D-103 — Hébergement : une plateforme centrale, et le même code installable à part
+
+- **Origine.** Technique (Awa), 2026-12-04. **Proposée — attend Q-29.**
+- **Choix proposé.** Une plateforme centrale exploitée pour tous les opérateurs (plus un environnement de recette). Le code ne suppose jamais qu'il n'existe qu'une installation : une **installation nationale** (un pays, un ou plusieurs opérateurs) se déploie avec le même code si un régulateur exige que serveurs ou données restent dans le pays. Chaque installation est multi-opérateurs et a sa base, son Redis et ses salles ; un serveur PostgreSQL par environnement (D-085 point 7) reste la règle.
+
+## D-104 — Devises : un opérateur, une devise ; aucune conversion d'argent
+
+- **Origine.** Technique (Awa), 2026-12-04. **Proposée — attend Q-30.**
+- **Choix proposé.** (1) Un opérateur a une devise, fixée à sa création ; la `currency` de `session/validate` doit être la sienne. (2) **Aucune conversion d'argent, jamais** : mise, gain, remboursement, limites et plafonds sont dans la devise de l'opérateur. (3) Montants entiers dans l'unité de la devise ; **V1 : devises sans décimales seulement, XOF et XAF** (une devise à centimes demande une décision sur l'unité et sur l'arrondi de D-021). (4) Consolidation pour l'affichage et les rapports plateforme seulement, au taux déclaré et daté, saisi à deux personnes ; recommandation : consolider en XOF, XAF = XOF à la parité fixe. (5) Le fil public porte la devise de chaque montant.
+- **Contrat.** `CURRENCIES` passe à `['XOF', 'XAF']` avec l'exposant de chaque devise ; `amountXofSchema` garde son nom pour la compatibilité ; un schéma de montant générique accompagne la devise (J6-A1).
+
+## D-105 — Isolation des données : une base par installation, `operator_id` partout, sécurité au niveau des lignes pour le back-office
+
+- **Origine.** Technique (Awa), 2026-12-04.
+- **Choix.** (1) Tables de salle sans `operator_id` (`rounds`, configuration de salle, événements du moteur) ; tables propres à un opérateur avec `operator_id` obligatoire et immuable (mises, mouvements, exposition, crédits refusés, joueurs, blocages, suspensions, configuration d'opérateur, demandes, clôtures, utilisateurs, audit). (2) Le service de mises (`shivala_bets`) écrit pour tous les opérateurs, comme aujourd'hui. (3) **Le back-office lit sous un rôle dédié, `shivala_backoffice`, soumis à la sécurité au niveau des lignes de PostgreSQL** : chaque transaction fixe par `SET LOCAL` les opérateurs de la portée de l'utilisateur ; un défaut du code de l'API ne peut pas montrer les joueurs d'un opérateur à un autre. (4) Installation séparée (D-103) quand la loi l'exige.
+- **Écarté.** Une base par opérateur : une manche partagée n'existerait pas une seule fois, migrations multipliées, rapports plateforme par assemblage.
+- **Preuve demandée.** J6-S1 : un utilisateur de l'opérateur A tente de lire B par chaque route et directement en SQL sous le rôle du back-office.
+
+## D-106 — Réglages par portée ; préavis conservé ; double validation ; la suspension reste le seul levier immédiat
+
+- **Origine.** Technique (Awa), 2026-12-04. Applique D-055, D-063, D-072, D-085 à plusieurs portées.
+- **Répartition des seize clés.** **Salle** : `houseEdgeBps`, `maxMultiplierCents`, `bettingDurationMs`, `crashedDurationMs`, `growthRatePerMs`, `slotsPerPlayer`, `syncIntervalMs`, `engineFailoverMaxMs`, `betIntakeGuardMs`. **Opérateur** : `currency` (fixée à la création), `minBet`, `maxBet`, `maxPayoutPerBet`, `maxRoundExposure`, `requestsPerSecondLimit`, `creditAlertAfterMs`. **Plages autorisées** : pour chaque clé d'opérateur, un minimum et un maximum fixés par la plateforme (contrat).
+- **Règles.** Le préavis de 24 heures, imposé par la base, s'applique par (portée, clé) aux cinq clés liées (deux de salle, trois d'opérateur) ; quatre changements en attente au plus par (portée, clé) ; cohérence des limites par opérateur ; recontrôle et verdict par le service de mises, inchangés. **Tout changement de réglage se fait à deux personnes** (`BACKOFFICE.md` §4.3) ; **le préavis court de la validation**, qui insère la ligne : une demande non validée n'est pas une annonce. Le principe de D-063 tient : en moins de 24 heures, le seul levier est la suspension.
+- **Ce qui n'est pas tranché.** Q-35 (préavis contractuel aux opérateurs avant un changement de marge de la salle partagée), Q-19 et Q-22 (inchangées).
+
+## D-107 — Pause de la salle et suspension d'un opérateur
+
+- **Origine.** Technique (Awa), 2026-12-04. Dépend de la réponse à Q-27 pour la pause de la salle.
+- **Choix.** (1) **Suspension d'un opérateur** : les nouvelles mises de ses joueurs sont refusées (`GAME_SUSPENDED`), un message s'affiche ; les mises déjà acceptées vont au bout de leur manche ; les autres opérateurs ne sont pas touchés. (2) **Pause de la salle** (plateforme seulement) : le moteur termine la manche en cours puis n'en ouvre plus, jusqu'à la reprise ; c'est la réponse recommandée à Q-27. L'ordre passe au moteur par une commande **durable**. (3) **L'arrêt immédiat** (manche invalidée et remboursée, D-056) reste une procédure d'urgence de l'exploitation, pas un bouton du back-office en V1. (4) Suspendre, reprendre, mettre en pause : une personne habilitée, motif obligatoire, journal d'audit, historique de l'état du jeu lu par les rapports.
+- **Blocage d'un joueur au jeu** (`PLAYER_EXCLUDED`) : même effet, pour un joueur ; ses mises acceptées vont au bout et ses gains lui sont crédités ; déblocage à deux personnes. Il ne remplace pas le blocage du compte chez l'opérateur (`PLAYER_BLOCKED`).
+
+## D-108 — Rôles et portées ; double validation ; journal d'audit chaîné
+
+- **Origine.** Technique (Awa), 2026-12-04. La liste des actions à deux personnes est **Proposée** (à confirmer avec la validation du dossier).
+- **Rôles.** Super-administrateur plateforme ; administrateur opérateur ; gestion des risques ; finance ; service client ; lecture seule. Chacun attribué avec une portée : la plateforme ou un opérateur. Tableau des droits : `BACKOFFICE.md` §4.2.
+- **Double validation.** Deux personnes différentes, chacune avec le droit de l'action au moment où elle agit ; second facteur redemandé à la validation ; expiration à 72 heures. À deux personnes : tout réglage, les plages autorisées, le portefeuille d'un opérateur, la création et la mise en production d'un opérateur, l'attribution d'un rôle d'administrateur, de risques ou de finance, le déblocage d'un joueur, un taux de consolidation. À une personne : suspendre, reprendre, bloquer, inscrire un versement (D-066).
+- **Journal d'audit.** Toute action qui change quelque chose, et les consultations sensibles (fiche joueur, recherche, lecture du journal) ; ajout seul (comme `audit_log` aujourd'hui) ; **chaîné** par l'empreinte SHA-256 de la ligne précédente ; l'empreinte de la dernière ligne de chaque jour entre dans la clôture journalière. Jamais un secret, un mot de passe, un code, une clé, un jeton ni une graine.
+
+## D-109 — Définition des chiffres ; journée comptable ; clôture immuable
+
+- **Origine.** Technique (Awa), 2026-12-04. Définitions exactes : `BACKOFFICE.md` §6, qui fait foi pour tout rapport.
+- **Choix.** Mise comptée = mise `CASHED` ou `LOST` ; `CANCELLED` et `REFUNDED` à part. **GGR = Σ mises comptées − Σ gains des mises `CASHED`**, un gain comptant dès sa décision, qu'il ait été crédité, soit en attente ou refusé puis versé à la main. Marge réelle, RTP réel, marge théorique (marge de la manche pondérée par les mises) en points de base entiers arrondis à l'inférieur. Exposition d'une mise : D-031, avec le `maxPayoutPerBet` de l'opérateur et le multiplicateur maximal de la salle. Une mise appartient à la **journée comptable de son opérateur** (son fuseau horaire) où **sa manche s'est terminée**. Une journée est close 2 heures après sa fin, en ajout seul, avec empreinte ; elle ne change plus ; une correction est un ajustement daté, jamais une réécriture.
+- **Hors V1.** Bonus, taxes, commission : un produit net (NGR) se définira à côté du GGR, jamais à sa place.
+
+## D-110 — Architecture logicielle du back-office
+
+- **Origine.** Technique (Awa), 2026-12-04. L'authentification est **Proposée — attend Q-31**.
+- **Choix.** (1) Un service séparé, `services/backoffice-api` : ni port, ni nom d'hôte, ni secrets communs avec la passerelle des joueurs. (2) Une application séparée, `apps/backoffice`. (3) Le contrat de l'API (`/bo/v1`) est écrit d'abord, dans `packages/protocol/src/backoffice/` (Awa, D-016). (4) Le service lit la base sous `shivala_backoffice` avec la sécurité au niveau des lignes (D-105) et n'écrit que ses propres tables ; **il n'écrit jamais dans `bets`, `wallet_tx`, `rounds`**. Ce qui touche une règle d'argent passe par les routes d'exploitation du service de mises (`/ops/v1/*`, signées, D-093, avec une clé propre au back-office). (5) Direct par un flux SSE filtré par la portée ; le navigateur ne parle jamais à Redis.
+- **Authentification proposée.** Comptes propres ; mot de passe de 12 caractères au moins haché par scrypt ; **second facteur obligatoire pour tous** (TOTP, codes de secours) ; session par cookie `HttpOnly`, `Secure`, `SameSite=Strict`, 30 minutes d'inactivité, 10 heures au plus ; jeton anti-falsification ; réauthentification pour les actions sensibles ; verrouillage après 5 échecs. SSO plus tard.
+- **Écarté.** Ajouter le back-office à la passerelle ou au service de mises : surface d'attaque partagée avec les joueurs, et un service d'argent qui gère des sessions humaines.
+
+## D-111 — Lancement du jeu chez un opérateur : ticket à usage unique ; protocole version 8 ; contrat portefeuille 1.1
+
+- **Origine.** Technique (Awa), 2026-12-04. **Proposée** : à confirmer avec le premier opérateur tiers. Complète D-096 (dont toutes les règles restent vraies), ne la remplace pas.
+- **Choix proposé.** Le serveur de l'opérateur appelle `POST /operator/v1/launch` (signé HMAC-SHA256 avec sa clé) en donnant le jeton de session qu'il a émis ; la plateforme le fait valider par **le portefeuille de cet opérateur** et répond une URL de lancement portant l'identifiant public de l'opérateur et un **ticket opaque, à usage unique, valable 60 secondes**. Le client le présente dans `session.open` ; la passerelle l'échange contre une session vérifiée (`operatorId`, `playerId`, pseudo, devise, session de l'opérateur). Reconnexion : nouveau ticket demandé par la page de l'opérateur. Alternative pour un opérateur qui ne peut pas appeler un serveur : jeton remis au cadre par `postMessage`, présenté dans `session.open` comme aujourd'hui.
+- **Protocole version 8** (Yao, avec Awa) : ticket ou jeton dans `session.open` ; configuration de l'opérateur du joueur dans l'ouverture et `state.sync` ; devise dans `feed.bet` et `feed.cashout` ; messages d'état du jeu (pause, suspension, blocage) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` ; `publicConfig` de `round.betting` réduite à la salle.
+- **Contrat portefeuille `1.1.0`** (Mariam), additif : `currency` dans `debit`, `credit`, `rollback` ; une clé par opérateur et par environnement ; devise de l'opérateur acceptée dans `session/validate`. Les questions P-1 à P-14 se posent à chaque opérateur.
+- **Kit de conformité** : essais automatiques du portefeuille de recette d'un opérateur (signature, idempotence, P-3, crédit toujours accepté…), condition de la mise en production.
+
+## D-112 — Répartition du jalon 6 dans l'équipe
+
+- **Origine.** Technique (Awa), 2026-12-04. **Proposée — attend Q-37** : `TEAM.md`, que seul le propriétaire modifie, ne connaît pas encore les deux nouveaux dossiers.
+- **Choix proposé.** **Inès** : `apps/backoffice` (c'est une application de navigateur ; elle a construit le client). **Yao** : `services/backoffice-api` et le lanceur des opérateurs (authentification, sessions, droits, limitation de débit, signatures : son métier à la passerelle), protocole version 8. **Mariam** : schéma, mises multi-opérateurs, connecteur multi-portefeuilles, rapports, clôtures, exports, rapprochement par opérateur, contrat portefeuille 1.1 et kit de conformité (tout ce qui calcule de l'argent reste chez elle). **Koffi** : salle, configuration de salle, pause et reprise, arrêt en fin de manche. **Awa** : contrats (`shared`, `internal`, `backoffice`), relectures, clôture. **Seydou** : vérification indépendante (cloisonnement, argent à deux opérateurs, double validation, audit, sécurité du back-office, rapports recalculés par une seconde implémentation).
+- **Charge.** Inès et Mariam portent le plus ; les tâches d'Inès commencent contre des doublures de l'API, dès que le contrat existe, en parallèle des services.
