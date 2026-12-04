@@ -65,6 +65,29 @@ async function overlaps(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * The phone screen (EC-67, EC-68): every touch target at least 44 x 44 px, the warning
+ * « argent fictif · 18+ » on screen without scrolling, and room for the history with the sound on.
+ */
+async function phoneChecks(page: Page, when: string): Promise<void> {
+  const report = await page.evaluate(() => {
+    const small = [...document.querySelectorAll('button, input')]
+      .filter((node): node is HTMLElement => node instanceof HTMLElement && node.checkVisibility())
+      .map((node) => (node instanceof HTMLInputElement && node.type === 'checkbox' ? (node.closest('label') ?? node) : node))
+      .map((node) => ({ role: node.getAttribute('data-role') ?? node.className, rect: node.getBoundingClientRect() }))
+      .filter((entry) => entry.rect.width > 2 && (entry.rect.height < 44 || entry.rect.width < 44))
+      .map((entry) => `${entry.role} ${Math.round(entry.rect.width)}x${Math.round(entry.rect.height)}`);
+    const warning = [...document.querySelectorAll('.foot span')].find((node) => /argent fictif/.test(node.textContent ?? '') && /18\+/.test(node.textContent ?? ''));
+    const box = warning?.getBoundingClientRect();
+    const strip = document.querySelector('[data-role="history"]')?.getBoundingClientRect();
+    const chips = strip === undefined ? 0 : [...document.querySelectorAll('.history-chip')].filter((chip) => chip.getBoundingClientRect().right <= strip.right + 1).length;
+    return { small, warningShown: warning?.checkVisibility() === true && box !== undefined && box.top >= 0 && box.bottom <= window.innerHeight, chips };
+  });
+  if (report.small.length > 0) throw new Error(`phone, ${when}: touch targets under 44 px: ${report.small.join(', ')}`);
+  if (!report.warningShown) throw new Error(`phone, ${when}: « argent fictif · 18+ » not on screen`);
+  log(`  ok  phone, ${when}: every touch target >= 44 px, « argent fictif · 18+ » on screen, ${report.chips} history chips in view`);
+}
+
 async function play(label: string, viewport: { width: number; height: number }, mobile: boolean): Promise<void> {
   log(`\n== ${label} (${viewport.width} x ${viewport.height}) ==`);
   const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
@@ -98,6 +121,11 @@ async function play(label: string, viewport: { width: number; height: number }, 
   );
   const start = await balance(page);
   log(`  balance at start: ${start}`);
+  // On the phone the pictures are taken with the sound on: the history must keep its room.
+  if (mobile) {
+    await tap('[data-role="sound-toggle"]');
+    await page.waitForSelector('[data-role="sound-toggle"][aria-pressed="true"]');
+  }
   await page.fill('.panel[data-slot="1"] [data-role="amount"]', '10000');
   await page.fill('.panel[data-slot="2"] [data-role="amount"]', '2000');
   await page.fill('.panel[data-slot="2"] [data-role="auto"]', '1,5');
@@ -108,10 +136,12 @@ async function play(label: string, viewport: { width: number; height: number }, 
   expectEqual(await balance(page), start - 12_000, 'balance after two bets (10 000 + 2 000)');
   await shot('1-mises');
   for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);
+  if (mobile) await phoneChecks(page, 'betting, sound on');
 
   await phase(page, 'RUNNING');
   await page.waitForTimeout(3_500);
   await shot('2-course');
+  if (mobile) await phoneChecks(page, 'race');
   await page.waitForFunction(() => document.querySelector('.panel[data-slot="2"] [data-role="status"]')?.textContent?.includes('1,50x') === true && document.querySelector('.panel[data-slot="2"] [data-role="status"]')?.getAttribute('data-tone') === 'win', undefined, { timeout: 30_000 });
   await page.waitForFunction((expected) => Number((document.querySelector('[data-role="balance"]')?.textContent ?? '').replace(/\D/g, '')) === expected, start - 12_000 + 3_000, { timeout: 5_000 });
   log('  ok  automatic cashout at 1,50x credited 3 000 (2 000 x 1,50)');
@@ -127,6 +157,7 @@ async function play(label: string, viewport: { width: number; height: number }, 
   await phase(page, 'CRASHED');
   await page.waitForTimeout(900);
   await shot('4-rattrape');
+  if (mobile) await phoneChecks(page, 'stopped, seed revealed');
   const afterA = await balance(page);
 
   // --- Round B: bet, cancel, bet again, and lose.
@@ -169,6 +200,7 @@ async function play(label: string, viewport: { width: number; height: number }, 
   await page.waitForSelector('.fair-verdict.ok');
   await page.waitForTimeout(400);
   await shot('7-equite');
+  if (mobile) await phoneChecks(page, 'fairness page');
   const verified = await page.locator('.fair-row .fair-ok').count();
   const failed = await page.locator('.fair-row .fair-ko').count();
   log(`  fairness list: ${verified} verified, ${failed} failed (rounds with an imposed crash point cannot verify)`);
@@ -298,8 +330,10 @@ if (process.env['SCENE_TIERS'] === '1') {
   if (only === undefined || only === 'bureau') await tiers('bureau', { width: 1280, height: 800 }, false);
   if (only === undefined || only === 'mobile-360') await tiers('mobile-360', { width: 360, height: 740 }, true);
 } else {
-  await play('bureau', { width: 1280, height: 800 }, false);
-  await play('mobile-360', { width: 360, height: 740 }, true);
+  // SCENE_VIEWPORT works here too: one of the two runs, without the other.
+  const only = process.env['SCENE_VIEWPORT'];
+  if (only === undefined || only === 'bureau') await play('bureau', { width: 1280, height: 800 }, false);
+  if (only === undefined || only === 'mobile-360') await play('mobile-360', { width: 360, height: 740 }, true);
   log('\nAll visual checks passed.');
 }
 process.exit(0);
