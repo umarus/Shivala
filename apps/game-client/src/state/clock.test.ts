@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FRESH_MS, HIDDEN_SILENCE_MS, ServerClock, VISIBLE_SILENCE_MS } from './clock.js';
+import { FRESH_MS, HIDDEN_SILENCE_MS, ServerClock, STALE_MS, VISIBLE_SILENCE_MS } from './clock.js';
 
 describe('ServerClock (J4-I2: clock offset from the heartbeat)', () => {
   it('is the local clock until a server time is seen', () => {
@@ -162,6 +162,21 @@ describe('ServerClock.displayNow (EC-65: no curve beyond what the server can hav
     p.setHidden(false);
     p.clock.displayNow();
     expect(p.clock.holding).toBe(true);
+  });
+
+  it('no message at all (evicted page, dead link): the display stops STALE_MS after the last server time', () => {
+    const p = page(1_000);
+    p.run(2_000);
+    const lastSeen = p.clock.now();
+    // Frames go on, messages stop.
+    let shown = 0;
+    for (let index = 0; index < 600; index += 1) {
+      p.advance(16);
+      shown = p.clock.displayNow();
+    }
+    expect(p.clock.holding).toBe(false);
+    expect(shown).toBeLessThanOrEqual(lastSeen + STALE_MS);
+    expect(p.clock.now() - shown).toBeGreaterThan(5_000);
   });
 
   it('never holds before the first server time', () => {

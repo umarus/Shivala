@@ -55,6 +55,13 @@ describe('scene model (J4-I3)', () => {
     expect(sceneModel(capped, T0 + 60_000).multiplierCents).toBe(150);
   });
 
+  it('a race left without news for days stays on the maximum, and never throws', () => {
+    const forgotten = round({ phase: 'RUNNING', startedAt: T0 });
+    const model = sceneModel(forgotten, T0 + 5 * 24 * 3_600_000);
+    expect(model.multiplierCents).toBe(100_000);
+    expect(model.elapsedMs).toBe(elapsedMsToReach(100_000, GROWTH));
+  });
+
   it('freezes on the crash point of the server', () => {
     const crashed = round({ phase: 'CRASHED', startedAt: T0, crashPoint: 237, seed: 'cd'.repeat(32) });
     const model = sceneModel(crashed, T0 + 99_000);

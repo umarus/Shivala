@@ -13,7 +13,8 @@
  * silence the displayed time HOLDS where the screen left it, until a message proves that the
  * waiting ones have been read: one sent after the wake (its `serverTime` is not behind the
  * estimate taken at the wake). A round stopped meanwhile shows its crash point at once: the
- * scene does not need the clock for that.
+ * scene does not need the clock for that. And with no message at all for `STALE_MS` (an evicted
+ * page, a dead link), the displayed time stops there.
  */
 
 /** Silence of the page (no frame, no message) beyond which it may have been suspended. */
@@ -22,6 +23,8 @@ export const VISIBLE_SILENCE_MS = 300;
 export const HIDDEN_SILENCE_MS = 1_500;
 /** A message sent at most this long before the wake counts as sent after it. */
 export const FRESH_MS = 150;
+/** Without any message, the display goes this far beyond the last server time, no further. */
+export const STALE_MS = 3_000;
 /** A sample this far below the estimate is a late delivery, not a new offset: never kept. */
 export const LATE_SAMPLE_MS = 1_000;
 
@@ -39,6 +42,8 @@ export class ServerClock {
   /** The last time `displayNow` gave. */
   #lastShown: number | null = null;
   #everSynced = false;
+  /** Latest `serverTime` received. */
+  #lastServerTime: number | null = null;
 
   constructor(localNow: () => number, windowSize = 8, hidden: () => boolean = () => false) {
     this.#localNow = localNow;
@@ -62,6 +67,7 @@ export class ServerClock {
     }
     if (this.#holdFrom !== null && (first || serverTime >= this.#holdFrom - FRESH_MS)) this.#holdFrom = null;
     this.#everSynced = true;
+    this.#lastServerTime = Math.max(this.#lastServerTime ?? serverTime, serverTime);
   }
 
   /** Forgets every sample: a new connection may come with another delay. */
@@ -93,7 +99,8 @@ export class ServerClock {
    */
   displayNow(): number {
     this.#activity(this.#localNow());
-    const now = this.now();
+    // A link gone silent (evicted page, dead socket): the curve stops a little after the last news.
+    const now = Math.min(this.now(), this.#lastServerTime === null ? Infinity : this.#lastServerTime + STALE_MS);
     if (this.#holdFrom === null) {
       this.#lastShown = now;
       return now;
