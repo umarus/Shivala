@@ -183,7 +183,10 @@ export class SceneView {
   #overlay(model: SceneModel): void {
     const text = model.multiplierCents === null ? '' : formatMultiplier(model.multiplierCents);
     const seconds = formatSeconds(model.countdownMs);
-    const key = `${model.phase}|${text}|${seconds}`;
+    // « Rattrapé ! » waits for the frame where the bison meets the runner on screen, not for the
+    // stop itself: the stop comes first, then the take plays the catch (owner's remark, 2026-12-04).
+    const caughtOnScreen = model.phase === 'CRASHED' && this.#caught;
+    const key = `${model.phase}|${text}|${seconds}|${caughtOnScreen}`;
     if (key === this.#lastText) return;
     this.#lastText = key;
     this.#stage.dataset['phase'] = model.phase;
@@ -203,7 +206,7 @@ export class SceneView {
         this.#caption.textContent = 'Encaissez avant qu’il soit rattrapé !';
         break;
       case 'CRASHED':
-        this.#caption.textContent = 'Rattrapé !';
+        this.#caption.textContent = caughtOnScreen ? 'Rattrapé !' : '';
         break;
       case 'VOIDED':
         this.#caption.textContent = '';
