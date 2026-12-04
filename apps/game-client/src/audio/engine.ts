@@ -1,5 +1,6 @@
 import type { Quality } from '../scene/kit.js';
-import type { LoopName, SoundName } from './catalogue.js';
+import { LOOP_NAMES } from './catalogue.js';
+import type { Bus, LoopName } from './catalogue.js';
 import { cuesBetween } from './cues.js';
 import type { AudioSnapshot, LoopTarget, OneShot } from './cues.js';
 
@@ -11,7 +12,8 @@ import type { AudioSnapshot, LoopTarget, OneShot } from './cues.js';
  *   the player turns the sound on while in it;
  * - nothing plays before a gesture of the player (the browsers' rule): the backend is unlocked
  *   on the first pointer or key event once the sound is on, and the loops start then;
- * - a general volume, kept too.
+ * - a general volume and two sub-levels (music, effects), kept too;
+ * - a click on a button plays `click` (`click()`), once the sound runs.
  *
  * Every frame the game hands a snapshot of what it shows (`AudioSnapshot`); `cues.ts` turns
  * the change into sounds. While the sound is off the snapshot is still followed, so that
@@ -23,6 +25,9 @@ export interface AudioBackend {
   /** Creates or resumes the audio context (after a gesture); `true` once it runs. */
   unlock(): Promise<boolean>;
   setMasterVolume(volume: number): void;
+  /** Level of one of the two sub-mixes (the sliders « Musique » and « Effets »), 0 to 1. */
+  setBusVolume(bus: Bus, volume: number): void;
+  /** Plays a one-shot (at its `after` from the table: now, or a moment later). */
   play(name: OneShot): void;
   /** Sets a loop's level and pace; a gain of 0 stops it. */
   loop(name: LoopName, target: LoopTarget): void;
@@ -33,11 +38,14 @@ export interface AudioBackend {
 export interface AudioPrefs {
   readonly full: boolean;
   readonly light: boolean;
-  /** 0 to 1. */
+  /** General volume, 0 to 1. */
   readonly volume: number;
+  /** Sub-levels, 0 to 1. */
+  readonly music: number;
+  readonly effects: number;
 }
 
-export const DEFAULT_PREFS: AudioPrefs = { full: false, light: false, volume: 0.8 };
+export const DEFAULT_PREFS: AudioPrefs = { full: false, light: false, volume: 0.9, music: 1, effects: 1 };
 
 export interface PrefsStorage {
   get(): string | null;
@@ -70,8 +78,11 @@ export function parsePrefs(text: string | null): AudioPrefs {
     const raw: unknown = JSON.parse(text);
     if (typeof raw !== 'object' || raw === null) return DEFAULT_PREFS;
     const record = raw as Record<string, unknown>;
-    const volume = typeof record['volume'] === 'number' && Number.isFinite(record['volume']) ? Math.max(0, Math.min(1, record['volume'])) : DEFAULT_PREFS.volume;
-    return { full: record['full'] === true, light: record['light'] === true, volume };
+    const level = (key: 'volume' | 'music' | 'effects'): number => {
+      const value = record[key];
+      return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : DEFAULT_PREFS[key];
+    };
+    return { full: record['full'] === true, light: record['light'] === true, volume: level('volume'), music: level('music'), effects: level('effects') };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -86,7 +97,7 @@ export class GameAudio {
   #unlocking: Promise<boolean> | null = null;
   #hidden = false;
   #before: AudioSnapshot | null = null;
-  #loops: Record<LoopName, LoopTarget> = { night: { gain: 0, rate: 1, phase: 0 }, gallop: { gain: 0, rate: 1, phase: 0 } };
+  #loops: Record<LoopName, LoopTarget> = Object.fromEntries(LOOP_NAMES.map((name) => [name, { gain: 0, rate: 1, phase: 0 }])) as Record<LoopName, LoopTarget>;
   readonly #listeners = new Set<() => void>();
 
   constructor(backend: AudioBackend, storage: PrefsStorage, quality: Quality) {
@@ -95,6 +106,8 @@ export class GameAudio {
     this.#quality = quality;
     this.#prefs = parsePrefs(storage.get());
     backend.setMasterVolume(this.#prefs.volume);
+    backend.setBusVolume('music', this.#prefs.music);
+    backend.setBusVolume('effects', this.#prefs.effects);
   }
 
   get prefs(): AudioPrefs {
@@ -118,6 +131,11 @@ export class GameAudio {
 
   get volume(): number {
     return this.#prefs.volume;
+  }
+
+  /** The sub-level of a bus (« Musique », « Effets »). */
+  mix(bus: Bus): number {
+    return this.#prefs[bus];
   }
 
   /** Called when the button or the volume changes state. */
@@ -151,6 +169,12 @@ export class GameAudio {
     const clamped = Math.max(0, Math.min(1, volume));
     this.#save({ ...this.#prefs, volume: clamped });
     this.#backend.setMasterVolume(clamped);
+  }
+
+  setMix(bus: Bus, volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.#save({ ...this.#prefs, [bus]: clamped });
+    this.#backend.setBusVolume(bus, clamped);
   }
 
   /** The scene changed quality: the sound follows the choice made for that quality. */
@@ -190,22 +214,26 @@ export class GameAudio {
       if (this.#unlocked) this.#backend.silence();
       return;
     }
-    for (const name of ['night', 'gallop'] as const) this.#backend.loop(name, this.#loops[name]);
+    for (const name of LOOP_NAMES) this.#backend.loop(name, this.#loops[name]);
   }
 
   /** One frame: the sounds the change asks for, and the loops as they should sound now. */
   frame(now: AudioSnapshot): void {
     const cues = cuesBetween(this.#before, now);
     this.#before = now;
-    this.#loops = { night: cues.night, gallop: cues.gallop };
+    this.#loops = Object.fromEntries(LOOP_NAMES.map((name) => [name, cues[name]])) as Record<LoopName, LoopTarget>;
     if (!this.active) return;
     for (const name of cues.oneShots) this.#backend.play(name);
-    this.#backend.loop('night', cues.night);
-    this.#backend.loop('gallop', cues.gallop);
+    for (const name of LOOP_NAMES) this.#backend.loop(name, cues[name]);
+  }
+
+  /** A click on a button of the page: its sound, only once the sound runs (never before a gesture). */
+  click(): void {
+    if (this.active) this.#backend.play('click');
   }
 
   /** Plays one sound by hand (used by the essays and the check scripts). */
-  play(name: Exclude<SoundName, LoopName>): void {
+  play(name: OneShot): void {
     if (this.active) this.#backend.play(name);
   }
 }

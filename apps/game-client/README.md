@@ -56,39 +56,41 @@ Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un jeton neuf est demandé a
 
 ## Le son
 
-**Coupé par défaut.** Le bouton **« Son »** (deuxième ligne, à côté de « Vérifier l'équité » ; icône barrée ou avec ondes, état « coupé » / « activé », `aria-pressed`, au clavier comme à la souris ; sur téléphone l'icône seule) l'active ; une réglette règle le **volume général**. Le choix et le volume sont gardés dans le stockage local (`cavale.sound`, lu et écrit dans un `try/catch` : stockage refusé = choix gardé pour la visite seulement). **Rien ne sonne avant un geste du joueur** (règle des navigateurs) : un choix gardé d'une visite précédente attend le premier toucher, clic ou touche. **Un choix par qualité** : en mode « Allégé », pas de son tant qu'il n'y a pas été activé explicitement. Page cachée : silence.
+**Coupé par défaut.** Le bouton **« Son »** (deuxième ligne, à côté de « Vérifier l'équité » ; icône barrée ou avec ondes, état « coupé » / « activé », `aria-pressed`, au clavier comme à la souris ; sur téléphone l'icône seule) l'active. Son activé, un second bouton (icône de réglettes, « Réglages du son », `aria-expanded`) ouvre un **petit panneau** de trois réglettes : **Général**, **Musique**, **Effets** (90 %, 100 %, 100 % par défaut ; courbe au carré) ; il se ferme par Échap ou un toucher ailleurs ; chaque ligne fait 44 px. Le choix et les trois niveaux sont gardés dans le stockage local (`cavale.sound`, lu et écrit dans un `try/catch` : stockage refusé = choix gardé pour la visite seulement ; un choix plus ancien sans les deux sous-niveaux les lit à leur valeur par défaut). **Rien ne sonne avant un geste du joueur** (règle des navigateurs) : un choix gardé d'une visite précédente attend le premier toucher, clic ou touche. **Un choix par qualité** : en mode « Allégé », pas de son tant qu'il n'y a pas été activé explicitement. Page cachée : silence.
 
-| Nom | Quand | Son provisoire |
-| --- | --- | --- |
-| `night` | toujours (boucle) | vent léger, grillons lointains |
-| `gallop` | pendant la course (boucle) | quatre appuis puis suspension, placés là où les sabots se posent dans la vidéo ; **démarre sur la foulée dessinée** et suit la cadence du bison (`bisonCadenceAt`) ; monte avec l'élan, plus fort à chaque palier |
-| `breath` | passage de 2x, 10x, 100x | ébrouement grave en deux bouffées |
-| `tick` | chacune des 5 dernières secondes des mises | tic de bois |
-| `start` | départ | deux notes montantes |
-| `cashout` | encaissement confirmé par le serveur | arpège clair montant |
-| `betAccepted` | mise acceptée | petit « pop » |
-| `betRefused` | mise ou action refusée | deux notes graves, neutres |
-| `caught` | rattrapé | impact sourd, poussière qui retombe |
-| `voided` | manche annulée | deux notes égales |
+**Les fichiers** (fournis par le propriétaire le 2026-12-04) ne sont **téléchargés qu'une fois le son activé** (après le geste) **et la première image dessinée** : rien au premier chargement. 17 fichiers, **680 Kio** (budget 1,2 Mo, tenu par `npm run size`).
 
-Code (`src/audio/`) : **`catalogue.ts`, LA table** (nom, fichier, boucle, durée, niveau, description) ; `cues.ts` (quel changement d'écran demande quel son, pur, testé) ; `engine.ts` (les règles ci-dessus, testées) ; `synth.ts` (sons provisoires synthétisés : oscillateurs, bruit filtré, enveloppes, déterministes) ; `web-backend.ts` (Web Audio) ; `wav.ts`. Le son ne décide rien : il suit l'état annoncé par le serveur.
+| Nom (table) | Quand | Fichier (`public/sounds/`) ← source (`art-source/audio/`) | Niveau | Bus |
+| --- | --- | --- | --- | --- |
+| `music` | toujours (boucle) ; **fondu d'entrée de 2,5 s** à l'activation ; recule de 40 % quand la tension est pleine | `musique.mp3` ← `musique-ambiance.mp3` (stéréo) | 0,7 | musique |
+| `tension` | pendant la course (boucle) : **nulle à 1x, pleine à 10x**, selon le logarithme du multiplicateur (continu, sans à-coup) | `tension.mp3` ← `tension-montee.mp3` (6 à 16 s, bouclée) | 0,6 | musique |
+| `night` | toujours (boucle) | `vent.mp3` ← `vent-nuit-boucle.mp3` | 0,3 | effets |
+| `gallop` | pendant la course (boucle), entre quand le départ du bison s'achève (0,9 à 2 s), plus fort à chaque palier ; **vitesse = cadence du bison** (`bisonCadenceAt`) | `galop.mp3` ← `taureau-galop-boucle.mp3` (1,65 à 4 s) | 0,7 | effets |
+| `steps` | pendant la course (boucle), un peu plus rapide quand le coureur accélère | `pas.mp3` ← `coureur-course-boucle.mp3` (0,55 à 4 s) | 0,3 | effets |
+| `tick` | chacune des 5 dernières secondes des mises | `tic.mp3` ← `compte-a-rebours-tic.mp3` | 0,5 | effets |
+| `start` + `bisonStart` | départ (le second commence bas : le bison s'élance, le galop prend la suite) | `depart.mp3` ← `depart-manche.mp3` ; `bison-depart.mp3` ← `taureau-depart.mp3` | 0,7 ; 0,6 | effets |
+| `tier` puis `breath` (+0,35 s) | passage de 2x, 10x, 100x | `palier.mp3` ← `palier-multiplicateur.mp3` ; souffle **synthétisé** (pas de fichier) | 0,7 ; 0,7 | effets |
+| `cashout` / `bigCashout` | encaissement confirmé par le serveur ; **gros gain** à partir de **10x OU 50 000 F** (`BIG_WIN`, réglable) | `encaisse.mp3` ← `cashout-gain.mp3` ; `gros-gain.mp3` ← `cashout-gros-gain.mp3` | 0,85 ; 1 | effets |
+| `betAccepted` | mise acceptée | `mise.mp3` ← `mise-validee.mp3` | 0,6 | effets |
+| `click` | clic sur un bouton de la page | `clic.mp3` ← `clic-ui.mp3` | 0,4 | effets |
+| `caught`, `fall` (+0,45 s), `lost` (+1,3 s) | **sur l'image du contact** (même signal que « Rattrapé ! ») ; la chute du coureur ; « perdu » **seulement pour un joueur dont une mise de cette manche est perdue**, quand le coureur s'assoit | `impact.mp3` ← `crash-impact.mp3` ; `chute.mp3` ← `coureur-chute.mp3` (coupé à 1,4 s) ; `perdu.mp3` ← `crash-perdu.mp3` | 1 ; 0,5 ; 0,75 | effets |
+| `voided` (+ `bisonBrake` si le bison courait) | manche annulée | deux notes **synthétisées** ; `bison-freinage.mp3` ← `taureau-freinage.mp3` | 0,45 ; 0,6 | effets |
+| `betRefused` | mise ou action refusée | **synthétisé** (pas de fichier) | 0,55 | effets |
 
-**Remplacer un son par un vrai fichier** : déposer le fichier dans `public/sounds/` et écrire son nom dans `file` de sa ligne de `catalogue.ts` (rien d'autre ne change) ; un fichier absent ou illisible retombe sur le son synthétisé. Fichiers à demander au propriétaire (WAV 48 kHz 24 bits ou OGG/MP3 haute qualité, mono suffit, sans musique ni voix, rien de repris d'un jeu existant ; niveaux crêtes vers −3 dB, débuts et fins propres) :
+Code (`src/audio/`) : **`catalogue.ts`, LA table** (nom, fichier, son synthétisé de repli, boucle, bus, niveau, décalage `after`, fondu `fadeIn`, description ; seuils `BIG_WIN`, `TENSION_FULL_CENTS`, `MUSIC_DUCK`) ; `cues.ts` (quel changement d'écran demande quel son, pur, testé) ; `engine.ts` (les règles ci-dessus, testées) ; `web-backend.ts` (Web Audio : chaque son → son niveau → bus musique ou effets → volume général → limiteur doux) ; `synth.ts` (sons synthétisés : ceux sans fichier, et le repli) ; `sounds.generated.ts` (écrit par la chaîne : durée exacte et niveau de chaque fichier) ; `wav.ts`. Le son ne décide rien : il suit l'état annoncé par le serveur. **Repli** : un fichier absent, injoignable ou illisible est remplacé par le son synthétisé de sa ligne (`synth`) ; sans son synthétisé (musique, tension, pas, palier, clic, perdu, chute, départ et freinage du bison) il reste muet, rien ne casse.
 
-| Fichier | Contenu | Durée | Boucle |
-| --- | --- | --- | --- |
-| `nuit.ogg` | vent léger sur une plaine, la nuit, sans mélodie | 20 à 40 s | oui, raccord invisible |
-| `galop.ogg` | **une foulée** de galop d'un gros animal sur terre sèche (quatre appuis, suspension), enregistrée à **2 foulées par seconde** | 0,5 s exactement | oui (le jeu l'accélère ou la ralentit de 15 à 40 %) |
-| `souffle.ogg` | ébrouement / souffle puissant d'un bison | 0,4 à 0,8 s | non |
-| `tic.ogg` | tic sec et discret | moins de 0,1 s | non |
-| `depart.ogg` | « top » de départ, net | 0,3 à 0,5 s | non |
-| `encaisse.ogg` | confirmation nette et agréable | 0,5 à 1 s | non |
-| `mise-acceptee.ogg` | petit son de validation discret | 0,1 à 0,2 s | non |
-| `mise-refusee.ogg` | son de refus neutre, pas agressif | 0,2 à 0,4 s | non |
-| `rattrape.ogg` | impact sourd et poussière, sans cri ni violence | 0,8 à 1,2 s | non |
-| `annulee.ogg` | son neutre d'annulation | 0,3 à 0,6 s | non |
+### Chaîne de traitement des sons
 
-**Écouter les sons provisoires** : `docs/sons/*.wav` (16 kHz, 16 bits, 3 à 63 Ko), rendus hors ligne par le moteur du jeu lui-même (`OfflineAudioContext` dans Chromium sans tête) : `npm run sounds -w @shivala/game-client` (client servi par Vite). La boucle `gallop.wav` fait une seconde au départ d'une course puis une seconde au-delà de 100x. Captures du bouton : `docs/son-bureau-*.jpg`, `docs/son-mobile-360-*.jpg`.
+```bash
+python3 -I apps/game-client/scripts/sound-pipeline.py            # depuis la racine : refait public/sounds/ et src/audio/sounds.generated.ts
+python3 -I apps/game-client/scripts/sound-pipeline.py --report   # analyse seulement
+```
+
+`scripts/sound-pipeline.py` (ffmpeg avec libmp3lame, numpy, scipy ; déterministe ; les sources sont des données, rien n'en est exécuté) : décode chaque source à 44,1 kHz ; garde un segment si le réglage le dit ; **mono** sauf la musique ; pour un son ponctuel, coupe le silence avant (sous −50 dBFS, 3 ms gardées avant l'attaque) et après (sous −60 dBFS) puis un fondu de sortie de 15 ms ; pour une boucle, **fond sa fin dans son début** (0,12 à 1,5 s, à puissance constante) : aucun saut au raccord ; **même sonie pour tous** (−16 LUFS, pondération K de l'UIT-R BS.1770 : la moyenne pour une boucle, les 400 ms les plus fortes pour un son ponctuel), crête plafonnée à −1,5 dBFS — un fichier que la crête a empêché d'atteindre −16 LUFS est remonté par le jeu (au plus 6 dB, d'après `sounds.generated.ts`) ; **le mélange n'est que dans la colonne « Niveau » de la table** ; encode en MP3 à débit constant (96 kb/s stéréo pour la musique, 64 kb/s mono pour les effets, 48 kb/s pour le vent) : tous les navigateurs le décodent, Safari compris ; redécode et vérifie (durée, crête, sonie, raccord). Elle refuse deux sources identiques (comparaison du **son décodé**, pas des octets). Le jeu boucle sur la période exacte du fichier (`loopStart`/`loopEnd`), quel que soit le retard que le décodeur MP3 met au début.
+
+**Ce que l'analyse a montré** (2026-12-04) : aucun silence notable au début ni à la fin (0 à 36 ms coupés) ; aucun doublon dans cette livraison (corrélation maximale 0,43, entre les deux encaissements) — `taureau-galop-boucle` et `coureur-course-boucle` ont la même durée et le même débit mais pas le même son, de même `taureau-depart`, `taureau-freinage` et `coureur-chute` ; la musique est une boucle propre de 32 battements à 60 par minute, **très grave** (91 % de son énergie sous 150 Hz : peu audible sur un haut-parleur de téléphone) ; `tension-montee` part du silence et monte 16 s ; le galop fourni a un creux de 12 dB entre 0,6 et 1,6 s (écarté de la boucle) et aucune foulée régulière (impossible de le caler sur les sabots dessinés : il en suit la cadence) ; le vent et le galop sautaient au raccord (fondus) ; le vent est une stéréo très large (rendue mono) ; le tic, le vent, les pas et le galop sont plafonnés par leur crête (−16,8 à −19,6 LUFS, remontés par le jeu).
+
+**Écouter** : `docs/sons/manche-complete.wav` (28 s, 22 kHz mono) — une manche type rendue hors ligne par le moteur du jeu lui-même (`OfflineAudioContext` dans Chromium sans tête, fichiers décodés par le navigateur, niveaux par défaut) : attente et compte à rebours, deux mises et leurs clics, départ, course jusqu'à 12x par 2x et 10x (2,5 fois plus vite qu'une vraie manche), gros encaissement à 12x, choc, perdu. Les sons encore synthétisés : `docs/sons/breath.wav`, `betRefused.wav`, `voided.wav`. Commande : `npm run sounds -w @shivala/game-client` (client servi par Vite). Captures : `docs/son-bureau-*.jpg`, `docs/son-mobile-360-*.jpg` (coupé, activé, panneau des réglages).
 
 ## La scène (décision du propriétaire du produit, 2026-12-03)
 
@@ -163,7 +165,7 @@ Ce n'est pas la passerelle : pas de portefeuille, pas de persistance, pas de lim
 | `src/format/units.ts` | **Seul** module qui convertit centièmes ↔ affichage, et qui met en forme les montants |
 | `src/i18n/errors.ts` | Libellé français de chaque code d'erreur du protocole |
 | `src/brand.ts` | **Le** nom du jeu et le titre de l'onglet |
-| `src/audio/` | Son : `catalogue.ts` (**la** table des sons), `cues.ts`, `engine.ts`, `synth.ts`, `web-backend.ts`, `wav.ts` (voir « Le son ») |
+| `src/audio/` | Son : `catalogue.ts` (**la** table des sons), `cues.ts`, `engine.ts`, `synth.ts`, `web-backend.ts`, `sounds.generated.ts`, `wav.ts` (voir « Le son ») ; fichiers dans `public/sounds/`, faits par `scripts/sound-pipeline.py` |
 | `src/scene/` | Scène : `grade.ts` (nuit plus sombre / plus lisible), `model.ts` (quoi montrer, pur), `motion.ts` (vitesse, cadences, paliers de menace, purs), `art.ts` (description et chargement des images), `art.generated.ts` (écrit par la chaîne de traitement), `planes.ts` (plans du décor et sprites doux, préparés une fois), `renderer.ts` (composition d'une image), `view.ts` (canvas et textes) |
 | `src/ui/` | Panneaux de mise (`panel-view.ts` décide, `panel.ts` dessine), page d'équité |
 | `src/fairness/explain.ts` | Recalcul d'une manche dans le navigateur avec `@shivala/fairness` |
@@ -177,10 +179,11 @@ Règles tenues par des essais : aucun autre fichier que `units.ts` ne divise ni 
 npm test -w @shivala/game-client        # essais (Vitest)
 npm run typecheck -w @shivala/game-client
 npm run build -w @shivala/game-client   # lot de production dans dist/
-npm run size -w @shivala/game-client    # échoue au-delà de 1 Mo au premier chargement (SPEC §9) ou si les images dépassent leur budget (3,5 Mo pleine, 1,2 Mo allégée)
+npm run size -w @shivala/game-client    # échoue au-delà de 1 Mo au premier chargement (SPEC §9), si les images dépassent leur budget (3,5 Mo pleine, 1,2 Mo allégée) ou les sons le leur (1,2 Mo)
 npm run art -w @shivala/game-client     # refait public/art/ à partir de art-source/ (voir « Chaîne de traitement des images »)
 npm run screenshots -w @shivala/game-client   # contrôle visuel, voir ci-dessous
-npm run sounds -w @shivala/game-client        # rend chaque son en WAV dans docs/sons/ (client servi par Vite)
+npm run sounds -w @shivala/game-client        # rend une manche complète et les sons synthétisés en WAV dans docs/sons/ (client servi par Vite)
+npm run sound-files -w @shivala/game-client   # refait public/sounds/ à partir de art-source/audio/ (voir « Chaîne de traitement des sons »)
 ```
 
 ## Contrôle visuel
@@ -214,6 +217,6 @@ La même planche pour **un arrêt à 1,00x** (`docs/fin-de-manche-12-images-1x.j
 ## Ce qui n'est pas fait
 
 - Branchement sur la vraie passerelle (J4-I6) : attend la forme du premier message (version 7).
-- Mesure du mode allégé sur un vrai téléphone. Son : sons **provisoires** synthétisés (à remplacer par les fichiers listés dans « Le son ») ; écouté seulement sous forme de WAV rendus hors ligne, jamais sur un vrai appareil ; le galop démarre sur la foulée dessinée puis suit la cadence, sans recalage (une petite dérive de phase reste possible sur une très longue course).
+- Mesure du mode allégé sur un vrai téléphone. Son : jamais écouté sur un vrai appareil, seulement en WAV rendus hors ligne et en mono ; le galop et les pas fournis n'ont pas de foulée régulière : ils suivent la cadence du bison et du coureur, pas leurs sabots et leurs pieds ; la musique, très grave, s'entendra peu sur un haut-parleur de téléphone ; la boucle de tension (8,5 s) se répète au-delà de 10x ; le souffle aux paliers, le refus de mise et la manche annulée restent synthétisés (aucun fichier fourni).
 - Visuels : ce que les fichiers fournis ne permettent pas. Le galop du bison est une seule foulée répétée, jouée de 1,3 à 2,1 fois plus vite que filmée ; la course est un seul pas répété (les deux bras font le même geste à chaque pas), jouée 4 à 6 fois plus vite que filmée. Le coureur finit assis **dos au bison** (c'est ce que montre la prise). L'entrée dans la prise de fin est une coupe : bison et positions s'y raccordent, mais la pose du coureur n'est qu'approchée (aucune image de sa boucle ne ressemble vraiment à son pas dans la prise : écart de silhouette 0,25 à 0,3 contre 0,07 pour le bison) et ses jambes ralentissent à la coupe ; sa luminosité descend de 1,55 à 1,2 au contact (le coureur de la prise est plus sombre que sa boucle). Le coureur y est 7 % plus petit que dans sa boucle une fois l'échelle commune atteinte. Sur téléphone, soulevé, son casque passe sous la pastille « Graine révélée ». Le sol projeté est moins riche au repos que le sol du panorama (terre craquelée et cailloux ronds, sans brindilles ni touffes ; le relief des cailloux est simulé, quelques gros cailloux mal détourés gardent une encoche sombre) ; sur une scène plus large que 2,6 fois sa hauteur, une seconde copie du plan est posée à droite (couture). Les nuages, le ciel nu et le rocher tronqué de la seconde livraison ne sont pas utilisés.
 - Page d'équité : le contrôle du préavis manche par manche (`mayRoundUseNoticeBoundChange`) et la pagination du journal des manches invalidées au-delà de 50.

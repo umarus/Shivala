@@ -1,31 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
 import { ART_SPEC, landingsOf } from '../scene/art.js';
-import { GALLOP_REFERENCE_CADENCE, SOUND_NAMES, SOUNDS } from './catalogue.js';
+import { GALLOP_REFERENCE_CADENCE, LOOP_NAMES, SOUND_NAMES, SOUNDS } from './catalogue.js';
+import type { SynthName } from './catalogue.js';
 import { GALLOP_BEATS, renderSound } from './synth.js';
 import { encodeWav } from './wav.js';
 
 const RATE = 22_050;
 
+const SYNTH_NAMES = ['night', 'gallop', 'breath', 'tick', 'start', 'cashout', 'betAccepted', 'betRefused', 'caught', 'voided'] as const satisfies readonly SynthName[];
+
 describe('the table of sounds', () => {
-  it('names every sound once, each with a French description for whoever records the real one', () => {
+  it('names every sound once, each with a French description for whoever records or replaces it', () => {
     expect([...SOUND_NAMES].sort()).toEqual(Object.keys(SOUNDS).sort());
-    expect(SOUND_NAMES).toHaveLength(10);
+    expect(SOUND_NAMES).toHaveLength(20);
     for (const name of SOUND_NAMES) {
       const entry = SOUNDS[name];
       expect(entry.description.length).toBeGreaterThan(20);
       expect(entry.gain).toBeGreaterThan(0);
       expect(entry.gain).toBeLessThanOrEqual(1);
       expect(entry.seconds).toBeGreaterThan(0);
-      // Until the owner sends recordings every sound is synthesized.
-      expect(entry.file).toBeNull();
+      // Every sound can be heard: a file, or a synthesized stand-in.
+      expect(entry.file !== null || entry.synth !== null).toBe(true);
     }
-    expect(SOUND_NAMES.filter((name) => SOUNDS[name].loop)).toEqual(['night', 'gallop']);
+    expect(SOUND_NAMES.filter((name) => SOUNDS[name].loop).sort()).toEqual([...LOOP_NAMES].sort());
+  });
+
+  it('every synthesized sound stands in for itself, as before the recordings', () => {
+    for (const name of SYNTH_NAMES) expect(SOUNDS[name].synth).toBe(name);
   });
 });
 
-describe('provisional sounds, synthesized in code', () => {
-  for (const name of SOUND_NAMES) {
+describe('stand-in sounds, synthesized in code', () => {
+  for (const name of SYNTH_NAMES) {
     it(`${name}: as long as the table says, finite, never clipping, not silent`, () => {
       const samples = renderSound(name, RATE);
       expect(samples.length).toBe(Math.round(SOUNDS[name].seconds * RATE));
@@ -42,7 +49,7 @@ describe('provisional sounds, synthesized in code', () => {
   }
 
   it('the one-shots fade out to silence (no click at their end)', () => {
-    for (const name of SOUND_NAMES.filter((sound) => !SOUNDS[sound].loop)) {
+    for (const name of SYNTH_NAMES.filter((sound) => !SOUNDS[sound].loop)) {
       const samples = renderSound(name, RATE);
       const tail = samples.subarray(samples.length - 32);
       for (const sample of tail) expect(Math.abs(sample)).toBeLessThan(0.01);

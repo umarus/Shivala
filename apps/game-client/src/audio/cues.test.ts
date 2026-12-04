@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { bisonCadenceAt } from '../scene/motion.js';
 import { initialState } from '../state/store.js';
-import { GALLOP_REFERENCE_CADENCE } from './catalogue.js';
-import { countdownSeconds, cuesBetween, loopsOf, oneShotsBetween, snapshotOf, TICK_FROM_SECONDS } from './cues.js';
+import { BIG_WIN, GALLOP_REFERENCE_CADENCE, MUSIC_DUCK, TENSION_FULL_CENTS } from './catalogue.js';
+import { countdownSeconds, cuesBetween, isBigWin, loopsOf, oneShotsBetween, snapshotOf, tensionLevel, TICK_FROM_SECONDS } from './cues.js';
 import type { AudioSnapshot, SlotSnapshot } from './cues.js';
 
 const GROWTH = TEST_GAME_CONFIG.growthRatePerMs;
@@ -36,7 +36,7 @@ describe('audio cues: which game event plays which sound', () => {
   });
 
   it('the start: « top » when the round of the countdown starts running', () => {
-    expect(oneShotsBetween(snap({ countdownMs: 10 }), running(0, 100))).toEqual(['start']);
+    expect(oneShotsBetween(snap({ countdownMs: 10 }), running(0, 100))).toEqual(['start', 'bisonStart']);
     // A round seen for the first time already running (reconnection): no « top ».
     expect(oneShotsBetween(snap({ roundId: 'r-0' }), running(800, 104))).toEqual([]);
   });
@@ -52,10 +52,10 @@ describe('audio cues: which game event plays which sound', () => {
     expect(ticks).toEqual([5, 4, 3, 2, 1].filter((s) => s <= TICK_FROM_SECONDS));
   });
 
-  it('the bison blows at each tier (2x, 10x, 100x) and only then', () => {
-    expect(oneShotsBetween(running(1_000, 199), running(1_016, 200))).toEqual(['breath']);
-    expect(oneShotsBetween(running(1_000, 999), running(1_016, 1_000))).toEqual(['breath']);
-    expect(oneShotsBetween(running(1_000, 9_999), running(1_016, 10_000))).toEqual(['breath']);
+  it('each tier (2x, 10x, 100x) sounds, then the bison blows; only then', () => {
+    expect(oneShotsBetween(running(1_000, 199), running(1_016, 200))).toEqual(['tier', 'breath']);
+    expect(oneShotsBetween(running(1_000, 999), running(1_016, 1_000))).toEqual(['tier', 'breath']);
+    expect(oneShotsBetween(running(1_000, 9_999), running(1_016, 10_000))).toEqual(['tier', 'breath']);
     expect(oneShotsBetween(running(1_000, 150), running(1_016, 151))).toEqual([]);
     expect(oneShotsBetween(running(1_000, 1_500), running(1_016, 1_501))).toEqual([]);
   });
@@ -65,17 +65,18 @@ describe('audio cues: which game event plays which sound', () => {
     const blow = snap({ phase: 'CRASHED', multiplierCents: 230, caughtShown: true });
     expect(oneShotsBetween(running(4_000, 230), waiting)).toEqual([]);
     expect(oneShotsBetween(waiting, waiting)).toEqual([]);
-    expect(oneShotsBetween(waiting, blow)).toEqual(['caught']);
+    expect(oneShotsBetween(waiting, blow)).toEqual(['caught', 'fall']);
     expect(oneShotsBetween(blow, blow)).toEqual([]);
     // Shown at once (no take): on the stop, as before.
-    expect(oneShotsBetween(running(4_000, 230), blow)).toEqual(['caught']);
+    expect(oneShotsBetween(running(4_000, 230), blow)).toEqual(['caught', 'fall']);
     // Another round's blow is not this one's.
     expect(oneShotsBetween(waiting, { ...blow, roundId: 'r-2' })).toEqual([]);
   });
 
   it('caught when the running round stops; neutral sound when a round is voided', () => {
-    expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'CRASHED', multiplierCents: 230 }))).toEqual(['caught']);
-    expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'VOIDED' }))).toEqual(['voided']);
+    expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'CRASHED', multiplierCents: 230 }))).toEqual(['caught', 'fall']);
+    // Voided while the bison runs: it pulls up; voided before the start: the neutral sound alone.
+    expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'VOIDED' }))).toEqual(['voided', 'bisonBrake']);
     expect(oneShotsBetween(snap(), snap({ phase: 'VOIDED' }))).toEqual(['voided']);
     // A stopped round seen again (same phase) plays nothing more.
     expect(oneShotsBetween(snap({ phase: 'CRASHED' }), snap({ phase: 'CRASHED' }))).toEqual([]);
@@ -95,9 +96,35 @@ describe('audio cues: which game event plays which sound', () => {
     expect(oneShotsBetween(snap({ slots: [refused, EMPTY] }), snap({ slots: [refused, EMPTY] }))).toEqual([]);
     expect(oneShotsBetween(running(2_000, 140, { slots: [active, EMPTY] }), running(2_016, 141, { slots: [cashed, EMPTY] }))).toEqual(['cashout']);
     expect(oneShotsBetween(running(2_016, 141, { slots: [cashed, EMPTY] }), running(2_032, 142, { slots: [cashed, EMPTY] }))).toEqual([]);
-    // A lost bet plays nothing of its own: the catch says it.
-    const lost: SlotSnapshot = { betId: 'b-1', status: 'LOST', error: null };
-    expect(oneShotsBetween(running(2_000, 140, { slots: [active, EMPTY] }), snap({ phase: 'CRASHED', multiplierCents: 141, slots: [lost, EMPTY] }))).toEqual(['caught']);
+    // A bet of this round lost: « lost » after the blow (its `after`); one of an earlier round shown in the slot: nothing.
+    const lost: SlotSnapshot = { betId: 'b-1', roundId: 'r-1', status: 'LOST', error: null };
+    expect(oneShotsBetween(running(2_000, 140, { slots: [active, EMPTY] }), snap({ phase: 'CRASHED', multiplierCents: 141, slots: [lost, EMPTY] }))).toEqual(['caught', 'fall', 'lost']);
+    const older: SlotSnapshot = { ...lost, roundId: 'r-0' };
+    expect(oneShotsBetween(running(2_000, 140), snap({ phase: 'CRASHED', multiplierCents: 141, slots: [older, EMPTY] }))).toEqual(['caught', 'fall']);
+  });
+
+  it('« lost » follows the blow even when the loss is announced after it, once', () => {
+    const active: SlotSnapshot = { betId: 'b-1', roundId: 'r-1', status: 'ACTIVE', error: null };
+    const lost: SlotSnapshot = { ...active, status: 'LOST' };
+    const waiting = snap({ phase: 'CRASHED', multiplierCents: 230, caughtShown: false, slots: [EMPTY, lost] });
+    expect(oneShotsBetween(running(4_000, 230, { slots: [EMPTY, active] }), waiting)).toEqual([]);
+    expect(oneShotsBetween(waiting, { ...waiting, caughtShown: true })).toEqual(['caught', 'fall', 'lost']);
+    const shown = snap({ phase: 'CRASHED', multiplierCents: 230, caughtShown: true, slots: [EMPTY, active] });
+    expect(oneShotsBetween(shown, { ...shown, slots: [EMPTY, lost] })).toEqual(['lost']);
+    expect(oneShotsBetween({ ...shown, slots: [EMPTY, lost] }, { ...shown, slots: [EMPTY, lost] })).toEqual([]);
+  });
+
+  it('a big cashout (10x or more, or 50 000 F or more) plays its own sound instead of the usual one', () => {
+    const active: SlotSnapshot = { betId: 'b-1', roundId: 'r-1', status: 'ACTIVE', error: null };
+    const cashed = (multiplier: number, payout: number): SlotSnapshot => ({ ...active, status: 'CASHED', multiplier, payout });
+    const at = (slot: SlotSnapshot): readonly string[] => oneShotsBetween(running(2_000, 1_500, { slots: [active, EMPTY] }), running(2_016, 1_501, { slots: [slot, EMPTY] }));
+    expect(at(cashed(999, 9_990))).toEqual(['cashout']);
+    expect(at(cashed(1_000, 10_000))).toContain('bigCashout');
+    expect(at(cashed(1_000, 10_000))).not.toContain('cashout');
+    expect(at(cashed(250, 49_999))).toEqual(['cashout']);
+    expect(at(cashed(250, 50_000))).toEqual(['bigCashout']);
+    expect(isBigWin({ ...EMPTY, multiplier: BIG_WIN.multiplierCents })).toBe(true);
+    expect(isBigWin({ ...EMPTY, payout: BIG_WIN.payout - 1, multiplier: BIG_WIN.multiplierCents - 1 })).toBe(false);
   });
 
   it('a whole round, frame by frame, gives exactly the expected sounds in order', () => {
@@ -118,7 +145,7 @@ describe('audio cues: which game event plays which sound', () => {
       sounds.push(...oneShotsBetween(before, frame));
       before = frame;
     }
-    expect(sounds).toEqual(['betAccepted', 'tick', 'tick', 'tick', 'tick', 'tick', 'start', 'breath', 'cashout', 'breath', 'caught']);
+    expect(sounds).toEqual(['betAccepted', 'tick', 'tick', 'tick', 'tick', 'tick', 'start', 'bisonStart', 'tier', 'breath', 'cashout', 'tier', 'breath', 'caught', 'fall']);
   });
 });
 
@@ -131,8 +158,10 @@ describe('audio cues: the loops', () => {
     expect(loopsOf(running(3_000, 120)).gallop.gain).toBeGreaterThan(0.4);
   });
 
-  it('rises as the bison springs, then grows louder at each tier', () => {
+  it('rises as the bison springs (taking over from its start), then grows louder at each tier', () => {
     expect(loopsOf(running(0, 100)).gallop.gain).toBe(0);
+    expect(loopsOf(running(900, 105)).gallop.gain).toBe(0);
+    expect(loopsOf(running(1_500, 109)).gallop.gain).toBeGreaterThan(0);
     const gains = [0, 1, 2, 3].map((tier) => loopsOf(running(3_000, 120, { tierProgress: tier })).gallop.gain);
     for (let i = 1; i < gains.length; i += 1) expect(gains[i] ?? 0).toBeGreaterThan(gains[i - 1] ?? 0);
     expect(gains[3]).toBeCloseTo(1, 5);
@@ -148,8 +177,37 @@ describe('audio cues: the loops', () => {
 
   it('cuesBetween gathers both', () => {
     const cues = cuesBetween(snap({ countdownMs: 5 }), running(0, 100));
-    expect(cues.oneShots).toEqual(['start']);
+    expect(cues.oneShots).toEqual(['start', 'bisonStart']);
     expect(cues.gallop.gain).toBe(0);
+    expect(cues.music.gain).toBe(1);
+  });
+
+  it('the music always; the tension rises with the multiplier, without a step, and the music steps back as much', () => {
+    for (const phase of ['BETTING', 'CRASHED', 'VOIDED'] as const) {
+      expect(loopsOf(snap({ phase })).music.gain).toBe(1);
+      expect(loopsOf(snap({ phase })).tension.gain).toBe(0);
+    }
+    expect(tensionLevel(100)).toBe(0);
+    expect(tensionLevel(TENSION_FULL_CENTS)).toBeCloseTo(1, 9);
+    expect(tensionLevel(100_000)).toBe(1);
+    let previous = -1;
+    for (let cents = 100; cents <= 2_000; cents += 1) {
+      const loops = loopsOf(running(1_000, cents));
+      expect(loops.tension.gain).toBeGreaterThanOrEqual(previous);
+      // No step between two hundredths.
+      if (previous >= 0) expect(loops.tension.gain - previous).toBeLessThan(0.01);
+      expect(loops.music.gain).toBeCloseTo(1 - MUSIC_DUCK * loops.tension.gain, 9);
+      previous = loops.tension.gain;
+    }
+    expect(loopsOf(running(1_000, 200)).tension.gain).toBeGreaterThan(0.25);
+  });
+
+  it('the runner\'s steps during the race only, a little faster as he speeds up', () => {
+    expect(loopsOf(snap()).steps.gain).toBe(0);
+    expect(loopsOf(running(0, 100)).steps.gain).toBe(0);
+    expect(loopsOf(running(2_000, 112)).steps.gain).toBe(1);
+    expect(loopsOf(running(2_000, 112)).steps.rate).toBeLessThan(loopsOf(running(40_000, 1_100)).steps.rate);
+    expect(loopsOf(running(90_000, 22_000)).steps.rate).toBeLessThanOrEqual(1.4);
   });
 });
 
@@ -159,6 +217,9 @@ describe('audio snapshot', () => {
     const model = { phase: 'BETTING', roundId: 'r-5', elapsedMs: 0, multiplierCents: null, countdownMs: 3_000, bettingTotalMs: 6_000, growthRatePerMs: GROWTH } as const;
     const shot = snapshotOf(state, model, 3.5);
     expect(shot).toMatchObject({ phase: 'BETTING', roundId: 'r-5', countdownMs: 3_000, gallopPhase: 3.5, tierProgress: 0 });
-    expect(shot.slots).toEqual([EMPTY, EMPTY]);
+    expect(shot.slots).toEqual([
+      { ...EMPTY, roundId: null, multiplier: null, payout: null },
+      { ...EMPTY, roundId: null, multiplier: null, payout: null },
+    ]);
   });
 });
