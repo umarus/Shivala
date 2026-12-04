@@ -2899,3 +2899,9 @@ Session coupée par la limite d'usage ; le coordinateur a committé et fusionné
 **Demandes aux autres.** **Coordinateur** : EC-66 avant toute démonstration (`VITE_PUBLIC_SALT="$PUBLIC_SALT"` dans le bloc du client de `play.sh`) ; la seconde passe d'intégration dure maintenant 18 minutes. **Inès** : EC-65, EC-67, EC-68 ; mes deux fichiers se relancent seuls (`npx vitest run --config vitest.integration.exclusive.config.ts tests/src/integration/client-`). **Koffi, Yao** : EC-64. **Awa** : SPEC §10 et §9 (« < 1 Mo » : tenu par le lot de production, images à part) à mettre au niveau de la décision du 3 décembre.
 
 **Avis.** Le jeu peut être montré : l'argent y est juste partout où je l'ai poussé. À corriger avant : EC-66. Ce qui gênerait un joueur : sur téléphone, l'absence d'avertissement et de petites cibles ; après un passage en arrière-plan, un multiplicateur fantôme d'une demi-seconde.
+
+## 2026-12-04 — Coordination : intégration de J4-S1 (Seydou) et correction d'EC-66
+
+- Branche `j4/seydou-s1` fusionnée. Verdict du testeur : 43 manches, écart 0 F entre l'écran, ses comptes, le portefeuille et la base ; aucune attaque depuis la page ne fait bouger un franc ; conditions dégradées justes sauf EC-65. Nouveaux écarts : EC-64 (Koffi, Yao), EC-65, EC-67, EC-68 (Inès), EC-66 (coordinateur).
+- EC-66 corrigé par le coordinateur : `scripts/play.sh` passe `VITE_PUBLIC_SALT="${PUBLIC_SALT}"` au client. Essai `launcher.test.ts` basculé de `it.fails` à `it`, corps inchangé (**à confirmer par Seydou**). Vérifié sur la pile réelle dans Chromium : la page d'équité ne montre plus aucun « échec ».
+- `typecheck` réussi ; `npm test` vert, échecs attendus seulement.

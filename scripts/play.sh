@@ -127,6 +127,7 @@ echo "7/7  Écran de jeu…"
 (
   cd apps/game-client || exit 1
   VITE_DEV_PORT="$CLIENT_PORT" VITE_DEV_HOST="$CLIENT_HOST" \
+  VITE_PUBLIC_SALT="${PUBLIC_SALT}" \
   VITE_PLATFORM_PROXY_TARGET="http://127.0.0.1:${WALLET_CONNECTOR_PORT}" \
   VITE_GATEWAY_PROXY_TARGET="ws://127.0.0.1:${GATEWAY_PORT}/ws" \
   exec node "$ROOT/node_modules/vite/bin/vite.js"
