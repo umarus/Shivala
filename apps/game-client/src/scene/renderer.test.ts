@@ -51,9 +51,8 @@ function loaded(quality: Quality, missing: readonly string[] = []): SceneArt {
       runnerDown: named('runnerDown'),
       bisonRun: named('bisonRun'),
       bisonHalt: named('bisonHalt'),
-      runnerFall: named('runnerFall'),
       bisonStart: named('bisonStart'),
-      bisonBrake: named('bisonBrake'),
+      impact: named('impact'),
       props: named('props'),
     },
   };
@@ -65,8 +64,12 @@ function picture(input: FrameInput, art: SceneArt = loaded(input.quality)): stri
   return log;
 }
 
-/** The filmed transitions: left out, the scene falls back on the still poses under dust. */
-const FILMS = ['runnerFall', 'bisonStart', 'bisonBrake'] as const;
+function caughtAt(input: FrameInput, art: SceneArt = loaded(input.quality)): boolean {
+  return drawFrame(recorder().ctx, 800, 450, input, art).caught;
+}
+
+/** The filmed pieces: left out, the scene falls back on the still poses under dust. */
+const FILMS = ['impact', 'bisonStart'] as const;
 /** The numbers of a `drawImage` call, after the picture. */
 const numbers = (entry: string): number[] => entry.slice(entry.indexOf('>,') + 2, -1).split(',').map(Number);
 
@@ -194,17 +197,20 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     expect([42_000, 42_050, 42_100, 42_150].some((t) => trembles(at(t, 2, 'light')))).toBe(false);
   });
 
-  it('ends a round on film, without violence: he trips, rolls and sits; the bison brakes and stands a step behind him — never on him, never a red stain', () => {
+  it('ends a round in one take: the bison closes in on its loop, the take follows on both loops on the ground line, plays forward and its last frame stays', () => {
     for (const quality of ['full', 'light'] as const) {
       const spec = ART_SPEC[quality];
-      const fall = spec.runner.fall;
-      const brake = spec.bison.brake;
-      if (fall === undefined || brake === undefined) throw new Error('missing clip');
-      for (const [elapsedMs, progress] of [[300, 0], [5_000, 0], [18_000, 1], [18_137, 1], [90_000, 3], [90_211, 3]] as const) {
-        let fallFrame = -1;
-        let brakeFrame = -1;
-        for (let stoppedForMs = 0; stoppedForMs <= 5_000; stoppedForMs += stoppedForMs < 2_400 ? 20 : 650) {
-          const log = picture({ phase: 'CRASHED', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality });
+      const take = spec.impact;
+      if (take === undefined) throw new Error('missing take');
+      const k = (450 / spec.unit) * take.zoom;
+      // 1,00x (stopped at once, the bison still springing from its standstill), early, each tier.
+      for (const [elapsedMs, progress] of [[0, 0], [300, 0], [5_000, 0], [18_000, 1], [18_137, 1], [90_000, 3], [90_211, 3]] as const) {
+        let frame = -1;
+        let before: string[] = [];
+        let soundAt = -1;
+        for (let stoppedForMs = 0; stoppedForMs <= 5_000; stoppedForMs += stoppedForMs < 3_400 ? 10 : 800) {
+          const input = { phase: 'CRASHED', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality } as const;
+          const log = picture(input);
           expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
           // No colour of the scene is red: amber at the reddest, green at least half of the red.
           for (const entry of log) {
@@ -212,36 +218,42 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
             if (match === null) continue;
             expect(Number(match[2])).toBeGreaterThanOrEqual(Number(match[1]) * 0.5);
           }
-          const runner = drawn(log, 'runnerFall').map(numbers)[0];
-          const bison = drawn(log, 'bisonBrake').map(numbers)[0];
-          const frameOfClip = (call: number[], clip: typeof fall): number => Math.round(((call[1] ?? 0) - clip.pad) / clip.cellH) * clip.columns + Math.round(((call[0] ?? 0) - clip.pad) / clip.cellW);
-          if (runner !== undefined) {
-            // The film only goes forward, and it stays on the ground line.
-            const frame = frameOfClip(runner, fall);
-            expect(frame).toBeGreaterThanOrEqual(fallFrame);
-            fallFrame = frame;
-            expect((runner[5] ?? 0) + (fall.ground[frame] ?? 0) * ((runner[7] ?? 0) / fall.h)).toBeCloseTo(450 * 0.865, 6);
+          const call = drawn(log, 'impact').map(numbers)[0];
+          if (call === undefined) {
+            expect(frame).toBe(-1);
+            expect(drawn(log, 'runnerRun').length + drawn(log, 'runnerHalt').length).toBeGreaterThan(0);
+          } else {
+            const now = Math.round(((call[1] ?? 0) - take.pad) / take.cellH) * take.columns + Math.round(((call[0] ?? 0) - take.pad) / take.cellW);
+            if (frame === -1) {
+              // The first frame of the take: one of those that follow the loops, laid on the runner's loop.
+              expect(take.entries.map((entry) => entry.frame)).toContain(now);
+              const run = numbers(drawn(before, 'runnerRun')[0] ?? '');
+              const runFrame = Math.round(((run[1] ?? 0) - spec.runner.run.pad) / spec.runner.run.cellH) * spec.runner.run.columns + Math.round(((run[0] ?? 0) - spec.runner.run.pad) / spec.runner.run.cellW);
+              // (The loop may have stepped to its next frame in these last milliseconds.)
+              const shifts = take.entries.filter((entry) => entry.frame === now).flatMap((entry) => [entry.runner[runFrame]?.[1] ?? NaN, entry.runner[(runFrame + 1) % spec.runner.run.frames]?.[1] ?? NaN]);
+              expect(shifts.some((shift) => Math.abs((call[4] ?? 0) - ((run[4] ?? 0) + shift * (450 / spec.unit))) < 0.6)).toBe(true);
+              // And the bison of the loop where the bison of the take is, within a little of its closing in.
+              const gallop = numbers(drawn(before, 'bisonRun')[0] ?? '');
+              const gallopFrame = Math.round(((gallop[1] ?? 0) - spec.bison.run.pad) / spec.bison.run.cellH) * spec.bison.run.columns + Math.round(((gallop[0] ?? 0) - spec.bison.run.pad) / spec.bison.run.cellW);
+              const bisonShifts = take.entries.filter((entry) => entry.frame === now).flatMap((entry) => [entry.bison[gallopFrame]?.[1] ?? NaN, entry.bison[(gallopFrame + 1) % spec.bison.run.frames]?.[1] ?? NaN]);
+              expect(bisonShifts.some((shift) => Math.abs((call[4] ?? 0) - ((gallop[4] ?? 0) + shift * (450 / spec.unit))) < 450 * 0.02)).toBe(true);
+            }
+            // The take only goes forward, on the ground line, and nothing else of the figures shows.
+            expect(now).toBeGreaterThanOrEqual(frame);
+            frame = now;
+            expect((call[5] ?? 0) + take.ground * k).toBeCloseTo(450 * 0.865, 6);
+            for (const name of ['runnerRun', 'runnerHalt', 'runnerDown', 'bisonRun', 'bisonHalt', 'bisonStart']) expect(drawn(log, name)).toHaveLength(0);
           }
-          if (bison !== undefined) {
-            const frame = frameOfClip(bison, brake);
-            expect(frame).toBeGreaterThanOrEqual(brakeFrame);
-            brakeFrame = frame;
-          }
-          if (runner !== undefined && bison !== undefined) {
-            // Its muzzle is behind the rearmost point of the runner, in every picture.
-            const muzzle = (bison[4] ?? 0) + (brake.front[brakeFrame] ?? 0) * ((bison[6] ?? 0) / brake.w);
-            const rear = (runner[4] ?? 0) + (fall.back[fallFrame] ?? 0) * ((runner[6] ?? 0) / fall.w);
-            expect(muzzle).toBeLessThan(rear - 450 * 0.02);
-          }
+          // The sound of the catch waits for the frame of the blow.
+          if (soundAt < 0 && caughtAt(input)) soundAt = stoppedForMs;
+          expect(caughtAt(input)).toBe(frame >= take.contact);
+          before = log;
         }
-        // The end: both films on their last frame, nothing else of the figures.
-        expect(fallFrame).toBe(fall.frames - 1);
-        expect(brakeFrame).toBe(brake.frames - 1);
+        expect(frame).toBe(take.frames - 1);
+        expect(soundAt).toBeGreaterThan(0);
       }
     }
-    const end = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'full' });
-    for (const [name, count] of [['runnerFall', 1], ['bisonBrake', 1], ['runnerRun', 0], ['bisonRun', 0], ['runnerDown', 0], ['bisonHalt', 0]] as const) expect(drawn(end, name)).toHaveLength(count);
-    // The ground has come to rest with him: a second later nothing has moved.
+    // The ground has come to rest with them: a second later nothing has moved.
     expect(picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 6_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground'))).toEqual(
       picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground')),
     );
@@ -276,6 +288,10 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     const end = picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'full' }, art);
     expect(drawn(end, 'runnerDown')).toHaveLength(1);
     expect(drawn(end, 'bisonHalt')).toHaveLength(1);
+    expect(drawn(end, 'impact')).toHaveLength(0);
+    // The sound of the catch when the bison reaches him.
+    expect(caughtAt({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 100, quality: 'full' }, art)).toBe(false);
+    expect(caughtAt({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 400, quality: 'full' }, art)).toBe(true);
     expect(drawn(end, 'runnerRun')).toHaveLength(0);
     expect(drawn(end, 'bisonRun')).toHaveLength(0);
     // Until the cloud is up, he is still on his feet.

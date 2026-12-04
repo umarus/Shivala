@@ -1,4 +1,5 @@
 import { BISON_STRIDE, RUNNER_STRIDE } from './art.js';
+import type { ImpactEntry } from './art.js';
 import { tierProgress } from './model.js';
 
 /**
@@ -203,50 +204,124 @@ export function slowed(u: number): number {
   return 1 - c * c * (3 - 2 * c);
 }
 
-export interface Handover {
-  /** Milliseconds the loop keeps playing before the clip takes over. */
-  readonly waitMs: number;
-  /** The frame of the clip that takes over, and where it lies on the loop (loop pixels). */
-  readonly clipFrame: number;
-  readonly shift: number;
+// ---------------------------------------------------------------------------
+// The end of a round in one take: when and how the loops hand over to it
+// ---------------------------------------------------------------------------
+
+/** On average the bison closes in on the runner at this speed before the take (scene heights per second), or faster from far. */
+export const CATCH_SPEED = 1.1;
+/** It never takes less than this to close in, however close it already is; from far (a round stopped at once) it charges, never longer than the other. */
+export const MIN_APPROACH_MS = 90;
+export const MAX_APPROACH_MS = 400;
+/** Cost of waiting for a better match, per second (silhouette errors are about 0.1): the round shows its end in 3 s. */
+const WAIT_COST = 0.3;
+
+/** What the take of the end needs to know of the chase as it is when the round stops. */
+export interface ImpactChase {
+  /** Milliseconds before the bison gallops in its loop (it is still springing from its standstill), or 0. */
+  readonly leadMs: number;
+  /** Loops of the runner played when the round stops, and loops per second since. */
+  readonly runnerPhase: number;
+  readonly runnerCadence: number;
+  /** Strides of the gallop played once `leadMs` has passed. */
+  readonly bisonPhase: number;
+  /** Speed of the ground, and length of one stride of the gallop, in scene heights (per second). */
+  readonly speed: number;
+  readonly stride: number;
+  /**
+   * Ground the bison must gain on the runner (scene heights) for the take to lie on both loops:
+   * `base + (runner shift - bison shift) * perPixel`, the shifts being those of `ImpactEntry`.
+   */
+  readonly base: number;
+  readonly perPixel: number;
 }
 
+export interface ImpactPlan {
+  /** Which of the first frames of the take follows the loops (index in `entries`). */
+  readonly entry: number;
+  /** Milliseconds the bison closes in (after `leadMs`), and the ground it gains meanwhile (scene heights). */
+  readonly approachMs: number;
+  readonly gain: number;
+  /** The frames of the loops on screen when the take follows them, and where the take lies (loop pixels). */
+  readonly runnerFrame: number;
+  readonly bisonFrame: number;
+  readonly runnerShift: number;
+  readonly bisonShift: number;
+}
+
+const fractional = (value: number): number => value - Math.floor(value);
+
 /**
- * The next moment a loop may hand over to a clip: the pipeline says, for each frame of the
- * loop, which frame of the clip looks like it (`entry`, -1 for none). The loop is at `phase`
- * (loops played, real) and goes on at `cadence` loops per second until then. `null` when no
- * frame of the loop hands over.
+ * When the take follows the loops, and on which of its first frames. The bison closes in (in
+ * `approachMs`, at `CATCH_SPEED` on average or slower) until the figure of the take lies on
+ * its loop; it arrives on the frame of its gallop that looks most like the take, and the moment
+ * is chosen so that the runner's loop is also on a frame that looks like it: the least
+ * mismatch of both silhouettes, a little wait costing a little. Deterministic: a function of
+ * the chase at the stop. `null` without an entry.
  */
-export function handoverOf(entry: readonly (readonly [number, number])[] | undefined, phase: number, cadence: number): Handover | null {
-  if (entry === undefined || entry.length === 0 || !(cadence > 0)) return null;
-  const frames = entry.length;
-  const within = (phase - Math.floor(phase)) * frames;
-  const now = Math.min(frames - 1, Math.floor(within));
-  for (let ahead = 0; ahead < frames; ahead += 1) {
-    const [clipFrame, shift] = entry[(now + ahead) % frames] ?? [-1, 0];
-    if (clipFrame < 0) continue;
-    return { waitMs: ahead === 0 ? 0 : ((now + ahead - within) / frames / cadence) * 1_000, clipFrame, shift };
+export function planImpact(entries: readonly ImpactEntry[], chase: ImpactChase): ImpactPlan | null {
+  let best: ImpactPlan | null = null;
+  let lowest = Number.POSITIVE_INFINITY;
+  for (const [index, entry] of entries.entries()) {
+    const runners = entry.runner.length;
+    const bisons = entry.bison.length;
+    if (runners === 0 || bisons === 0 || !(chase.speed > 0) || !(chase.stride > 0)) continue;
+    const shifts = entry.runner.map(([, shift]) => shift).sort((a, b) => a - b);
+    for (let bisonFrame = 0; bisonFrame < bisons; bisonFrame += 1) {
+      const [bisonError = 1, bisonShift = 0] = entry.bison[bisonFrame] ?? [];
+      let runnerShift = shifts[Math.floor(runners / 2)] ?? 0;
+      let approachMs = 0;
+      let gain = 0;
+      let runnerFrame = 0;
+      // The place of the take depends on the runner's frame, which depends on the moment: a few
+      // passes. The take is laid with the shift the bison's gain was worked out with (if the
+      // runner's frame still differs, it is the neighbouring frame's: the bison lands exactly).
+      for (let pass = 0; pass < 3; pass += 1) {
+        gain = chase.base + (runnerShift - bisonShift) * chase.perPixel;
+        const shortest = Math.max(MIN_APPROACH_MS, Math.min(MAX_APPROACH_MS, (Math.abs(gain) / CATCH_SPEED) * 1_000));
+        // The middle of `bisonFrame` in its stride, the first time after `shortest`.
+        const centre = (bisonFrame + 0.5) / bisons;
+        const turns = Math.ceil(((shortest / 1_000) * chase.speed + gain) / chase.stride + chase.bisonPhase - centre);
+        approachMs = (((turns + centre - chase.bisonPhase) * chase.stride - gain) / chase.speed) * 1_000;
+        runnerFrame = Math.min(runners - 1, Math.floor(fractional(chase.runnerPhase + (chase.runnerCadence * (chase.leadMs + approachMs)) / 1_000) * runners));
+        const next = entry.runner[runnerFrame]?.[1] ?? runnerShift;
+        if (next === runnerShift || pass === 2) break;
+        runnerShift = next;
+      }
+      const cost = bisonError + (entry.runner[runnerFrame]?.[0] ?? 1) + (WAIT_COST * approachMs) / 1_000;
+      if (cost < lowest) {
+        lowest = cost;
+        best = { entry: index, approachMs, gain, runnerFrame, bisonFrame, runnerShift, bisonShift };
+      }
+    }
   }
-  return null;
+  return best;
+}
+
+/** Share of the ground gained `u` of the way through the approach: from a standstill, arriving at its mean speed. */
+export function approached(u: number): number {
+  const c = clamp01(u);
+  return c * c * (2 - c);
 }
 
 /**
  * Seconds of footage shown `ms` after a clip took over, when it is first played `rate` times
- * faster than it was shot (the loops are: the footage is slow) and eases to its own speed.
+ * faster than it was shot (the loops are: the footage is slow) and eases to `endRate` times
+ * (its own speed by default).
  */
-export function filmAt(ms: number, rate: number, easeS: number): number {
+export function filmAt(ms: number, rate: number, easeS: number, endRate = 1): number {
   const t = Math.max(0, ms) / 1_000;
-  return t + (rate - 1) * easeS * (1 - Math.exp(-t / easeS));
+  return endRate * t + (rate - endRate) * easeS * (1 - Math.exp(-t / easeS));
 }
 
 /** The inverse: milliseconds after which `film` seconds of footage have been shown. */
-export function msToFilm(film: number, rate: number, easeS: number): number {
+export function msToFilm(film: number, rate: number, easeS: number, endRate = 1): number {
   if (film <= 0) return 0;
   let low = 0;
-  let high = film * 1_000;
+  let high = (film / Math.min(1, endRate, rate)) * 1_000;
   for (let i = 0; i < 30; i += 1) {
     const middle = (low + high) / 2;
-    if (filmAt(middle, rate, easeS) < film) low = middle;
+    if (filmAt(middle, rate, easeS, endRate) < film) low = middle;
     else high = middle;
   }
   return high;
@@ -257,4 +332,27 @@ export function frameAtFilm(at: readonly number[], film: number): number {
   let frame = 0;
   while (frame + 1 < at.length && (at[frame + 1] ?? Infinity) <= film) frame += 1;
   return frame;
+}
+
+/** How many times faster than it was shot a film plays `ms` after it took over (see `filmAt`). */
+export function filmRateAt(ms: number, rate: number, easeS: number, endRate = 1): number {
+  return endRate + (rate - endRate) * Math.exp(-Math.max(0, ms) / 1_000 / easeS);
+}
+
+/** A value given frame by frame (`values`, shot at `at`), at `film` seconds: interpolated, held at both ends. */
+export function alongFilm(at: readonly number[], values: readonly number[], film: number): number {
+  const frame = frameAtFilm(at, film);
+  const from = at[frame] ?? 0;
+  const to = at[frame + 1];
+  const a = values[frame] ?? 0;
+  if (to === undefined || !(to > from)) return a;
+  return a + ((values[frame + 1] ?? a) - a) * clamp01((film - from) / (to - from));
+}
+
+/** Its slope at `film` (per second of footage): that of the stretch between the two frames around it. */
+export function slopeAlongFilm(at: readonly number[], values: readonly number[], film: number): number {
+  const frame = Math.min(frameAtFilm(at, film), at.length - 2);
+  const from = at[frame] ?? 0;
+  const to = at[frame + 1] ?? from;
+  return to > from ? ((values[frame + 1] ?? 0) - (values[frame] ?? 0)) / (to - from) : 0;
 }

@@ -318,7 +318,7 @@ function tick(): void {
   const model = sceneModel(state.round, clock.displayNow());
   const live = model.multiplierCents;
   for (const panel of panels) panel.update(state, state.round?.phase === 'RUNNING' ? live : null);
-  audio.frame(snapshotOf(state, model, scene.bisonStride));
+  audio.frame(snapshotOf(state, model, scene.bisonStride, scene.caught));
   window.requestAnimationFrame(tick);
 }
 

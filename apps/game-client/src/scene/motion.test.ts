@@ -5,16 +5,20 @@ import { describe, expect, it } from 'vitest';
 import { ART_SPEC, BISON_STRIDE, RUNNER_STRIDE, landingsOf } from './art.js';
 import { tierProgress } from './model.js';
 import {
+  CATCH_SPEED,
+  MAX_APPROACH_MS,
+  alongFilm,
+  approached,
   bisonAdvanceAt,
   bisonCadenceAt,
   bisonStrideAt,
   distanceAt,
   filmAt,
   frameAtFilm,
-  handoverOf,
   menaceAt,
   msToFilm,
   noseGapAt,
+  planImpact,
   runnerCadenceAt,
   runnerStrideAt,
   shakeAt,
@@ -214,30 +218,51 @@ describe('motion of the chase (one pursuer, the bison, more menacing at each tie
     expect(landingsOf(ART_SPEC.full.bison.run)).toBe(landingsOf(ART_SPEC.full.bison.run));
   });
 
-  it('hands a loop over to a filmed transition on the next frame the pipeline matched, never later than one loop', () => {
-    const entry = [[-1, 0], [-1, 0], [3, -12], [4, -13], [-1, 0], [-1, 0], [-1, 0], [-1, 0]] as const;
-    // On a matched frame: at once.
-    expect(handoverOf(entry, 5 + 2.5 / 8, 2)).toEqual({ waitMs: 0, clipFrame: 3, shift: -12 });
-    // Between two: the loop plays on to the next one, at its cadence.
-    const wait = handoverOf(entry, 7 + 0.5 / 8, 2);
-    expect(wait?.clipFrame).toBe(3);
-    expect(wait?.waitMs).toBeCloseTo((1.5 / 8 / 2) * 1_000, 9);
-    // Past the last one: around the loop.
-    const around = handoverOf(entry, 4.5 / 8, 4);
-    expect(around?.clipFrame).toBe(3);
-    expect(around?.waitMs).toBeCloseTo((5.5 / 8 / 4) * 1_000, 9);
-    expect(handoverOf([[-1, 0]], 0.3, 2)).toBeNull();
-    expect(handoverOf(undefined, 0.3, 2)).toBeNull();
-    // The real sheets: the fall follows the run within a fraction of a step, the brake within one stride.
+  it('plans the take of the end: the bison closes in and arrives on the frame of its gallop it chose, never too fast, never long after', () => {
+    const entries = [
+      {
+        frame: 0,
+        runner: Array.from({ length: 10 }, (_, j) => [j === 4 ? 0.1 : 0.4, -700 + j] as const),
+        bison: Array.from({ length: 8 }, (_, j) => [j === 6 ? 0.05 : 0.2, -20] as const),
+      },
+    ];
+    const chase = { leadMs: 0, runnerPhase: 3.25, runnerCadence: 3, bisonPhase: 7.1, speed: 1.3, stride: BISON_STRIDE, base: 0.9, perPixel: 1 / 1_055 };
+    const plan = planImpact(entries, chase);
+    if (plan === null) throw new Error('no plan');
+    expect(plan.bisonFrame).toBe(6);
+    // Where the bison ends up: exactly the ground it had to gain, at no more than the catching speed.
+    expect(plan.gain).toBeCloseTo(chase.base + (plan.runnerShift - plan.bisonShift) * chase.perPixel, 9);
+    expect(plan.approachMs).toBeGreaterThanOrEqual(Math.min(MAX_APPROACH_MS, (Math.abs(plan.gain) / CATCH_SPEED) * 1_000) - 1e-6);
+    // Its gallop is then in the middle of the frame chosen, the runner on the frame said.
+    const phase = chase.bisonPhase + ((chase.speed * plan.approachMs) / 1_000 + plan.gain) / chase.stride;
+    expect((phase - Math.floor(phase)) * 8).toBeCloseTo(6.5, 6);
+    const runner = chase.runnerPhase + (chase.runnerCadence * plan.approachMs) / 1_000;
+    expect(Math.floor((runner - Math.floor(runner)) * 10)).toBe(plan.runnerFrame);
+    expect(planImpact([], chase)).toBeNull();
+    // From standstill to its mean speed.
+    expect(approached(0)).toBe(0);
+    expect(approached(1)).toBe(1);
+    expect(approached(0.999) - approached(0.998)).toBeCloseTo(0.001, 4);
+    expect(approached(0.001)).toBeLessThan(1e-5);
+    // The real take, whatever the moment and the gap: the bison catches up within a second.
     for (const quality of ['full', 'light'] as const) {
-      const { runner, bison } = ART_SPEC[quality];
-      expect(runner.fall?.entry).toHaveLength(runner.run.frames);
-      expect(bison.brake?.entry).toHaveLength(bison.run.frames);
-      for (let phase = 0; phase < 1; phase += 0.01) {
-        expect(handoverOf(runner.fall?.entry, phase, runnerCadenceAt(0))?.waitMs).toBeLessThan(200);
-        expect(handoverOf(bison.brake?.entry, phase, bisonCadenceAt(5_000, GROWTH))?.waitMs).toBeLessThan(700);
+      const { impact, runner: run, bison } = ART_SPEC[quality];
+      if (impact === undefined) throw new Error('missing take');
+      for (const entry of impact.entries) {
+        expect(entry.runner).toHaveLength(run.run.frames);
+        expect(entry.bison).toHaveLength(bison.run.frames);
       }
+      for (let k = 0; k < 40; k += 1) {
+        const real = planImpact(impact.entries, { ...chase, runnerPhase: k * 0.137, bisonPhase: k * 0.291, base: 0.1 + (k % 8) * 0.06, perPixel: 1 / ART_SPEC[quality].unit });
+        expect(real?.approachMs).toBeLessThan(1_000);
+      }
+      // The ground under the take goes back, then stops for good.
+      for (let i = 1; i < impact.track.length; i += 1) expect(impact.track[i] ?? 0).toBeGreaterThanOrEqual(impact.track[i - 1] ?? 0);
+      expect(impact.track[impact.rest]).toBe(impact.track[impact.track.length - 1]);
+      expect(impact.contact).toBeGreaterThan(impact.entries.at(-1)?.frame ?? 0);
     }
+    expect(alongFilm([0, 1, 2], [0, 10, 10], 0.5)).toBe(5);
+    expect(alongFilm([0, 1, 2], [0, 10, 10], 7)).toBe(10);
   });
 
   it('plays a film faster at first, at its own speed in the end, and only ever forward', () => {
