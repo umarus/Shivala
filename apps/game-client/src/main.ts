@@ -110,7 +110,7 @@ const storedQuality = ((): string | null => {
 const slowDevice = window.matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.hardwareConcurrency ?? 8) <= 2;
 const scene = new SceneView(
   find('stage'),
-  { round: () => controller.state.round, serverNow: () => clock.displayNow() },
+  { round: () => controller.state.round, serverNow: () => clock.displayNow(true) },
   storedQuality === 'light' || storedQuality === 'full' ? storedQuality : slowDevice ? 'light' : 'full',
 );
 const qualityButton = find<HTMLButtonElement>('quality');

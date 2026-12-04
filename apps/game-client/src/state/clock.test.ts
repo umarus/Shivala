@@ -56,7 +56,7 @@ describe('ServerClock.displayNow (EC-65: no curve beyond what the server can hav
           clock.observe(server() - 20);
           nextBeat += beat;
         }
-        if (!hidden) clock.displayNow();
+        if (!hidden) clock.displayNow(true);
       }
     };
     return {
@@ -110,6 +110,17 @@ describe('ServerClock.displayNow (EC-65: no curve beyond what the server can hav
     p.clock.observe(p.server() - 20);
     expect(p.clock.holding).toBe(false);
     expect(p.clock.displayNow()).toBe(p.clock.now());
+  });
+
+  it('holds what the drawing reader last drew, not what another reader read a frame later', () => {
+    const p = page(500);
+    p.run(1_000);
+    const drawn = p.clock.displayNow(true);
+    p.advance(16);
+    p.clock.displayNow(); // the panels, one frame later; the scene skipped this frame (light mode)
+    p.freeze(8_000);
+    expect(p.clock.displayNow(true)).toBe(drawn);
+    expect(p.clock.displayNow()).toBe(drawn);
   });
 
   it('a waiting message sent just before the wake releases it (everything before it has been read)', () => {

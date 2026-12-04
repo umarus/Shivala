@@ -39,7 +39,7 @@ export class ServerClock {
   #hiddenAtLastActivity = false;
   /** Server time estimated at the wake, while the display holds; `null` when it does not. */
   #holdFrom: number | null = null;
-  /** The last time `displayNow` gave. */
+  /** The last time `displayNow` gave to the reader that draws the multiplier. */
   #lastShown: number | null = null;
   #everSynced = false;
   /** Latest `serverTime` received. */
@@ -95,14 +95,16 @@ export class ServerClock {
 
   /**
    * The server time the screen shows, read at every frame: `now()`, except after a silence of
-   * the page, where it stays where the screen was until a fresh message arrives.
+   * the page, where it stays where the screen was until a fresh message arrives. `drawn` is set
+   * by the reader that writes the multiplier: the hold keeps exactly what it last drew (the
+   * light mode draws one frame in two; another reader may be a frame ahead of the text).
    */
-  displayNow(): number {
+  displayNow(drawn = false): number {
     this.#activity(this.#localNow());
     // A link gone silent (evicted page, dead socket): the curve stops a little after the last news.
     const now = Math.min(this.now(), this.#lastServerTime === null ? Infinity : this.#lastServerTime + STALE_MS);
     if (this.#holdFrom === null) {
-      this.#lastShown = now;
+      if (drawn) this.#lastShown = now;
       return now;
     }
     return Math.min(now, this.#lastShown ?? this.#holdFrom);
