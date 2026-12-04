@@ -54,6 +54,7 @@ export class SceneView {
   #lastRunElapsed = 0;
   #lastText = '';
   #bisonStride = 0;
+  #caught = false;
   /** How dark the night is (`grade.ts`; `?nuit=` in the address to try a preset). */
   readonly #grade: NightGrade = nightGradeOf(window.location.search);
 
@@ -95,6 +96,11 @@ export class SceneView {
     return this.#bisonStride;
   }
 
+  /** Whether the last frame showed the bison reaching the runner: the sound of the catch waits for it. */
+  get caught(): boolean {
+    return this.#caught;
+  }
+
   start(): void {
     const loop = (now: number): void => {
       this.#frame = requestAnimationFrame(loop);
@@ -127,8 +133,10 @@ export class SceneView {
     const stoppedNow = model.phase === 'CRASHED' || model.phase === 'VOIDED';
     if (model.roundId !== this.#lastRoundId || !stoppedNow) this.#stoppedAt = null;
     if (stoppedNow && this.#stoppedAt === null) {
-      // Arriving on a round already stopped (reconnection): the catch is already over.
-      this.#stoppedAt = this.#lastPhase === 'RUNNING' && model.roundId === this.#lastRoundId ? localNow : localNow - 5_000;
+      // Arriving on a round already stopped (reconnection): the catch is already over. A round
+      // seen open that stops at once (1,00x: never seen running) stops now, on this screen.
+      const seen = (this.#lastPhase === 'RUNNING' || this.#lastPhase === 'BETTING') && model.roundId === this.#lastRoundId;
+      this.#stoppedAt = seen ? localNow : localNow - 5_000;
     }
     if (model.phase === 'RUNNING') this.#lastRunElapsed = model.elapsedMs;
     const elapsedMs = model.phase === 'VOIDED' ? this.#lastRunElapsed : model.elapsedMs;
@@ -168,6 +176,7 @@ export class SceneView {
       this.#planes ?? undefined,
     );
     this.#bisonStride = report.bisonStride;
+    this.#caught = report.caught;
     this.#overlay(model);
   }
 

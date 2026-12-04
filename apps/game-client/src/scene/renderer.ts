@@ -1,5 +1,5 @@
 import { BISON_STRIDE, HORIZON, RUNNER_SIZE, TRACK, emptyArt, figureScale, landingsOf } from './art.js';
-import type { ClipSpec, Contact, LoopSpec, Picture, SceneArt, StillSpec } from './art.js';
+import type { ClipSpec, Contact, ImpactSpec, LoopSpec, Picture, SceneArt, StillSpec } from './art.js';
 import { NIGHT_GRADE, NIGHT_GRADES } from './grade.js';
 import type { NightGrade } from './grade.js';
 import { TAU, clamp01, css, frac, hash, lerp, smooth } from './kit.js';
@@ -10,21 +10,23 @@ import {
   START_NOSE_GAP,
   START_SPEED,
   TOP_SPEED,
+  alongFilm,
+  approached,
   bisonCadenceAt,
   bisonStrideAt,
   distanceAt,
   filmAt,
+  filmRateAt,
   frameAtFilm,
-  handoverOf,
   menaceAt,
   msToFilm,
   noseGapAt,
+  planImpact,
   runnerCadenceAt,
   runnerStrideAt,
   settleAt,
   shakeAt,
-  slowed,
-  slowing,
+  slopeAlongFilm,
   speedAt,
 } from './motion.js';
 import { OVERSCAN, PUFF_COLOURS } from './planes.js';
@@ -50,12 +52,14 @@ import type { FigureName, Plain, Planes, PuffKind, Strip } from './planes.js';
  * and 100x do not change the animal: the bison gets closer, faster and dustier, its breath
  * shows more, the amber light sharpens, and beyond 10x the camera trembles a little.
  *
- * The start and the end of a round are FILMED (`ClipSpec`): the bison springs from a standstill
- * into its gallop; when the server stops the round the runner trips, rolls and ends up sitting,
- * and the bison brakes and stands behind him, head low, a step away — no blow, no contact. The
- * loops hand over to these clips on the frames the pipeline matched, and the ground slows to
- * rest with the runner. While a clip has not been decoded, and for a voided round, the scene
- * falls back on the still poses under a little dust.
+ * The start and the end of a round are FILMED: the bison springs from a standstill into its
+ * gallop (`ClipSpec`); when the server stops the round, it catches the runner up, butts him and
+ * lifts him with its head, he goes over, lands, rolls and ends up sitting, unhurt, the bison
+ * standing behind him — ONE take holding both (`ImpactSpec`). The bison first closes in on its
+ * loop until both figures of the take lie on the loops, then the take follows on; the ground
+ * moves exactly as the ground under its camera did, and its last frame stays. While the take
+ * has not been decoded, and for a voided round, the scene falls back on the still poses under
+ * a little dust.
  *
  * Nothing here needs a picture to be loaded: a missing one is replaced by a plain dark shape.
  */
@@ -86,17 +90,13 @@ export interface FrameInput {
 export const IMPACT_MS = 320;
 /** The start of the bison is played in this time: at its own speed first, faster as it joins the gallop. */
 export const START_CLIP_MS = 1_050;
-/** The fall is first played this many times faster than it was shot (as the run is), easing to its own speed. */
-const FALL_RATE = 2.2;
-const FALL_EASE_S = 0.35;
-const BRAKE_RATE = 1.5;
-const BRAKE_EASE_S = 0.4;
-/** The fall throws the runner forward by this much (scene heights): he ends up about where he ran. */
-const FALL_THROW = 0.24;
-/** Room the bison leaves between its muzzle and the back of the sitting runner (scene heights). */
-const HALT_ROOM = 0.1;
-/** While he tumbles, the muzzle keeps at least this far behind the rearmost point of the runner, legs in the air included. */
-const TUMBLE_ROOM = 0.075;
+/** The take of the end is first played up to this many times faster than it was shot (as the loops are), easing to its own speed. */
+const TAKE_RATE_MAX = 3;
+const TAKE_EASE_S = 0.6;
+/** ... and goes on a little faster than shot (the footage is slow; the round has 3 s to show it all). */
+const TAKE_RATE_END = 1.35;
+/** A round stopped while the bison is still springing from its standstill: the rest of its start is played this much faster. */
+const LAUNCH_HASTE = 2.4;
 /** Before the start the bison stands at least this far behind the runner (scene heights, muzzle to back). */
 const WAIT_ROOM = 0.42;
 /** The bison waits, and starts, farther back: smaller, and higher on the ground as the perspective asks. */
@@ -228,7 +228,7 @@ function drawStill(ctx: Ctx, picture: Picture | null, spec: StillSpec, x: number
 /** Shadows where the figure touches the ground, and a wide soft one under its body. */
 function drawShadows(ctx: Ctx, planes: Planes | undefined, placed: Placed, groundY: number, h: number, bodyCentre: number, bodyHalf: number, alpha: number): void {
   if (alpha <= 0.01) return;
-  puff(ctx, planes, 'shadow', bodyCentre, groundY + h * 0.012, bodyHalf, h * 0.028, 0.7 * alpha);
+  if (bodyHalf > 0) puff(ctx, planes, 'shadow', bodyCentre, groundY + h * 0.012, bodyHalf, h * 0.028, 0.7 * alpha);
   for (const [centre, half] of placed.contacts) {
     const x = placed.flipped ? placed.left + placed.width - centre * placed.scale : placed.left + centre * placed.scale;
     puff(ctx, planes, 'shadow', x, groundY + h * 0.004, half * placed.scale * 1.5 + h * 0.014, h * 0.016, 0.95 * alpha);
@@ -267,6 +267,20 @@ function drawClip(ctx: Ctx, picture: Picture | null, spec: ClipSpec, frame: numb
   return { left, top, scale: k, width: spec.w * k, height: spec.h * k, contacts: spec.contacts[frame] ?? [], flipped: false, source };
 }
 
+/** One frame of the take of the end, its left edge on `left` and its ground row on `groundY` (`spec` `null`: nothing). */
+function drawTake(ctx: Ctx, picture: Picture | null, spec: ImpactSpec | null, frame: number, left: number, groundY: number, scale: number, alpha: number): Placed {
+  if (spec === null) return { left, top: groundY, scale, width: 0, height: 0, contacts: [], flipped: false, source: [0, 0, 0, 0] };
+  const k = spec.zoom * scale;
+  const top = groundY - spec.ground * k;
+  const source = [(frame % spec.columns) * spec.cellW + spec.pad, Math.floor(frame / spec.columns) * spec.cellH + spec.pad, spec.w, spec.h] as const;
+  if (picture !== null && alpha > 0.004) {
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(picture, source[0], source[1], spec.w, spec.h, left, top, spec.w * k, spec.h * k);
+    ctx.globalAlpha = 1;
+  }
+  return { left, top, scale: k, width: spec.w * k, height: spec.h * k, contacts: spec.contacts[frame] ?? [], flipped: false, source };
+}
+
 /** A figure whose picture has not arrived (or never will): a dark shape with an amber rim. */
 function drawGhost(ctx: Ctx, x: number, groundY: number, halfWidth: number, height: number, alpha: number): void {
   if (alpha <= 0.01) return;
@@ -287,6 +301,8 @@ function drawGhost(ctx: Ctx, x: number, groundY: number, halfWidth: number, heig
 export interface FrameReport {
   /** Strides of the bison's gallop loop shown (its fractional part: where in the stride it is). */
   readonly bisonStride: number;
+  /** The bison has reached the runner on screen (the take is on the frame of the blow, or past it): the sound of the catch waits for it. */
+  readonly caught: boolean;
 }
 
 export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art: SceneArt = emptyArt(input.quality), planes?: Planes): FrameReport {
@@ -301,26 +317,10 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   const speedNow = speedAt(elapsed);
   const effort = clamp01((speedNow - START_SPEED) / (TOP_SPEED - START_SPEED));
   const since = stopped ?? 0;
-  // The filmed transitions that have been decoded.
-  const fall = pictures.runnerFall === null ? undefined : spec.runner.fall;
-  const brake = pictures.bisonBrake === null ? undefined : spec.bison.brake;
+  // The filmed pieces that have been decoded.
   const start = pictures.bisonStart === null ? undefined : spec.bison.start;
+  const impact = pictures.impact === null ? undefined : spec.impact;
   const crashed = input.phase === 'CRASHED' && stopped !== null;
-  // The fall: the loop of the runner goes on until a frame that hands over, then the clip
-  // plays; he has come to rest on the ground `fallRestMs` after the stop.
-  const fallJoin = crashed && fall !== undefined ? handoverOf(fall.entry, runnerStrideAt(elapsed), runnerCadenceAt(elapsed)) : null;
-  const fallRestMs = fall === undefined || fallJoin === null ? 0 : fallJoin.waitMs + msToFilm((fall.at[fall.rest] ?? 0) - (fall.at[fallJoin.clipFrame] ?? 0), FALL_RATE, FALL_EASE_S);
-  // After the stop the ground slows to rest: with the runner when his fall is filmed (it stops
-  // under him as he stops rolling), in a short coast otherwise.
-  const coastTotal = stopped === null || !racing ? 0 : fallJoin !== null ? (speedNow * fallRestMs) / 2_000 : speedNow * 0.2;
-  const coast = stopped === null || !racing ? 0 : fallJoin !== null ? (speedNow * fallRestMs * slowing(since / fallRestMs)) / 1_000 : speedNow * 0.2 * (1 - Math.exp(-since / 240));
-  const scroll = (racing ? distanceAt(elapsed) + coast : 0) * h;
-  /** Speed the ground still has on screen, in scene heights per second. */
-  const drift = running ? speedNow : stopped === null || !racing ? 0 : fallJoin !== null ? speedNow * slowed(since / fallRestMs) : speedNow * Math.exp(-since / 240);
-  // The legs keep going between the stop and the fall (or, without the clip, the contact).
-  const runnerStride = runnerStrideAt(elapsed) + (racing ? (runnerCadenceAt(elapsed) * Math.min(since, fallJoin?.waitMs ?? IMPACT_MS)) / 1_000 : 0);
-  /** Clock of the decoration: the race time while racing, the local clock otherwise. */
-  const seconds = racing ? (elapsed + (stopped ?? 0)) / 1_000 : input.idleMs / 1_000;
 
   const groundY = h * TRACK;
   const horizonY = h * HORIZON;
@@ -328,6 +328,8 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // The runner stands right of the middle, with room ahead of him to fall on a narrow phone.
   const heroX = Math.min(w * 0.68, w - h * 0.47);
   const backX = heroX - h * BACK_ROOM;
+  /** Left edge of the frames of his run. */
+  const runnerLeft = heroX - spec.runner.run.anchorX * scale;
   // Before the start the bison waits near the left edge, however wide the scene is.
   const bisonFront = (spec.bison.run.w - spec.bison.run.anchorX) * scale;
   const bisonRun = spec.bison.run;
@@ -343,15 +345,6 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   const strideShift = start?.exit === undefined ? 0 : (start.exit[0] + 0.5) / bisonRun.frames - bisonStrideAt(START_CLIP_MS, 0, startGap);
   /** The bison is still springing from its standstill (start clip) when the round stops. */
   const launching = start !== undefined && elapsed < START_CLIP_MS;
-  // The brake: the gallop goes on until the frame the clip starts on (or the start clip ends:
-  // its last frame is that same frame), then the bison brakes.
-  const brakeJoin =
-    !crashed || brake === undefined
-      ? null
-      : launching
-        ? { waitMs: START_CLIP_MS - elapsed, clipFrame: 0, shift: brake.entry?.[start.exit?.[0] ?? 0]?.[1] ?? 0 }
-        : handoverOf(brake.entry, bisonStrideAt(elapsed, level, startGap) + strideShift, bisonCadence);
-  const bisonStride = bisonStrideAt(elapsed, level, startGap) + strideShift + (racing ? (bisonCadence * Math.min(since, brakeJoin?.waitMs ?? IMPACT_MS)) / 1_000 : 0);
   /** Seconds of the start clip shown `ms` after the start: its own speed first, faster as it joins the gallop. */
   const startFilm = (ms: number): number => {
     const t = Math.min(ms, START_CLIP_MS) / 1_000;
@@ -360,6 +353,73 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     const length = start === undefined ? whole : 2 * (start.at[start.at.length - 1] ?? whole) - (start.at[start.at.length - 2] ?? whole);
     return t + ((length - whole) / (whole * whole)) * t * t;
   };
+  /** Where its muzzle is when the round stops. */
+  const noseAtStop = backX - h * (racing ? noseGapAt(elapsed, level, startGap) : startGap);
+
+  // --- The end, in ONE take (`ImpactSpec`). The chase goes on (a bison still springing from its
+  // standstill finishes its start); the bison closes in until the figures of the take lie on
+  // both loops, on frames that look like them; then the take plays, and its last frame stays.
+  /** Milliseconds before the bison gallops in its loop. */
+  const leadMs = launching ? (START_CLIP_MS - elapsed) / LAUNCH_HASTE : 0;
+  /** Strides of its gallop once it gallops. */
+  const bisonPhaseAtLead = launching && start?.exit !== undefined ? (start.exit[0] + 0.5) / bisonRun.frames : bisonStrideAt(elapsed, level, startGap) + strideShift;
+  const plan =
+    crashed && impact !== undefined
+      ? planImpact(impact.entries, {
+          leadMs,
+          runnerPhase: runnerStrideAt(elapsed),
+          runnerCadence: runnerCadenceAt(elapsed),
+          bisonPhase: bisonPhaseAtLead,
+          speed: speedNow,
+          stride: BISON_STRIDE,
+          base: (runnerLeft + bisonRun.w * scale - noseAtStop) / h,
+          perPixel: scale / h,
+        })
+      : null;
+  /** Milliseconds after the stop when the take follows the loops. */
+  const cutMs = plan === null ? 0 : leadMs + plan.approachMs;
+  const entryFrame = plan === null ? 0 : (impact?.entries[plan.entry]?.frame ?? 0);
+  const entryFilm = impact?.at[entryFrame] ?? 0;
+  /**
+   * The take is slow (as all the footage is): at first it plays as much faster as the ground of
+   * the chase runs faster than the ground under its camera, then eases to its own pace.
+   */
+  const takeRate = impact === undefined ? 1 : Math.max(TAKE_RATE_END, Math.min(TAKE_RATE_MAX, speedNow / Math.max(1e-6, slopeAlongFilm(impact.at, impact.track, entryFilm) / spec.unit)));
+  const inTake = plan !== null && impact !== undefined && since >= cutMs;
+  const film = inTake ? entryFilm + filmAt(since - cutMs, takeRate, TAKE_EASE_S, TAKE_RATE_END) : entryFilm;
+  const takeFrame = inTake ? frameAtFilm(impact.at, film) : -1;
+  /** How far the bison has closed in (scene heights). */
+  const gained = plan === null ? 0 : plan.gain * approached((since - leadMs) / Math.max(1, plan.approachMs));
+
+  // After the stop the ground runs on, then moves exactly as much as the ground under the camera
+  // of the take: the hooves stay planted while the bison digs in, and it stops with them.
+  const coast =
+    stopped === null || !racing
+      ? 0
+      : plan !== null && impact !== undefined
+        ? (speedNow * Math.min(since, cutMs)) / 1_000 + (inTake ? (alongFilm(impact.at, impact.track, film) - alongFilm(impact.at, impact.track, entryFilm)) / spec.unit : 0)
+        : speedNow * 0.2 * (1 - Math.exp(-since / 240));
+  const scroll = (racing ? distanceAt(elapsed) + coast : 0) * h;
+  /** Speed the ground still has on screen, in scene heights per second. */
+  const drift = running
+    ? speedNow
+    : stopped === null || !racing
+      ? 0
+      : plan !== null && impact !== undefined
+        ? inTake
+          ? (slopeAlongFilm(impact.at, impact.track, film) / spec.unit) * filmRateAt(since - cutMs, takeRate, TAKE_EASE_S, TAKE_RATE_END)
+          : speedNow
+        : speedNow * Math.exp(-since / 240);
+  // The legs keep going between the stop and the take (or, without it, the contact).
+  const runnerStride = runnerStrideAt(elapsed) + (racing ? (runnerCadenceAt(elapsed) * Math.min(since, plan !== null ? cutMs : IMPACT_MS)) / 1_000 : 0);
+  const bisonStride =
+    plan !== null && since >= leadMs
+      ? bisonPhaseAtLead + ((speedNow * Math.min(since - leadMs, plan.approachMs)) / 1_000 + gained) / BISON_STRIDE
+      : bisonStrideAt(elapsed, level, startGap) + strideShift + (racing ? (bisonCadence * Math.min(since, plan !== null ? leadMs : IMPACT_MS)) / 1_000 : 0);
+  /** Clock of the decoration: the race time while racing, the local clock otherwise. */
+  const seconds = racing ? (elapsed + (stopped ?? 0)) / 1_000 : input.idleMs / 1_000;
+  /** The head of the bison has met him on screen (the sound of the catch waits for it). */
+  const caught = crashed && (impact !== undefined && plan !== null ? takeFrame >= impact.contact : since >= IMPACT_MS);
 
   ctx.save();
   let margin = 0;
@@ -367,10 +427,13 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   if (full && running && menace.shake > 0) {
     const [sx, sy] = shakeAt(elapsed, level, bisonStride);
     shift = [sx * h, sy * h];
-  } else if (full && crashed && fallJoin === null && brakeJoin === null && stopped >= IMPACT_MS && stopped < IMPACT_MS + 380) {
-    // Without the filmed end: one thud when the bison pulls up.
-    const k = 1 - (stopped - IMPACT_MS) / 380;
-    shift = [Math.sin(stopped * 0.09) * k * h * 0.007, Math.cos(stopped * 0.13) * k * h * 0.007];
+  } else if (full && crashed) {
+    // One thud: when the head of the bison meets him (or, without the take, when it pulls up).
+    const blow = plan !== null && impact !== undefined ? cutMs + msToFilm((impact.at[impact.contact] ?? 0) - entryFilm, takeRate, TAKE_EASE_S, TAKE_RATE_END) : IMPACT_MS;
+    if (since >= blow && since < blow + 380) {
+      const k = 1 - (since - blow) / 380;
+      shift = [Math.sin(since * 0.09) * k * h * 0.007, Math.cos(since * 0.13) * k * h * 0.007];
+    }
   }
   if (shift[0] !== 0 || shift[1] !== 0) {
     const snap = planes?.ratio ?? 2;
@@ -568,17 +631,15 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // --- The runner: which picture he shows.
   /** 0: the running loop; 1: bent over, catching his breath. */
   let runnerHalt = 1;
-  /** 0: still on his feet; 1: sitting on the ground (the still pose, when the fall is not filmed). */
+  /** 0: still on his feet; 1: sitting on the ground (the still pose, without the take). */
   let runnerDown = 0;
-  /** The frame of his filmed fall on screen (-1: none). It takes over from the loop in one cut, on a frame that looks like it. */
-  let fallFrame = -1;
-  /** Without the films: the moment the bison pulls up beside him. */
+  /** Without the take: the moment the bison pulls up beside him. */
   let sinceImpact = Number.NEGATIVE_INFINITY;
   if (running) {
     runnerHalt = 1 - smooth(elapsed / 200);
-  } else if (crashed && fall !== undefined && fallJoin !== null) {
-    runnerHalt = 0;
-    if (since >= fallJoin.waitMs) fallFrame = frameAtFilm(fall.at, (fall.at[fallJoin.clipFrame] ?? 0) + filmAt(since - fallJoin.waitMs, FALL_RATE, FALL_EASE_S));
+  } else if (crashed && plan !== null) {
+    // He runs on until the take (stopped at once, he sets off as he would have).
+    runnerHalt = 1 - smooth((elapsed + since) / 200);
   } else if (crashed) {
     sinceImpact = since - IMPACT_MS;
     runnerHalt = 0;
@@ -586,53 +647,23 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   } else if (input.phase === 'VOIDED' && stopped !== null) {
     runnerHalt = smooth(stopped / 380);
   }
-  /** Where the runner sits when his fall is not filmed. */
+  /** Where the runner sits without the take, and his back there: the bison stops short of it. */
   const downX = heroX + h * FALL_AHEAD;
   const runnerX = lerp(heroX, downX, runnerDown);
-  const runnerLeft = heroX - spec.runner.run.anchorX * scale;
-  /** Left edge of the frames of his fall: laid on the loop where they take over, then thrown forward as he trips. */
-  /**
-   * How far the fall has thrown him forward `after` milliseconds into its film (0 to 1): nothing
-   * at the cut from the loop (no jump), most of it by the time he dives, all of it well before he rests.
-   */
-  const thrownAt = (after: number): number => (fallJoin === null ? 0 : smooth((1.6 * after) / Math.max(1, fallRestMs - fallJoin.waitMs)));
-  const fallLeft = runnerLeft + (fallJoin?.shift ?? 0) * scale + h * FALL_THROW * thrownAt(since - (fallJoin?.waitMs ?? 0));
-  /** Back of the runner once he is on the ground: the bison stops short of it. */
-  const restBack =
-    fall !== undefined && fallJoin !== null
-      ? runnerLeft + fallJoin.shift * scale + h * FALL_THROW + (fall.back[fall.frames - 1] ?? 0) * fall.zoom * scale
-      : downX - (spec.runner.down.w - spec.runner.down.anchorX) * scale;
-  /**
-   * The rearmost point of the falling runner on screen `ms` after the stop (his legs fly up
-   * behind him as he dives): between two frames of the film it is interpolated, so that what
-   * keeps clear of it moves without a jerk.
-   */
-  const rearAt = (ms: number): number => {
-    if (fall === undefined || fallJoin === null) return restBack;
-    const after = Math.max(0, ms - fallJoin.waitMs);
-    const film = (fall.at[fallJoin.clipFrame] ?? 0) + filmAt(after, FALL_RATE, FALL_EASE_S);
-    const frame = frameAtFilm(fall.at, film);
-    const from = fall.at[frame] ?? 0;
-    const to = fall.at[frame + 1] ?? from;
-    const back = lerp(fall.back[frame] ?? 0, fall.back[frame + 1] ?? fall.back[frame] ?? 0, to > from ? clamp01((film - from) / (to - from)) : 0);
-    return runnerLeft + fallJoin.shift * scale + h * FALL_THROW * thrownAt(after) + back * fall.zoom * scale;
-  };
+  const restBack = downX - (spec.runner.down.w - spec.runner.down.anchorX) * scale;
 
   // --- The bison: where it is and which picture it shows.
   const farRise = (TRACK - HORIZON) * (1 - FAR_SCALE);
   let settle = racing ? settleAt(elapsed) : 0;
-  let noseX = backX - h * (racing ? noseGapAt(elapsed, level, startGap) : startGap);
+  let noseX = noseAtStop;
   /** 0: the running loop; 1: the standing pose. */
   let bisonHalt = 1;
-  /** The filmed transition it shows instead (and which frame of it), or `null`. */
-  let bisonClip: 'start' | 'brake' | null = null;
+  /** The filmed start it shows instead (and which frame of it). */
+  let bisonClip: 'start' | null = null;
   let bisonFrame = 0;
   let bisonBreath = 0.35;
   let breathBeat = seconds / 2.6 + 0.2;
   let hoofDust = 0;
-  /** Milliseconds since it began to brake on film (negative before), and when it has stopped. */
-  let braking = Number.NEGATIVE_INFINITY;
-  let brakeStopMs = 0;
   if (!racing) {
     // Waiting: it stands far behind, on the first frame of its start.
     if (start !== undefined) bisonClip = 'start';
@@ -645,37 +676,21 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     bisonBreath = menace.breath;
     breathBeat = bisonStride;
     hoofDust = menace.dust * settle * (start !== undefined ? smooth((elapsed - START_CLIP_MS + 120) / 300) : 1);
-  } else if (crashed && brake !== undefined && brakeJoin !== null) {
-    // It gallops on to the frame its brake is filmed from, digs in, skids to a stop short of
-    // the runner and stands, head low. Its speed over the ground falls smoothly to nothing;
-    // once it stands it stays where it is on the ground, which may still be sliding to rest.
-    braking = since - brakeJoin.waitMs;
-    brakeStopMs = brakeJoin.waitMs + msToFilm(brake.at[brake.rest] ?? 0, BRAKE_RATE, BRAKE_EASE_S);
-    /** From the right edge of the frame of the loop to the muzzle the clip starts with. */
-    const muzzle = (brakeJoin.shift + (brake.front[brakeJoin.clipFrame] ?? 0) * brake.zoom - bisonRun.w) * scale;
-    const goal = restBack - h * HALT_ROOM - muzzle;
-    const speed = Math.max(0, (2 * (goal - noseX)) / h + 2 * coastTotal) / (brakeStopMs / 1_000);
-    noseX += h * ((speed * brakeStopMs * slowing(since / brakeStopMs)) / 1_000 - coast);
-    // Never on him: the muzzle stays clear of the runner all through his tumble, of where his
-    // legs are and of where they are about to be; it drops back at once, as a brake does.
-    let limit = Number.POSITIVE_INFINITY;
-    for (let ahead = -40; ahead <= 240; ahead += 40) limit = Math.min(limit, rearAt(since + ahead));
-    const over = noseX + muzzle - (limit - h * TUMBLE_ROOM);
-    if (over > 0) noseX -= over * smooth(since / 150);
-    settle = Math.max(settle, smooth(since / brakeStopMs));
+  } else if (crashed && plan !== null) {
+    // It finishes springing from its standstill if it was, gallops on and closes in, its legs
+    // quickening by the ground it gains, until the take follows on; then the take shows it.
+    noseX = noseAtStop + h * gained;
+    settle = Math.max(settle, smooth(since / Math.max(1, cutMs)));
     bisonHalt = 0;
-    if (braking >= 0) {
-      bisonClip = 'brake';
-      bisonFrame = frameAtFilm(brake.at, (brake.at[brakeJoin.clipFrame] ?? 0) + filmAt(braking, BRAKE_RATE, BRAKE_EASE_S));
-    } else if (launching && start !== undefined) {
+    if (since < leadMs && start !== undefined) {
       bisonClip = 'start';
-      bisonFrame = frameAtFilm(start.at, startFilm(elapsed + since));
+      bisonFrame = frameAtFilm(start.at, startFilm(elapsed + since * LAUNCH_HASTE));
     }
     bisonBreath = Math.max(0.6, menace.breath);
-    breathBeat = since > brakeStopMs ? since / 1_250 : bisonStride;
-    hoofDust = launching ? 0 : menace.dust * (1 - smooth((braking + 80) / 160));
+    breathBeat = inTake ? since / 1_250 : bisonStride;
+    hoofDust = inTake || since < leadMs ? 0 : menace.dust * Math.max(0.5, settle);
   } else if (crashed) {
-    // No film: the bison closes the gap, pulls up before him and stands.
+    // No take: the bison closes the gap, pulls up before him and stands.
     const lunge = smooth(since / IMPACT_MS);
     noseX = lerp(lerp(noseX, backX - h * 0.02, lunge), restBack - h * 0.03, smooth((since - IMPACT_MS) / 420));
     settle = Math.max(settle, lunge);
@@ -703,46 +718,44 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
   // the animal out behind, its head stays where it was): the change does not jump.
   const bisonHaltX = noseX - (spec.bison.halt.w - spec.bison.halt.anchorX) * bisonScale;
   const bisonLength = bisonRun.w * bisonScale;
-  /** The frame of the film it shows, placed: the start lies on the loop it will join, the brake follows its muzzle. */
-  const clipSpec = bisonClip === 'start' ? start : bisonClip === 'brake' ? brake : undefined;
-  const clipPicture = bisonClip === 'start' ? pictures.bisonStart : bisonClip === 'brake' ? pictures.bisonBrake : null;
-  let clipLeft = bisonRunLeft;
-  if (bisonClip === 'start' && start !== undefined) clipLeft = bisonRunLeft + (start.exit?.[1] ?? 0) * bisonScale;
-  if (bisonClip === 'brake' && brake !== undefined && brakeJoin !== null) {
-    clipLeft = bisonRunLeft + (brakeJoin.shift + ((brake.front[brakeJoin.clipFrame] ?? 0) - (brake.front[bisonFrame] ?? 0)) * brake.zoom) * bisonScale;
-  }
+  /** The frame of its filmed start, placed on the loop it will join. */
+  const clipSpec = bisonClip === 'start' ? start : undefined;
+  const clipLeft = bisonRunLeft + (start?.exit?.[1] ?? 0) * bisonScale;
   const bisonFilm = clipSpec === undefined ? null : drawClip(ctx, null, clipSpec, bisonFrame, clipLeft, bisonGround, bisonScale, 0);
   /** With a voided round the film gives way to the standing pose, like the loop does. */
   const filmShare = bisonFilm === null ? 0 : 1 - (input.phase === 'VOIDED' ? bisonHalt : 0);
   const bisonBodyX = bisonFilm !== null && clipSpec !== undefined ? bisonFilm.left + (((clipSpec.back[bisonFrame] ?? 0) + (clipSpec.front[bisonFrame] ?? clipSpec.w)) / 2) * bisonFilm.scale : lerp(bisonRunX, bisonHaltX, bisonHalt);
+  /** The take, placed where the pipeline laid it on the runner's loop: it holds both figures. */
+  const take = inTake && impact !== undefined && plan !== null ? drawTake(ctx, null, impact, takeFrame, runnerLeft + plan.runnerShift * scale, groundY, scale, 0) : null;
 
   // --- Shadows on the ground first, then the dust behind the figures.
   const bisonLoop = drawLoop(ctx, null, bisonRun, bisonStride, bisonRunX, bisonGround, bisonScale, 0);
   const bisonStill = drawStill(ctx, null, spec.bison.halt, bisonHaltX, bisonGround, bisonScale, 0);
-  const bisonName: FigureName = filmShare > 0.5 ? (bisonClip === 'brake' ? 'bisonBrake' : 'bisonStart') : bisonHalt > 0.5 ? 'bisonHalt' : 'bisonRun';
+  const bisonName: FigureName = filmShare > 0.5 ? 'bisonStart' : bisonHalt > 0.5 ? 'bisonHalt' : 'bisonRun';
   const bisonPlaced = filmShare > 0.5 && bisonFilm !== null ? bisonFilm : bisonHalt > 0.5 ? bisonStill : bisonLoop;
   /** Strength of the light of the horizon on the figures: their rim, and the shadow they cast. */
   const lit = full ? 0.5 + 0.4 * glowNow : 0;
   const cast = planes === undefined ? 0 : full ? 0.42 : 0.3;
-  drawShadows(ctx, planes, bisonPlaced, bisonGround, h * sizeRatio, bisonBodyX, bisonLength * 0.43, 1);
-  drawLight(ctx, planes, 'cast', bisonName, bisonPlaced, bisonGround, cast);
   const runnerLoop = drawLoop(ctx, null, spec.runner.run, runnerStride, heroX, groundY, scale, 0);
   const runnerStanding = drawStill(ctx, null, spec.runner.halt, heroX - h * 0.045, groundY, scale, 0);
   const runnerSitting = drawStill(ctx, null, spec.runner.down, downX, groundY, scale, 0, 0, true);
-  const runnerFilm = fall === undefined || fallFrame < 0 ? null : drawClip(ctx, null, fall, fallFrame, fallLeft, groundY, scale, 0);
-  if (runnerFilm !== null && fall !== undefined) {
-    const middle = runnerFilm.left + (((fall.back[fallFrame] ?? 0) + (fall.front[fallFrame] ?? fall.w)) / 2) * runnerFilm.scale;
-    drawShadows(ctx, planes, runnerFilm, groundY, h, middle, Math.max(h * 0.075, (((fall.front[fallFrame] ?? 0) - (fall.back[fallFrame] ?? 0)) / 2) * runnerFilm.scale * 0.8), 1);
-    drawLight(ctx, planes, 'cast', 'runnerFall', runnerFilm, groundY, cast);
-  } else if (runnerDown > 0.5) {
-    puff(ctx, planes, 'shadow', runnerSitting.left + runnerSitting.width * 0.5, groundY + h * 0.006, runnerSitting.width * 0.56, h * 0.024, 0.85);
-    drawLight(ctx, planes, 'cast', 'runnerDown', runnerSitting, groundY, cast);
-  } else if (runnerHalt > 0.5) {
-    drawShadows(ctx, planes, runnerStanding, groundY, h, heroX - h * 0.045, h * 0.075, 1);
-    drawLight(ctx, planes, 'cast', 'runnerHalt', runnerStanding, groundY, cast);
+  if (take !== null) {
+    // Where hooves, hands, back and heels meet the ground; the shadow the take casts.
+    drawShadows(ctx, planes, take, groundY, h, 0, 0, 1);
+    drawLight(ctx, planes, 'cast', 'impact', take, groundY, cast);
   } else {
-    drawShadows(ctx, planes, runnerLoop, groundY, h, heroX - h * 0.07, h * 0.085, 1);
-    drawLight(ctx, planes, 'cast', 'runnerRun', runnerLoop, groundY, cast);
+    drawShadows(ctx, planes, bisonPlaced, bisonGround, h * sizeRatio, bisonBodyX, bisonLength * 0.43, 1);
+    drawLight(ctx, planes, 'cast', bisonName, bisonPlaced, bisonGround, cast);
+    if (runnerDown > 0.5) {
+      puff(ctx, planes, 'shadow', runnerSitting.left + runnerSitting.width * 0.5, groundY + h * 0.006, runnerSitting.width * 0.56, h * 0.024, 0.85);
+      drawLight(ctx, planes, 'cast', 'runnerDown', runnerSitting, groundY, cast);
+    } else if (runnerHalt > 0.5) {
+      drawShadows(ctx, planes, runnerStanding, groundY, h, heroX - h * 0.045, h * 0.075, 1);
+      drawLight(ctx, planes, 'cast', 'runnerHalt', runnerStanding, groundY, cast);
+    } else {
+      drawShadows(ctx, planes, runnerLoop, groundY, h, heroX - h * 0.07, h * 0.085, 1);
+      drawLight(ctx, planes, 'cast', 'runnerRun', runnerLoop, groundY, cast);
+    }
   }
 
   if (hoofDust > 0.01) {
@@ -780,8 +793,10 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     }
   }
 
-  // --- The bison.
-  if (pictures.bisonRun === null && pictures.bisonHalt === null && bisonFilm === null) {
+  // --- The bison (in the take, the take shows it).
+  if (take !== null) {
+    // Drawn with the runner, below.
+  } else if (pictures.bisonRun === null && pictures.bisonHalt === null && bisonFilm === null) {
     drawGhost(ctx, bisonBodyX, bisonGround, bisonLength * 0.42, bisonRun.h * bisonScale * 0.9, 1);
   } else {
     // A picture still on its way is replaced by the one that has arrived.
@@ -792,7 +807,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     const showRun = bisonFilm === null && showHalt < 0.996 ? 1 : 0;
     const breathing = racing ? 0 : 0.008 * Math.sin(seconds * 1.9);
     if (showRun > 0) drawLoop(ctx, runPicture, bisonRun, bisonStride, bisonRunX, bisonGround, bisonScale, 1);
-    if (showFilm > 0.004 && clipSpec !== undefined) drawClip(ctx, clipPicture, clipSpec, bisonFrame, clipLeft, bisonGround, bisonScale, 1);
+    if (showFilm > 0.004 && clipSpec !== undefined) drawClip(ctx, pictures.bisonStart, clipSpec, bisonFrame, clipLeft, bisonGround, bisonScale, 1);
     if (showHalt > 0.004) drawStill(ctx, haltPicture, spec.bison.halt, bisonHaltX, bisonGround, bisonScale, showHalt, breathing);
     if (full && running && menace.glow > 0.01) {
       // Its rim of amber light, brighter at each tier: the picture added to itself.
@@ -802,7 +817,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     }
     // The horizon behind it draws its back in amber.
     drawLight(ctx, planes, 'rim', 'bisonRun', bisonLoop, bisonGround, lit * showRun * (1 - showHalt));
-    if (bisonFilm !== null) drawLight(ctx, planes, 'rim', bisonClip === 'brake' ? 'bisonBrake' : 'bisonStart', bisonFilm, bisonGround, lit * showFilm * (1 - showHalt));
+    if (bisonFilm !== null) drawLight(ctx, planes, 'rim', 'bisonStart', bisonFilm, bisonGround, lit * showFilm * (1 - showHalt));
     drawLight(ctx, planes, 'rim', 'bisonHalt', bisonStill, bisonGround, lit * showHalt);
   }
   if (running && elapsed < START_BURST_MS) {
@@ -819,25 +834,7 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       puff(ctx, planes, i % 3 === 1 ? 'lit' : 'dust', x, y, radius * 1.4, radius, (filmed ? 0.55 : 0.8) * Math.min(1, a * (filmed ? 3 : 7)) * (1 - a) ** 1.2);
     }
   }
-  if (braking > -60 && braking < 1_300 && brake !== undefined && bisonFilm !== null) {
-    // The filmed brake: dust ploughed up by the hooves that skid, low, ahead of each of them;
-    // it thins out once the animal stands. Never a cloud over the figures.
-    const size = h * sizeRatio;
-    const skid = slowed(since / Math.max(1, brakeStopMs));
-    const fade = 1 - smooth((braking - 500) / 800);
-    const count = full ? 7 : 4;
-    for (let i = 0; i < count; i += 1) {
-      const u = braking / 420 + i * 0.37;
-      const age = frac(u);
-      const cell = Math.floor(u) * 13 + i;
-      const along = 0.25 + 0.7 * hash(cell, 711);
-      const x = bisonFilm.left + bisonFilm.width * along + size * (0.02 + 0.1 * age) * (0.4 + skid);
-      const y = bisonGround - size * (0.012 + 0.07 * age * (0.5 + hash(cell, 712)));
-      const radius = size * (0.03 + 0.07 * age);
-      puff(ctx, planes, cell % 4 === 2 ? 'lit' : 'dust', x, y, radius * 1.5, radius, 0.6 * fade * Math.min(1, age * 5) * (1 - age) * (0.35 + 0.65 * skid));
-    }
-  }
-  if (stopped !== null && ((crashed && brakeJoin === null) || input.phase === 'VOIDED')) {
+  if (stopped !== null && ((crashed && plan === null) || input.phase === 'VOIDED')) {
     // No film: it pulls up, its hooves plough the ground, and that dust hides the change of
     // picture along its whole length.
     const sincePull = input.phase === 'CRASHED' ? sinceImpact + 30 : stopped - 130;
@@ -874,13 +871,16 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
       }
     }
   }
-  {
-    // Its breath: bursts from the nostril, in time with the stride or with its blowing.
-    const frame = bisonPlaced;
+  if (take === null || (impact !== undefined && takeFrame >= impact.rest)) {
+    // Its breath: bursts from the nostril, in time with the stride or with its blowing (in the
+    // take, once it stands).
+    const frame = take ?? bisonPlaced;
     const muzzle = bisonRun.muzzle?.[Math.min(bisonRun.frames - 1, Math.floor(frac(bisonStride) * bisonRun.frames))];
     const filmed = filmShare > 0.5 ? clipSpec?.muzzle?.[bisonFrame] : undefined;
     const nostril =
-      filmed !== undefined && clipSpec !== undefined
+      take !== null && impact !== undefined
+        ? ([impact.muzzle[0] / impact.w, impact.muzzle[1] / impact.h] as const)
+        : filmed !== undefined && clipSpec !== undefined
         ? ([filmed[0] / clipSpec.w, filmed[1] / clipSpec.h] as const)
         : bisonHalt > 0.5
           ? NOSTRIL_HALT
@@ -906,49 +906,50 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     const age = frac(runnerStride + 0.3) / 0.6;
     if (age < 1) puff(ctx, planes, 'dust', heroX - h * (0.03 + 0.16 * age) - age * drift * h * 0.05, groundY - h * 0.012 * (1 + age), h * (0.016 + 0.04 * age), h * (0.012 + 0.03 * age), 0.5 * (1 - age));
   }
-  if (runnerFilm !== null && fall !== undefined && fallJoin !== null) {
-    // The filmed fall: dust where his hands, his back, his heels meet the ground, left behind
-    // as the ground slows; low and thin, the figure stays in full view.
-    const sinceFall = since - fallJoin.waitMs;
-    const rolling = slowed(since / Math.max(1, fallRestMs));
-    const fade = 1 - smooth((since - fallRestMs) / 900);
-    const count = full ? 6 : 3;
+  if (take !== null && impact !== undefined) {
+    // The take: dust where hooves, hands, back and heels meet the ground, left behind as the
+    // ground slows; low and thin, the figures stay in full view.
+    const sinceCut = since - cutMs;
+    const moving = clamp01(drift / Math.max(0.2, speedNow));
+    const fade = takeFrame >= impact.rest ? 1 - smooth((film - (impact.at[impact.rest] ?? 0)) / 0.9) : 1;
+    const count = full ? 7 : 4;
     for (let i = 0; i < count; i += 1) {
-      const u = sinceFall / 380 + i * 0.41;
+      const u = sinceCut / 380 + i * 0.41;
       const age = frac(u);
       const cell = Math.floor(u) * 17 + i;
-      const contact = runnerFilm.contacts[cell % Math.max(1, runnerFilm.contacts.length)];
-      if (contact === undefined || sinceFall < 120) continue;
-      const x = runnerFilm.left + contact[0] * runnerFilm.scale - h * (0.02 + 0.12 * age) * (0.3 + rolling) + (hash(cell, 811) - 0.5) * h * 0.03;
+      const contact = take.contacts[cell % Math.max(1, take.contacts.length)];
+      if (contact === undefined) continue;
+      const x = take.left + contact[0] * take.scale - h * (0.02 + 0.12 * age) * (0.3 + moving) + (hash(cell, 811) - 0.5) * h * 0.03;
       const y = groundY - h * (0.01 + 0.06 * age * (0.5 + hash(cell, 812)));
       const radius = h * (0.025 + 0.06 * age);
-      puff(ctx, planes, cell % 4 === 1 ? 'lit' : 'dust', x, y, radius * 1.5, radius, 0.5 * fade * Math.min(1, age * 5) * (1 - age) * (0.3 + 0.7 * rolling));
+      puff(ctx, planes, cell % 4 === 1 ? 'lit' : 'dust', x, y, radius * 1.5, radius, 0.5 * fade * Math.min(1, age * 5) * (1 - age) * (0.3 + 0.7 * moving));
     }
   }
-  if (pictures.runnerRun === null && pictures.runnerHalt === null && pictures.runnerDown === null && runnerFilm === null) {
+  if (take !== null) {
+    // The take: both figures, its last frame held until the next round.
+    drawTake(ctx, pictures.impact, impact ?? null, takeFrame, take.left, groundY, scale, 1);
+    drawLight(ctx, planes, 'rim', 'impact', take, groundY, lit);
+  } else if (pictures.runnerRun === null && pictures.runnerHalt === null && pictures.runnerDown === null) {
     const sitting = runnerDown > 0.5;
     drawGhost(ctx, runnerX - (sitting ? 0 : h * 0.05), groundY, h * (sitting ? 0.11 : 0.05), h * RUNNER_SIZE * (sitting ? 0.5 : 0.95), 1);
   } else {
     const runPicture = pictures.runnerRun;
     const haltPicture = pictures.runnerHalt;
     const downPicture = pictures.runnerDown;
-    const showFilm = runnerFilm === null ? 0 : 1;
-    const showDown = downPicture === null || runnerFilm !== null ? 0 : runnerDown;
-    const showHalt = (runPicture === null ? 1 : haltPicture === null ? 0 : runnerHalt) * (1 - showDown) * (1 - showFilm);
-    const showRun = (1 - showDown) * (1 - showHalt) * (1 - showFilm);
+    const showDown = downPicture === null ? 0 : runnerDown;
+    const showHalt = (runPicture === null ? 1 : haltPicture === null ? 0 : runnerHalt) * (1 - showDown);
+    const showRun = (1 - showDown) * (1 - showHalt);
     const breathing = racing ? 0 : 0.011 * Math.sin(seconds * 3.1);
     if (showRun > 0.004) drawLoop(ctx, runPicture, spec.runner.run, runnerStride, heroX, groundY, scale, showRun);
     if (showHalt > 0.004) drawStill(ctx, haltPicture, spec.runner.halt, heroX - h * 0.045, groundY, scale, showHalt, breathing);
     if (showDown > 0.004) drawStill(ctx, downPicture, spec.runner.down, downX, groundY, scale, showDown, 0, true);
-    if (showFilm > 0.004 && fall !== undefined) drawClip(ctx, pictures.runnerFall, fall, fallFrame, fallLeft, groundY, scale, showFilm);
     drawLight(ctx, planes, 'rim', 'runnerRun', runnerLoop, groundY, lit * showRun);
     drawLight(ctx, planes, 'rim', 'runnerHalt', runnerStanding, groundY, lit * showHalt);
     drawLight(ctx, planes, 'rim', 'runnerDown', runnerSitting, groundY, lit * showDown);
-    if (runnerFilm !== null) drawLight(ctx, planes, 'rim', 'runnerFall', runnerFilm, groundY, lit * showFilm);
   }
 
   if (sinceImpact >= -120 && sinceImpact < 1_700) {
-    // No film of the fall: a cloud hides the change of picture, then thins out.
+    // No take: a cloud hides the change of picture, then thins out.
     const count = full ? 12 : 7;
     const rise = clamp01((sinceImpact + 120) / 190);
     const fade = 1 - smooth((sinceImpact - 240) / 1_400);
@@ -1022,5 +1023,5 @@ export function drawFrame(ctx: Ctx, w: number, h: number, input: FrameInput, art
     ctx.fillRect(-margin, -margin, w + margin * 2, h + margin * 2);
   }
   ctx.restore();
-  return { bisonStride };
+  return { bisonStride, caught };
 }

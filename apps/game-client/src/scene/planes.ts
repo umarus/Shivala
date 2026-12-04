@@ -152,10 +152,10 @@ export const PUFF_COLOURS: Readonly<Record<PuffKind, Rgb>> = {
 };
 
 /** The figures the light is prepared for. */
-export type FigureName = Extract<PictureName, 'runnerRun' | 'runnerHalt' | 'runnerDown' | 'runnerFall' | 'bisonRun' | 'bisonHalt' | 'bisonStart' | 'bisonBrake'>;
-const FIGURES: readonly FigureName[] = ['runnerRun', 'runnerHalt', 'runnerDown', 'runnerFall', 'bisonRun', 'bisonHalt', 'bisonStart', 'bisonBrake'];
+export type FigureName = Extract<PictureName, 'runnerRun' | 'runnerHalt' | 'runnerDown' | 'bisonRun' | 'bisonHalt' | 'bisonStart' | 'impact'>;
+const FIGURES: readonly FigureName[] = ['runnerRun', 'runnerHalt', 'runnerDown', 'bisonRun', 'bisonHalt', 'bisonStart', 'impact'];
 /** The sheets of the filmed transitions are stored smaller than the loops: their rim is thinner by as much. */
-const zoomOf = (art: SceneArt, name: FigureName): number => (name === 'runnerFall' ? art.spec.runner.fall?.zoom : name === 'bisonStart' ? art.spec.bison.start?.zoom : name === 'bisonBrake' ? art.spec.bison.brake?.zoom : 1) ?? 1;
+const zoomOf = (art: SceneArt, name: FigureName): number => (name === 'bisonStart' ? art.spec.bison.start?.zoom : name === 'impact' ? art.spec.impact?.zoom : 1) ?? 1;
 
 /** The shadows are kept at this share of the size of the sheets. */
 const SHADOW_SCALE = 0.5;

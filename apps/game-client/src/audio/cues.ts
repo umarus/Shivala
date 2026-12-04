@@ -33,6 +33,11 @@ export interface AudioSnapshot {
   /** Where in its stride the gallop on screen is, 0 to 1: the hoof beats land with the hooves. */
   readonly gallopPhase: number;
   readonly slots: readonly [SlotSnapshot, SlotSnapshot];
+  /**
+   * The scene shows the bison reaching the runner (`false` while a stopped round still shows the
+   * chase): the sound of the catch falls on that picture. Absent: at the stop.
+   */
+  readonly caughtShown?: boolean;
 }
 
 /** The countdown ticks on each of its last seconds, this many at most. */
@@ -66,7 +71,9 @@ export function oneShotsBetween(before: AudioSnapshot | null, now: AudioSnapshot
   const sounds: OneShot[] = [];
   const sameRound = before.roundId === now.roundId;
   if (now.phase === 'RUNNING' && before.phase === 'BETTING' && sameRound) sounds.push('start');
-  if (now.phase === 'CRASHED' && before.phase === 'RUNNING' && sameRound) sounds.push('caught');
+  // Caught: on the picture of the blow, which may come a moment after the stop.
+  const shown = now.caughtShown !== false;
+  if (now.phase === 'CRASHED' && sameRound && shown && (before.phase === 'RUNNING' || (before.phase === 'CRASHED' && before.caughtShown === false))) sounds.push('caught');
   if (now.phase === 'VOIDED' && (before.phase === 'RUNNING' || before.phase === 'BETTING') && sameRound) sounds.push('voided');
   if (now.phase === 'BETTING' && before.phase === 'BETTING' && sameRound) {
     const left = countdownSeconds(now.countdownMs);
@@ -102,8 +109,8 @@ export function cuesBetween(before: AudioSnapshot | null, now: AudioSnapshot): C
   return { oneShots: oneShotsBetween(before, now), ...loopsOf(now) };
 }
 
-/** The snapshot of what the screen shows: the scene model, the slots, and the stride of the gallop drawn. */
-export function snapshotOf(state: GameState, model: SceneModel, bisonStride: number): AudioSnapshot {
+/** The snapshot of what the screen shows: the scene model, the slots, the stride of the gallop drawn, and whether the catch is on screen. */
+export function snapshotOf(state: GameState, model: SceneModel, bisonStride: number, caughtShown = true): AudioSnapshot {
   const slot = (index: 0 | 1): SlotSnapshot => {
     const shown = state.slots[index].bet ?? state.slots[index].previous;
     return { betId: shown?.betId ?? null, status: shown?.status ?? null, error: state.slots[index].error };
@@ -118,5 +125,6 @@ export function snapshotOf(state: GameState, model: SceneModel, bisonStride: num
     growthRatePerMs: model.growthRatePerMs,
     gallopPhase: bisonStride,
     slots: [slot(0), slot(1)],
+    caughtShown,
   };
 }

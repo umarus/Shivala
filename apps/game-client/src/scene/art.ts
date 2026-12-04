@@ -46,8 +46,8 @@ export interface StillSpec {
 }
 
 /**
- * A filmed transition (the runner falls, the bison starts or brakes): frames on a sheet, shot
- * by a camera that follows the figure, and how the pipeline laid it on the loop of the figure.
+ * A filmed transition of one figure (the bison springs from a standstill): frames on a sheet,
+ * shot by a camera that follows the figure, and how the pipeline laid it on the loop of the figure.
  */
 export interface ClipSpec {
   readonly file: string;
@@ -77,6 +77,51 @@ export interface ClipSpec {
   readonly entry?: readonly (readonly [number, number])[];
   /** The frame of the loop that follows the last frame of the clip, and the same offset. */
   readonly exit?: readonly [number, number];
+}
+
+/**
+ * How the take of the end may follow the two loops on one of its first frames (the figures are
+ * still apart): for each frame of each loop, how badly the figure of the take lies on it (mean
+ * squared difference of the silhouettes, laid on the ground line) and where the left edge of the
+ * take then is from the left edge of the frame of the loop, in loop pixels.
+ */
+export interface ImpactEntry {
+  /** The frame of the take. */
+  readonly frame: number;
+  readonly runner: readonly (readonly [number, number])[];
+  readonly bison: readonly (readonly [number, number])[];
+}
+
+/**
+ * The end of a round in ONE take (third delivery): the bison catches the runner up, butts him
+ * and lifts him with its head; he goes over, lands, rolls and ends up sitting, unhurt, the bison
+ * standing behind him. Both figures on one sheet, at the scale of the loops.
+ */
+export interface ImpactSpec {
+  readonly file: string;
+  readonly frames: number;
+  readonly columns: number;
+  readonly cellW: number;
+  readonly cellH: number;
+  readonly pad: number;
+  readonly w: number;
+  readonly h: number;
+  /** Pixels of the loops' sheets for one pixel of this one. */
+  readonly zoom: number;
+  /** Row of the ground (pixels of the frame): the same in every frame. */
+  readonly ground: number;
+  readonly contacts: readonly (readonly Contact[])[];
+  /** Seconds of the footage at which each frame was shot, from the first one. */
+  readonly at: readonly number[];
+  /** Ground the camera of the take has passed over since its first frame, loop pixels: the game moves its ground by as much. */
+  readonly track: readonly number[];
+  /** The frame where the head of the bison meets him (the sound of the catch). */
+  readonly contact: number;
+  /** The frame from which the ground no longer moves. */
+  readonly rest: number;
+  /** Where the bison breathes in the last frame, [x, y] in frame pixels. */
+  readonly muzzle: readonly [number, number];
+  readonly entries: readonly ImpactEntry[];
 }
 
 /** The objects shot on green, on one sheet: [x, y, width, height] of each, standing on the bottom of its box. */
@@ -115,8 +160,10 @@ export interface SkyPlaneSpec extends PlaneSpec {
 export interface ArtSpec {
   /** Sheet pixels of one height of the scene: every figure is drawn with this one factor. */
   readonly unit: number;
-  readonly runner: { readonly run: LoopSpec; readonly halt: StillSpec; readonly down: StillSpec; readonly fall?: ClipSpec };
-  readonly bison: { readonly run: LoopSpec; readonly halt: StillSpec; readonly start?: ClipSpec; readonly brake?: ClipSpec };
+  readonly runner: { readonly run: LoopSpec; readonly halt: StillSpec; readonly down: StillSpec };
+  readonly bison: { readonly run: LoopSpec; readonly halt: StillSpec; readonly start?: ClipSpec };
+  /** The end of a round, both figures in one take. */
+  readonly impact?: ImpactSpec;
   readonly props?: PropsSpec;
   /** The open sky. In the light quality the horizon and the far bank of clouds are painted in it. */
   readonly sky: SkyPlaneSpec;
@@ -205,9 +252,8 @@ export interface ScenePictures {
   bisonRun: Picture | null;
   bisonHalt: Picture | null;
   /** The filmed transitions, and the objects of the scenery: the scene does without them until they arrive. */
-  runnerFall: Picture | null;
   bisonStart: Picture | null;
-  bisonBrake: Picture | null;
+  impact: Picture | null;
   props: Picture | null;
 }
 
@@ -219,7 +265,7 @@ export interface SceneArt {
   readonly pictures: Readonly<ScenePictures>;
 }
 
-export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'horizon', 'cloudsFar', 'cloudsNear', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown', 'bisonStart', 'props', 'runnerFall', 'bisonBrake'];
+export const PICTURE_NAMES: readonly PictureName[] = ['sky', 'ground', 'horizon', 'cloudsFar', 'cloudsNear', 'runnerHalt', 'bisonHalt', 'runnerRun', 'bisonRun', 'runnerDown', 'bisonStart', 'props', 'impact'];
 
 /** The file of a picture, or `null` when this quality does without it. */
 export function fileOf(spec: ArtSpec, name: PictureName): string | null {
@@ -244,12 +290,10 @@ export function fileOf(spec: ArtSpec, name: PictureName): string | null {
       return spec.bison.run.file;
     case 'bisonHalt':
       return spec.bison.halt.file;
-    case 'runnerFall':
-      return spec.runner.fall?.file ?? null;
     case 'bisonStart':
       return spec.bison.start?.file ?? null;
-    case 'bisonBrake':
-      return spec.bison.brake?.file ?? null;
+    case 'impact':
+      return spec.impact?.file ?? null;
     case 'props':
       return spec.props?.file ?? null;
   }
@@ -260,7 +304,7 @@ export function emptyArt(quality: Quality): SceneArt {
   return {
     quality,
     spec: ART_SPEC[quality],
-    pictures: { sky: null, horizon: null, cloudsFar: null, cloudsNear: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null, runnerFall: null, bisonStart: null, bisonBrake: null, props: null },
+    pictures: { sky: null, horizon: null, cloudsFar: null, cloudsNear: null, ground: null, runnerRun: null, runnerHalt: null, runnerDown: null, bisonRun: null, bisonHalt: null, bisonStart: null, impact: null, props: null },
   };
 }
 

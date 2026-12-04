@@ -60,6 +60,19 @@ describe('audio cues: which game event plays which sound', () => {
     expect(oneShotsBetween(running(1_000, 1_500), running(1_016, 1_501))).toEqual([]);
   });
 
+  it('caught on the picture of the blow, which may come a moment after the stop; once', () => {
+    const waiting = snap({ phase: 'CRASHED', multiplierCents: 230, caughtShown: false });
+    const blow = snap({ phase: 'CRASHED', multiplierCents: 230, caughtShown: true });
+    expect(oneShotsBetween(running(4_000, 230), waiting)).toEqual([]);
+    expect(oneShotsBetween(waiting, waiting)).toEqual([]);
+    expect(oneShotsBetween(waiting, blow)).toEqual(['caught']);
+    expect(oneShotsBetween(blow, blow)).toEqual([]);
+    // Shown at once (no take): on the stop, as before.
+    expect(oneShotsBetween(running(4_000, 230), blow)).toEqual(['caught']);
+    // Another round's blow is not this one's.
+    expect(oneShotsBetween(waiting, { ...blow, roundId: 'r-2' })).toEqual([]);
+  });
+
   it('caught when the running round stops; neutral sound when a round is voided', () => {
     expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'CRASHED', multiplierCents: 230 }))).toEqual(['caught']);
     expect(oneShotsBetween(running(4_000, 230), snap({ phase: 'VOIDED' }))).toEqual(['voided']);
