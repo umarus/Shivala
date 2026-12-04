@@ -2957,3 +2957,9 @@ Demande du propriétaire : « la musique du jeu se trouve là, merci de l'implé
 **Vérifié.** Essais : chaque événement → son fichier, son bus, son instant ; rien avant le geste ; un fichier par son ; repli sur le synthétisé (absent, injoignable, illisible). Rendu hors ligne d'une manche complète (Chromium, fichiers décodés par le navigateur) : `apps/game-client/docs/sons/manche-complete.wav` (28 s, 1,2 Mo), crête −2,5 dBFS. Démonstration : 0 fichier son avant l'activation, 17 après ; panneau au bureau et en 360 × 740 (aucune cible sous 44 px, rien ne déborde, 3 manches d'historique visibles son activé), aucune erreur console. Racine : `typecheck`, `lint`, `build` réussis ; `npm test` 3 087 réussis, 3 échecs attendus ; `size` tenu.
 
 **Imparfait.** Jamais écouté (ni sur un appareil) ; rendu en mono. Galop et pas suivent une cadence, pas les sabots ni les pieds. Musique peu audible sur un haut-parleur de téléphone. La boucle de tension (8,5 s) se répète au-delà de 10x. Le limiteur de Web Audio ajoute un léger gain de compensation (~1,7 dB).
+
+## 2026-12-04 — Coordination : musique et sons du propriétaire (`j4/ines-musique`)
+
+- Le propriétaire a fourni 17 fichiers audio (`Documents/game/music`). Inès les a traités (niveaux à −16 LUFS, boucles sans clic, 680 Kio chargés seulement à l'activation du son) et branchés ; panneau Général / Musique / Effets. Restent synthétisés : souffle, mise refusée, manche annulée.
+- Correction du coordinateur : il avait annoncé au propriétaire deux fichiers identiques (galop et course) sur la seule foi de leur taille ; ils sont distincts (md5 et analyse d'Inès). Aucun fichier écarté.
+- Branche fusionnée dans `j3/integration`. `typecheck`, `lint`, `build`, `size` réussis ; `npm test` 3 087 réussis, 3 échecs attendus. Mixage jamais écouté par personne de l'équipe : à valider à l'oreille par le propriétaire (`apps/game-client/docs/sons/manche-complete.wav`).
