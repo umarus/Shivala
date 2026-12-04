@@ -378,7 +378,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     }, 400_000);
 
     // EC-65 (Inès): woken up, the page draws the race of a round that is over before it reads the frames that waited.
-    it.fails('EC-65 — frozen across the crash: once awake, the page shows for a moment a multiplier the round never reached', async () => {
+    it('EC-65 — frozen across the crash: once awake, the page shows for a moment a multiplier the round never reached', async () => {
       for (let trial = 0; trial < 3; trial += 1) await away(`frozen across the crash (trial ${String(trial + 1)})`, 'freeze', 150, 8_000);
     }, 300_000);
   });
@@ -465,13 +465,13 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     }, 60_000);
 
     // EC-67 (Inès): styles.css, `@media (max-width: 560px) { .foot span:first-child { display: none } }`.
-    it.fails('EC-67 — "argent fictif" and "18+" should be shown on a phone as they are on a computer', async () => {
+    it('EC-67 — "argent fictif" and "18+" should be shown on a phone as they are on a computer', async () => {
       const shown = await phone.page.evaluate(() => [...document.querySelectorAll('body *')].filter((node) => node.children.length === 0 && /argent fictif/.test(node.textContent ?? '') && /18\+/.test(node.textContent ?? '') && node.checkVisibility()).length);
       expect(shown).toBeGreaterThan(0);
     });
 
     // EC-68 (Inès): touch targets of 28 to 43 px on a phone.
-    it.fails('EC-68 — every touch target of the phone screen should be at least 44 x 44 px', async () => {
+    it('EC-68 — every touch target of the phone screen should be at least 44 x 44 px', async () => {
       const small = await phone.page.evaluate(() =>
         [...document.querySelectorAll('button, input')]
           .filter((node): node is HTMLElement => node instanceof HTMLElement && node.checkVisibility())
