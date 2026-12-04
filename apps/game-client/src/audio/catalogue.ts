@@ -43,9 +43,10 @@ export type LoopName = Extract<SoundName, 'music' | 'night' | 'tension' | 'gallo
  * musiques et garder uniquement musique-ambiance.mp3 pour l'instant ». Every other sound stays
  * described here, wired and tested, but is neither fetched nor played (no synthesized stand-in
  * either); bringing one back is adding its name to this set. Owner, later the same day: the
- * impact sound (`crash-impact.mp3`, here `caught`) plays too, on the frame of the blow.
+ * impact sound (`crash-impact.mp3`, here `caught`) plays too, on the frame of the blow; and the
+ * start (`depart-ding-hotesse.mp3`, here `start`), when the countdown ends and the race begins.
  */
-export const ACTIVE_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['music', 'caught']);
+export const ACTIVE_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['music', 'caught', 'start']);
 
 export const LOOP_NAMES: readonly LoopName[] = ['music', 'night', 'tension', 'gallop', 'steps'];
 

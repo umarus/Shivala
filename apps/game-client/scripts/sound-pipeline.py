@@ -75,7 +75,8 @@ FILES = {
     'crash-perdu.mp3': {'out': 'perdu.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'cashout-gain.mp3': {'out': 'encaisse.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'cashout-gros-gain.mp3': {'out': 'gros-gain.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
-    'depart-manche.mp3': {'out': 'depart.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
+    # The start, after the countdown: the owner's « ding » (2026-12-04), in place of depart-manche.mp3.
+    'depart-ding-hotesse.mp3': {'out': 'depart.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'mise-validee.mp3': {'out': 'mise.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'compte-a-rebours-tic.mp3': {'out': 'tic.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
     'palier-multiplicateur.mp3': {'out': 'palier.mp3', 'loop': False, 'channels': 1, 'kbps': 64},
@@ -90,7 +91,10 @@ FILES = {
 }
 
 # Files of the delivery left out on purpose, with the reason (empty: all are used).
-SKIPPED = {}
+SKIPPED = {
+    'depart-manche.mp3': 'replaced by depart-ding-hotesse.mp3 (owner, 2026-12-04)',
+    'depart-ding-dong-ascenseur.mp3': 'delivered beside the ding; the owner chose depart-ding-hotesse.mp3',
+}
 
 # Two files are the same sound when their decoded signals correlate this much (any shift).
 DUPLICATE_CORRELATION = 0.9
