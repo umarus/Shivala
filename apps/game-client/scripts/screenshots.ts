@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 import { chromium } from 'playwright-core';
-import type { Page } from 'playwright-core';
+import type { BrowserContext, Page } from 'playwright-core';
 
 /**
  * Visual check of the client against the scripted server (J4-I1 to J4-I6): plays as Jon Do in
@@ -211,6 +211,98 @@ async function play(label: string, viewport: { width: number; height: number }, 
   await browser.close();
 }
 
+/** Milliseconds after the stop of the pictures of the end kept on the board (after the last one of the race). */
+const END_PICTURES_MS = [80, 170, 260, 350, 450, 560, 700, 880, 1_150, 1_600, 2_850];
+
+/**
+ * The end of the round, picture after picture: the scene is photographed as fast as the
+ * browser allows from the last moments of the race until everything has come to rest, and
+ * twelve of those pictures — the last one of the race, then eleven after the stop, up to the
+ * last pose — are laid side by side in `docs/fin-de-manche-12-images<suffix>.jpg` to judge how
+ * they follow on. `shot` (named whole pages at 0,4 s and 2,3 s) only when given.
+ */
+async function endBoard(page: Page, context: BrowserContext, label: string, mobile: boolean, suffix: string, shot: ((name: string) => Promise<void>) | null): Promise<void> {
+  const stage = await page.locator('[data-role="stage"]').boundingBox();
+  if (stage === null) throw new Error('no stage');
+  const taken: { at: number; stopped: boolean; jpeg: Buffer }[] = [];
+  let stoppedAt: number | null = null;
+  let saved = shot === null ? 2 : 0;
+  while (stoppedAt === null || Date.now() - stoppedAt < 3_400) {
+    const stopped = (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED';
+    const at = Date.now();
+    if (stopped && stoppedAt === null) stoppedAt = at;
+    // The two named pictures are whole pages; the others, the scene alone.
+    if (shot !== null && stoppedAt !== null && saved === 0 && at - stoppedAt >= 400) {
+      saved = 1;
+      await shot('6-fin-chute');
+    } else if (shot !== null && stoppedAt !== null && saved === 1 && at - stoppedAt >= 2_300) {
+      saved = 2;
+      await shot('7-fin-assis');
+    } else {
+      // A picture belongs to the race only if the round had not stopped once it was taken.
+      const jpeg = await page.screenshot({ clip: stage, type: 'jpeg', quality: 90 });
+      taken.push({ at, stopped: stopped || (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED', jpeg });
+    }
+    if (taken.length > 4_000) throw new Error('the round never stopped');
+  }
+  const first = taken.findIndex((picture) => picture.stopped);
+  if (first < 1 || stoppedAt === null) throw new Error('the end of the round was not photographed from the race on');
+  const after = taken.slice(first);
+  const chosen = [taken[first - 1], ...END_PICTURES_MS.map((wanted) => after.reduce((best, picture) => (Math.abs(picture.at - (stoppedAt ?? 0) - wanted) < Math.abs(best.at - (stoppedAt ?? 0) - wanted) ? picture : best)))];
+  log(`  end of the round: ${taken.length} pictures taken; kept at ${chosen.map((picture) => (picture === undefined ? '?' : `${picture.at - (stoppedAt ?? 0)} ms`)).join(', ')} from the stop`);
+  const board = await context.newPage();
+  const sheet = (await board.evaluate(
+    async ({ pictures, columns }) => {
+      const images = await Promise.all(
+        pictures.map(async (source) => {
+          const image = new Image();
+          image.src = source;
+          await image.decode();
+          return image;
+        }),
+      );
+      const [one] = images;
+      if (one === undefined) return '';
+      const scale = Math.min(1, 640 / one.naturalWidth);
+      const w = Math.round(one.naturalWidth * scale);
+      const h = Math.round(one.naturalHeight * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w * columns;
+      canvas.height = h * Math.ceil(images.length / columns);
+      const ctx = canvas.getContext('2d');
+      if (ctx === null) return '';
+      ctx.imageSmoothingQuality = 'high';
+      images.forEach((image, index) => ctx.drawImage(image, (index % columns) * w, Math.floor(index / columns) * h, w, h));
+      return canvas.toDataURL('image/jpeg', 0.88);
+    },
+    { pictures: chosen.map((picture) => `data:image/jpeg;base64,${picture?.jpeg.toString('base64') ?? ''}`), columns: mobile ? 4 : 3 },
+  )) as string;
+  await board.close();
+  const file = `fin-de-manche-12-images${label === 'bureau' ? '' : `-${label}`}${suffix}.jpg`;
+  writeFileSync(path.join(out, file), Buffer.from(sheet.slice(sheet.indexOf(',') + 1), 'base64'));
+  log(`  saved docs/${file}`);
+}
+
+/**
+ * The end of a round that stops at once (1,00x), in both viewports: start the scripted server
+ * with SCRIPTED_FORCED_CRASH_POINTS=100,100,100,100 and run with SCENE_END=1.
+ */
+async function endAtOnce(label: string, viewport: { width: number; height: number }, mobile: boolean): Promise<void> {
+  log(`\n== fin à 1,00x ${label} (${viewport.width} x ${viewport.height}) ==`);
+  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, locale: 'fr-FR' });
+  await context.addInitScript(() => window.localStorage.setItem('cavale.quality', 'full'));
+  const page = await context.newPage();
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+  await page.goto(url);
+  await phase(page, 'BETTING', 120_000);
+  await page.waitForTimeout(1_200);
+  await endBoard(page, context, label, mobile, '-1x', null);
+  if (consoleErrors.length > 0) throw new Error(`console errors: ${consoleErrors.join(' | ')}`);
+  await browser.close();
+}
+
 /**
  * The chase at each tier of menace (below 2x, between 2x and 10x, beyond 10x, beyond 100x) and
  * its end, on one long race, in both viewports: start the scripted server with
@@ -256,75 +348,17 @@ async function tiers(label: string, viewport: { width: number; height: number },
     });
     if (size === null || size.height < 40 || !size.inside) throw new Error(`multiplier not readable at ${name}: ${JSON.stringify(size)}`);
   }
-  // The end of the round, picture after picture: the scene is photographed as fast as the
-  // browser allows from the last moments of the race until everything has come to rest, and
-  // eight of those pictures — the last one of the race, then seven after the stop — are laid
-  // side by side in `docs/fin-de-manche-8-images.jpg` (desktop) to judge how they follow on.
-  const stage = await page.locator('[data-role="stage"]').boundingBox();
-  if (stage === null) throw new Error('no stage');
-  const taken: { at: number; stopped: boolean; jpeg: Buffer }[] = [];
-  let stoppedAt: number | null = null;
-  let saved = 0;
-  while (stoppedAt === null || Date.now() - stoppedAt < 2_900) {
-    const stopped = (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED';
-    const at = Date.now();
-    if (stopped && stoppedAt === null) stoppedAt = at;
-    // The two named pictures are whole pages; the others, the scene alone.
-    if (stoppedAt !== null && saved === 0 && at - stoppedAt >= 400) {
-      saved = 1;
-      await shot('6-fin-chute');
-    } else if (stoppedAt !== null && saved === 1 && at - stoppedAt >= 2_300) {
-      saved = 2;
-      await shot('7-fin-assis');
-    } else {
-      // A picture belongs to the race only if the round had not stopped once it was taken.
-      const jpeg = await page.screenshot({ clip: stage, type: 'jpeg', quality: 90 });
-      taken.push({ at, stopped: stopped || (await page.getAttribute('[data-role="stage"]', 'data-phase')) === 'CRASHED', jpeg });
-    }
-    if (taken.length > 2_000) throw new Error('the round never stopped');
-  }
-  const first = taken.findIndex((picture) => picture.stopped);
-  if (first < 1 || stoppedAt === null) throw new Error('the end of the round was not photographed from the race on');
-  const after = taken.slice(first);
-  const chosen = [taken[first - 1], ...[90, 220, 350, 500, 680, 900, 2_800].map((wanted) => after.reduce((best, picture) => (Math.abs(picture.at - (stoppedAt ?? 0) - wanted) < Math.abs(best.at - (stoppedAt ?? 0) - wanted) ? picture : best)))];
-  log(`  end of the round: ${taken.length} pictures taken; kept at ${chosen.map((picture) => (picture === undefined ? '?' : `${picture.at - stoppedAt} ms`)).join(', ')} from the stop`);
-  const board = await context.newPage();
-  const sheet = (await board.evaluate(
-    async ({ pictures, columns }) => {
-      const images = await Promise.all(
-        pictures.map(async (source) => {
-          const image = new Image();
-          image.src = source;
-          await image.decode();
-          return image;
-        }),
-      );
-      const [one] = images;
-      if (one === undefined) return '';
-      const scale = Math.min(1, 800 / one.naturalWidth);
-      const w = Math.round(one.naturalWidth * scale);
-      const h = Math.round(one.naturalHeight * scale);
-      const canvas = document.createElement('canvas');
-      canvas.width = w * columns;
-      canvas.height = h * Math.ceil(images.length / columns);
-      const ctx = canvas.getContext('2d');
-      if (ctx === null) return '';
-      ctx.imageSmoothingQuality = 'high';
-      images.forEach((image, index) => ctx.drawImage(image, (index % columns) * w, Math.floor(index / columns) * h, w, h));
-      return canvas.toDataURL('image/jpeg', 0.88);
-    },
-    { pictures: chosen.map((picture) => `data:image/jpeg;base64,${picture?.jpeg.toString('base64') ?? ''}`), columns: mobile ? 4 : 2 },
-  )) as string;
-  await board.close();
-  const file = label === 'bureau' ? 'fin-de-manche-8-images.jpg' : `fin-de-manche-8-images-${label}.jpg`;
-  writeFileSync(path.join(out, file), Buffer.from(sheet.slice(sheet.indexOf(',') + 1), 'base64'));
-  log(`  saved docs/${file}`);
+  await endBoard(page, context, label, mobile, '', shot);
   for (const problem of await overlaps(page)) throw new Error(`layout: ${problem}`);
   if (consoleErrors.length > 0) throw new Error(`console errors: ${consoleErrors.join(' | ')}`);
   await browser.close();
 }
 
-if (process.env['SCENE_TIERS'] === '1') {
+if (process.env['SCENE_END'] === '1') {
+  const only = process.env['SCENE_VIEWPORT'];
+  if (only === undefined || only === 'bureau') await endAtOnce('bureau', { width: 1280, height: 800 }, false);
+  if (only === undefined || only === 'mobile-360') await endAtOnce('mobile-360', { width: 360, height: 740 }, true);
+} else if (process.env['SCENE_TIERS'] === '1') {
   // SCENE_VIEWPORT=bureau or mobile-360 takes one of the two again, without the other.
   const only = process.env['SCENE_VIEWPORT'];
   if (only === undefined || only === 'bureau') await tiers('bureau', { width: 1280, height: 800 }, false);
