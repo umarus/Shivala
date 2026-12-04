@@ -2,7 +2,8 @@
 """Art pipeline of the game client: from the raw files of `art-source/` (green-screen videos
 and stills, one wide backdrop) and of `art-source/v2/` (second delivery: the run with whole
 soles, the filmed transitions, a panorama of the ground, objects on green) to the optimised
-files the game loads from `public/art/`.
+files the game loads from `public/art/`. The third delivery (`art-source/v3/`) brings the
+end of a round in one take.
 
     python3 -I apps/game-client/scripts/art-pipeline.py            # from the repository root
     python3 -I apps/game-client/scripts/art-pipeline.py --check /tmp/art-check
@@ -20,9 +21,10 @@ What it does
      every frame to the same box;
   3. sprite sheets (WebP with alpha) in two qualities, the three still poses at the same scale
      and on the same ground line;
-  4. filmed transitions (the runner trips, rolls and ends up sitting; the bison springs from
-     a standstill; the bison brakes and stands, head low): each is laid on the loop it leaves
-     or joins (which frame of the loop, and where), so the game can cut from one to the other;
+  4. filmed transitions: the bison springs from a standstill (laid on the loop it joins: which
+     frame of the loop, and where); the end of a round in one take (third delivery, `v3/`):
+     the bison catches the runner up, butts him, he goes over and ends up sitting — both
+     figures on one sheet, laid on both loops, with the ground the take passes over;
   5. the backdrop: the sky of the first picture cut in planes, the ground of the panorama
      (or, when `v2/sol-texture.png` exists, that texture seen in true perspective, which the
      game moves with a shear), and the objects shot on green (far landmarks, things close to
@@ -56,6 +58,7 @@ KEY_HIGH = 0.55
 SPILL_RED = 0.78
 SPILL_RED_RIM = 0.6
 HOLE_MAX_AREA = 500  # source pixels: smaller holes inside the matte are closed
+OPEN_GAP_SHARE = 0.6  # ... unless they show the backing itself (`matte`, `open_gaps`)
 
 # Output scale of the figures: source pixels (1080p video) to sheet pixels, full quality. The
 # light sheets are half that, with every other frame when the loop has an even number of them.
@@ -75,7 +78,9 @@ BISON_SCALE = 0.36
 # The stills of the second delivery are at the scale of its videos (helmet measured: 138 to 146 px).
 STILL_TO_VIDEO = {'coureur-arret': 1.0, 'coureur-au-sol': 1.0, 'taureau-arret': 0.67}
 # Files taken from the second delivery (`v2/`) rather than from the first.
-FROM_V2 = ('coureur-course', 'coureur-arret', 'coureur-au-sol', 'coureur-chute', 'taureau-depart', 'taureau-freinage')
+# (`coureur-chute` and `taureau-freinage`, the end of a round in two takes, gave way to the
+# single take of the third delivery: see IMPACT.)
+FROM_V2 = ('coureur-course', 'coureur-arret', 'coureur-au-sol', 'taureau-depart')
 
 # Grade of each source, so that they sit together in the night scene: [gain, warmth]. The run
 # of the runner is lifted (a black suit on a dark plain), his stills, shot paler and greyer,
@@ -87,9 +92,7 @@ GRADE = {
     # 1.5 times brighter than its run, its bison clips 0.83 times as bright as the gallop.
     'coureur-arret': (0.86, 0.03),
     'coureur-au-sol': (0.95, 0.03),
-    'coureur-chute': (1.4, 0.03),
     'taureau-depart': (1.1, 0.0),
-    'taureau-freinage': (1.1, 0.0),
     'taureau-arret': (0.92, 0.02),
 }
 
@@ -104,10 +107,42 @@ RUNNER_LOOP_RANGE = (26, 36)  # frames: one step of the run (the silhouette of a
 # figure has stopped moving over the ground; `standing`/`moving`: where its feet are on the
 # ground as they are at rest, and as they are in the loop (the ground line is blended in between).
 CLIPS = {
-    'fall': dict(file='coureur-chute', figure='runner', frames=list(range(12, 37)) + [38, 40, 43], entries=(12, 17), rest=36, res=1.0, to_loop=1.0, moving=(12, 18), standing=(36, 43), columns=8),
     'start': dict(file='taureau-depart', figure='bison', frames=list(range(16, 48)), exit=47, rest=16, res=0.8, to_loop=0.97, moving=(30, 47), standing=(16, 19), columns=6),
-    'brake': dict(file='taureau-freinage', figure='bison', frames=list(range(0, 17)) + list(range(18, 39, 2)), entries=(0, 0), rest=14, res=0.8, to_loop=0.97, moving=(0, 5), standing=(16, 38), columns=6),
 }
+
+# The end of a round, filmed in ONE take (third delivery, `v3/impact.mp4`): the bison catches
+# the runner up, butts him, lifts him with its head; he goes over, lands, rolls and ends up
+# sitting, unhurt, the bison standing behind him. The camera of the take moves on its own; the
+# two figures share it, so the clip is ONE sheet holding both.
+FROM_V3 = ('impact',)
+IMPACT = dict(
+    file='impact',
+    # Source pixels to sheet pixels (full quality). Measured by laying the silhouettes of the
+    # first frames on the loops over a range of scales: the bison fits at 0.60 to 0.62, the
+    # runner at 0.69 to 0.72 (he was shot about 13 % smaller beside the animal than the loops
+    # show him). One scale for the take, in between; while the two are still apart, each figure
+    # starts at the scale of its loop and comes to the shared one by the frame they touch
+    # (`grow`): the cut from the loops changes the size of neither.
+    scale=0.65,
+    fit=dict(bison=0.61, runner=0.70),
+    grow=7,
+    # Resolution of the sheet as a share of that (the game draws it 1 / res bigger).
+    res=0.68,
+    # Every frame while they move fast; once he sits and the bison stands, a few.
+    frames=list(range(0, 48)) + [51, 56, 62, 71],
+    # Frames that may take over from the loops (the two figures are still apart), the frame
+    # where the head of the bison meets him (the sound of the catch), and the last one.
+    entries=(0, 3),
+    contact=8,
+    # Gains: the loops of the runner are lifted more than those of the bison (`GRADE`). While
+    # the figures are apart each gets its own (runner: as his run loop, the first frames; then
+    # down to the one of the bison, which both share once they touch).
+    # Measured inside the figures (mean of each channel): the take is redder than the loops.
+    bison_gain=1.2,
+    runner_gain={0: 1.55, 1: 1.55, 2: 1.55, 3: 1.55, 4: 1.5, 5: 1.42, 6: 1.32},
+    warmth=-0.03,
+    columns=5,
+)
 
 SKY_WIDTH = 2048
 # The ground of the panorama (8192 px wide, it already tiles) at this width in the full quality.
@@ -143,6 +178,7 @@ PAD = 2  # transparent pixels around each frame of a sheet
 # by less than this (mean squared difference of the alphas).
 JOIN_ERROR = 0.012
 WEBP_CLIPS = dict(quality=84, alpha_quality=88, method=6)
+WEBP_IMPACT = dict(quality=82, alpha_quality=86, method=6)
 
 
 def log(text):
@@ -159,8 +195,10 @@ def backing_of(bgr):
     return np.median(edge.astype(np.float32), axis=0) / 255.0
 
 
-def matte(bgr, backing=None):
-    """Alpha of a green-screen picture (float32, 0..1) and the linear estimate used to un-mix."""
+def matte(bgr, backing=None, open_gaps=False):
+    """Alpha of a green-screen picture (float32, 0..1) and the linear estimate used to un-mix.
+    `open_gaps`: a small hole that shows the backing itself (between an arm and the body, between
+    two figures) stays open; only the holes a green reflection opens are closed."""
     f = bgr.astype(np.float32) / 255.0
     backing = backing_of(bgr) if backing is None else backing
     excess = f[..., 1] - np.maximum(f[..., 0], f[..., 2])
@@ -172,6 +210,10 @@ def matte(bgr, backing=None):
     count, labels, stats, _ = cv2.connectedComponentsWithStats(1 - solid, connectivity=4)
     small = np.zeros(count, dtype=bool)
     small[1:] = stats[1:, cv2.CC_STAT_AREA] < HOLE_MAX_AREA
+    if open_gaps:
+        # Mean green excess of each hole: a reflection is a tint, a gap is the backing (about 0.9).
+        mean_share = np.bincount(labels.ravel(), weights=share.ravel(), minlength=count) / np.maximum(1, np.bincount(labels.ravel(), minlength=count))
+        small &= mean_share < OPEN_GAP_SHARE
     alpha = np.where(small[labels], 1.0, alpha).astype(np.float32)
     # Specks of the backing left alone far from the figure.
     count, labels, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.05).astype(np.uint8), connectivity=8)
@@ -182,9 +224,10 @@ def matte(bgr, backing=None):
     return alpha, linear, backing
 
 
-def key(bgr, backing=None, grade=(1.0, 0.0)):
-    """Keyed picture: premultiplied RGBA, float32 0..1 (R, G, B, A order)."""
-    alpha, linear, backing = matte(bgr, backing)
+def key(bgr, backing=None, grade=(1.0, 0.0), open_gaps=False):
+    """Keyed picture: premultiplied RGBA, float32 0..1 (R, G, B, A order). `grade`: (gain,
+    warmth), the gain may be a picture of gains (one per pixel)."""
+    alpha, linear, backing = matte(bgr, backing, open_gaps)
     f = bgr.astype(np.float32) / 255.0
     # Un-mix the edge pixels: observed = a * figure + (1 - a) * backing.
     a = np.maximum(linear, 0.12)[..., None]
@@ -198,6 +241,13 @@ def key(bgr, backing=None, grade=(1.0, 0.0)):
     rim = np.clip((1.0 - rim) * 2.5, 0.0, 1.0)
     limit = SPILL_RED + (SPILL_RED_RIM - SPILL_RED) * rim
     g = np.minimum(g, np.maximum(b, limit * r))
+    if open_gaps:
+        # The take has purple in its shadows (a far leg, the black suit: the generator's own
+        # despill, already in the source pixels). Nothing in these figures is purple: where blue
+        # stands above green, the colour goes to the dark brown of the loops at the same light.
+        light = 0.299 * r + 0.587 * g + 0.114 * b
+        purple = np.clip((b - g) / (np.maximum(r, b) + 1e-3) * 3.0, 0.0, 1.0)
+        r, g, b = (c + (light * tone - c) * purple for c, tone in ((r, 1.22), (g, 0.94), (b, 0.74)))
     gain, warmth = grade
     r = np.clip(r * gain * (1.0 + warmth), 0.0, 1.0)
     g = np.clip(g * gain, 0.0, 1.0)
@@ -207,7 +257,9 @@ def key(bgr, backing=None, grade=(1.0, 0.0)):
 
 
 def source(src, name, extension):
-    """Path of a raw file: in the second delivery for the files taken from it."""
+    """Path of a raw file: in the second or third delivery for the files taken from them."""
+    if name in FROM_V3:
+        return os.path.join(src, 'v3', name + extension)
     return os.path.join(src, 'v2', name + extension) if name in FROM_V2 else os.path.join(src, name + extension)
 
 
@@ -721,6 +773,194 @@ def process_clip(src, name, loop, loop_scale, check):
             moved = shift(laid(e), dx, dy)[:reference.shape[0], :reference.shape[1]]
             over[:moved.shape[0], :moved.shape[1], 1] = moved * 255.0
             Image.fromarray(cv2.resize(over, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA).astype(np.uint8)).save(os.path.join(check, f'{name}-raccord-boucle-{j}.png'))
+    return dict(frames=frames, described=described)
+
+
+def figures_apart(alpha):
+    """The two figures of a frame of the take when they are apart: (bison, runner) masks of the
+    two largest blobs, left to right; `None` once they touch."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8), connectivity=8)
+    big = sorted((k for k in range(1, count) if stats[k, cv2.CC_STAT_AREA] > 20_000), key=lambda k: -stats[k, cv2.CC_STAT_AREA])[:2]
+    if len(big) < 2:
+        return None
+    left, right = sorted(big, key=lambda k: stats[k, cv2.CC_STAT_LEFT])
+    grow = np.ones((9, 9), np.uint8)
+    return cv2.dilate((labels == left).astype(np.uint8), grow) > 0, cv2.dilate((labels == right).astype(np.uint8), grow) > 0
+
+
+def ground_slide(alphas, floor):
+    """Source pixels the ground goes back under the camera of the take between each frame and
+    the next: the planted hooves (and, at the end, his hands and heels) are laid on the next
+    frame. A frame with no good measure takes its neighbours'; the slide only lessens once the
+    animal digs in, and is nil once everything stands."""
+    count = len(alphas)
+    measured = []
+    for i in range(count - 1):
+        found = []
+        # While they are apart, the hooves only: his feet go back slower than the ground (he is
+        # being caught up).
+        apart = figures_apart(alphas[i])
+        planted = alphas[i] if apart is None else alphas[i] * apart[0]
+        for left, right, bottom in hooves(planted, floor):
+            if bottom < floor - 9:
+                continue
+            centre = (left + right) // 2
+            x0, y0 = centre - 50, bottom - 24
+            patch = planted[y0:bottom + 3, x0:x0 + 100]
+            errors = []
+            for s in range(-4, 100):
+                other = alphas[i + 1][y0:bottom + 3, x0 - s:x0 - s + 100]
+                errors.append(float(np.abs(patch - other).mean()) if other.shape == patch.shape else 9.0)
+            k = int(np.argmin(errors))
+            if errors[k] < 0.1:
+                found.append(k - 4)
+        measured.append(float(np.median(found)) if found else np.nan)
+    slide = np.array(measured + [0.0])
+    known = ~np.isnan(slide)
+    slide = np.interp(np.arange(count), np.nonzero(known)[0], slide[known])
+    slide = np.convolve(np.pad(slide, 1, mode='edge'), np.ones(3) / 3, mode='valid')
+    # Before the head meets him the gallop goes on as it is; after, the animal only slows.
+    start = int(np.argmax(slide[:16]))
+    slide[start:] = np.minimum.accumulate(slide[start:])
+    slide[:start] = slide[start]
+    slide[slide < 0.75] = 0.0
+    slide[int(np.argmax(slide == 0.0)):] = 0.0
+    return slide
+
+
+def grown_apart(keyed, apart, ground, frame):
+    """A frame of the take where the figures are still apart, each scaled from the scale of its
+    own loop (`IMPACT['fit']`) towards the shared one, about the point of its ground line on the
+    side of the other (the muzzle of the bison, the back of the runner): the gap between them is
+    kept, and the sizes meet the shared scale by the frame `IMPACT['grow']`."""
+    u = float(smoothstep(frame / IMPACT['grow'], 0.0, 1.0))
+    bison_mask, runner_mask = apart
+    # Every pixel to the nearer figure.
+    to_bison = cv2.distanceTransform((~bison_mask).astype(np.uint8), cv2.DIST_L2, 3)
+    to_runner = cv2.distanceTransform((~runner_mask).astype(np.uint8), cv2.DIST_L2, 3)
+    near_bison = to_bison <= to_runner
+    out = np.zeros_like(keyed)
+    h, w = keyed.shape[:2]
+    for mask, name in ((near_bison, 'bison'), (~near_bison, 'runner')):
+        part = keyed * mask[..., None]
+        columns = np.nonzero((part[..., 3] > 0.5).any(axis=0))[0]
+        pivot = (float(columns.max()) if name == 'bison' else float(columns.min()), ground)
+        f = IMPACT['fit'][name] / IMPACT['scale'] * (1 - u) + u
+        matrix = np.float32([[f, 0, pivot[0] * (1 - f)], [0, f, pivot[1] * (1 - f)]])
+        moved = cv2.warpAffine(part, matrix, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        # The runner over the bison (premultiplied).
+        out = moved + out * (1 - moved[..., 3:4]) if name == 'runner' else moved
+    return out
+
+
+def process_impact(src, loops, check):
+    """The end of a round in one take. Keyed with its gaps kept open (green between his arm and
+    his body, between his legs and the head of the bison, stays transparent), at one scale, on
+    the ground line of the loops. Returned for the game: how each loop hands over to the first
+    frames (for each frame of each loop: how well it lies on the figure of the take and where),
+    the ground the camera of the take passes over, frame by frame (the game moves its own ground
+    by as much, so the hooves stay planted), the frame of the blow and the frame where all stands."""
+    setting = IMPACT
+    video = read_video(source(src, setting['file'], '.mp4'))
+    picks = list(setting['frames'])
+    alphas = [matte(frame, None, True)[0] for frame in video]
+    floor = max(ground_row(a) for a in alphas[:48])
+    # Ground line: where the planted hooves are (the near fore hoof lands a little lower, the far
+    # legs a little higher, as in the loop).
+    bottoms = [b for a in alphas[:48] for _, _, b in hooves(a, floor) if b >= floor - 9]
+    ground = float(np.median(bottoms))
+    slide = ground_slide(alphas, floor)
+    rest_frame = int(np.argmax(slide == 0.0))
+    log(f'impact: {len(video)} frames, ground line at row {ground:.0f}; the ground goes back {slide[0]:.0f} px a frame at first, stops after frame {rest_frame}')
+    s = setting['scale']
+    res = setting['res']
+    union = np.max([alphas[i] for i in picks], axis=0) > 0.02
+    ys, xs = np.nonzero(union)
+    x0, x1, y0 = max(0, int(xs.min()) - 4), min(union.shape[1], int(xs.max()) + 5), max(0, int(ys.min()) - 4)
+    y1 = min(union.shape[0], max(int(round(ground)), int(ys.max())) + 1 + 4)
+    backing = np.median([backing_of(video[i]) for i in picks], axis=0)
+
+    # ---- Keyed frames: while they are apart, each figure its own gain and its own scale.
+    frames, contacts = [], []
+    for i in picks:
+        gain = setting['bison_gain']
+        apart = figures_apart(alphas[i])
+        if i in setting['runner_gain'] and apart is not None:
+            mask = cv2.GaussianBlur(apart[1].astype(np.float32), (0, 0), 4)
+            gain = setting['bison_gain'] + (setting['runner_gain'][i] - setting['bison_gain']) * mask
+        keyed = key(video[i], backing, (gain, setting['warmth']), True)
+        if i < setting['grow'] and apart is not None:
+            keyed = grown_apart(keyed, apart, ground, i)
+            alphas[i] = keyed[..., 3]
+        frames.append(scaled(keyed[y0:y1, x0:x1], s * res))
+        contacts.append(contacts_of(alphas[i], int(round(ground)), 16, s * res, x0))
+
+    # ---- Hand-over from the loops: each figure of an early frame laid on each frame of its loop.
+    def sheet_alpha(frame, scale):
+        return scaled(frame, scale)[..., 3]
+
+    tables = []
+    for e in range(setting['entries'][0], setting['entries'][1] + 1):
+        apart = figures_apart(alphas[e])
+        if apart is None:
+            raise SystemExit(f'impact: the figures touch in frame {e}, it cannot take over from the loops')
+        entry = {'frame': picks.index(e)}
+        for name, mask in (('bison', apart[0]), ('runner', apart[1])):
+            loop, loop_scale = loops[name]
+            figure = cv2.resize((alphas[e] * mask)[y0:y1, x0:x1], None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+            fy, fx = np.nonzero(figure > 0.02)
+            cx0, cy0 = int(fx.min()), int(fy.min())
+            cut = figure[cy0:int(fy.max()) + 1, cx0:int(fx.max()) + 1]
+            clip_ground = (ground - y0) * s
+            geometry = loop['geometry']
+            loop_ground = (geometry['ref_y'] - geometry['y0']) * loop_scale
+            rows = []
+            for frame in loop['frames']:
+                reference = sheet_alpha(frame, loop_scale)
+                top = int(round(cy0 + loop_ground - clip_ground))
+                pad_x, pad_y = cut.shape[1], cut.shape[0] + 8
+                padded = cv2.copyMakeBorder(reference, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_CONSTANT, value=0)
+                band = padded[top + pad_y - 3:top + pad_y + cut.shape[0] + 3]
+                result = cv2.matchTemplate(band, cut, cv2.TM_SQDIFF)
+                value, _, where, _ = cv2.minMaxLoc(result)
+                error = value / max(1.0, float(cut.sum() + reference.sum()))
+                rows.append([round(error, 4), round(where[0] - pad_x - cx0, 1)])
+            entry[name] = rows
+        tables.append(entry)
+        best = {name: min(range(len(entry[name])), key=lambda j: entry[name][j][0]) for name in ('bison', 'runner')}
+        log(f"impact: frame {e} lies best on frame {best['bison']} of the gallop (error {entry['bison'][best['bison']][0]:.3f}) and frame {best['runner']} of the run (error {entry['runner'][best['runner']][0]:.3f})")
+
+    # ---- Where the bison breathes once it stands (last frame), sheet pixels of the take.
+    last = picks[-1]
+    apart = figures_apart(alphas[last])
+    bison_alpha = alphas[last] * apart[0] if apart is not None else alphas[last]
+    mx, my = muzzle_of(bison_alpha, int(round(ground)))
+    track = np.concatenate([[0.0], np.cumsum(slide[:-1])])
+    described = dict(
+        zoom=round(1.0 / res, 4),
+        ground=round((ground - y0) * s * res, 1),
+        contacts=contacts,
+        at=[round(i / FPS, 4) for i in picks],
+        # Ground passed under the camera of the take since its first frame, loop pixels.
+        track=[round(float(track[i]) * s, 1) for i in picks],
+        contact=picks.index(setting['contact']),
+        rest=min(range(len(picks)), key=lambda n: abs(picks[n] - rest_frame)),
+        muzzle=[round((mx - x0) * s * res, 1), round((my - y0) * s * res, 1)],
+        entries=tables,
+    )
+    if check:
+        for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+            tiles = []
+            for frame in frames:
+                tile = np.array(on_background(to_pil(frame), colour))
+                tile[min(tile.shape[0] - 1, int(round(described['ground']))), ::3] = (255, 0, 255)
+                tiles.append(Image.fromarray(tile))
+            contact_sheet(tiles, 7, colour).save(os.path.join(check, f'impact-sequence-{tag}.jpg'), quality=88)
+        # The blow, at full size: the gaps between the two figures.
+        for i in (setting['contact'], setting['contact'] + 3, 12, 16):
+            full = key(video[i], backing, (setting['bison_gain'], setting['warmth']), True)[y0:y1, x0:x1]
+            for tag, colour in (('noir', (0, 0, 0)), ('clair', (214, 208, 196))):
+                on_background(to_pil(full), colour).save(os.path.join(check, f'impact-{i}-{tag}.jpg'), quality=90)
     return dict(frames=frames, described=described)
 
 
@@ -1353,6 +1593,45 @@ def main():
                         tile[min(tile.shape[0] - 1, int(round(ground))), ::3] = (255, 0, 255)
                         tiles.append(Image.fromarray(tile))
                     contact_sheet(tiles, setting['columns'] + 2, colour).save(os.path.join(args.check, f'{clip_name}-sequence-{tag}.png'))
+
+        # ---- The end of a round in one take, both figures on one sheet.
+        impact = process_impact(args.src, {name: (figures[name][0], figures[name][1]) for name in figures}, args.check)
+        described = impact['described']
+        for quality, factor, options in (('full', 1.0, WEBP_IMPACT), ('light', 0.5, WEBP_SPRITES_LIGHT)):
+            frames = [to_pil(frame if factor == 1.0 else scaled(frame, factor)) for frame in impact['frames']]
+            sheet, cell_w, cell_h = sheet_of(frames, IMPACT['columns'])
+            file = f'impact-{quality}.webp'
+            emit(quality, file, sheet, options)
+            size = lambda values: [round(v * factor, 1) for v in values]
+            manifest[quality]['impact'] = {
+                'file': file,
+                'frames': len(frames),
+                'columns': sheet.size[0] // cell_w,
+                'cellW': cell_w,
+                'cellH': cell_h,
+                'pad': PAD,
+                'w': frames[0].size[0],
+                'h': frames[0].size[1],
+                'zoom': described['zoom'],
+                'ground': round(described['ground'] * factor, 1),
+                'contacts': [[size(c) for c in frame] for frame in described['contacts']],
+                'at': described['at'],
+                'track': size(described['track']),
+                'contact': described['contact'],
+                'rest': described['rest'],
+                'muzzle': size(described['muzzle']),
+                # For each early frame that may take over: for each frame of each loop, how badly
+                # the figure of the take lies on it, and where the left edge of the take then is
+                # from the left edge of the loop's frame (loop pixels).
+                'entries': [
+                    {
+                        'frame': entry['frame'],
+                        'runner': [[e, round(x * factor, 1)] for e, x in entry['runner'][:: kept[('runner', quality)]]],
+                        'bison': [[e, round(x * factor, 1)] for e, x in entry['bison'][:: kept[('bison', quality)]]],
+                    }
+                    for entry in described['entries']
+                ],
+            }
 
         # ---- Figures: stills, at the scale and on the ground line of the loops.
         stills = {'runner': {'halt': 'coureur-arret', 'down': 'coureur-au-sol'}, 'bison': {'halt': 'taureau-arret'}}
