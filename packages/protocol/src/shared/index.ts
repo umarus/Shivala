@@ -5,6 +5,7 @@ export * from './enums.js';
 export * from './error-codes.js';
 export * from './game-config.js';
 export * from './money.js';
+export * from './operator-page.js';
 export * from './operators.js';
 export * from './primitives.js';
 export * from './refused-credit.js';
