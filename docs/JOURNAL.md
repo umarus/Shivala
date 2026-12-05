@@ -3524,3 +3524,9 @@ Dossiers touchés : `apps/backoffice/`, `apps/game-client/` ; hors d'eux, **un s
 **Pour Yao (et Awa).** `createUser` rend `invitationExpiresAtMs` (création + 24 h) alors qu'aucune invitation n'existe avant `issueInvitation` : valeur trompeuse (mon écran l'affichait ; il ne le fait plus). À rendre `null` ou retirer à J6-A2. Rien d'autre de faux vu sur les trois routes.
 
 **Non fait / reste.** Pas de lecteur d'écran réel ; le déploiement doit servir `index.html` pour `/enrolement` (README) ; la doublure ne permet pas de se connecter après un enrôlement (elle n'est pas l'API).
+
+## 2026-12-05 — Coordination : écrans d'enrôlement et EC-70 intégrés (Inès)
+
+- Fusion de `j6/ines-enrol` : invitation et page publique d'enrôlement (QR code dessiné par un encodeur maison, relu par OpenCV), types `BackofficeResponse` du contrat, EC-70 fermé (pied non collant sur téléphone, bande des manches sans pastille coupée), `renderer.test.ts` deux fois plus rapide, `dev:full` qui s'arrête net.
+- typecheck, build verts ; `npm test` 3 728 réussis, 3 échecs attendus ; lint vert chez Inès sur la même base.
+- Pour Yao et Awa : `createUser` renvoie `invitationExpiresAtMs` alors qu'aucune invitation n'existe encore.
