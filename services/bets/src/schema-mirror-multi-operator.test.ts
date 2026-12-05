@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
+
 import {
   backofficeScopeSettingValue,
+  DEMO_OPERATORS_SEED_FILE,
   DB_AUDIT_CHAIN_GENESIS,
   DB_BACKOFFICE_ROLES,
   DB_CHANGE_REQUEST_DECISIONS,
@@ -76,5 +79,11 @@ describe('the multi-operator schema mirrors the contracts of J6-A1', () => {
       expect(() => backofficeScopeSettingValue({ kind: 'OPERATORS', operatorIds: [bad] }), bad).toThrow(RangeError);
     }
     expect(() => backofficeScopeSettingValue({ kind: 'OPERATORS', operatorIds: [] })).toThrow(RangeError);
+  });
+
+  it('the demonstration operator demo-eur of seed:demo has the limits of TEST_OPERATOR_GAME_CONFIGS, in euro cents', async () => {
+    const sql = await readFile(DEMO_OPERATORS_SEED_FILE, 'utf8');
+    const values = Object.fromEntries([...sql.matchAll(/^\s+\('([A-Za-z]+)',\s+'([^']+)'\),?$/gm)].map((match) => [match[1], JSON.parse(match[2] ?? 'null') as unknown]));
+    expect(values).toEqual(TEST_OPERATOR_GAME_CONFIGS['demo-eur']);
   });
 });

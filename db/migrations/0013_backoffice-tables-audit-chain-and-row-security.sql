@@ -152,7 +152,7 @@ CREATE TABLE operator_keys (
   CONSTRAINT operator_keys_environment_valid CHECK (environment IN ('TEST', 'PRODUCTION')),
   CONSTRAINT operator_keys_purpose_valid CHECK (purpose IN ('WALLET', 'LAUNCHER')),
   -- A reference (scheme:path), not a value: a secret has no business here.
-  CONSTRAINT operator_keys_secret_ref_format CHECK (secret_ref ~ '^[a-z][a-z0-9+.-]{0,31}:[\x21-\x7E]{1,256}$'),
+  CONSTRAINT operator_keys_secret_ref_format CHECK (length(secret_ref) <= 288 AND secret_ref ~ '^[a-z][a-z0-9+.-]{0,31}:[\x21-\x7E]+$'),
   CONSTRAINT operator_keys_fingerprint_format CHECK (fingerprint ~ '^[0-9a-f]{16}$'),
   -- No two keys share a secret, in no operator (refuse to start: J6-M2).
   CONSTRAINT operator_keys_fingerprint_key UNIQUE (fingerprint),
@@ -480,10 +480,10 @@ CREATE TABLE backoffice_users (
   CONSTRAINT backoffice_users_id_format CHECK (id ~ '^[A-Za-z0-9_-]{1,64}$'),
   CONSTRAINT backoffice_users_email_format CHECK (length(email) <= 254 AND email ~ '^[^@\s]+@[^@\s]+$' AND email = lower(email)),
   CONSTRAINT backoffice_users_display_name_format CHECK (length(display_name) BETWEEN 1 AND 80),
-  CONSTRAINT backoffice_users_password_hash_format CHECK (password_hash ~ '^\$scrypt\$[\x21-\x7E]{16,512}$'),
+  CONSTRAINT backoffice_users_password_hash_format CHECK (length(password_hash) BETWEEN 24 AND 520 AND password_hash ~ '^\$scrypt\$[\x21-\x7E]+$'),
   CONSTRAINT backoffice_users_totp_ciphertext CHECK (
     (totp_secret_ciphertext IS NULL) = (totp_secret_key_ref IS NULL) AND octet_length(totp_secret_ciphertext) BETWEEN 32 AND 512),
-  CONSTRAINT backoffice_users_totp_key_ref_format CHECK (totp_secret_key_ref ~ '^[a-z][a-z0-9+.-]{0,31}:[\x21-\x7E]{1,256}$'),
+  CONSTRAINT backoffice_users_totp_key_ref_format CHECK (length(totp_secret_key_ref) <= 288 AND totp_secret_key_ref ~ '^[a-z][a-z0-9+.-]{0,31}:[\x21-\x7E]+$'),
   CONSTRAINT backoffice_users_enrolled_with_secret CHECK (second_factor_enrolled_at IS NULL OR totp_secret_ciphertext IS NOT NULL),
   CONSTRAINT backoffice_users_failed_login_count_range CHECK (failed_login_count >= 0),
   CONSTRAINT backoffice_users_created_by_format CHECK (length(created_by) BETWEEN 1 AND 128)

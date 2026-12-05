@@ -654,6 +654,7 @@ CREATE TABLE players (
 
 COMMENT ON TABLE players IS
   'Players (D-101): the pair (operator, player id at the operator). Opaque identifier and nickname only, no identity data (BACKOFFICE.md §3.5). Never deleted.';
+COMMENT ON COLUMN players.last_seen_at IS 'Instant of the last bet, to the minute (written by the trigger of bets at most once a minute).';
 
 CREATE INDEX players_nickname_idx ON players (operator_id, last_nickname text_pattern_ops);
 
@@ -673,13 +674,15 @@ CREATE TRIGGER players_guard_update BEFORE UPDATE ON players FOR EACH ROW EXECUT
 CREATE TRIGGER players_no_delete BEFORE DELETE ON players FOR EACH ROW EXECUTE FUNCTION shivala_refuse_delete();
 CREATE TRIGGER players_no_truncate BEFORE TRUNCATE ON players FOR EACH STATEMENT EXECUTE FUNCTION shivala_refuse_delete();
 
--- Every bet makes its player known, at the database clock.
+-- Every bet makes its player known, at the database clock. The last passage moves to the
+-- minute: a player who bets twice in a minute costs one write, not two.
 CREATE FUNCTION bets_record_player() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO players (operator_id, player_id, first_seen_at, last_seen_at)
     VALUES (NEW.operator_id, NEW.player_id, NEW.created_at, NEW.created_at)
-    ON CONFLICT (operator_id, player_id) DO UPDATE SET last_seen_at = greatest(players.last_seen_at, EXCLUDED.last_seen_at);
+    ON CONFLICT (operator_id, player_id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at
+      WHERE players.last_seen_at < EXCLUDED.last_seen_at - interval '1 minute';
   RETURN NULL;
 END
 $$;

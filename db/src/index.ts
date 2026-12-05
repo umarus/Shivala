@@ -24,7 +24,7 @@ export {
 
 // J2-M1: business schema (migrations 0002 to 0013), reference queries, development data set.
 export type { DevSeedOptions } from './dev-seed.js';
-export { DEMO_GAME_CONFIG_SEED_FILE, DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, demoSeedRefusal, seedDemonstrationGameConfig, seedDevelopmentGameConfig } from './dev-seed.js';
+export { DEMO_GAME_CONFIG_SEED_FILE, DEMO_OPERATORS_SEED_FILE, DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, demoSeedRefusal, seedDemonstrationGameConfig, seedDevelopmentGameConfig } from './dev-seed.js';
 export type { AuditLineFields, AuditLogLineRow } from './audit-chain.js';
 export { auditLineFieldsOf, auditLineHash, firstBrokenAuditLine } from './audit-chain.js';
 export {

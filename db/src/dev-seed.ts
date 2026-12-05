@@ -49,6 +49,9 @@ export async function seedDevelopmentGameConfig(options: DevSeedOptions): Promis
 /** `db/seeds/demo-game-config.sql`, resolved from `db/src/` as well as from `db/dist/`. */
 export const DEMO_GAME_CONFIG_SEED_FILE = fileURLToPath(new URL('../seeds/demo-game-config.sql', import.meta.url));
 
+/** `db/seeds/demo-operators.sql`: the second demonstration operator, `demo-eur` (J6-M1). */
+export const DEMO_OPERATORS_SEED_FILE = fileURLToPath(new URL('../seeds/demo-operators.sql', import.meta.url));
+
 /** Why the demonstration configuration is not installed: `null` when it may be. The two keys of D-097. */
 export function demoSeedRefusal(env: Readonly<Record<string, string | undefined>>): string | null {
   const nodeEnv = env['NODE_ENV'];
@@ -63,6 +66,7 @@ export function demoSeedRefusal(env: Readonly<Record<string, string | undefined>
  * labelled as such in `changed_by`. Refuses to run outside development with the simulated
  * Bet360, before any connection. An ordinary insertion: no trigger, role or notice is
  * bypassed. Idempotent: a key that already has a row is left alone. Returns the rows inserted.
+ * Since J6-M1, also the second demonstration operator `demo-eur` (`seeds/demo-operators.sql`).
  */
 export async function seedDemonstrationGameConfig(options: DevSeedOptions): Promise<number> {
   const refusal = demoSeedRefusal(options.env);
@@ -70,11 +74,14 @@ export async function seedDemonstrationGameConfig(options: DevSeedOptions): Prom
     throw new DevSeedRefusedError(`The demonstration game configuration is for development with the simulated Bet360 only: ${refusal}.`);
   }
   const sql = await readFile(DEMO_GAME_CONFIG_SEED_FILE, 'utf8');
+  const operators = await readFile(DEMO_OPERATORS_SEED_FILE, 'utf8');
   const client = new pg.Client({ connectionString: options.connectionString, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS });
   await client.connect();
   try {
     const result = await client.query(sql);
-    return result.rowCount ?? 0;
+    // J6-M1: the second demonstration operator, demo-eur, and its limits in euro cents.
+    const second = (await client.query(operators)) as unknown as readonly pg.QueryResult[];
+    return (result.rowCount ?? 0) + second.reduce((sum, part) => sum + (part.rowCount ?? 0), 0);
   } finally {
     await client.end();
   }
