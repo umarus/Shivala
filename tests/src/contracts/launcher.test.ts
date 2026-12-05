@@ -151,7 +151,7 @@ describe('scripts/play.sh — defects found by running it', () => {
     }
   });
 
-  it.fails('EC-69 — the address guard of EC-62 should judge the HOST the drivers will connect to, not the text: three addresses of another machine pass it', () => {
+  it('EC-69 CLOSED (coordinator) — the address guard of EC-62 should judge the HOST the drivers will connect to, not the text: three addresses of another machine pass it', () => {
     // Found by running the guard (J6, Seydou). The `case` patterns match on text: `redis://127.0.0.1*`
     // takes `redis://127.0.0.1.cache.example:6379` (host 127.0.0.1.cache.example for ioredis), and
     // `redis://127.0.0.1@cache.example:6379` (user "127.0.0.1", host cache.example);

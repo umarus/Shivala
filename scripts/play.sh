@@ -60,14 +60,26 @@ fail() { echo "ERREUR : $1" >&2; echo "Journaux : $LOGS" >&2; EXIT_CODE=1; exit 
 
 # Play money and a demonstration configuration must never reach a real environment: this
 # launcher turns both keys of D-097 itself, so it only accepts services on this machine.
-case "$DATABASE_URL" in
-  *@127.0.0.1:*|*@localhost:*|*@127.0.0.1/*|*@localhost/*) ;;
-  *) fail "DATABASE_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs." ;;
-esac
-case "$REDIS_URL" in
-  redis://127.0.0.1*|redis://localhost*) ;;
-  *) fail "REDIS_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs." ;;
-esac
+# The guard judges the host the drivers will connect to, not the text (EC-69): the part between
+# the last `@` of the authority and the port; a `host`/`hostaddr` parameter (node-postgres lets it
+# win over the authority) is refused outright.
+url_host() {
+  local rest="${1#*://}"
+  rest="${rest%%[/?#]*}"
+  rest="${rest##*@}"
+  echo "${rest%:*}"
+}
+is_local_url() {
+  local url="$1" scheme="$2" host
+  case "$url" in "$scheme"://*) ;; *) return 1 ;; esac
+  case "$url" in *'?'*host=*|*'&'*host=*|*'?'*hostaddr=*|*'&'*hostaddr=*) return 1 ;; esac
+  host="$(url_host "$url")"
+  [ "$host" = "127.0.0.1" ] || [ "$host" = "localhost" ]
+}
+is_local_url "$DATABASE_URL" postgres || is_local_url "$DATABASE_URL" postgresql \
+  || fail "DATABASE_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs."
+is_local_url "$REDIS_URL" redis \
+  || fail "REDIS_URL ne désigne pas cette machine (127.0.0.1 ou localhost) : refus de lancer la démonstration ailleurs."
 
 # A second launcher beside a running one would answer "ready" on behalf of the first.
 for port in "$WALLET_CONNECTOR_PORT" "$BETS_PORT" "$GATEWAY_PORT" "$CLIENT_PORT"; do

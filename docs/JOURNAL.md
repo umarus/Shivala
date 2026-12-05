@@ -3466,3 +3466,10 @@ Dossiers touchés : `tests/` ; hors de mes dossiers, **seulement** la ligne EC-5
 **Vérifié.** Depuis la racine, après la dernière fusion (`5cb8106`) : `typecheck` 0, `lint` 0 (une première exécution tuée faute de mémoire, la seconde verte), `build` 0, `npm test` 0 — **185 fichiers, 3 677 réussis, 4 échecs attendus (dont EC-69), 16 à faire**. Après cette dernière fusion, la passe parallèle des fichiers de `tests/` (7 fichiers, 22 réussis, 2 attendus) ; les trois passages complets ont tourné sur la fusion précédente (`c71b2e6`).
 
 **Non vérifié.** EC-55 vert : impossible tant que les essais de Koffi et de Mariam ci-dessus expirent ; `client-degraded` avec la dernière borne (arrivée de `round.crashed`) n'a tourné qu'une fois dans une passe complète.
+
+## 2026-12-05 — Coordination : suites de la vague 1 intégrées (Seydou) ; EC-69 fermé
+
+- Fusion de `j6/seydou-w1` : sept essais basculés confirmés (quatre renforcés, exécution réelle du lanceur), essai 7x déterministe (lecture de la chaîne à l'avance), essais sensibles à la charge corrigés (`opening-race`, client dans Chrome, `secrecy`, `processes.ts`), `client-screen` en protocole 8, EC-69 et EC-70 ouverts.
+- EC-69 fermé : le garde-fou d'adresse de `scripts/play.sh` juge l'hôte (après le dernier `@`, sans le port) et refuse un paramètre `host`/`hostaddr`, en bash seul (l'essai lance le script sans `node`). EC-70 (pied collant sur téléphone) reste pour Inès.
+- typecheck, lint (complet, machine libre), build verts ; `npm test` 3 678 réussis, 3 échecs attendus (EC-70 compris).
+- EC-55 : 0 passage complet vert sur 3 ; restent les délais d'essais de Koffi (`engine-redis.adapters.suite` « a series of rounds », 3 sur 3), de Mariam (`db/bets` « transitions », `placement`, `engine-stream`) et de Yao (`session-registry`). Pour Koffi aussi : un moteur seul qui perd son verrou s'arrête pour de bon.
