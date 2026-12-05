@@ -1,8 +1,21 @@
-import { INTEGRATION_MODE_ENV, INTERNAL_AUTH_KEY_ID_PATTERN, INTERNAL_AUTH_MIN_SECRET_BYTES, isDevelopmentEnvironment, isDevelopmentSecret, isSimulationKeyId, resolveIntegrationMode } from '@shivala/protocol';
-import type { IntegrationMode } from '@shivala/protocol';
+import {
+  CURRENCIES,
+  INTEGRATION_MODE_ENV,
+  INTERNAL_AUTH_KEY_ID_PATTERN,
+  INTERNAL_AUTH_MIN_SECRET_BYTES,
+  OPERATOR_ID_PATTERN,
+  TEST_OPERATOR_GAME_CONFIGS,
+  isDevelopmentEnvironment,
+  isDevelopmentSecret,
+  isSimulationKeyId,
+  resolveIntegrationMode,
+  toOperatorPublicConfig,
+} from '@shivala/protocol';
+import type { IntegrationMode, OperatorCurrency, OperatorPublicConfig } from '@shivala/protocol';
 
 import type { GatewaySettings } from './gateway.js';
 import { DEFAULT_GATEWAY_SETTINGS } from './gateway.js';
+import { gameUrlDefect } from './launcher.js';
 import { LOG_LEVELS } from './logger.js';
 import type { LogLevel } from './logger.js';
 import { parseOriginRules } from './origin.js';
@@ -51,7 +64,42 @@ export const GATEWAY_DEV_DEFAULTS = {
   internalSecret: 'dev-only-not-a-secret:shivala-internal-gateway:v1',
   /** A game client served locally, on the port of its choice (Vite: 5173 by default). */
   allowedOrigins: ['http://localhost:*', 'http://127.0.0.1:*'],
+  /** The operator of the demonstration player Jon Do, in XOF (J6-M2), and of every session of protocol version 7. */
+  defaultOperatorId: 'demo-xof',
+  /** A launch key of the default operator, for the simulated platform (J6-M2) and the tests. Public, like every development value. */
+  launchKeys: 'dev-sim-launch-demo-xof:demo-xof=dev-only-not-a-secret:shivala-operator-launch-demo-xof:v1',
+  /**
+   * The game page the launch URL points to. The contract admits `https` only (`launchResponseSchema`):
+   * the development page (`http://127.0.0.1:5273`) cannot be written there. Said to Awa (journal J6-Y1).
+   */
+  gameUrl: 'https://localhost:5273/',
 } as const;
+
+/** The default operator outside development: Bet360 Côte d'Ivoire (D-117). */
+export const PRODUCTION_DEFAULT_OPERATOR_ID = 'bet360-ci';
+
+/** Version of the internal API of the bets service: `v1` single-operator (until J6-M3), `v2` multi-operator. */
+export const BETS_API_VERSIONS = ['v1', 'v2'] as const;
+export type BetsApiVersion = (typeof BETS_API_VERSIONS)[number];
+
+/** One operator as the process knows it: its currency, its wallet (URL, key), its public configuration in development. */
+export interface OperatorConfig {
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
+  readonly live: boolean;
+  readonly walletBaseUrl: string;
+  readonly walletKeyId: string;
+  readonly walletSecret: Uint8Array;
+  /** Development only (the test values of `TEST_OPERATOR_GAME_CONFIGS`); `null` elsewhere. */
+  readonly fallbackPublicConfig: OperatorPublicConfig | null;
+}
+
+/** A key of an operator's server for `POST /operator/v1/launch`. */
+export interface LaunchKeyConfig {
+  readonly keyId: string;
+  readonly operatorId: string;
+  readonly secret: Uint8Array;
+}
 
 export interface GatewayConfig {
   readonly development: boolean;
@@ -71,6 +119,14 @@ export interface GatewayConfig {
   readonly logLevel: LogLevel;
   readonly gatewayId: string | null;
   readonly settings: GatewaySettings;
+  /** The operator of protocol version 7 and of the single-operator bets service; its wallet is `WALLET_*`. */
+  readonly defaultOperatorId: string;
+  readonly betsApiVersion: BetsApiVersion;
+  /** Every operator served, the default one first. */
+  readonly operators: readonly OperatorConfig[];
+  /** Empty: the launch route is closed. */
+  readonly launchKeys: readonly LaunchKeyConfig[];
+  readonly gameUrl: string | null;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -140,6 +196,88 @@ export function readGatewayConfig(env: Environment): GatewayConfig {
   if (gatewayId !== null && !INTERNAL_AUTH_KEY_ID_PATTERN.test(gatewayId)) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_ID must be 1 to 64 characters among A-Z a-z 0-9 _ -');
 
   const requestsPerSecond = integer('GATEWAY_REQUESTS_PER_SECOND', DEFAULT_GATEWAY_SETTINGS.requestsPerSecond, 1, 1_000);
+
+  // --- Operators (J6-Y1) ---
+  const operatorId = (name: string, value: string): string => {
+    if (!OPERATOR_ID_PATTERN.test(value)) throw new GatewayConfigError('VARIABLE_INVALID', `${name} must be an operator identifier (1 to 32 characters among a-z 0-9 -)`);
+    return value;
+  };
+  // Outside development the default operator is Bet360 Côte d'Ivoire, `bet360-ci` (D-117): the
+  // operator the single-operator game has always served. Not a secret; any other is set here.
+  const defaultOperatorId = operatorId('GATEWAY_DEFAULT_OPERATOR_ID', present('GATEWAY_DEFAULT_OPERATOR_ID') ?? (development ? GATEWAY_DEV_DEFAULTS.defaultOperatorId : PRODUCTION_DEFAULT_OPERATOR_ID));
+  const rawBetsVersion = present('BETS_INTERNAL_API_VERSION') ?? 'v1';
+  if (!(BETS_API_VERSIONS as readonly string[]).includes(rawBetsVersion)) throw new GatewayConfigError('VARIABLE_INVALID', `BETS_INTERNAL_API_VERSION must be one of ${BETS_API_VERSIONS.join(', ')}`);
+  const betsApiVersion = rawBetsVersion as BetsApiVersion;
+  /** The test values of an operator, in development only: limits change with notice and are the bets service's. */
+  const fallback = (id: string, currency: OperatorCurrency): OperatorPublicConfig | null => {
+    if (!development || !(id in TEST_OPERATOR_GAME_CONFIGS)) return null;
+    const config = toOperatorPublicConfig(TEST_OPERATOR_GAME_CONFIGS[id as keyof typeof TEST_OPERATOR_GAME_CONFIGS]);
+    return config.currency === currency ? config : null;
+  };
+  const walletBaseUrl = url('WALLET_BASE_URL', required('WALLET_BASE_URL', GATEWAY_DEV_DEFAULTS.walletBaseUrl), ['http:', 'https:']);
+  const operators: OperatorConfig[] = [{ operatorId: defaultOperatorId, currency: 'XOF', live: true, walletBaseUrl, walletKeyId, walletSecret, fallbackPublicConfig: fallback(defaultOperatorId, 'XOF') }];
+  const rawOperators = present('GATEWAY_OPERATORS');
+  if (rawOperators !== undefined) {
+    let list: unknown;
+    try {
+      list = JSON.parse(rawOperators);
+    } catch {
+      list = null;
+    }
+    if (!Array.isArray(list)) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_OPERATORS must be a JSON array of operators');
+    for (const [index, entry] of list.entries()) {
+      const name = `GATEWAY_OPERATORS[${String(index)}]`;
+      const record = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : {};
+      const text = (field: string): string => {
+        const value = record[field];
+        if (typeof value !== 'string' || value === '') throw new GatewayConfigError('VARIABLE_INVALID', `${name}.${field} must be a non-empty text`);
+        return value;
+      };
+      const id = operatorId(`${name}.operatorId`, text('operatorId'));
+      const currency = text('currency');
+      if (!(CURRENCIES as readonly string[]).includes(currency)) throw new GatewayConfigError('VARIABLE_INVALID', `${name}.currency must be one of ${CURRENCIES.join(', ')}`);
+      const secretEnv = text('walletSecretEnv');
+      const secretText = present(secretEnv);
+      if (secretText === undefined) throw new GatewayConfigError('VARIABLE_MISSING', `${secretEnv} (the wallet secret of ${id}) must be set`);
+      const live = record['live'] === undefined ? true : record['live'];
+      if (typeof live !== 'boolean') throw new GatewayConfigError('VARIABLE_INVALID', `${name}.live must be true or false`);
+      operators.push({
+        operatorId: id,
+        currency: currency as OperatorCurrency,
+        live,
+        walletBaseUrl: url(`${name}.walletBaseUrl`, text('walletBaseUrl'), ['http:', 'https:']),
+        walletKeyId: keyId(`${name}.walletKeyId`, text('walletKeyId')),
+        walletSecret: secret(secretEnv, secretText),
+        fallbackPublicConfig: fallback(id, currency as OperatorCurrency),
+      });
+    }
+  }
+  const ids = operators.map((operator) => operator.operatorId);
+  if (new Set(ids).size !== ids.length) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_OPERATORS lists an operator twice, or the default operator');
+  const walletKeys = operators.map((operator) => Buffer.from(operator.walletSecret).toString('hex'));
+  if (!development && new Set(walletKeys).size !== walletKeys.length) throw new GatewayConfigError('VARIABLE_INVALID', 'two operators share a wallet secret');
+  if (betsApiVersion === 'v1' && operators.length > 1) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_OPERATORS needs BETS_INTERNAL_API_VERSION=v2: the single-operator bets service plays for the default operator only');
+
+  // --- Launch keys of the operators' servers (D-111) ---
+  const rawLaunchKeys = present('GATEWAY_LAUNCH_KEYS') ?? (development ? GATEWAY_DEV_DEFAULTS.launchKeys : undefined);
+  const launchKeys: LaunchKeyConfig[] = [];
+  for (const entry of (rawLaunchKeys ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '')) {
+    const equal = entry.indexOf('=');
+    const colon = entry.indexOf(':');
+    if (equal < 0 || colon < 0 || colon > equal) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_LAUNCH_KEYS: each entry is <keyId>:<operatorId>=<secret>');
+    const launchKeyId = keyId('GATEWAY_LAUNCH_KEYS (key identifier)', entry.slice(0, colon));
+    const launchOperator = operatorId('GATEWAY_LAUNCH_KEYS (operator)', entry.slice(colon + 1, equal));
+    if (!ids.includes(launchOperator)) throw new GatewayConfigError('VARIABLE_INVALID', `GATEWAY_LAUNCH_KEYS: ${launchOperator} is not an operator of this gateway`);
+    launchKeys.push({ keyId: launchKeyId, operatorId: launchOperator, secret: secret('GATEWAY_LAUNCH_KEYS', entry.slice(equal + 1)) });
+  }
+  if (new Set(launchKeys.map((key) => key.keyId)).size !== launchKeys.length) throw new GatewayConfigError('VARIABLE_INVALID', 'GATEWAY_LAUNCH_KEYS names a key twice');
+  const gameUrlText = present('GATEWAY_GAME_URL') ?? (launchKeys.length > 0 && development ? GATEWAY_DEV_DEFAULTS.gameUrl : undefined);
+  if (launchKeys.length > 0 && gameUrlText === undefined) throw new GatewayConfigError('VARIABLE_MISSING', 'GATEWAY_GAME_URL must be set when GATEWAY_LAUNCH_KEYS is');
+  if (gameUrlText !== undefined) {
+    const defect = gameUrlDefect(gameUrlText);
+    if (defect !== null) throw new GatewayConfigError('VARIABLE_INVALID', `GATEWAY_GAME_URL: ${defect}`);
+  }
+
   return {
     development,
     mode: resolved.mode,
@@ -150,7 +288,7 @@ export function readGatewayConfig(env: Environment): GatewayConfig {
     betsTimeoutMs: integer('GATEWAY_BETS_TIMEOUT_MS', 16_000, 100, 120_000),
     internalKeyId,
     internalSecret,
-    walletBaseUrl: url('WALLET_BASE_URL', required('WALLET_BASE_URL', GATEWAY_DEV_DEFAULTS.walletBaseUrl), ['http:', 'https:']),
+    walletBaseUrl,
     walletKeyId,
     walletSecret,
     simulatedSessionKey: simKeyId === undefined || simSecret === undefined ? null : { keyId: simKeyId, secret: simSecret },
@@ -167,5 +305,10 @@ export function readGatewayConfig(env: Environment): GatewayConfig {
       requestsPerSecond,
       rateLimitBurst: 2 * requestsPerSecond,
     },
+    defaultOperatorId,
+    betsApiVersion,
+    operators,
+    launchKeys,
+    gameUrl: gameUrlText ?? null,
   };
 }

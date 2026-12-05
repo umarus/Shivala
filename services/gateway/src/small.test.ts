@@ -33,10 +33,20 @@ describe('imports (PLAN J3-Y1, addition of 2026-12-02, point 1)', () => {
   it('only that module names a token: no other production file reads, parses or holds one', () => {
     const naming = PRODUCTION.filter((file) => /parseUnverifiedSimulatedSessionToken|looksLikeSimulatedSessionToken|shsim1/.test(readFileSync(file, 'utf8')));
     expect(naming.map(rel)).toEqual(['session-verifier.ts']);
-    // The gateway hands the token of `session.open` to the verifier and keeps nothing of it.
+    // The gateway hands the token of `session.open` to the verifier of the operator and keeps
+    // nothing of it (J6-Y1: read from the frame of version 7 or 8, then handed over, once).
     const gateway = readFileSync(path.join(SRC, 'gateway.ts'), 'utf8');
-    expect(gateway.match(/\.token\b/g)).toHaveLength(1);
-    expect(gateway).toContain('this.#admit(connection, parsed.value.token)');
+    expect(gateway.match(/[\w.]+\.token\b/g)).toEqual(['parsed.value.token', 'presented.token', 'credential.token']);
+    expect(gateway).toContain('await operator.verifier.verify(credential.token)');
+    // The launch ticket: read from the frame, handed to the launcher, nothing else.
+    expect(gateway.match(/[\w.]+\.ticket\b/g)).toEqual(['presented.ticket', 'credential.ticket']);
+    expect(gateway).toContain('this.#launcher.redeem(credential.ticket, operatorId)');
+    // The launcher hands the operator's token to the verifier of that operator only.
+    const launcher = readFileSync(path.join(SRC, 'launcher.ts'), 'utf8');
+    expect(launcher.match(/[\w.]+\.operatorPlayerToken\b/g)).toEqual(['launch.operatorPlayerToken']);
+    expect(launcher).toContain('await operator.verifier.verify(launch.operatorPlayerToken)');
+    // A ticket goes to the store as its SHA-256 only.
+    expect(launcher.match(/tickets\.(put|take)\(\w+\(\w+\)/g)).toEqual(['tickets.put(sha256HexOf(ticket)', 'tickets.take(sha256HexOf(ticket)']);
   });
 
   it('NO RULE OF THE GAME in the gateway: no production file imports the fairness package, the database, nor computes on a multiplier or a payout', () => {

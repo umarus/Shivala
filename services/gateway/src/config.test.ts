@@ -65,6 +65,34 @@ describe('configuration of the gateway process', () => {
     expect(DEFAULT_GATEWAY_SETTINGS.maxMessageBytes).toBeGreaterThan(4_096 + 200);
   });
 
+  it('J6-Y1 — development: the default operator is demo-xof with the test limits, a launch key of its own, the game URL in https, and the single-operator bets API', () => {
+    const config = readGatewayConfig(DEV);
+    expect(config).toMatchObject({ defaultOperatorId: 'demo-xof', betsApiVersion: 'v1', gameUrl: 'https://localhost:5273/' });
+    expect(config.operators.map((operator) => [operator.operatorId, operator.currency, operator.fallbackPublicConfig?.minBet])).toEqual([['demo-xof', 'XOF', 100]]);
+    expect(config.launchKeys.map((key) => [key.keyId, key.operatorId])).toEqual([['dev-sim-launch-demo-xof', 'demo-xof']]);
+  });
+
+  it('J6-Y1 — more operators: each with its currency, its wallet and the secret named by its variable; the multi-operator bets API is required', () => {
+    const operators = JSON.stringify([{ operatorId: 'demo-eur', currency: 'EUR', walletBaseUrl: 'http://127.0.0.1:18083', walletKeyId: 'game-crash-eur', walletSecretEnv: 'DEMO_EUR_WALLET_KEY' }]);
+    const env = { ...DEV, BETS_INTERNAL_API_VERSION: 'v2', GATEWAY_OPERATORS: operators, DEMO_EUR_WALLET_KEY: 'dev-only-not-a-secret:demo-eur-wallet-key-0123', GATEWAY_LAUNCH_KEYS: 'launch-eur:demo-eur=dev-only-not-a-secret:launch-eur-0123456789abc', GATEWAY_GAME_URL: 'https://jeu.example/play' };
+    const config = readGatewayConfig(env);
+    expect(config.operators.map((operator) => [operator.operatorId, operator.currency, operator.walletBaseUrl, operator.walletKeyId, operator.fallbackPublicConfig?.maxBet])).toEqual([
+      ['demo-xof', 'XOF', 'http://127.0.0.1:8082', 'game-crash-dev', 100_000],
+      ['demo-eur', 'EUR', 'http://127.0.0.1:18083', 'game-crash-eur', 15_000],
+    ]);
+    expect(Buffer.from(config.operators[1]?.walletSecret ?? []).toString()).toBe('dev-only-not-a-secret:demo-eur-wallet-key-0123');
+    expect(config.launchKeys.map((key) => [key.keyId, key.operatorId])).toEqual([['launch-eur', 'demo-eur']]);
+    expect(refusal({ ...env, BETS_INTERNAL_API_VERSION: undefined })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, DEMO_EUR_WALLET_KEY: undefined })).toBe('VARIABLE_MISSING');
+    expect(refusal({ ...env, GATEWAY_OPERATORS: operators.replace('EUR', 'XAF') })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, GATEWAY_OPERATORS: operators.replace('demo-eur', 'demo-xof') })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, GATEWAY_LAUNCH_KEYS: 'launch-x:tiers-usd=dev-only-not-a-secret:launch-x-0123456789abcdef' })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, GATEWAY_GAME_URL: 'http://jeu.example/play' })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, GATEWAY_GAME_URL: 'https://jeu.example/play?x=1' })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, BETS_INTERNAL_API_VERSION: 'v3' })).toBe('VARIABLE_INVALID');
+    expect(refusal({ ...env, GATEWAY_DEFAULT_OPERATOR_ID: 'Demo_XOF' })).toBe('VARIABLE_INVALID');
+  });
+
   it.each([
     ['a mode that is neither real nor simulated', { ...DEV, BET360_INTEGRATION_MODE: 'mock' }, 'INTEGRATION_MODE_INVALID'],
     ['simulated outside development', { ...PRODUCTION, BET360_INTEGRATION_MODE: 'simulated' }, 'SIMULATION_FORBIDDEN_OUTSIDE_DEVELOPMENT'],
@@ -81,7 +109,11 @@ describe('configuration of the gateway process', () => {
 
   describe('outside development (D-093, D-097 point 6)', () => {
     it('a complete production configuration is read', () => {
-      expect(readGatewayConfig(PRODUCTION)).toMatchObject({ development: false, mode: 'real', host: '0.0.0.0' });
+      // J6-Y1: outside development the default operator is Bet360 Côte d'Ivoire (D-117), unless another is set.
+      expect(readGatewayConfig(PRODUCTION)).toMatchObject({ development: false, mode: 'real', host: '0.0.0.0', defaultOperatorId: 'bet360-ci', betsApiVersion: 'v1', launchKeys: [], gameUrl: null });
+      expect(readGatewayConfig({ ...PRODUCTION, GATEWAY_DEFAULT_OPERATOR_ID: 'bet360-bf' }).defaultOperatorId).toBe('bet360-bf');
+      // Outside development no operator has limits of its own in the gateway: they are the bets service's.
+      expect(readGatewayConfig(PRODUCTION).operators.map((operator) => [operator.operatorId, operator.currency, operator.fallbackPublicConfig])).toEqual([['bet360-ci', 'XOF', null]]);
       expect(readGatewayConfig(PRODUCTION).settings).toMatchObject({ allowMissingOrigin: false, allowedOrigins: ['https://jeu.bet360.example'] });
     });
 
@@ -91,6 +123,10 @@ describe('configuration of the gateway process', () => {
       ['no wallet key', { WALLET_HMAC_KEY: undefined }, 'VARIABLE_MISSING'],
       ['no Redis URL', { REDIS_URL: undefined }, 'VARIABLE_MISSING'],
       ['no list of origins', { GATEWAY_ALLOWED_ORIGINS: undefined }, 'VARIABLE_MISSING'],
+      ['launch keys without the game URL', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${REAL_SECRET}` }, 'VARIABLE_MISSING'],
+      ['a launch key that is a development value', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${GATEWAY_DEV_DEFAULTS.walletSecret}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],
+      ['a launch key identifier of the form dev-sim-…', { GATEWAY_LAUNCH_KEYS: `dev-sim-launch:bet360-ci=${REAL_SECRET}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'SIMULATION_KEY_OUTSIDE_DEVELOPMENT'],
+      ['two operators with the same wallet secret', { BETS_INTERNAL_API_VERSION: 'v2', GATEWAY_OPERATORS: JSON.stringify([{ operatorId: 'tiers-eur', currency: 'EUR', walletBaseUrl: 'https://wallet.tiers.example', walletKeyId: 'game-crash', walletSecretEnv: 'TIERS_WALLET_KEY' }]), TIERS_WALLET_KEY: `w${REAL_SECRET}` }, 'VARIABLE_INVALID'],
       ['an internal secret that is a development value', { INTERNAL_AUTH_SECRET: GATEWAY_DEV_DEFAULTS.internalSecret }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],
       ['a wallet key that is a development value', { WALLET_HMAC_KEY: GATEWAY_DEV_DEFAULTS.walletSecret }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],
       ['a key identifier of the form dev-sim-…', { INTERNAL_AUTH_KEY_ID: 'dev-sim-gateway-1' }, 'SIMULATION_KEY_OUTSIDE_DEVELOPMENT'],

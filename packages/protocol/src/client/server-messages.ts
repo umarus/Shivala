@@ -334,6 +334,15 @@ const slotHoldingBetsSchema = v.pipe(
 );
 
 /**
+ * What of a round of `state.sync` decides the statuses its bets may have: its state, and for a
+ * `SETTLED` round whether it was voided and had started. Any version of the round fits (the
+ * version 8 round differs from version 7 by its `publicConfig` only).
+ */
+export type RoundOutcomeState =
+  | { readonly state: 'BETTING' | 'RUNNING' | 'CRASHED' }
+  | { readonly state: 'SETTLED'; readonly voided: boolean; readonly startedAt: number | null };
+
+/**
  * Statuses a bet of the player may have in `bets`, given the round it belongs to (EC-38).
  *
  * A status may lag behind the round (the two are read from two sources, the bets first): a bet
@@ -345,7 +354,7 @@ const slotHoldingBetsSchema = v.pipe(
  * - `REFUNDED` only in a voided round, `LOST` only in a round that crashed;
  * - no `CASHED` in a round voided before its start.
  */
-export function betStatusesAllowedIn(round: SyncRound): readonly BetStatus[] {
+export function betStatusesAllowedIn(round: RoundOutcomeState): readonly BetStatus[] {
   switch (round.state) {
     case 'BETTING':
       return ['PENDING', 'ACTIVE'];

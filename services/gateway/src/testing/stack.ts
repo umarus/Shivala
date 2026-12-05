@@ -8,7 +8,7 @@ import type { EngineRuntime } from '@shivala/engine';
 import { buildSeedChain, computeCrashPoint } from '@shivala/fairness';
 import type { SeedChain } from '@shivala/fairness';
 import { nodeHashProvider } from '@shivala/fairness/node';
-import { REDIS_KEYS, REDIS_PUBSUB_CHANNELS, TEST_GAME_CONFIG, validate } from '@shivala/protocol';
+import { REDIS_KEYS, REDIS_PUBSUB_CHANNELS, TEST_GAME_CONFIG, TEST_OPERATOR_GAME_CONFIGS, toOperatorPublicConfig, validate } from '@shivala/protocol';
 import type { GameConfig, GameConfigSnapshot } from '@shivala/protocol';
 import { JON_DO_DEMO_ACCOUNT, SIMULATED_PLATFORM_API } from '@shivala/protocol/simulated';
 import type { SimulatedSessionResponse } from '@shivala/protocol/simulated';
@@ -18,9 +18,11 @@ import { createSimulatedBet360 } from '@shivala/wallet-connector/simulated';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 
-import { HttpBetsClient } from '../bets-client.js';
+import { HttpLegacyBetsClient, legacyBetsApi } from '../bets-client.js';
 import { Gateway } from '../gateway.js';
 import type { GatewaySettings } from '../gateway.js';
+import type { LauncherSettings } from '../launcher.js';
+import { createOperatorRegistry } from '../operators.js';
 import { createRedisGatewayPorts } from '../redis-adapters.js';
 import { createSessionVerifier } from '../session-verifier.js';
 import type { GatewayAlert } from '../session-verifier.js';
@@ -43,6 +45,8 @@ export const PUBLIC_SALT = 'gateway-it-fictitious-public-salt';
 const WALLET_KEY_ID = 'gateway-it-wallet-key';
 const INTERNAL_KEY_ID = 'gateway-it';
 const SIMULATION_ENV = Object.freeze({ NODE_ENV: 'test', BET360_INTEGRATION_MODE: 'simulated' });
+/** The operator of Jon Do on the simulated platform (J6-M2) and the default operator of the gateway. */
+export const STACK_OPERATOR_ID = 'demo-xof';
 
 /** A curve slow enough for a human-like cashout over a WebSocket (1.50x after 811 ms), rounds short enough for a test; betting stays open 4 s so that a bet placed over HTTP is in time on a busy machine. */
 export const STACK_CONFIG: GameConfig = Object.freeze({ ...TEST_GAME_CONFIG, bettingDurationMs: 4_000, crashedDurationMs: 400, growthRatePerMs: 0.0005, syncIntervalMs: 100, betIntakeGuardMs: 50 });
@@ -117,7 +121,7 @@ export interface Stack {
   walletBalance(playerId?: string): Promise<number>;
   startEngine(): Promise<EngineRuntime>;
   /** One more gateway on the same Redis; `sessionsChannel` lets a test cut the signal between two gateways. */
-  startGateway(options?: { readonly gatewayId?: string; readonly sessionsChannel?: string; readonly settings?: Partial<GatewaySettings> }): Promise<StackGateway>;
+  startGateway(options?: { readonly gatewayId?: string; readonly sessionsChannel?: string; readonly settings?: Partial<GatewaySettings>; readonly launcher?: LauncherSettings }): Promise<StackGateway>;
   close(): Promise<void>;
 }
 
@@ -254,11 +258,24 @@ export async function startStack(options: { readonly chain?: SeedChain; readonly
           redis: connect(),
           subscriber: connect(),
           ...(gatewayOptions.gatewayId === undefined ? {} : { gatewayId: gatewayOptions.gatewayId }),
-          channels: { broadcast: broadcastChannel, sessions: gatewayOptions.sessionsChannel ?? sessionsChannel },
+          channels: { broadcast: broadcastChannel, roomBroadcast: `${broadcastChannel}:room`, sessions: gatewayOptions.sessionsChannel ?? sessionsChannel },
         }),
-        wallet,
-        bets: new HttpBetsClient({ baseUrl: betsBaseUrl, keyId: INTERNAL_KEY_ID, secret: internalSecret, timeoutMs: 10_000, logger: log }),
-        verifier: createSessionVerifier({ mode: 'simulated', wallet, alerts: { raise: (alert) => alerts.push(alert) } }),
+        // The single-operator bets service (`/internal/v1/`) for the operator of Jon Do (J6-Y1).
+        bets: legacyBetsApi(new HttpLegacyBetsClient({ baseUrl: betsBaseUrl, keyId: INTERNAL_KEY_ID, secret: internalSecret, timeoutMs: 10_000, logger: log }), { operatorId: STACK_OPERATOR_ID, currency: 'XOF' }),
+        operators: createOperatorRegistry(
+          [
+            {
+              operatorId: STACK_OPERATOR_ID,
+              currency: 'XOF',
+              live: true,
+              wallet,
+              verifier: createSessionVerifier({ mode: 'simulated', wallet, alerts: { raise: (alert) => alerts.push(alert) } }),
+              fallbackPublicConfig: toOperatorPublicConfig(TEST_OPERATOR_GAME_CONFIGS[STACK_OPERATOR_ID]),
+            },
+          ],
+          STACK_OPERATOR_ID,
+        ),
+        launcher: gatewayOptions.launcher ?? null,
         logger: log,
         settings: { allowMissingOrigin: true, ...options.gatewaySettings, ...gatewayOptions.settings },
       });

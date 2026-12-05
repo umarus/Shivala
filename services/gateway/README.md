@@ -1,6 +1,27 @@
 # @shivala/gateway — passerelle temps réel
 
-**Propriétaire : Yao** · Spécification : `docs/SPEC.md` §5, §8, §9 · Protocole : `docs/PROTOCOL.md` (version 7) · Tâches : J3-Y1, J3-Y2, J3-Y3.
+**Propriétaire : Yao** · Spécification : `docs/SPEC.md` §5, §8, §9 · Protocole : `docs/PROTOCOL.md` (versions 7 et 8, §9) · Tâches : J3-Y1, J3-Y2, J3-Y3, J6-Y1 (multi-opérateurs, lanceur).
+
+## Multi-opérateurs (J6-Y1)
+
+- **Un joueur est (opérateur, identifiant)** (D-101). Session, éviction, message à un joueur : tout va par la paire. Deux joueurs `12345` de deux opérateurs ne s'évincent pas. Titulaire de session sous `shivala:session:player:<operatorId>:<playerId>` (entrée `multi-operator`).
+- **Chaque joueur reçoit la devise, les limites et l'état de SON opérateur** (`state.sync` de la version 8). Le jeton est vérifié par **le portefeuille de son opérateur** (un client de portefeuille et un vérificateur par opérateur).
+- **Deux versions du protocole** : 8 (multi-opérateurs) et 7 (le client de jeu jusqu'à J6-I7). Une session de version 7 est une session de l'**opérateur par défaut** (`GATEWAY_DEFAULT_OPERATOR_ID`, en XOF) et reçoit chaque message sous sa forme 7 (`versions.ts`).
+- **Deux générations de voisins** pendant la transition : le moteur et le service de mises mono-opérateurs (noms Redis globaux, `/internal/v1/`) et multi-opérateurs (noms de la salle `main`, `/internal/v2/`). La passerelle lit les deux instantanés (celui de la salle d'abord), écoute les deux canaux de diffusion, écrit l'encaissement dans le flux du moteur qui tourne, et parle `v1` ou `v2` au service de mises selon `BETS_INTERNAL_API_VERSION`.
+- **Suspension, exclusion, pause** (D-107) : messages `game.state` de la diffusion de la salle (audience `OPERATOR`, `PLAYER` ou `ALL`, contrôlée contre la portée du message). La passerelle refuse elle-même une mise d'un opérateur suspendu (`GAME_SUSPENDED`) ou d'un joueur exclu (`PLAYER_EXCLUDED`), sans appeler le service de mises. **Limite** : cet état est en mémoire, appris par la diffusion (demande de contrat à Awa, journal J6-Y1).
+- **Connexions comptées par opérateur** : `measures().sessionsByOperator` (et `sessionsByVersion`).
+
+## Le lanceur des opérateurs (D-111)
+
+`POST /operator/v1/launch`, sur le même port que la WebSocket. Le **serveur** de l'opérateur l'appelle, signé HMAC-SHA256 avec sa clé (`x-operator-key-id`, `x-operator-timestamp`, `x-operator-nonce`, `x-operator-signature: v1=<64 hex>` ; texte `buildOperatorSigningText`), avec le jeton de session de son joueur :
+
+```json
+{ "requestId": "…", "operatorId": "demo-eur", "operatorPlayerToken": "…", "language": "fr", "returnUrl": "https://operateur.example/lobby" }
+```
+
+Réponse `200` : `{ "outcome": "LAUNCHED", "launchUrl": "https://<jeu>/?operator=demo-eur#ticket=<43 caractères>", "currency": "EUR", "ticketExpiresAtMs": … }`, ou `{ "outcome": "REFUSED", "code": … }` (`TOKEN_REFUSED`, `CURRENCY_MISMATCH`, `OPERATOR_NOT_LIVE`, `PLAYER_BLOCKED`, `GAME_SUSPENDED`, `PLAYER_EXCLUDED`). `401` sans détail : signature fausse, clé inconnue, opérateur qui n'est pas celui de la clé, horloge à plus de 30 s, nonce rejoué. `400` corps invalide, `413` corps de plus de 16 Kio, `503` portefeuille ou Redis injoignable.
+
+Le **ticket** : 256 bits, à usage unique, 60 secondes. Il est dans le **fragment** de l'URL (jamais envoyé à un serveur par le navigateur). Redis n'en garde que l'empreinte SHA-256 (`shivala:launch-ticket:<empreinte>`) avec la session vérifiée, effacée à la première présentation (`GETDEL`). Le client l'envoie dans `session.open` (version 8) : `{"type":"session.open","protocolVersion":8,"operatorId":"demo-eur","credential":{"kind":"TICKET","ticket":"…"}}`. Rejoué, expiré, d'un autre opérateur, inconnu : `error` / `UNAUTHENTICATED` et 4002, comme tout refus.
 
 ## Rôle
 
@@ -46,6 +67,11 @@ Hors développement (`NODE_ENV` autre que `development` ou `test`), **aucune val
 | `GATEWAY_BETS_TIMEOUT_MS` | `16000` | Attente d'une réponse du service de mises (au-dessus de son propre délai de 15 s) |
 | `GATEWAY_MAX_MESSAGE_BYTES` | `16384` | Taille maximale d'un message entrant |
 | `GATEWAY_MAX_CONNECTIONS_PER_ADDRESS` | `20` | Connexions simultanées par adresse |
+| `GATEWAY_DEFAULT_OPERATOR_ID` | `demo-xof` | Opérateur des sessions de version 7 et du service de mises mono-opérateur ; son portefeuille est `WALLET_*`, sa devise XOF. Hors développement : `bet360-ci` (Bet360 Côte d'Ivoire, D-117) |
+| `BETS_INTERNAL_API_VERSION` | `v1` | `v1` : service de mises mono-opérateur (avant J6-M3), pour l'opérateur par défaut seulement ; `v2` : multi-opérateurs |
+| `GATEWAY_OPERATORS` | — | Autres opérateurs, en JSON : `[{"operatorId":"demo-eur","currency":"EUR","walletBaseUrl":"…","walletKeyId":"…","walletSecretEnv":"DEMO_EUR_WALLET_KEY","live":true}]`. Le secret est lu dans la variable nommée. Exige `v2`. Hors développement, deux opérateurs ne partagent pas un secret |
+| `GATEWAY_LAUNCH_KEYS` | clé de développement de `demo-xof` | Clés des serveurs d'opérateurs pour le lanceur : `<keyId>:<operatorId>=<secret>`, séparées par des virgules. Vide hors développement : le lanceur est fermé (404) |
+| `GATEWAY_GAME_URL` | `https://localhost:5273/` | Page du jeu des URL de lancement : `https` seulement (contrat), sans paramètre ni fragment. Exigée avec des clés de lancement hors développement |
 
 Refus de démarrer hors développement : variable manquante (`VARIABLE_MISSING`), secret qui commence par `dev-only-not-a-secret` (`DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT`), identifiant de clé `dev-sim-…` ou clé de session simulée (`SIMULATION_KEY_OUTSIDE_DEVELOPMENT`), `BET360_INTEGRATION_MODE=simulated` (`SIMULATION_FORBIDDEN_OUTSIDE_DEVELOPMENT`).
 
@@ -53,10 +79,10 @@ Refus de démarrer hors développement : variable manquante (`VARIABLE_MISSING`)
 
 1. Obtenir un jeton **neuf** : en développement, `POST <plateforme simulée>/sim/session` avec `{"playerId":"sim-jon-do","sessionId":null}`.
 2. Ouvrir `ws://127.0.0.1:8080/ws`. **Rien dans l'adresse** : une adresse avec des paramètres est refusée (HTTP 400).
-3. Envoyer aussitôt, comme première trame : `{"type":"session.open","protocolVersion":7,"token":"<jeton>"}`.
+3. Envoyer aussitôt, comme première trame : `{"type":"session.open","protocolVersion":7,"token":"<jeton>"}` (version 7), ou en version 8 `{"type":"session.open","protocolVersion":8,"operatorId":"demo-xof","credential":{"kind":"TOKEN","token":"<jeton>"}}` (ou un ticket de lancement, ci-dessus).
 4. Recevoir `state.sync` (solde du portefeuille, manche en cours, mises), puis `history.rounds`. Ensuite : la diffusion, et les demandes de `PROTOCOL.md`.
 
-Refus : `error` / `UNAUTHENTICATED` puis fermeture 4002 (jeton absent après 5 s, refusé, périmé, ou déjà devancé par une session plus récente du compte) ; fermeture 4005 sans message si `protocolVersion` n'est pas 7 ; `error` / `SERVICE_UNAVAILABLE` puis fermeture 1013 si le portefeuille ou le service de mises ne répond pas. Détail : `PROTOCOL.md` §1 et §6.17.
+Refus : `error` / `UNAUTHENTICATED` puis fermeture 4002 (jeton absent après 5 s, refusé, périmé, ou déjà devancé par une session plus récente du compte) ; fermeture 4005 sans message si `protocolVersion` n'est ni 7 ni 8 ; `error` / `SERVICE_UNAVAILABLE` puis fermeture 1013 si le portefeuille ou le service de mises ne répond pas. Détail : `PROTOCOL.md` §1 et §6.17.
 
 ## Organisation du code
 
@@ -64,18 +90,22 @@ Refus : `error` / `UNAUTHENTICATED` puis fermeture 4002 (jeton absent après 5 s
 | --- | --- |
 | `main.ts` | Le processus : configuration, assemblage, signaux |
 | `config.ts` | Lecture de l'environnement, refus de démarrer |
-| `gateway.ts` | Connexions, admission, routage, diffusion, limites |
+| `gateway.ts` | Connexions, admission (versions 7 et 8), routage, diffusion par audience (tous, opérateur, joueur), limites |
+| `launcher.ts` | **Le lanceur** (`POST /operator/v1/launch`) et les tickets : signature de l'opérateur, ticket à usage unique, échange contre une session |
+| `operators.ts` | Les opérateurs servis : devise, portefeuille, vérificateur ; l'opérateur par défaut |
+| `game-state.ts` | État du jeu appris par la diffusion : pause de la salle, suspension d'un opérateur, exclusion d'un joueur |
+| `versions.ts` | Traductions aux bords : voisins mono-opérateurs → version 8 ; version 8 → client de version 7 |
 | `session-verifier.ts` | **Le seul module qui lit un jeton** : il rend une `VerifiedSession` ou un refus. Le seul aussi qui importe `@shivala/protocol/simulated`. C'est lui qu'on remplacera quand Bet360 aura décrit son jeton |
 | `session-registry.ts` | « Un compte, une session » dans Redis : geste atomique d'acceptation (script), relecture, libération (D-092, D-095, D-096) |
 | `redis-adapters.ts` | État public de la manche, flux des commandes du moteur, abonnements |
-| `bets-client.ts`, `internal-signature.ts` | Appels signés à l'API interne des mises (D-093) |
+| `bets-client.ts`, `internal-signature.ts` | Appels signés à l'API interne des mises (D-093) : `v2` multi-opérateurs, ou `v1` derrière `legacyBetsApi` pour l'opérateur par défaut |
 | `views.ts` | Messages construits par la passerelle (`state.sync`, `history.rounds`, réponses à `bet.place` et `bet.cancel`…) : des renommages, jamais un calcul |
 | `origin.ts`, `logger.ts` | Contrôle de l'origine ; journal JSON |
 | `testing/` | Doublures, client d'essai, et le banc qui monte tout le jeu (moteur, mises, Bet360 simulé, passerelle). Jamais compilé dans `dist` |
 
 ## Secret
 
-Le jeton de session n'est écrit dans **aucun journal** ni dans **Redis**, et n'est transmis qu'au portefeuille. Les journaux nomment `sessionId`. Aucune ligne ne porte un secret, une signature, ni le contenu d'un message d'un joueur. Des essais cherchent le jeton dans tout Redis, dans les messages publiés et dans le journal capturé.
+Le jeton de session n'est écrit dans **aucun journal** ni dans **Redis**, et n'est transmis qu'au portefeuille **de son opérateur**. Le ticket de lancement non plus : Redis n'en garde que l'empreinte. Les journaux nomment `sessionId`. Aucune ligne ne porte un secret, une signature, ni le contenu d'un message d'un joueur. Des essais cherchent le jeton dans tout Redis, dans les messages publiés et dans le journal capturé.
 
 ## Limites en vigueur (J3-Y3)
 
