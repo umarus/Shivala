@@ -85,6 +85,8 @@ async function checkMoney(label: string, game: GamePage): Promise<number> {
  * is 0,861^120 ≈ 1,7e-8. Nothing else is left to chance: the chain is read in advance.
  */
 const LOOKAHEAD_ROUNDS = 120;
+/** How far BEHIND the curve a text may be painted on a loaded machine (never ahead: 60 ms). */
+const BEHIND_UNDER_LOAD_MS = 250;
 /** One round of CONFIG lasts at most betting + crashed + the run to 7,00x... and rarely more: 25 s is a wide bound per round waited. */
 const PER_ROUND_WAITED_MS = 25_000;
 
@@ -126,13 +128,20 @@ async function openPage(options: Parameters<typeof GamePage.open>[2] = {}): Prom
   return page;
 }
 
+const SCREEN_ENGINE_ENV = { ENGINE_LOCK_LIFE_MS: '15000', ENGINE_LOCK_RENEW_INTERVAL_MS: '1000' };
+
 const describeBrowser = chromeAvailable() ? describe : describe.skip;
 
 describeBrowser('J4-S1 — degraded conditions on the real stack: the screen stays right', () => {
   let game: GamePage;
 
   beforeAll(async () => {
-    stack = await startStack({ config: CONFIG });
+    // J6 (EC-55): the lock of the only engine lives 15 s here (3 s by default). At load 12 the engine
+    // missed its renewals, stopped itself with LOCK_LOST (exit 70) and, with no standby in this stack,
+    // no round ever opened again: every later test timed out on « a new round ». Failover is not the
+    // subject of this file (takeover and service-crashes are); the voided round below stops the
+    // engine with SIGTERM, which frees the lock at once.
+    stack = await startStack({ config: CONFIG, engineEnv: SCREEN_ENGINE_ENV });
     client = await startClientServer(stack, { VITE_PUBLIC_SALT: SALT });
     browser = await launchChrome();
     expect(stack.env.engine['PUBLIC_SALT']).toBe(SALT);
@@ -423,7 +432,10 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       if (held.length > 0) fact(`client-degraded: background: ${label}: ${String(held.length)} held text(s) repainted on waking, ${JSON.stringify(held)}`);
       for (const entry of timed) {
         expect(entry.drift, line).toBeLessThanOrEqual(60);
-        if (!held.includes(entry)) expect(entry.drift, line).toBeGreaterThanOrEqual(-60);
+        // BEHIND the curve: 250 ms. Alone the page stays within 60 ms; at load 12 on two processors,
+        // frames come late by up to about 100 ms (seen: -73, -99, -103). A drift that ACCUMULATES while
+        // away would be seconds (the trip lasts 2 to 8 s). Ahead stays at 60 ms (the EC-65 side).
+        if (!held.includes(entry)) expect(entry.drift, line).toBeGreaterThanOrEqual(-BEHIND_UNDER_LOAD_MS);
       }
       expect(instantOf(maxShown) - instantOf(crash), line).toBeLessThanOrEqual(60);
       // Back on screen: nothing of this round but its crash point, if the round stopped while the tab was away.

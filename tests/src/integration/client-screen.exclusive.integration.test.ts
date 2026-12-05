@@ -95,7 +95,8 @@ const describeBrowser = chromeAvailable() ? describe : describe.skip;
 
 describeBrowser('J4-S1 — the game client in Chrome against the real stack: the screen says what the server decided', () => {
   beforeAll(async () => {
-    stack = await startStack({ config: CONFIG, accounts: [AWA] });
+    // J6 (EC-55): a lock of 15 s for the only engine (see client-degraded: LOCK_LOST under load, no standby).
+    stack = await startStack({ config: CONFIG, accounts: [AWA], engineEnv: { ENGINE_LOCK_LIFE_MS: '15000', ENGINE_LOCK_RENEW_INTERVAL_MS: '1000' } });
     // The salt the engine was given: what the fairness page must propose (see EC-64 for `npm run play`).
     client = await startClientServer(stack, { VITE_PUBLIC_SALT: SALT });
     browser = await launchChrome();
