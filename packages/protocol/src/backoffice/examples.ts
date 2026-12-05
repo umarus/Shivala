@@ -269,7 +269,7 @@ export const BACKOFFICE_EXAMPLES = {
   approveChangeRequest: {
     params: { changeRequestId: 'cr-000017' },
     body: { requestId: RID(7) },
-    response: { ...SETTING_REQUEST, state: 'APPROVED', decidedBy: USER_ADMIN, decidedAtMs: T0 + 600_000, announcedAtMs: T0 + 600_000, effectiveAtMs: T0 + 600_000 + 86_400_000 },
+    response: { ...SETTING_REQUEST, state: 'APPROVED', decidedBy: USER_ADMIN, decidedAtMs: T0 + 600_000, announcedAtMs: T0 + 600_040, effectiveAtMs: T0 + 600_000 + 86_400_000 + 60_000 },
   },
   rejectChangeRequest: {
     params: { changeRequestId: 'cr-000017' },

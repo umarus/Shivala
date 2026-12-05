@@ -93,7 +93,7 @@ Il affiche un code de 6 chiffres. Un nouveau code arrive toutes les 30 secondes,
 
 ### e. Le back-office : un réglage validé par une seconde personne
 
-1. Avec `superadmin` : **B1 Réglages en vigueur**, portée **Démonstration XOF** → **« Proposer un changement »** : réglage « Mise maximale », valeur **150000**, et **remplissez « Entrée en vigueur demandée »** avec une date **au moins deux jours plus tard** (section 8 : laissé vide, la validation est refusée). Écrivez un motif, envoyez.
+1. Avec `superadmin` : **B1 Réglages en vigueur**, portée **Démonstration XOF** → **« Proposer un changement »** : réglage « Mise maximale », valeur **150000**, et **remplissez « Entrée en vigueur demandée »** avec une date **au moins deux jours plus tard** (section 8 : laissé vide, la validation est encore refusée tant que la correction D-130 n'est pas vérifiée sur la pile). Écrivez un motif, envoyez.
 2. Ouvrez une **fenêtre de navigation privée** (pour avoir une seconde session), connectez-vous avec `superadmin2@demo.shivala.invalid`.
 3. **B3 Changements à valider** → **« Valider »** sur la demande, puis le code (`npm run play:full:code`).
 4. **B4 Historique des réglages** : la demande est « Validée », avec la date d'annonce et d'entrée en vigueur (`docs/demo/back-office-validation-a-deux.png`). L'auteur, lui, n'a jamais de bouton « Valider » sur sa propre demande.
@@ -139,4 +139,4 @@ Si vous changez `PLAY_FULL_POSTGRES_PORT` ou `PLAY_FULL_REDIS_PORT`, mettez les 
 ## 8. Ce qui ne marche pas encore (5 décembre 2026)
 
 - **Jane Doe ne peut pas encore jouer.** Son lancement répond « Lancement impossible (TOKEN_REFUSED) » (`docs/demo/jane-doe-lancement-refuse.png`) : la passerelle du jeu ne sait pas encore lire le jeton que remet le site de l'opérateur simulé `demo-eur`. C'est à corriger dans la passerelle ; dès que ce sera fait, le même bouton marchera, sans rien changer à la démonstration. En attendant, le back-office montre la carte « Démonstration EUR » sans mise.
-- **Réglage « au plus tôt »** : une demande de réglage dont l'« Entrée en vigueur demandée » est laissée vide est refusée à la validation (« Entrée en vigueur trop proche : 24 heures de préavis… »). Indiquez une date au moins deux jours plus tard.
+- **Réglage « au plus tôt »** : une demande de réglage dont l'« Entrée en vigueur demandée » est laissée vide est refusée à la validation (« Entrée en vigueur trop proche : 24 heures de préavis… ») : l'heure d'effet était calculée à la seconde près, et la base, qui recompte le préavis un instant plus tard, la trouvait trop proche. La règle commune est corrigée (décision D-130 : 24 heures **et une minute** après la validation ; les joueurs ont toujours au moins 24 heures). **Cela restera nécessaire jusqu'à l'adaptation de l'API du back-office (Yao) et sa vérification sur la vraie base (Yao, Mariam), puis un nouveau passage de `npm run play:full` : d'ici là, indiquez une date au moins deux jours plus tard.**

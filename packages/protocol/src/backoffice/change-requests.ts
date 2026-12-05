@@ -35,15 +35,49 @@ export const CHANGE_REQUEST_TTL_MS = 72 * 60 * 60 * 1_000;
 export const ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS = 30 * 24 * 60 * 60 * 1_000;
 
 /**
- * Earliest entry into force of a change of `keys` in `scope` approved at `approvedAtMs`: 30 days
- * for a draw parameter of a room, 24 hours for any other bound key, otherwise the approval
- * itself (the change applies to the next round). What the screen shows before approval.
+ * Margin added to the 24 hours owed to the players when the back-office picks the earliest
+ * entry into force of a change of a bound key (D-130). The approval is timed on the clock of
+ * the back-office API (`approvedAtMs`); the database times the announcement on ITS clock, when
+ * the row is inserted, a call later (`game_config.created_at`), and refuses any `valid_from`
+ * earlier than that instant + 24 hours (`game_config_draw_parameter_notice`). Without a margin
+ * the earliest instant was always refused. The margin covers the call to the bets service and
+ * the difference between the two clocks (agreed within 5 s, D-071 rule 6). It never shortens
+ * the notice: the database keeps judging exactly 24 hours, the players get 24 hours + at most
+ * this margin. A constant of the code, like the notice itself.
+ */
+export const SETTING_NOTICE_CLOCK_MARGIN_MS = 60_000;
+
+/**
+ * Earliest entry into force of a change of `keys` in `scope` approved at `approvedAtMs` (clock
+ * of the back-office API): 30 days for a draw parameter of a room (contractual, judged by the
+ * back-office alone at its own clock); 24 hours + `SETTING_NOTICE_CLOCK_MARGIN_MS` for any other
+ * bound key (judged again by the database at its clock, D-130); otherwise the approval itself
+ * (the change applies to the next round). What the screen shows before approval, and the
+ * instant the API sends when `requestedEffectiveAtMs` is `null`.
  */
 export function earliestSettingEffectiveAtMs(scope: GameConfigScope, keys: readonly GameConfigKey[], approvedAtMs: number): number {
   const roomDraw = scope.kind === 'ROOM' && keys.some((key) => (ROOM_NOTICE_BOUND_GAME_CONFIG_KEYS as readonly string[]).includes(key));
   if (roomDraw) return approvedAtMs + ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS;
-  if (keys.some(isNoticeBoundGameConfigKey)) return approvedAtMs + DRAW_PARAMETER_NOTICE_MS;
+  if (keys.some(isNoticeBoundGameConfigKey)) return approvedAtMs + DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS;
   return approvedAtMs;
+}
+
+/**
+ * The refusal the back-office API owes, at approval, to an entry into force `effectiveAtMs`
+ * (requested or earliest) of `keys` in `scope` approved at `approvedAtMs`, or `null` when it is
+ * acceptable (D-117, D-130). An explicit date is held to the same earliest instant as `null`:
+ * a date the database could refuse a call later is refused here, with the same code, before
+ * anything is written.
+ */
+export function settingNoticeRefusal(
+  scope: GameConfigScope,
+  keys: readonly GameConfigKey[],
+  effectiveAtMs: number,
+  approvedAtMs: number,
+): 'OPERATOR_NOTICE_TOO_SHORT' | 'NOTICE_TOO_SHORT' | null {
+  if (effectiveAtMs >= earliestSettingEffectiveAtMs(scope, keys, approvedAtMs)) return null;
+  const roomDraw = scope.kind === 'ROOM' && keys.some((key) => (ROOM_NOTICE_BOUND_GAME_CONFIG_KEYS as readonly string[]).includes(key));
+  return roomDraw ? 'OPERATOR_NOTICE_TOO_SHORT' : 'NOTICE_TOO_SHORT';
 }
 
 const settingChange = v.pipe(
