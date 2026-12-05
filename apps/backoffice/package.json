@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
     "test": "vitest run --root ../.. apps/backoffice/src/",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "check:api": "node scripts/run-ts.mjs scripts/real-api-check.ts"
+    "check:api": "node scripts/run-ts.mjs scripts/real-api-check.ts",
+    "check:enrolment": "node scripts/run-ts.mjs scripts/enrolment-check.ts"
   },
   "dependencies": {
     "@shivala/protocol": "*",

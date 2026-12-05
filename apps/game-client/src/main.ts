@@ -20,6 +20,7 @@ import { SceneView } from './scene/view.js';
 import { ServerClock } from './state/clock.js';
 import type { ConnectionStatus, GameState } from './state/store.js';
 import { FairnessDialog } from './ui/fairness.js';
+import { fitHistory } from './ui/history-fit.js';
 import { BetPanel } from './ui/panel.js';
 import { playNotice } from './ui/panel-view.js';
 
@@ -249,6 +250,9 @@ const blockerAction = find<HTMLButtonElement>('blocker-action');
 const feedList = find('feed');
 const gameStateElement = find('game-state');
 
+// The strip changes width with the screen and with the sound buttons: refit its chips (EC-70).
+new ResizeObserver(() => fitHistory(historyElement)).observe(historyElement);
+
 let noticeTimer = 0;
 let historyKey = '';
 let previous: GameState | null = null;
@@ -277,6 +281,7 @@ function renderHistory(state: GameState): void {
       return chip;
     }),
   );
+  fitHistory(historyElement);
   if (fairness.isOpen) fairness.refresh();
 }
 

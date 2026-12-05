@@ -27,7 +27,7 @@ function demoNote(demo: DemoAccounts): HTMLElement {
     h(
       'ul',
       {},
-      demo.users.map((user) =>
+      demo.users.filter((user) => user.secondFactorEnrolled).map((user) =>
         h('li', {}, h('code', {}, user.email), ` — ${user.roles.map((role) => ROLE_LABELS[role.role]).join(', ')} (${user.belongsTo.kind === 'PLATFORM' ? 'plateforme' : user.belongsTo.operatorId})`),
       ),
     ),

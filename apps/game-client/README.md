@@ -57,6 +57,8 @@ Argent : tout montant reçu ou envoyé est un entier d'**unités mineures** de l
 
 Vérifié dans un vrai navigateur (Chromium sans tête, 1440×900 et 390×844), captures `docs/v8-*.jpg` : `v8-*-1` à `-3` sur la vraie pile lancée par `scripts/play.sh` (Jon Do, `demo-xof`, jeton, sans ticket : mise, encaissement en F CFA, suspension publiée sur la diffusion de la salle puis levée, sans rechargement) ; `v8-*-4` à `-6` sur le serveur scripté `SCRIPTED_OPERATOR=demo-eur` lancé par ticket (euros et centimes, pause en fin de manche, exclusion) — la vraie pile ne sert pas encore `demo-eur` (service de mises `/internal/v2/`, J6-M3).
 
+Téléphone (EC-67, EC-68, EC-70) : « argent fictif · 18+ » est écrit sous le nom du jeu, en haut, et dans le pied, à la fin de la page, à sa propre place ; rien n'est posé sur une commande (le pied tenu en bas de l'écran couvrait le bouton de mise du second panneau). La bande des dernières manches ne montre que les pastilles qu'elle contient entières (`src/ui/history-fit.ts`) ; toutes les manches restent accessibles par « Vérifier l'équité ». Captures `docs/ec70-mobile-*.png` (serveur scripté, 390×844 et 360×740, haut et fin de page).
+
 Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un identifiant neuf est demandé avant chaque connexion** (jeton neuf ; jamais deux fois le même ticket) ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
 
 ## Le son

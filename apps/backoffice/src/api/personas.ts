@@ -1,4 +1,4 @@
-import { BACKOFFICE_EXAMPLES } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ADDITION_EXAMPLES, BACKOFFICE_EXAMPLES } from '@shivala/protocol/backoffice';
 import type { BackofficeUser, RoleAssignment, UserScope } from '@shivala/protocol/backoffice';
 
 /**
@@ -13,6 +13,7 @@ import type { BackofficeUser, RoleAssignment, UserScope } from '@shivala/protoco
 const EXAMPLE_USER = BACKOFFICE_EXAMPLES.me.response.user as BackofficeUser;
 const SUPPORT = BACKOFFICE_EXAMPLES.createUser.body;
 const PLATFORM: UserScope = { kind: 'PLATFORM' };
+const ENROLMENT_EXAMPLE = BACKOFFICE_ADDITION_EXAMPLES.startEnrollment.response;
 
 function persona(userId: string, email: string, displayName: string, belongsTo: UserScope, roles: readonly Omit<RoleAssignment, 'scope'>[]): BackofficeUser {
   return {
@@ -33,6 +34,8 @@ export const DOUBLE_PERSONAS: readonly BackofficeUser[] = [
   persona('u-fin-0003', 'finance@plateforme.example', 'Finance plateforme', PLATFORM, [{ role: 'FINANCE', exportsAllowed: false }]),
   persona('u-cs-0004', SUPPORT.email, SUPPORT.displayName, SUPPORT.belongsTo as UserScope, [{ role: 'CUSTOMER_SERVICE', exportsAllowed: false }]),
   persona('u-ro-0005', 'lecture@demo-xof.example', 'Lecture démo XOF', XOF_SCOPE, [{ role: 'READ_ONLY', exportsAllowed: false }]),
+  // Created, never enrolled: the account of the enrolment examples (D-120), to be invited.
+  { ...persona(ENROLMENT_EXAMPLE.userId, ENROLMENT_EXAMPLE.email, 'Service client (à enrôler)', SUPPORT.belongsTo as UserScope, [{ role: 'CUSTOMER_SERVICE', exportsAllowed: false }]), secondFactorEnrolled: false, lastLoginAtMs: null },
 ];
 
 /** The password and codes of the examples: the only ones the double accepts. */
