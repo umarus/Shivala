@@ -1,0 +1,33 @@
+{
+  "name": "@shivala/backoffice-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@shivala/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. services/backoffice-api/src/",
+    "start": "npm run build -w @shivala/protocol -w @shivala/fairness -w @shivala/backoffice-api && node dist/main.js serve",
+    "demo": "npm run build -w @shivala/protocol -w @shivala/fairness -w @shivala/backoffice-api && node dist/main.js demo",
+    "totp": "npm run build -w @shivala/protocol -w @shivala/fairness -w @shivala/backoffice-api && node dist/main.js totp",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@shivala/db": "*",
+    "@shivala/fairness": "*",
+    "@shivala/protocol": "*",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

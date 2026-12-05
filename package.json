@@ -15,6 +15,7 @@
     "services/bets",
     "services/engine",
     "services/gateway",
+    "services/backoffice-api",
     "apps/game-client",
     "apps/backoffice",
     "tests",
