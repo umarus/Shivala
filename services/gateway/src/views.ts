@@ -65,6 +65,7 @@ const toPlayerBet = (bet: BetView): unknown => ({
  * wallet of the player's operator for the FIRST `state.sync` of a connection (D-073), `undefined`
  * otherwise. `operatorConfig` is the public configuration of the player's operator: a
  * configuration of another currency than the player's makes the message unbuildable.
+ * `displayName` is the pseudo of the session (D-124).
  */
 export function buildStateSync(input: {
   readonly player: PlayerStateResponse;
@@ -73,6 +74,8 @@ export function buildStateSync(input: {
   readonly walletBalance?: number | undefined;
   readonly operatorConfig: OperatorPublicConfig;
   readonly gameState: protocolV8.GameState;
+  /** The player's own pseudo, as his session holds it (the operator's, or `DISPLAY_NAME_FALLBACK`, D-124). */
+  readonly displayName: string;
 }): Built<'state.sync'> {
   const split = splitPlayerStateBets(input.player.bets, input.snapshot?.roundId ?? null);
   return checked('state.sync', {
@@ -87,6 +90,7 @@ export function buildStateSync(input: {
     currencyExponent: CURRENCY_EXPONENTS[input.player.currency],
     operatorConfig: input.operatorConfig,
     gameState: input.gameState,
+    displayName: input.displayName,
   });
 }
 

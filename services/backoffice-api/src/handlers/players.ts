@@ -158,11 +158,27 @@ export async function playerBets(input: HandlerInput) {
 }
 
 /**
- * The balance lives at the operator's wallet; reading it is a signed call with the wallet key
- * of the operator, which the back-office API does not hold (`BETS_OPS_API` has no balance route):
- * not available, request to Awa (README).
+ * D2: the balance lives at the operator's wallet; the bets service reads it with the wallet key
+ * of the operator, which the back-office API never holds (`playerBalance` of
+ * `BETS_OPS_API_ADDITIONS`, D-126). `503` while the bets service does not serve the route or the
+ * wallet does not answer; `404` when the wallet does not know the player. The reading is audited
+ * by the server (`READ_PLAYER_BALANCE`, sensitive).
  */
-export const playerBalance = (): Promise<never> => Promise.resolve(unavailable());
+export async function playerBalance(input: HandlerInput) {
+  const { deps, actor } = input;
+  const operatorId = input.params['operatorId'] ?? '';
+  const playerId = input.params['playerId'] ?? '';
+  const operator = await deps.db.inScope(actor.scope, (tx) => requireOperator(tx, operatorId));
+  const answer = await deps.ops.playerBalance({ operatorId, playerId });
+  if (answer === null || answer.outcome === 'WALLET_UNAVAILABLE') return unavailable();
+  if (answer.outcome === 'PLAYER_NOT_FOUND') throw new ApiError('NOT_FOUND');
+  // An answer for another player or in another currency is a defect of the bets service: never shown.
+  if (answer.operatorId !== operatorId || answer.playerId !== playerId || answer.currency !== operator.currency) {
+    deps.logger.error('player_balance_mismatch', { operatorId });
+    return unavailable();
+  }
+  return { operatorId, playerId, currency: answer.currency, balance: answer.balance, readAtMs: answer.readAtMs };
+}
 
 /** D3: block a player in this game (one person, a reason, D-107). The gateway tells the player's session. */
 export async function blockPlayer(input: HandlerInput) {

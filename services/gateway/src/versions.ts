@@ -97,7 +97,7 @@ const isReservedCode = (code: string): boolean => code === 'GAME_SUSPENDED' || c
  * A version 8 message as a client of version 7 reads it, or `null` when it has no version 7
  * form and is not sent to such a client:
  * - `round.betting`, `state.sync`: the limits of the operator back into `publicConfig`;
- *   `state.sync` announces `protocolVersion: 7`;
+ *   `state.sync` announces `protocolVersion: 7` (and loses `displayName`, a field of version 8, D-124);
  * - `feed.*`: in francs only (a version 7 client counts in francs; a feed in another currency is
  *   not shown to it), without `currency`;
  * - `GAME_SUSPENDED`, `PLAYER_EXCLUDED`: unknown to version 7, sent as `SERVICE_UNAVAILABLE`;
@@ -123,7 +123,7 @@ export function toVersion7(message: ServerMessageV8, limits: OperatorPublicConfi
       break;
     case 'state.sync': {
       if (message.currency !== 'XOF') return null;
-      const { currency: _currency, currencyExponent: _exponent, operatorConfig, gameState: _state, ...rest } = message;
+      const { currency: _currency, currencyExponent: _exponent, operatorConfig, gameState: _state, displayName: _name, ...rest } = message;
       const limits7 = { minBet: operatorConfig.minBet, maxBet: operatorConfig.maxBet, maxPayoutPerBet: operatorConfig.maxPayoutPerBet };
       candidate = { ...rest, protocolVersion: PROTOCOL_VERSION_V7, round: rest.round === null ? null : { ...rest.round, publicConfig: { ...rest.round.publicConfig, ...limits7 } } };
       break;

@@ -42,6 +42,18 @@ Créés par `npm run demo` (refusé hors `NODE_ENV=development|test`), idempoten
 - **Direct** : `GET /bo/v1/live/stream` en `text/event-stream`, un événement `live` par seconde (`data:` = `liveDashboardSchema`), filtré par la portée ; le flux se ferme quand la session finit.
 - **Erreurs** : `{ "error": <code>, "requestId": <celui du corps ou null> }`, statut de `BACKOFFICE_ERROR_HTTP_STATUS`. `403` hors portée ne dit jamais si l'objet existe ; un objet désigné par un identifiant (demande, utilisateur, manche) hors portée répond comme un objet absent (`404`).
 - `operatorId` absent (`null`) dans une requête = toute la portée de l'utilisateur (plateforme : tous ; opérateur : le sien).
+- **Direct, moteur arrêté** : une manche `RUNNING` dont le multiplicateur aurait atteint le maximum de la manche depuis plus de 3 s est un instantané périmé (moteur qui n'écrit plus) : `multiplierCents` vaut `null` (l'écran peut dire « moteur muet »). Sinon le multiplicateur n'est jamais au-dessus du maximum de la manche.
+
+### Enrôlement d'un utilisateur créé (D-120)
+
+De bout en bout, pour un nouvel utilisateur :
+
+1. Un administrateur crée le compte (`POST /bo/v1/users`, réauthentification), puis **invite** : `POST /bo/v1/users/{userId}/invitation` avec `{ requestId }` (droit `MANAGE_USER` sur l'opérateur du compte, réauthentification, `X-CSRF-Token`). Réponse : `invitationToken` (43 caractères), **montré une fois**, et `expiresAtMs` (24 h). L'administrateur remet le lien `<back-office>/enrolement#invitation=<jeton>` par son propre canal (aucun courriel envoyé). Une nouvelle invitation **remplace** la précédente. Compte désactivé ou déjà enrôlé : `409 STATE_CONFLICT`. **Rejeu du même `requestId` : même réponse avec `invitationToken: null`** (le jeton n'est gardé nulle part) : l'écran doit le dire (« lien déjà remis ; en émettre un autre »).
+2. La personne ouvre le lien : la page lit le jeton dans le **fragment**, l'efface de la barre d'adresse, et envoie `POST /bo/v1/auth/enrollment/start` `{ invitationToken, password }` (**sans session, sans `X-CSRF-Token`** ; mot de passe de 12 caractères au moins). Réponse, **montrée une fois** : `totpSecret` (32 caractères base32), `otpauthUri` (à dessiner en QR code **dans la page**, jamais par un service extérieur), `email`, `pendingExpiresAtMs` (15 min). Recommencer avant l'étape 3 remplace le secret et le mot de passe.
+3. La personne saisit un code à 6 chiffres de son application : `POST /bo/v1/auth/enrollment/confirm` `{ invitationToken, code }`. Réponse, **montrée une fois** : `backupCodes` (dix codes `XXXX-XXXX`). Aucune session n'est ouverte : la page renvoie vers la connexion.
+4. Connexion ordinaire : `login` (adresse, nouveau mot de passe), puis `second-factor` (code de l'application, ou un code de secours).
+
+Refus des étapes 2 et 3 : `401 UNAUTHENTICATED` sans détail (jeton inconnu, remplacé, utilisé, expiré, compte désactivé ; secret en attente expiré ; mauvais code), `423 ACCOUNT_LOCKED` (5 mauvais codes, comme à la connexion), `429 RATE_LIMITED` (même limite par adresse que la connexion), `400 INVALID_REQUEST` (mot de passe court, code qui n'a pas 6 chiffres : un code de secours ne confirme pas). Doublures : `BACKOFFICE_ADDITION_EXAMPLES`.
 
 ## Ce qui est fait
 
@@ -56,21 +68,25 @@ Créés par `npm run demo` (refusé hors `NODE_ENV=development|test`), idempoten
 - **Suspension d'un opérateur, blocage d'un joueur** : écrits en base, puis `game.state` publié sur la diffusion de la salle (audience `OPERATOR` ou `PLAYER`) pour la passerelle.
 - **Direct** : manche publique (instantané de la salle, jamais le point d'arrêt d'une manche en cours), mises, exposition et plafond, résultat courant, pire cas, GGR provisoire du jour (fuseau de l'opérateur), crédits en attente, gains à verser et en retard, joueurs connectés (hachages de présence des passerelles). `walletLatencyP95Ms` : `null` (mesure du service de mises, J6-M3).
 - **Vérification d'une manche** : `verifyRound` de `@shivala/fairness` sur la manche archivée (verdict `VERIFIED`, `CHAIN_ONLY`, `FAILED`).
+- **Enrôlement** (D-120) : invitation, début, confirmation (`src/enrollment.ts`, ci-dessus).
+- **Réglages de la salle** : lus par la plateforme et par le personnel d'un opérateur qui joue dans cette salle (`VIEW_SETTINGS` est un droit sur un opérateur : sur une route de salle, il est vérifié sur la portée de l'utilisateur).
+- **Journal d'audit** : les lignes que la base écrit pour un service sont listées comme lignes du système (`userId: null`, ce que le service a écrit dans `after`) : `game_config.inserted` et `game_config.notice_verdict` sous `CHANGE_ROOM_SETTING` / `CHANGE_OPERATOR_SETTING`, `refused_credit.payout_recorded` sous `RECORD_REFUSED_CREDIT_PAYOUT`. Les lignes que le service de mises écrit lui-même (`bets-service`, rapprochement) restent hors liste, faute d'événement au contrat ; la vérification de la chaîne les compte.
+- **Rotation de clés** (D-127) : la validation autorise et inscrit au journal, sans appel.
 
 ## Routes « non disponibles » (`503 SERVICE_UNAVAILABLE`)
 
-**8 routes** répondent toujours `503`, faute des données ou du contrat (`src/handlers/index.ts`, `UNAVAILABLE_ROUTES`) :
+**6 routes** répondent toujours `503`, faute des données (`src/handlers/index.ts`, `UNAVAILABLE_ROUTES`) :
 
 | Route | Pourquoi |
 | --- | --- |
 | `GET /bo/v1/reports/summary`, `GET /bo/v1/reports/days`, `GET /bo/v1/reports/monthly`, `GET /bo/v1/reports/consolidated` | Rapports, clôtures, relevés, consolidé : J6-M4 |
 | `POST /bo/v1/exports`, `GET /bo/v1/exports/{exportId}` | Exports CSV : J6-M4 |
-| `GET /bo/v1/operators/{operatorId}/players/{playerId}/balance` | Le solde se lit au portefeuille de l'opérateur avec sa clé ; aucune route du service de mises ne le fait pour le back-office (contrat) |
-| `POST /bo/v1/operators/{operatorId}/wallet/test` | Même raison : essai signé avec la clé du portefeuille (contrat) |
 
-**En partie** (réponse `503` pour certains cas seulement, rien n'est écrit) :
+**En partie** (`503` tant que le service de mises ne sert pas la route appelée ; rien n'est écrit) — `PARTLY_AVAILABLE_ROUTES` :
 
-- `POST /bo/v1/change-requests/{id}/approve` d'un **réglage** (`SETTING`) : l'application passe par `applyConfigChange` du service de mises (`/ops/v2/config/apply`, J6-M3) ; tant que la route n'est pas servie, `503`. Les 30 jours, les plages et la cohérence sont vérifiés avant. D'une **création d'opérateur** ou d'une **rotation de clés** : `503` (contrat à compléter, ci-dessous).
+- `GET /bo/v1/operators/{operatorId}/players/{playerId}/balance` : `playerBalance` (`/ops/v2/players/balance`, D-126) ; servie dès que le service de mises la sert (`404` pour un joueur inconnu du portefeuille).
+- `POST /bo/v1/operators/{operatorId}/wallet/test` : `testOperatorWallet` (`/ops/v2/wallet/test`, D-126) ; résultat écrit sur la fiche du portefeuille et répondu (fiche de l'environnement essayé).
+- `POST /bo/v1/change-requests/{id}/approve` d'un **réglage** (`SETTING`) : `applyConfigChange` (`/ops/v2/config/apply`, J6-M3) ; d'une **création d'opérateur** : `initializeOperatorConfig` (`/ops/v2/operators/config/initialize`, D-126), et l'ordre des deux écritures reste à convenir avec Mariam (l'opérateur doit exister avant sa première configuration). Une **rotation de clés** est validée (D-127).
 - `POST /bo/v1/operators/{operatorId}/refused-credits/{betId}/payouts` : `recordRefusedCreditPayout` du service de mises (J6-M3).
 
 `GET /bo/v1/rooms/{roomId}/settings` et `GET /bo/v1/operators/{operatorId}/settings` sont servies ; `proposedBy` et `approvedBy` y restent `null` tant que le service de mises n'écrit pas la demande dans la ligne de configuration (J6-M3).
@@ -88,7 +104,7 @@ Hors développement, aucune valeur par défaut pour un secret, une adresse ou la
 | `BACKOFFICE_TOTP_KEY_REF` | `dev:…` / `env:BACKOFFICE_TOTP_KEY` | Référence écrite à côté de chaque chiffré |
 | `BACKOFFICE_OPS_KEY_ID`, `BACKOFFICE_OPS_KEY_SECRET`, `BETS_OPS_URL` | aucune (routes du service de mises : `503`), `http://127.0.0.1:8081` | Appels signés (D-093) aux routes `/ops/v2/*` |
 | `BACKOFFICE_ROOM_ID` | `main` | Salle servie |
-| `BACKOFFICE_PUBLIC_SALT` | `shivala-test-public-salt-v1` | Sel public de la chaîne (vérification) |
+| `BACKOFFICE_PUBLIC_SALT` | `PUBLIC_SALT` s'il est donné, sinon `dev-public-salt-not-for-production` (celui de `npm run play`) | Sel public de la chaîne (vérification). Hors développement : `BACKOFFICE_PUBLIC_SALT` seul, obligatoire |
 | `BACKOFFICE_VERIFICATION_URL` | `https://verify.shivala.invalid/round` | Page publique de vérification (`?roundId=` ajouté) |
 | `BACKOFFICE_ALLOWED_ORIGINS` | `http://127.0.0.1:5473,http://localhost:5473` | Origines admises sur un `POST` |
 | `BACKOFFICE_TRUST_PROXY` | non | `1` : adresse cliente lue dans `X-Forwarded-For` |
@@ -96,20 +112,21 @@ Hors développement, aucune valeur par défaut pour un secret, une adresse ou la
 
 ## Redis
 
-Lit : l'instantané public et `playState` de la salle, les hachages de présence des passerelles (`shivala:gateway:presence:*`), la clé de titulaire de session d'un joueur (connecté ou non). Écrit : le flux `engine-commands` de la salle (pause, reprise), la diffusion de la salle (`game.state`), ses clés `shivala:backoffice:request:<userId>:<requestId>` (réponses rejouables, 72 h) et `shivala:backoffice:totp:<userId>:<pas>` (code déjà employé, 2 minutes). Jamais le verrou, l'époque ni le curseur d'un moteur.
+Lit : l'instantané public et `playState` de la salle, les hachages de présence des passerelles (`gatewayPresenceKey`), la clé de titulaire de session d'un joueur (connecté ou non). Écrit : le flux `engine-commands` de la salle (pause, reprise), la diffusion de la salle (`game.state`), et sous `BACKOFFICE_REDIS_PREFIX` (`shivala:backoffice:`, D-125) : `request:<userId>:<requestId>` (réponses rejouables, 72 h ; **jamais le jeton d'une invitation**), `totp:<userId>:<pas>` (code déjà employé, 2 minutes), et pour l'enrôlement (D-120 ; familles à ajouter à `PLATFORM_REDIS_RIGHTS`, demande à Awa) `invitation:<SHA-256 du jeton>` (utilisateur et échéance, 24 h), `invitation-of:<userId>` (empreinte de l'invitation en cours, 24 h), `enrollment:<userId>` (enrôlement commencé : empreinte de l'invitation et échéance, 15 min). Aucune ne garde un jeton, un mot de passe, un secret ni un code. Jamais le verrou, l'époque ni le curseur d'un moteur.
 
 ## Demandes de contrat (pour Awa)
 
-1. **Invitation et enrôlement** : aucune route ne permet à un utilisateur créé (`POST /bo/v1/users`) de choisir son mot de passe et d'enrôler son second facteur (BACKOFFICE.md §5.5 E3). Proposé : `POST /bo/v1/auth/invitation` (jeton d'invitation à usage unique + mot de passe → secret TOTP montré une fois et dix codes de secours), `POST /bo/v1/auth/enroll` (premier code), événement `SECOND_FACTOR_ENROLLED` déjà au contrat ; une table des invitations (empreinte du jeton, échéance) à Mariam. En attendant, un compte créé par l'API ne peut pas se connecter.
-2. **Création d'un opérateur** : `applyConfigChangeRequestSchema` refuse la clé `currency`, que la configuration initiale d'un opérateur doit pourtant écrire ; dire qui insère la première configuration (une route `/ops/v2/operators/initial-config`, ou `currency` admise pour un opérateur qui n'a encore aucune ligne).
-3. **Rotation de clés** : qui génère le secret, où il est rangé (coffre), comment il est montré une fois ; la réponse `changeRequestSchema` ne peut pas le porter.
-4. **Solde d'un joueur et essai du portefeuille** : routes du service de mises pour le back-office (`/ops/v2/players/balance`, `/ops/v2/wallet/test`), puisque l'API ne détient pas les clés des portefeuilles.
-5. **Noms Redis** du back-office et de la présence des passerelles (ci-dessus) à mettre dans l'entrée `multi-operator`, avec leurs droits.
+Les cinq demandes de J6-Y2 sont traitées par J6-A3 (D-120, D-125 à D-127). Restent :
+
+1. **Réglages de la salle** : `VIEW_SETTINGS` vise un opérateur, `roomSettings` nomme une salle (`PATH_ROOM`) : `mayPerform` refuse tout le monde. L'API vérifie le droit sur la portée de l'utilisateur et ne sert à un opérateur que sa salle ; à aligner au contrat (droit de lecture `ROOM` pour les rôles de la plateforme et le personnel des opérateurs qui y jouent, ou `target: 'SESSION'`).
+2. **Journal d'audit** : un événement pour les lignes que les services écrivent eux-mêmes (proposé : `SERVICE_EVENT`, `userId: null`, l'action d'origine dans `objectType` ou un champ `serviceAction`), pour que la liste ait toutes les lignes de la chaîne.
+3. **Direct** : un champ pour « moteur muet » (proposé : `round.staleSinceMs`, nullable, ou `engine: 'RUNNING' | 'SILENT'` au niveau du tableau de bord) ; aujourd'hui `multiplierCents: null` sur une manche `RUNNING`.
+4. **Noms Redis de l'enrôlement** (ci-dessus) dans `PLATFORM_REDIS_RIGHTS`.
 
 ## Organisation du code
 
 - `src/server.ts` : HTTP, ordre des contrôles, rejeu, flux SSE. `src/http-codec.ts` : routage du contrat, encodage des requêtes.
-- `src/auth.ts` : connexion, second facteur, sessions, réauthentification, verrouillage. `src/crypto.ts` : scrypt, AES-GCM, TOTP, jetons.
+- `src/auth.ts` : connexion, second facteur, sessions, réauthentification, verrouillage. `src/enrollment.ts` : invitation et enrôlement (D-120). `src/crypto.ts` : scrypt, AES-GCM, TOTP, jetons.
 - `src/database.ts` : transaction sous `shivala_backoffice` et sa portée. `src/users.ts` : utilisateurs, ligne d'audit.
 - `src/handlers/` : `live.ts` (direct, manches, pause, suspension, vérification), `settings.ts`, `change-requests.ts`, `players.ts`, `admin.ts`, `index.ts` (table des routes).
 - `src/ops-client.ts` : appels signés au service de mises. `src/redis-ports.ts`. `src/demo.ts`. `src/main.ts` : `serve`, `demo`, `totp`.

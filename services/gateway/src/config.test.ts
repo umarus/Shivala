@@ -67,7 +67,7 @@ describe('configuration of the gateway process', () => {
 
   it('J6-Y1 — development: the default operator is demo-xof with the test limits, a launch key of its own, the game URL in https, and the single-operator bets API', () => {
     const config = readGatewayConfig(DEV);
-    expect(config).toMatchObject({ defaultOperatorId: 'demo-xof', betsApiVersion: 'v1', gameUrl: 'https://localhost:5273/' });
+    expect(config).toMatchObject({ defaultOperatorId: 'demo-xof', betsApiVersion: 'v1', gameUrl: 'http://127.0.0.1:5273/' });
     expect(config.operators.map((operator) => [operator.operatorId, operator.currency, operator.fallbackPublicConfig?.minBet])).toEqual([['demo-xof', 'XOF', 100]]);
     expect(config.launchKeys.map((key) => [key.keyId, key.operatorId])).toEqual([['dev-sim-launch-demo-xof', 'demo-xof']]);
   });
@@ -88,6 +88,8 @@ describe('configuration of the gateway process', () => {
     expect(refusal({ ...env, GATEWAY_OPERATORS: operators.replace('demo-eur', 'demo-xof') })).toBe('VARIABLE_INVALID');
     expect(refusal({ ...env, GATEWAY_LAUNCH_KEYS: 'launch-x:tiers-usd=dev-only-not-a-secret:launch-x-0123456789abcdef' })).toBe('VARIABLE_INVALID');
     expect(refusal({ ...env, GATEWAY_GAME_URL: 'http://jeu.example/play' })).toBe('VARIABLE_INVALID');
+    // In development, the Vite page of the game on the loopback (D-123).
+    expect(readGatewayConfig({ ...env, GATEWAY_GAME_URL: 'http://localhost:5273/' }).gameUrl).toBe('http://localhost:5273/');
     expect(refusal({ ...env, GATEWAY_GAME_URL: 'https://jeu.example/play?x=1' })).toBe('VARIABLE_INVALID');
     expect(refusal({ ...env, BETS_INTERNAL_API_VERSION: 'v3' })).toBe('VARIABLE_INVALID');
     expect(refusal({ ...env, GATEWAY_DEFAULT_OPERATOR_ID: 'Demo_XOF' })).toBe('VARIABLE_INVALID');
@@ -125,6 +127,7 @@ describe('configuration of the gateway process', () => {
       ['no list of origins', { GATEWAY_ALLOWED_ORIGINS: undefined }, 'VARIABLE_MISSING'],
       ['launch keys without the game URL', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${REAL_SECRET}` }, 'VARIABLE_MISSING'],
       ['a launch key that is a development value', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${GATEWAY_DEV_DEFAULTS.walletSecret}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],
+      ['a game page in http on the loopback (development only, D-123)', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${REAL_SECRET}`, GATEWAY_GAME_URL: 'http://127.0.0.1:5273/' }, 'VARIABLE_INVALID'],
       ['a launch key identifier of the form dev-sim-…', { GATEWAY_LAUNCH_KEYS: `dev-sim-launch:bet360-ci=${REAL_SECRET}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'SIMULATION_KEY_OUTSIDE_DEVELOPMENT'],
       ['two operators with the same wallet secret', { BETS_INTERNAL_API_VERSION: 'v2', GATEWAY_OPERATORS: JSON.stringify([{ operatorId: 'tiers-eur', currency: 'EUR', walletBaseUrl: 'https://wallet.tiers.example', walletKeyId: 'game-crash', walletSecretEnv: 'TIERS_WALLET_KEY' }]), TIERS_WALLET_KEY: `w${REAL_SECRET}` }, 'VARIABLE_INVALID'],
       ['an internal secret that is a development value', { INTERNAL_AUTH_SECRET: GATEWAY_DEV_DEFAULTS.internalSecret }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],

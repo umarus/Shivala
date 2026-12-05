@@ -4,7 +4,7 @@ import type { GameConfigKey } from '@shivala/protocol';
 import { ApiError } from '../errors.js';
 import type { HandlerInput } from '../server.js';
 import { toMs } from '../users.js';
-import { KEYS_OF_SCOPE, allowedRanges, configAnnounced, configInForce, requireOperator } from './common.js';
+import { KEYS_OF_SCOPE, allowedRanges, configAnnounced, configInForce, operatorsInScope, requireOperator } from './common.js';
 import type { ConfigRow } from './common.js';
 
 /**
@@ -17,6 +17,8 @@ async function settingsView(input: HandlerInput, scope: { kind: 'ROOM'; roomId: 
   return deps.db.inScope(actor.scope, async (tx) => {
     if (scope.kind === 'OPERATOR') await requireOperator(tx, scope.operatorId);
     else if (scope.roomId !== deps.config.roomId) throw new ApiError('NOT_FOUND');
+    // A user of an operator reads the room its operator plays in, no other (the platform reads every room).
+    else if (actor.scope.kind === 'OPERATOR' && !(await operatorsInScope(tx, actor.scope.operatorId)).some((row) => row.room_id === scope.roomId)) throw new ApiError('NOT_FOUND');
     const keys = KEYS_OF_SCOPE[scope.kind];
     const entryOf = (row: ConfigRow) => ({ key: row.key, scope, value: row.value });
     const inForce = (await configInForce(tx, scope)).filter((row) => keys.includes(row.key));

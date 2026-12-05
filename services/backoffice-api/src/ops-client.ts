@@ -3,12 +3,28 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { INTERNAL_AUTH_HEADERS, INTERNAL_AUTH_SIGNATURE_PREFIX, buildInternalSigningText } from '@shivala/protocol';
 import {
   BETS_OPS_API,
+  BETS_OPS_API_ADDITIONS,
   applyConfigChangeRequestSchema,
   applyConfigChangeResponseSchema,
+  initializeOperatorConfigRequestSchema,
+  initializeOperatorConfigResponseSchema,
+  playerBalanceRequestSchema,
+  playerBalanceResponseSchema,
   recordRefusedCreditPayoutRequestSchema,
   recordRefusedCreditPayoutResponseSchema,
+  testOperatorWalletRequestSchema,
+  testOperatorWalletResponseSchema,
 } from '@shivala/protocol/multi-operator';
-import type { ApplyConfigChangeRequest, ApplyConfigChangeResponse } from '@shivala/protocol/multi-operator';
+import type {
+  ApplyConfigChangeRequest,
+  ApplyConfigChangeResponse,
+  InitializeOperatorConfigRequest,
+  InitializeOperatorConfigResponse,
+  PlayerBalanceRequest,
+  PlayerBalanceResponse,
+  TestOperatorWalletRequest,
+  TestOperatorWalletResponse,
+} from '@shivala/protocol/multi-operator';
 import * as v from 'valibot';
 
 /**
@@ -23,6 +39,12 @@ import * as v from 'valibot';
 export interface BetsOps {
   applyConfigChange(request: ApplyConfigChangeRequest): Promise<ApplyConfigChangeResponse | null>;
   recordRefusedCreditPayout(request: v.InferOutput<typeof recordRefusedCreditPayoutRequestSchema>): Promise<v.InferOutput<typeof recordRefusedCreditPayoutResponseSchema> | null>;
+  /** D-126 (`BETS_OPS_API_ADDITIONS`): the first configuration of a created operator. */
+  initializeOperatorConfig(request: InitializeOperatorConfigRequest): Promise<InitializeOperatorConfigResponse | null>;
+  /** D-126: the balance of a player, read by the bets service from his operator's wallet. */
+  playerBalance(request: PlayerBalanceRequest): Promise<PlayerBalanceResponse | null>;
+  /** D-126: one signed call of the bets service to an operator's wallet; no money moves. */
+  testOperatorWallet(request: TestOperatorWalletRequest): Promise<TestOperatorWalletResponse | null>;
 }
 
 export interface BetsOpsOptions {
@@ -36,6 +58,9 @@ export interface BetsOpsOptions {
 export const unavailableBetsOps: BetsOps = {
   applyConfigChange: () => Promise.resolve(null),
   recordRefusedCreditPayout: () => Promise.resolve(null),
+  initializeOperatorConfig: () => Promise.resolve(null),
+  playerBalance: () => Promise.resolve(null),
+  testOperatorWallet: () => Promise.resolve(null),
 };
 
 export function createBetsOps(options: BetsOpsOptions): BetsOps {
@@ -70,5 +95,9 @@ export function createBetsOps(options: BetsOpsOptions): BetsOps {
   return {
     applyConfigChange: (request) => call(BETS_OPS_API.applyConfigChange.path, v.parse(applyConfigChangeRequestSchema, request), applyConfigChangeResponseSchema),
     recordRefusedCreditPayout: (request) => call(BETS_OPS_API.recordRefusedCreditPayout.path, v.parse(recordRefusedCreditPayoutRequestSchema, request), recordRefusedCreditPayoutResponseSchema),
+    initializeOperatorConfig: (request) =>
+      call(BETS_OPS_API_ADDITIONS.initializeOperatorConfig.path, v.parse(initializeOperatorConfigRequestSchema, request), initializeOperatorConfigResponseSchema),
+    playerBalance: (request) => call(BETS_OPS_API_ADDITIONS.playerBalance.path, v.parse(playerBalanceRequestSchema, request), playerBalanceResponseSchema),
+    testOperatorWallet: (request) => call(BETS_OPS_API_ADDITIONS.testOperatorWallet.path, v.parse(testOperatorWalletRequestSchema, request), testOperatorWalletResponseSchema),
   };
 }

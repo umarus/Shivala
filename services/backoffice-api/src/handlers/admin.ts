@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AUDIT_EVENTS, mayPerform } from '@shivala/protocol/backoffice';
+import { AUDIT_EVENTS, INVITATION_TTL_MS, mayPerform } from '@shivala/protocol/backoffice';
 import type { RoleAssignment, UserScope } from '@shivala/protocol/backoffice';
 
 import { hashPassword, randomToken } from '../crypto.js';
@@ -98,8 +98,46 @@ export async function operatorWallet(input: HandlerInput) {
   });
 }
 
-/** A connection test signs a call with the operator's wallet key, which the API does not hold: not available (README). */
-export const testOperatorWallet = (): Promise<never> => Promise.resolve(unavailable());
+/**
+ * E2: test of the wallet of an operator for one environment. The call is signed by the bets
+ * service, which holds the wallet key (`testOperatorWallet` of `BETS_OPS_API_ADDITIONS`,
+ * D-126); the API records the outcome on the wallet (`last_test_at`, `last_test_ok`), audits it
+ * and answers the sheet of the environment tested. `503` while the bets service does not serve the route.
+ */
+export async function testOperatorWallet(input: HandlerInput) {
+  const { deps, actor, body, clientAddress } = input;
+  const operatorId = input.params['operatorId'] ?? '';
+  const environment = body['environment'] as 'TEST' | 'PRODUCTION';
+  const requestId = String(body['requestId']);
+  await deps.db.inScope(actor.scope, async (tx) => {
+    await requireOperator(tx, operatorId);
+    const wallet = await tx.query(`SELECT 1 FROM operator_wallets WHERE operator_id = $1 AND environment = $2`, [operatorId, environment]);
+    if (wallet.length === 0) throw new ApiError('NOT_FOUND');
+  });
+  const outcome = await deps.ops.testOperatorWallet({ requestId, operatorId, environment, requestedBy: actor.userId });
+  if (outcome === null || outcome.operatorId !== operatorId || outcome.environment !== environment) return unavailable();
+  await deps.db.inScope(actor.scope, async (tx) => {
+    await tx.query(`UPDATE operator_wallets SET last_test_at = to_timestamp($3::double precision / 1000), last_test_ok = $4 WHERE operator_id = $1 AND environment = $2`, [
+      operatorId,
+      environment,
+      outcome.atMs,
+      outcome.ok,
+    ]);
+    await appendAudit(tx, {
+      event: 'CONFIGURE_OPERATOR_WALLET',
+      actor: { userId: actor.userId, scope: actor.scope },
+      operatorId,
+      objectType: 'operator_wallet',
+      objectId: `${operatorId}:${environment}`,
+      after: auditValue({ test: outcome.ok ? 'OK' : outcome.failure, latencyMs: outcome.latencyMs }),
+      requestId,
+      clientAddress,
+    });
+  });
+  const sheet = (await operatorWallet(input)).environments.find((entry) => entry.environment === environment);
+  if (sheet === undefined) throw new ApiError('NOT_FOUND');
+  return sheet;
+}
 
 // ---------------------------------------------------------------------------
 // E3: users
@@ -124,14 +162,12 @@ export async function users(input: HandlerInput) {
   });
 }
 
-/** Lifetime of an invitation (BACKOFFICE.md §5.5 E3). */
-export const INVITATION_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * E3: creates an account with the roles that need one person only (customer service, read
  * only); the others are requests at two people. The account has no usable password and no
- * second factor until its invitation is accepted — which the contract has no route for yet
- * (README: request to Awa). The password hash is that of a random value nobody knows.
+ * second factor until its enrolment (D-120): an invitation (`issueInvitation`), then the two
+ * steps the person takes (`enrollment.ts`). The password hash is that of a random value nobody knows.
  */
 export async function createUser(input: HandlerInput) {
   const { deps, actor, body, clientAddress } = input;
@@ -227,7 +263,9 @@ interface AuditRow extends Record<string, unknown> {
   user_scope_operator_id: string | null;
   operator_id: string | null;
   action: string;
-  object_type: string;
+  actor: string;
+  payload: Record<string, unknown> | null;
+  object_type: string | null;
   object_id: string | null;
   before_value: string | null;
   after_value: string | null;
@@ -239,9 +277,47 @@ interface AuditRow extends Record<string, unknown> {
 }
 
 /**
- * The lines of the scope written by the back-office (an event of `AUDIT_EVENTS` with its object);
- * the lines of the services (configuration verdicts, before J6) are in the chain and counted by
- * its check, not listed here.
+ * Lines written by the DATABASE for a service (triggers of `db/`), shown under the event of the
+ * contract they stand for, as lines of the system (`userId: null`): the change of a setting
+ * (`game_config.inserted`, the first value of a key included, and the verdict of the bets
+ * service on its notice), the record of a payout of a refused credit. What the service wrote is
+ * in `after` (bounded JSON), never a secret: those payloads hold identifiers, keys and values.
+ */
+export const SERVICE_AUDIT_ACTIONS = ['game_config.inserted', 'game_config.notice_verdict', 'refused_credit.payout_recorded'] as const;
+
+const text = (value: unknown): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 160) : null);
+
+/** What a line of a service shows: its event of the contract, object and values; `null` for a line the contract cannot name. */
+export function serviceAuditLine(row: Pick<AuditRow, 'action' | 'actor' | 'payload' | 'operator_id'>): { event: string; objectType: string; objectId: string | null; after: string } | null {
+  const payload = row.payload ?? {};
+  const settingEvent = row.operator_id === null ? 'CHANGE_ROOM_SETTING' : 'CHANGE_OPERATOR_SETTING';
+  switch (row.action) {
+    case 'game_config.inserted':
+      return {
+        event: settingEvent,
+        objectType: 'game_config',
+        objectId: text(payload['configId']),
+        after: auditValue({ by: row.actor, key: payload['key'], value: payload['value'], announcedAtMs: payload['announcedAtMs'], effectiveAtMs: payload['effectiveAtMs'], firstOfKey: payload['firstOfKey'] }),
+      };
+    case 'game_config.notice_verdict':
+      return {
+        event: settingEvent,
+        objectType: 'game_config_notice_verdict',
+        objectId: text(payload['configId']),
+        after: auditValue({ by: row.actor, verdict: payload['verdict'], reason: payload['reason'], committedAtMs: payload['committedAtMs'] }),
+      };
+    case 'refused_credit.payout_recorded':
+      return { event: 'RECORD_REFUSED_CREDIT_PAYOUT', objectType: 'refused_credit', objectId: text(payload['txId']), after: auditValue({ by: row.actor, txId: payload['txId'], paymentReference: payload['paymentReference'] }) };
+    default:
+      return null;
+  }
+}
+
+/**
+ * E4: the lines of the scope, newest first: those the back-office wrote (an event of
+ * `AUDIT_EVENTS` with its object) and those the database wrote for a service
+ * (`SERVICE_AUDIT_ACTIONS`). Still left out, the contract having no event for them: the lines
+ * the bets service writes itself (`bets-service`, reconciliation); the chain check counts them.
  */
 export async function auditLog(input: HandlerInput) {
   const { deps, actor, query } = input;
@@ -249,37 +325,40 @@ export async function auditLog(input: HandlerInput) {
   const after = decodeCursor(query['cursor'], 1);
   const rows = await deps.db.inScope(actor.scope, (tx) =>
     tx.query<AuditRow>(
-      `SELECT sequence, ${EPOCH_MS('created_at')} AS at_ms, user_id, user_scope, user_scope_operator_id, operator_id, action, object_type, object_id,
+      `SELECT sequence, ${EPOCH_MS('created_at')} AS at_ms, user_id, user_scope, user_scope_operator_id, operator_id, action, actor, payload, object_type, object_id,
               before_value, after_value, reason, request_id, client_address, previous_hash, hash
          FROM audit_log
-        WHERE action = ANY($1::text[]) AND object_type IS NOT NULL
+        WHERE ((action = ANY($1::text[]) AND object_type IS NOT NULL) OR action = ANY($8::text[]))
           AND created_at >= to_timestamp($2::double precision / 1000) AND created_at <= to_timestamp($3::double precision / 1000)
           AND ($4::text IS NULL OR operator_id = $4) AND ($5::text IS NULL OR user_id = $5)
           AND ($6::bigint IS NULL OR sequence < $6)
         ORDER BY sequence DESC LIMIT $7`,
-      [AUDIT_EVENTS as readonly string[], query['fromMs'], query['toMs'], queryOperator(input), query['userId'] ?? null, after?.[0] ?? null, limit + 1],
+      [AUDIT_EVENTS as readonly string[], query['fromMs'], query['toMs'], queryOperator(input), query['userId'] ?? null, after?.[0] ?? null, limit + 1, SERVICE_AUDIT_ACTIONS],
     ),
   );
   return pageFrom(
     rows,
     limit,
-    (row) => ({
-      sequence: toInt(row.sequence),
-      atMs: toInt(row.at_ms),
-      userId: row.user_id,
-      userScope: row.user_scope === null ? null : row.user_scope === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: row.user_scope_operator_id },
-      operatorId: row.operator_id,
-      event: row.action,
-      objectType: row.object_type,
-      objectId: row.object_id,
-      before: row.before_value,
-      after: row.after_value,
-      reason: row.reason,
-      requestId: row.request_id,
-      clientAddress: row.client_address,
-      previousHash: row.previous_hash,
-      hash: row.hash,
-    }),
+    (row) => {
+      const service = (AUDIT_EVENTS as readonly string[]).includes(row.action) && row.object_type !== null ? null : serviceAuditLine(row);
+      return {
+        sequence: toInt(row.sequence),
+        atMs: toInt(row.at_ms),
+        userId: service === null ? row.user_id : null,
+        userScope: service !== null || row.user_scope === null ? null : row.user_scope === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: row.user_scope_operator_id },
+        operatorId: row.operator_id,
+        event: service?.event ?? row.action,
+        objectType: service?.objectType ?? row.object_type,
+        objectId: service === null ? row.object_id : service.objectId,
+        before: service === null ? row.before_value : null,
+        after: service?.after ?? row.after_value,
+        reason: service === null ? row.reason : null,
+        requestId: service === null ? row.request_id : null,
+        clientAddress: service === null ? row.client_address : null,
+        previousHash: row.previous_hash,
+        hash: row.hash,
+      };
+    },
     (row) => [toInt(row.sequence)],
   );
 }

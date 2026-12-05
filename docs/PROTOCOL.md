@@ -1397,12 +1397,13 @@ Reste ouvert :
 
 ### 9.1 Ce qui change pour un client écrit pour la version 7 (J6-I7)
 
-1. **Ouverture.** La page est chargée par l'URL de lancement que l'opérateur a obtenue (`POST /operator/v1/launch`, §9.7) : `https://<jeu>/?operator=<operatorId>#ticket=<ticket>`. Le ticket est dans le **fragment** (après `#`) : le navigateur ne l'envoie à aucun serveur. Le client lit `operator` et `ticket`, efface le fragment de la barre d'adresse (`history.replaceState`), puis envoie `session.open` avec `protocolVersion: 8`, `operatorId` et `credential: { kind: 'TICKET', ticket }`. **Un ticket sert une fois** : pour se reconnecter, le client demande un nouveau ticket à la page de l'opérateur (message de page), jamais le même ticket. Un opérateur qui ne peut pas appeler de serveur remet son jeton à la page ; le client envoie alors `credential: { kind: 'TOKEN', token }`.
+1. **Ouverture.** La page est chargée par l'URL de lancement que l'opérateur a obtenue (`POST /operator/v1/launch`, §9.7) : `https://<jeu>/?operator=<operatorId>[&embedOrigin=<origine>]#ticket=<ticket>` (`http://127.0.0.1:5273/…` en développement seulement, D-123 ; `embedOrigin` seulement si la demande de lancement l'a nommée : c'est l'origine de la page de l'opérateur à qui le jeu peut demander un nouveau ticket, `operator-page.ts`). Le ticket est dans le **fragment** (après `#`) : le navigateur ne l'envoie à aucun serveur. Le client lit `operator` et `ticket`, efface le fragment de la barre d'adresse (`history.replaceState`), puis envoie `session.open` avec `protocolVersion: 8`, `operatorId` et `credential: { kind: 'TICKET', ticket }`. **Un ticket sert une fois** : pour se reconnecter, le client demande un nouveau ticket à la page de l'opérateur (message de page), jamais le même ticket. Un opérateur qui ne peut pas appeler de serveur remet son jeton à la page ; le client envoie alors `credential: { kind: 'TOKEN', token }`.
 2. **Montants.** Tout montant reçu ou envoyé est un **entier d'unités mineures** de la devise de la session : `amount: 1234` vaut 12,34 € ; `amount: 1000` vaut 1 000 F CFA. Affichage : `montant / 10^currencyExponent`, avec le symbole de `CURRENCY_SYMBOLS` (« F CFA », « € », « $ »). Saisie : `parseDecimalAmount(texte, currency)` (refuse « 12,345 » en EUR et « 100,50 » en XOF). Aucune décimale n'est envoyée. Les boutons de mise rapide s'expriment dans la devise (100 F ne valent pas 100 €).
 3. **Limites.** Les bornes de saisie (`minBet`, `maxBet`) et le gain maximal par mise (`maxPayoutPerBet`) viennent de `state.sync.operatorConfig`, plus de `round.publicConfig`, qui ne porte que `growthRatePerMs`. Elles changent avec préavis (`parameters.schedule`) : le client les relit à chaque `state.sync`.
 4. **État du jeu.** `state.sync.gameState` et `game.state` disent si la salle est en pause, l'opérateur suspendu, le joueur exclu. Pendant une suspension ou une exclusion, le client affiche le message et ne propose plus de miser ; les mises déjà acceptées vont au bout de leur manche.
 5. **Fil.** `feed.bet` et `feed.cashout` portent `currency` : un même fil mêle des montants de plusieurs devises ; chacun s'affiche dans la sienne. Aucun nom d'opérateur n'y figure.
-6. **Codes.** `GAME_SUSPENDED` (« le jeu est suspendu par votre opérateur ») et `PLAYER_EXCLUDED` (« vous ne pouvez plus miser à ce jeu ») peuvent arriver dans `bet.rejected` et `error`. Ils entrent dans `ERROR_CODES` avec les libellés du client (J6-I7, commit d'Awa).
+6. **Codes.** `GAME_SUSPENDED` (« le jeu est suspendu par votre opérateur ») et `PLAYER_EXCLUDED` (« vous ne pouvez plus miser à ce jeu ») peuvent arriver dans `bet.rejected` et `error`. **Ils sont dans `ERROR_CODES`** depuis J6-A3 (D-119), avec les libellés du client ; `BET_REJECTION_CODES` (liste de la version 7, §5.10) ne change pas : la version 8 accepte cette liste plus les deux codes.
+7. **Pseudo.** Le client apprend son propre pseudo par `state.sync.displayName` (D-124), et non plus par le jeton simulé.
 
 Tout le reste est inchangé : ordre d'ouverture (§1), idempotence (§2.3), secret (§2.4), emplacements (§2.6), codes de fermeture (§6.16), forme des autres messages.
 
@@ -1450,6 +1451,7 @@ Mêmes champs et mêmes contrôles que la version 7 (§5.12), et en plus :
 | `currencyExponent` | entier | Nombre de décimales de la devise (`CURRENCY_EXPONENTS` : 0 pour XOF, 2 pour EUR et USD). Le schéma refuse un exposant qui n'est pas celui de `currency` |
 | `operatorConfig` | `{ currency, minBet, maxBet, maxPayoutPerBet }` | Configuration publique **de l'opérateur du joueur**, en unités mineures de sa devise. Jamais celle d'un autre opérateur. Le schéma refuse une `operatorConfig` d'une autre devise que `currency`, et toute autre clé (`maxRoundExposure`…) |
 | `gameState` | `{ room, operator, player }` | `room` : `OPEN`, `PAUSE_REQUESTED`, `PAUSED` ; `operator` : `ACTIVE`, `SUSPENDED` ; `player` : `ACTIVE`, `EXCLUDED` |
+| `displayName` | texte (1 à 32 caractères, sans espace aux bords ni caractère de contrôle) | **Pseudo du joueur lui-même** (D-124) : celui que son opérateur donne (`displayName` de `session/validate` 1.1, ou du jeton), sinon « Joueur » (`DISPLAY_NAME_FALLBACK`). Jamais l'identifiant du joueur. Toujours envoyé par la passerelle ; **facultatif dans le schéma jusqu'à J6-A2** (un client ou une doublure écrits avant lui compilent encore), obligatoire ensuite |
 
 `round.publicConfig` ne porte plus que `growthRatePerMs`. `balance`, `amount`, `payout` des mises : unités mineures. Joueur de `demo-eur` pendant une montée :
 
@@ -1496,7 +1498,8 @@ Mêmes champs et mêmes contrôles que la version 7 (§5.12), et en plus :
     "room": "OPEN",
     "operator": "ACTIVE",
     "player": "ACTIVE"
-  }
+  },
+  "displayName": "Jane D."
 }
 ```
 
@@ -1652,5 +1655,5 @@ Ce n'est pas un message du protocole : c'est la route HTTP **`POST /operator/v1/
 
 1. Le **serveur** de l'opérateur l'appelle, signé HMAC-SHA256 avec **sa** clé (en-têtes `x-operator-key-id`, `x-operator-timestamp`, `x-operator-nonce`, `x-operator-signature: v1=<64 hex>` ; texte signé `buildOperatorSigningText`), avec le jeton de session qu'il a émis pour son joueur, la langue et l'URL de retour (`launchRequestSchema`).
 2. La passerelle vérifie la signature (clé connue, signature en temps constant, horloge à ±30 s, nonce jamais vu), que `operatorId` est celui de la clé, que l'opérateur est en service, puis fait valider le jeton par **le portefeuille de cet opérateur** (`session/validate` : joueur, devise, blocage).
-3. Elle répond `LAUNCHED` avec `launchUrl` (`https://<jeu>/?operator=<operatorId>#ticket=<ticket>`), `currency` et `ticketExpiresAtMs`, ou `REFUSED` avec un code (`TOKEN_REFUSED`, `CURRENCY_MISMATCH`, `OPERATOR_NOT_LIVE`, `PLAYER_BLOCKED`, `GAME_SUSPENDED`, `PLAYER_EXCLUDED`). Une signature fausse, une clé inconnue, un `operatorId` qui n'est pas celui de la clé : **401** sans détail. Portefeuille injoignable : **503**, l'opérateur réessaie.
+3. Elle répond `LAUNCHED` avec `launchUrl` (`https://<jeu>/?operator=<operatorId>#ticket=<ticket>` ; si la demande porte `embedOrigin`, l'origine de la page de l'opérateur qui encadre le jeu, l'URL la reprend : `?operator=<operatorId>&embedOrigin=<origine>#ticket=<ticket>`, D-123 ; la page du jeu en `http` sur la boucle locale est admise en développement seulement, `GATEWAY_GAME_URL`, défaut `http://127.0.0.1:5273/`), `currency` et `ticketExpiresAtMs`, ou `REFUSED` avec un code (`TOKEN_REFUSED`, `CURRENCY_MISMATCH`, `OPERATOR_NOT_LIVE`, `PLAYER_BLOCKED`, `GAME_SUSPENDED`, `PLAYER_EXCLUDED`). Une signature fausse, une clé inconnue, un `operatorId` qui n'est pas celui de la clé : **401** sans détail. Portefeuille injoignable : **503**, l'opérateur réessaie.
 4. Le ticket : 256 bits aléatoires, **à usage unique**, valable **60 secondes**. La passerelle n'en garde que l'empreinte SHA-256 (dans Redis, avec la session vérifiée, effacée à la première présentation) : ni le ticket ni le jeton de l'opérateur ne sont écrits dans Redis ou un journal.

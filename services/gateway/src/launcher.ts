@@ -13,8 +13,10 @@ import {
   validate,
 } from '@shivala/protocol';
 import {
+  LAUNCH_LOOPBACK_URL_PATTERN,
   LAUNCH_TICKET_PATTERN,
   LAUNCH_TICKET_TTL_MS,
+  LAUNCH_URL_EMBED_ORIGIN_PARAM,
   OPERATOR_AUTH_HEADERS,
   OPERATOR_LAUNCH_API,
   buildOperatorSigningText,
@@ -70,7 +72,10 @@ export interface TicketStore {
 
 export interface LauncherSettings {
   readonly keys: readonly LaunchKey[];
-  /** `https` URL of the game page; the launch URL is this plus `?operator=<id>#ticket=<ticket>`. */
+  /**
+   * URL of the game page; the launch URL is this plus `?operator=<id>[&embedOrigin=<origin>]#ticket=<ticket>`.
+   * `https`, or `http` on the loopback in development only (D-123; the configuration decides).
+   */
   readonly gameUrl: string;
 }
 
@@ -109,19 +114,30 @@ export function generateLaunchTicket(): string {
   return randomBytes(32).toString('base64url');
 }
 
-/** The launch URL: the game page, the operator in the query, the ticket in the fragment. */
-export function buildLaunchUrl(gameUrl: string, operatorId: string, ticket: string): string {
+/**
+ * The launch URL: the game page, the operator in the query, and the origin of the operator's
+ * page that frames the game when the launch request named it (`embedOrigin`, D-123: the game
+ * may then ask that page for a new ticket); the ticket in the FRAGMENT, which a browser sends to
+ * no server (`launchUrlKeepsTicketInFragment`).
+ */
+export function buildLaunchUrl(gameUrl: string, operatorId: string, ticket: string, embedOrigin?: string): string {
   const url = new URL(gameUrl);
   url.searchParams.set('operator', operatorId);
+  if (embedOrigin !== undefined) url.searchParams.set(LAUNCH_URL_EMBED_ORIGIN_PARAM, embedOrigin);
   url.hash = `ticket=${ticket}`;
   return url.toString();
 }
 
-/** `null` when `gameUrl` may serve as the base of launch URLs (https, no query, no fragment, no credentials). */
-export function gameUrlDefect(gameUrl: string): string | null {
+/**
+ * `null` when `gameUrl` may serve as the base of launch URLs: `https`, or `http` on the loopback
+ * when `allowLoopbackHttp` (development, D-123: the Vite page of the game); no query, no
+ * fragment, no credentials.
+ */
+export function gameUrlDefect(gameUrl: string, allowLoopbackHttp = false): string | null {
   if (!URL.canParse(gameUrl)) return 'not a URL';
   const url = new URL(gameUrl);
-  if (url.protocol !== 'https:') return 'not https (the launch response admits https only)';
+  const loopback = url.protocol === 'http:' && LAUNCH_LOOPBACK_URL_PATTERN.test(`${url.protocol}//${url.host}`);
+  if (url.protocol !== 'https:' && !(allowLoopbackHttp && loopback)) return allowLoopbackHttp ? 'not https, nor http on the loopback' : 'not https (http is admitted on the loopback in development only)';
   if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') return 'has a query, a fragment or credentials';
   return null;
 }
@@ -150,7 +166,8 @@ export class Launcher {
   readonly #refused = new Map<string, number>();
 
   constructor(deps: LauncherDependencies) {
-    const defect = gameUrlDefect(deps.settings.gameUrl);
+    // What the contract admits; refusing loopback http outside development is the configuration's (config.ts).
+    const defect = gameUrlDefect(deps.settings.gameUrl, true);
     if (defect !== null) throw new RangeError(`launcher: the game URL ${defect}`);
     this.#keys = new Map();
     for (const key of deps.settings.keys) {
@@ -301,7 +318,7 @@ export class Launcher {
     }
     this.#answer(
       response,
-      { outcome: 'LAUNCHED', launchUrl: buildLaunchUrl(this.#deps.settings.gameUrl, operator.operatorId, ticket), currency: operator.currency, ticketExpiresAtMs: expiresAtMs },
+      { outcome: 'LAUNCHED', launchUrl: buildLaunchUrl(this.#deps.settings.gameUrl, operator.operatorId, ticket, launch.embedOrigin), currency: operator.currency, ticketExpiresAtMs: expiresAtMs },
       operator.operatorId,
       launch.requestId,
       single.sessionId,

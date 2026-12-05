@@ -35,7 +35,11 @@ import { publishGameState } from './live.js';
  *   hours of the players. Until J6-M3 serves that route: `503`, nothing approved.
  * - ALLOWED_RANGES, PLATFORM_FEE, FX_RATE, OPERATOR_STATUS, OPERATOR_WALLET, PLAYER_UNBLOCK,
  *   ROLE_ASSIGNMENT, ROLE_REMOVAL, SECOND_FACTOR_RESET: written by the API in its tables.
- * - OPERATOR_CREATION, KEY_ROTATION: `503` (contract to complete: README of the service).
+ * - KEY_ROTATION: the approval AUTHORISES the rotation and writes it to the audit log; it calls
+ *   nothing (D-127: no wallet or launcher secret goes through the back-office; the key is
+ *   installed by the operation procedure).
+ * - OPERATOR_CREATION: `503`, nothing approved, until the bets service serves
+ *   `initializeOperatorConfig` (D-126; journal: the order of the two writes is to settle).
  */
 
 interface RequestRow extends Record<string, unknown> {
@@ -351,7 +355,7 @@ export async function approveChangeRequest(input: HandlerInput) {
         if (applied.outcome === 'REJECTED') throw new ApiError(applied.code === 'SCOPE_UNKNOWN' ? 'NOT_FOUND' : applied.code);
         await insertDecision(tx, row, 'APPROVED', actor.userId, requestId, { announcedAtMs: applied.announcedAtMs, effectiveAtMs: applied.effectiveAtMs });
       } else {
-        if (payload.kind === 'OPERATOR_CREATION' || payload.kind === 'KEY_ROTATION') throw new ApiError('SERVICE_UNAVAILABLE');
+        if (payload.kind === 'OPERATOR_CREATION') throw new ApiError('SERVICE_UNAVAILABLE');
         await insertDecision(tx, row, 'APPROVED', actor.userId, requestId);
         await applyEffect(tx, row, payload, actor, requestId, after, deps);
       }
@@ -467,9 +471,11 @@ async function applyEffect(tx: Tx, row: RequestRow, payload: ChangeRequestPayloa
       await tx.query(`UPDATE backoffice_backup_codes SET used_at = clock_timestamp() WHERE user_id = $1 AND used_at IS NULL`, [payload.userId]);
       await tx.query(`UPDATE backoffice_sessions SET ended_at = clock_timestamp() WHERE user_id = $1 AND ended_at IS NULL`, [payload.userId]);
       return;
+    case 'KEY_ROTATION':
+      // Authorised and audited (CHANGE_REQUEST_APPROVED, with the payload): nothing else (D-127).
+      return;
     case 'SETTING':
     case 'OPERATOR_CREATION':
-    case 'KEY_ROTATION':
       throw new ApiError('SERVICE_UNAVAILABLE');
   }
 }

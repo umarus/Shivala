@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { multiplierCentsAt, verifyRound } from '@shivala/fairness';
-import { protocolV8 } from '@shivala/protocol';
-import { broadcastEnvelopeSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
+import { GATEWAY_PRESENCE_KEY_PREFIX, gameStateBroadcastSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
 import type { RoomPlayState } from '@shivala/protocol/multi-operator';
 import * as v from 'valibot';
 
@@ -20,8 +19,8 @@ import { EPOCH_MS, decodeCursor, limitOf, operatorsInScope, pageFrom, playStates
  * the PUBLIC snapshot of the room; the history reads rounds whose end is written.
  */
 
-/** Hash of the connection counts a gateway publishes (`services/gateway`, `GATEWAY_PRESENCE_KEY_PREFIX`). */
-export const GATEWAY_PRESENCE_KEY_PREFIX = 'shivala:gateway:presence:';
+/** Hash of the connection counts a gateway publishes: the name of the contract (`platform-keys.ts`, D-125). */
+export { GATEWAY_PRESENCE_KEY_PREFIX };
 
 interface PublicSnapshot {
   readonly roundId: string;
@@ -31,6 +30,8 @@ interface PublicSnapshot {
   readonly startedAtMs: number | null;
   readonly crashPointCents: number | null;
   readonly growthRatePerMs: number | null;
+  /** Maximal multiplier of the round (the crash point never exceeds it). */
+  readonly maxMultiplierCents: number | null;
 }
 
 /** Reads the fields of a public snapshot the screen needs; anything unreadable is "no round". */
@@ -50,6 +51,7 @@ export function readSnapshot(json: string | null): PublicSnapshot | null {
       startedAtMs: typeof raw['startedAtMs'] === 'number' ? raw['startedAtMs'] : null,
       crashPointCents: typeof raw['crashPointCents'] === 'number' ? raw['crashPointCents'] : null,
       growthRatePerMs: typeof config?.['growthRatePerMs'] === 'number' ? config['growthRatePerMs'] : null,
+      maxMultiplierCents: typeof raw['maxMultiplierCents'] === 'number' && Number.isSafeInteger(raw['maxMultiplierCents']) && raw['maxMultiplierCents'] >= 100 ? raw['maxMultiplierCents'] : null,
     };
   } catch {
     return null;
@@ -68,13 +70,31 @@ function roomPlayStateOf(json: string | null, roomId: string, fallbackSinceMs: n
   return { roomId, state: 'OPEN', sinceMs: fallbackSinceMs, requestId: null, requestedBy: null };
 }
 
-/** Public multiplier of a running round as the player's screen shows it; never above a known crash point. */
-function publicMultiplier(snapshot: PublicSnapshot, nowMs: number): number | null {
-  if (snapshot.state !== 'RUNNING' || snapshot.startedAtMs === null || snapshot.growthRatePerMs === null) return null;
+/**
+ * Time the engine is given to write the end of a round that reached its maximal multiplier: past
+ * it, a snapshot still `RUNNING` is the last word of an engine that stopped (defect 3 of Inès).
+ */
+export const STALE_ROUND_GRACE_MS = 3_000;
+
+/**
+ * Public multiplier of a running round as the player's screen shows it, extrapolated from the
+ * snapshot, NEVER above the maximal multiplier of the round (the crash point never is).
+ * `null` when the round is not running, or when the snapshot is stale: the round would have
+ * reached its maximum more than `STALE_ROUND_GRACE_MS` ago, so its engine has stopped writing.
+ * The contract has no field for "engine silent" yet (request to Awa): `RUNNING` with a `null`
+ * multiplier is how the screen learns it, and the service logs `live_round_stale`.
+ */
+export function publicMultiplier(snapshot: PublicSnapshot, nowMs: number): { readonly multiplierCents: number | null; readonly stale: boolean } {
+  // A snapshot of the contract always carries its maximum; without one, nothing can be bounded: no multiplier.
+  if (snapshot.state !== 'RUNNING' || snapshot.startedAtMs === null || snapshot.growthRatePerMs === null || snapshot.maxMultiplierCents === null) return { multiplierCents: null, stale: false };
+  const elapsedMs = Math.max(0, nowMs - snapshot.startedAtMs);
+  const ceiling = snapshot.maxMultiplierCents;
   try {
-    return Math.max(100, multiplierCentsAt(Math.max(0, nowMs - snapshot.startedAtMs), snapshot.growthRatePerMs));
+    if (multiplierCentsAt(Math.max(0, elapsedMs - STALE_ROUND_GRACE_MS), snapshot.growthRatePerMs) > ceiling) return { multiplierCents: null, stale: true };
+    return { multiplierCents: Math.min(ceiling, Math.max(100, multiplierCentsAt(elapsedMs, snapshot.growthRatePerMs))), stale: false };
   } catch {
-    return null;
+    // Beyond the safe integers: far past any maximum.
+    return { multiplierCents: null, stale: true };
   }
 }
 
@@ -177,6 +197,8 @@ export async function liveDashboard(input: HandlerInput): Promise<unknown> {
     }
     return result;
   });
+  const multiplier = snapshot === null ? null : publicMultiplier(snapshot, nowMs);
+  if (snapshot !== null && multiplier?.stale === true) deps.logger.warn('live_round_stale', { roomId, roundId: snapshot.roundId });
   return {
     asOfMs: nowMs,
     roomId,
@@ -184,7 +206,7 @@ export async function liveDashboard(input: HandlerInput): Promise<unknown> {
     round:
       snapshot === null
         ? null
-        : { roundId: snapshot.roundId, state: snapshot.state, openedAtMs: snapshot.openedAtMs, multiplierCents: publicMultiplier(snapshot, nowMs), closesAtMs: snapshot.closesAtMs },
+        : { roundId: snapshot.roundId, state: snapshot.state, openedAtMs: snapshot.openedAtMs, multiplierCents: multiplier?.multiplierCents ?? null, closesAtMs: snapshot.closesAtMs },
     operators,
     connectedPlayersTotal: actor.scope.kind === 'PLATFORM' ? [...presence.values()].reduce((sum, count) => sum + count, 0) : null,
   };
@@ -447,12 +469,18 @@ async function roomCommand(input: HandlerInput, kind: 'PAUSE' | 'RESUME') {
 export const pauseRoom = (input: HandlerInput) => roomCommand(input, 'PAUSE');
 export const resumeRoom = (input: HandlerInput) => roomCommand(input, 'RESUME');
 
-const gameStateEnvelope = broadcastEnvelopeSchema(protocolV8.gameStateMessageSchema);
-
-/** Publishes a `game.state` to the players concerned (the gateway tells them, J6-Y1). A failure is logged, the state stays written. */
+/**
+ * Publishes a `game.state` of scope `OPERATOR` or `PLAYER` to the players concerned, after the
+ * state is written (D-121, `GAME_STATE_PUBLICATION`: the back-office publishes these two, the
+ * engine `ROOM`), checked by `gameStateBroadcastSchema` (the audience of its scope; never the
+ * reason). The gateway tells the sessions (J6-Y1). A failure is logged; the state stays written,
+ * and a gateway reads it again at the next opening of a session.
+ */
 export async function publishGameState(deps: Deps, envelope: unknown): Promise<void> {
   try {
-    await deps.redis.publishBroadcast(deps.config.roomId, JSON.stringify(v.parse(gameStateEnvelope, envelope)));
+    const checked = v.parse(gameStateBroadcastSchema, envelope);
+    if (checked.message.scope === 'ROOM') throw new RangeError('game.state ROOM is published by the engine');
+    await deps.redis.publishBroadcast(deps.config.roomId, JSON.stringify(checked));
   } catch {
     deps.logger.warn('game_state_publish_failed', {});
   }

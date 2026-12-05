@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { computeCrashPoint } from '@shivala/fairness';
 import type { BackofficeRole } from '@shivala/protocol/backoffice';
-import type { ApplyConfigChangeRequest } from '@shivala/protocol/multi-operator';
+import type { ApplyConfigChangeRequest, PlayerBalanceResponse, TestOperatorWalletRequest, TestOperatorWalletResponse } from '@shivala/protocol/multi-operator';
 import pg from 'pg';
 
 import { startBackofficeApi } from '../app.js';
@@ -26,6 +26,9 @@ export const TEST_PASSWORD = 'test-password-of-the-suite';
 export interface FakeBetsOps extends BetsOps {
   readonly applied: ApplyConfigChangeRequest[];
   available: boolean;
+  /** Answers of the routes of D-126; `null`: the route is not served (the API answers 503). */
+  balance: PlayerBalanceResponse | null;
+  walletTest: ((request: TestOperatorWalletRequest) => TestOperatorWalletResponse) | null;
 }
 
 export function fakeBetsOps(): FakeBetsOps {
@@ -39,6 +42,17 @@ export function fakeBetsOps(): FakeBetsOps {
     },
     recordRefusedCreditPayout() {
       return Promise.resolve(null);
+    },
+    balance: null,
+    walletTest: null,
+    initializeOperatorConfig() {
+      return Promise.resolve(null);
+    },
+    playerBalance() {
+      return Promise.resolve(ops.balance);
+    },
+    testOperatorWallet(request) {
+      return Promise.resolve(ops.walletTest === null ? null : ops.walletTest(request));
     },
   };
   return ops;
@@ -54,6 +68,8 @@ export interface Harness {
   readonly pool: pg.Pool;
   /** A fresh one-time code (the clock moves one step first). */
   code(): string;
+  /** A fresh one-time code of another secret (an enrolled user's), the clock moved one step first. */
+  codeOf(secret: Uint8Array): string;
   close(): Promise<void>;
 }
 
@@ -79,6 +95,10 @@ export async function startHarness(): Promise<Harness> {
     code() {
       clock += 30_000;
       return totpCode(demoSecret(), clock);
+    },
+    codeOf(secret) {
+      clock += 30_000;
+      return totpCode(secret, clock);
     },
     async close() {
       await api.close();

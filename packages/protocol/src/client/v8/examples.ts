@@ -72,6 +72,7 @@ export const SERVER_MESSAGE_EXAMPLES = {
     currencyExponent: 2,
     operatorConfig: toOperatorPublicConfig(TEST_OPERATOR_GAME_CONFIGS['demo-eur']),
     gameState: { room: 'OPEN', operator: 'ACTIVE', player: 'ACTIVE' },
+    displayName: 'Jane D.',
   },
   error: { type: 'error', code: 'PLAYER_EXCLUDED', requestId: PLACE_REQUEST_ID },
   'game.state': { type: 'game.state', scope: 'OPERATOR', state: 'SUSPENDED', sinceMs: T0 + 12_000 },

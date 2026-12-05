@@ -1148,6 +1148,7 @@ export class Gateway {
         walletBalance,
         operatorConfig,
         gameState: this.#gameState.forPlayer(player, read.room),
+        displayName: session.displayName,
       });
       if (sync !== null) return sync;
       // The two sources disagreed for an instant (a state the schema refuses, EC-38): read again once.

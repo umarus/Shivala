@@ -69,10 +69,10 @@ export const GATEWAY_DEV_DEFAULTS = {
   /** A launch key of the default operator, for the simulated platform (J6-M2) and the tests. Public, like every development value. */
   launchKeys: 'dev-sim-launch-demo-xof:demo-xof=dev-only-not-a-secret:shivala-operator-launch-demo-xof:v1',
   /**
-   * The game page the launch URL points to. The contract admits `https` only (`launchResponseSchema`):
-   * the development page (`http://127.0.0.1:5273`) cannot be written there. Said to Awa (journal J6-Y1).
+   * The game page the launch URL points to: the Vite page of the game (`npm run play`, port 5273).
+   * `http` on the loopback is admitted in development only (D-123).
    */
-  gameUrl: 'https://localhost:5273/',
+  gameUrl: 'http://127.0.0.1:5273/',
 } as const;
 
 /** The default operator outside development: Bet360 Côte d'Ivoire (D-117). */
@@ -274,7 +274,7 @@ export function readGatewayConfig(env: Environment): GatewayConfig {
   const gameUrlText = present('GATEWAY_GAME_URL') ?? (launchKeys.length > 0 && development ? GATEWAY_DEV_DEFAULTS.gameUrl : undefined);
   if (launchKeys.length > 0 && gameUrlText === undefined) throw new GatewayConfigError('VARIABLE_MISSING', 'GATEWAY_GAME_URL must be set when GATEWAY_LAUNCH_KEYS is');
   if (gameUrlText !== undefined) {
-    const defect = gameUrlDefect(gameUrlText);
+    const defect = gameUrlDefect(gameUrlText, development);
     if (defect !== null) throw new GatewayConfigError('VARIABLE_INVALID', `GATEWAY_GAME_URL: ${defect}`);
   }
 
