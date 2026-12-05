@@ -3123,3 +3123,9 @@ Dossier touché : `services/engine/` seulement (et cette entrée). Aucun contrat
 - **Koffi / Mariam** : `RUNBOOK.md` (« aucun back-office ») à reprendre à la clôture de J6.
 
 **Questions pour le décideur produit.** Aucune nouvelle. **Q-27 reste ouverte** : la pause du back-office suit sa recommandation (fin de manche), marquée provisoire ; l'arrêt du processus reste un réglage, défaut inchangé.
+
+## 2026-12-05 — Coordination : J6-K1 intégré
+
+- Fusion de `j6/koffi-k1` (salle partagée, pause et reprise du jeu). typecheck, lint, build verts ; `npm test` 3 375 réussis, 3 échecs attendus (le dépassement de délai de `renderer.test.ts` noté plus haut ne s'est pas reproduit, machine moins chargée).
+- Le mode salle reste inactif tant que `ENGINE_ROOM_ID` n'est pas posé : à activer dans `npm run play` après l'intégration de J6-M3 et J6-Y1. `test:integration` complet sera relancé à la fin de la vague 1.
+- Pause provisoire « en fin de manche » tant que Q-27 n'est pas tranchée. Pour Awa : `round.betting` d'une salle et un message de changement d'état de salle à mettre au contrat.
