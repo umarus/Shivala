@@ -91,3 +91,33 @@ export type OperationalAlertCode = keyof typeof OPERATIONAL_ALERTS;
 export const OPERATIONAL_ALERT_CODES = Object.freeze(Object.keys(OPERATIONAL_ALERTS)) as readonly OperationalAlertCode[];
 
 export const operationalAlertCodeSchema = v.picklist(OPERATIONAL_ALERT_CODES);
+
+/**
+ * Alert codes RESERVED for the multi-operator platform and the back-office (D-118). Written in
+ * the contract from J6-A1, NOT yet in `OPERATIONAL_ALERTS`: a code of the live catalogue must be
+ * raised by a service (rule of the tester, `tests/src/contracts/spec-coverage.test.ts`). Each
+ * one moves into `OPERATIONAL_ALERTS`, by a commit of Awa, when the task that raises it is
+ * integrated (named below). Same rules: never renamed nor reused.
+ */
+export const RESERVED_MULTI_OPERATOR_ALERTS = {
+  /** An operator was suspended or resumed (D-107). Raised by the back-office API (J6-Y2). */
+  OPERATOR_SUSPENDED: 'IMMEDIATE',
+  /** The room was paused or resumed (D-107). Raised by the engine (J6-K1). */
+  ROOM_PAUSED: 'IMMEDIATE',
+  /**
+   * A wallet answered in another currency than its operator's, or a money request named another
+   * currency than its operator's (D-114). Refused, nothing moved. Raised by the connector or the
+   * bets service (J6-M2, J6-M3).
+   */
+  OPERATOR_CURRENCY_MISMATCH: 'IMMEDIATE',
+  /** The chain of fingerprints of the audit log is broken (D-108). Raised by the back-office API (J6-Y2). */
+  AUDIT_CHAIN_BROKEN: 'IMMEDIATE',
+  /** A closed accounting day recomputed from the bets gives other figures (D-109). Raised by the reports (J6-M4). */
+  DAILY_CLOSE_RECOMPUTE_MISMATCH: 'IMMEDIATE',
+  /** A back-office account was locked after repeated failures (D-110). Raised by the back-office API (J6-Y2). */
+  BACKOFFICE_ACCOUNT_LOCKED: 'THRESHOLD',
+  /** A launch ticket was presented again, expired, or for another operator (D-111). Raised by the gateway (J6-Y1). */
+  LAUNCH_TICKET_REJECTED: 'THRESHOLD',
+} as const satisfies Record<string, 'IMMEDIATE' | 'THRESHOLD'>;
+
+export type ReservedMultiOperatorAlertCode = keyof typeof RESERVED_MULTI_OPERATOR_ALERTS;

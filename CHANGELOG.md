@@ -2,6 +2,21 @@
 
 Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement de contrat (`packages/protocol`, API portefeuille, schéma de base) y figure explicitement, sous « Contrats ».
 
+## Jalon 6 — contrats du multi-opérateurs et du back-office (J6-A1), 2026-12-04
+
+Le propriétaire du produit a validé `docs/BACKOFFICE.md` et lancé la construction (D-113). Devises : XOF, EUR, USD (D-114) ; consolidation indicative (D-115) ; aucune fonctionnalité réglementaire (D-116) ; recommandations validées en bloc (D-117). Forme du contrat : D-118.
+
+### Contrats — `@shivala/protocol` (Awa, J6-A1). **Tous les ajouts sont additifs** : aucun nom retiré ni renommé ; rien ne change pour un service qui ne migre pas encore.
+
+- **Racine, `src/shared/`.** Nouveaux fichiers `operators.ts` (`operatorIdSchema`, `roomIdSchema`, `DEFAULT_ROOM_ID`, `playerRefSchema`), `money.ts` (`CURRENCY_EXPONENTS`, montants en unités mineures, `moneySchema`, `parseDecimalAmount`, `formatMinorUnits`) et `config-scopes.ts` (portée de chacune des seize clés, configurations de salle et d'opérateur, plages autorisées, `scopedGameConfigEntrySchema`). `enums.ts` : **`CURRENCIES` vaut désormais `['XOF', 'EUR', 'USD']`** et `operatorCurrencySchema` l'accepte ; `currencySchema` et `Currency` restent XOF seul (`SINGLE_OPERATOR_CURRENCIES`) pour le code mono-opérateur. Codes réservés : `RESERVED_MULTI_OPERATOR_ERROR_CODES` (`GAME_SUSPENDED`, `PLAYER_EXCLUDED`) et `RESERVED_MULTI_OPERATOR_ALERTS` (sept alertes) — **`ERROR_CODES` et `OPERATIONAL_ALERTS` ne changent pas** (vingt alertes).
+- **Nouvelle entrée `@shivala/protocol/multi-operator`** (`src/internal/multi-operator/`) : contrats internes multi-opérateurs sous les mêmes noms que les contrats mono-opérateurs (API interne `/internal/v2`, événements et commandes avec `roomId`, pause et reprise de la salle, session et titulaire avec `operatorId`, crédits refusés, noms Redis `shivala:room:<roomId>:…`, lanceur `POST /operator/v1/launch`, routes `/ops/v2`).
+- **Nouvelle entrée `@shivala/protocol/backoffice`** (`src/backoffice/`) : rôles, actions et droits (`BACKOFFICE_ACTIONS`, `mayPerform`, `mayApprove`), 47 routes `/bo/v1` avec leurs schémas et un exemple chacune, codes d'erreur, demandes à deux personnes, préavis de 30 jours de la salle, rapports par devise, relevé mensuel, taux et consolidé indicatif, journal d'audit chaîné.
+- **Migration** : chaque propriétaire, dans sa tâche J6 (`docs/PLAN.md` §8 bis, « Devises à centimes » et « Règle de migration ») ; retrait des contrats mono-opérateurs à J6-A2.
+
+### Documents
+
+- `DECISIONS.md` : D-113 à D-118 ; D-102, D-103, D-108, D-110, D-112 actées ; D-104 remplacée en partie. `BACKOFFICE.md` validé (devises, consolidation, réglementaire retiré, relevé mensuel §6.7). `PLAN.md` §8 bis : fiches J6 ajustées, ce qui reste ouvert de J3, vague 1 prête. `ARCHITECTURE.md` §10. Index des questions : Q-28 à Q-37 closes ou retirées, **Q-38** nouvelle.
+
 ## Conception — jalon 6 (back-office et plateforme multi-opérateurs), 2026-12-04
 
 **Documentation seulement : aucun code, aucun contrat, aucune migration ne change.** Décision du propriétaire du produit : « il faut les back-offices maintenant », exploitation par Bet360 et des opérateurs tiers, quatre modules (D-099, remplace D-033).
