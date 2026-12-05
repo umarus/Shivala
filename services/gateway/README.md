@@ -67,7 +67,7 @@ Hors développement (`NODE_ENV` autre que `development` ou `test`), **aucune val
 | `GATEWAY_BETS_TIMEOUT_MS` | `16000` | Attente d'une réponse du service de mises (au-dessus de son propre délai de 15 s) |
 | `GATEWAY_MAX_MESSAGE_BYTES` | `16384` | Taille maximale d'un message entrant |
 | `GATEWAY_MAX_CONNECTIONS_PER_ADDRESS` | `20` | Connexions simultanées par adresse |
-| `GATEWAY_DEFAULT_OPERATOR_ID` | `demo-xof` | Opérateur des sessions de version 7 et du service de mises mono-opérateur ; son portefeuille est `WALLET_*`, sa devise XOF. **Exigée hors développement** (`bet360-ci` pour Bet360 Côte d'Ivoire) |
+| `GATEWAY_DEFAULT_OPERATOR_ID` | `demo-xof` | Opérateur des sessions de version 7 et du service de mises mono-opérateur ; son portefeuille est `WALLET_*`, sa devise XOF. Hors développement : `bet360-ci` (Bet360 Côte d'Ivoire, D-117) |
 | `BETS_INTERNAL_API_VERSION` | `v1` | `v1` : service de mises mono-opérateur (avant J6-M3), pour l'opérateur par défaut seulement ; `v2` : multi-opérateurs |
 | `GATEWAY_OPERATORS` | — | Autres opérateurs, en JSON : `[{"operatorId":"demo-eur","currency":"EUR","walletBaseUrl":"…","walletKeyId":"…","walletSecretEnv":"DEMO_EUR_WALLET_KEY","live":true}]`. Le secret est lu dans la variable nommée. Exige `v2`. Hors développement, deux opérateurs ne partagent pas un secret |
 | `GATEWAY_LAUNCH_KEYS` | clé de développement de `demo-xof` | Clés des serveurs d'opérateurs pour le lanceur : `<keyId>:<operatorId>=<secret>`, séparées par des virgules. Vide hors développement : le lanceur est fermé (404) |

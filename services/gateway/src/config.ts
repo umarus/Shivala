@@ -75,6 +75,9 @@ export const GATEWAY_DEV_DEFAULTS = {
   gameUrl: 'https://localhost:5273/',
 } as const;
 
+/** The default operator outside development: Bet360 Côte d'Ivoire (D-117). */
+export const PRODUCTION_DEFAULT_OPERATOR_ID = 'bet360-ci';
+
 /** Version of the internal API of the bets service: `v1` single-operator (until J6-M3), `v2` multi-operator. */
 export const BETS_API_VERSIONS = ['v1', 'v2'] as const;
 export type BetsApiVersion = (typeof BETS_API_VERSIONS)[number];
@@ -199,7 +202,9 @@ export function readGatewayConfig(env: Environment): GatewayConfig {
     if (!OPERATOR_ID_PATTERN.test(value)) throw new GatewayConfigError('VARIABLE_INVALID', `${name} must be an operator identifier (1 to 32 characters among a-z 0-9 -)`);
     return value;
   };
-  const defaultOperatorId = operatorId('GATEWAY_DEFAULT_OPERATOR_ID', required('GATEWAY_DEFAULT_OPERATOR_ID', GATEWAY_DEV_DEFAULTS.defaultOperatorId));
+  // Outside development the default operator is Bet360 Côte d'Ivoire, `bet360-ci` (D-117): the
+  // operator the single-operator game has always served. Not a secret; any other is set here.
+  const defaultOperatorId = operatorId('GATEWAY_DEFAULT_OPERATOR_ID', present('GATEWAY_DEFAULT_OPERATOR_ID') ?? (development ? GATEWAY_DEV_DEFAULTS.defaultOperatorId : PRODUCTION_DEFAULT_OPERATOR_ID));
   const rawBetsVersion = present('BETS_INTERNAL_API_VERSION') ?? 'v1';
   if (!(BETS_API_VERSIONS as readonly string[]).includes(rawBetsVersion)) throw new GatewayConfigError('VARIABLE_INVALID', `BETS_INTERNAL_API_VERSION must be one of ${BETS_API_VERSIONS.join(', ')}`);
   const betsApiVersion = rawBetsVersion as BetsApiVersion;

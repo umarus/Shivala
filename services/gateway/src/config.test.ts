@@ -17,8 +17,6 @@ const PRODUCTION = {
   WALLET_KEY_ID: 'game-crash-prod',
   WALLET_HMAC_KEY: `w${REAL_SECRET}`,
   GATEWAY_ALLOWED_ORIGINS: 'https://jeu.bet360.example',
-  // J6-Y1: the default operator has no default outside development.
-  GATEWAY_DEFAULT_OPERATOR_ID: 'bet360-ci',
 };
 const refusal = (env: Record<string, string | undefined>): string => {
   try {
@@ -111,7 +109,9 @@ describe('configuration of the gateway process', () => {
 
   describe('outside development (D-093, D-097 point 6)', () => {
     it('a complete production configuration is read', () => {
+      // J6-Y1: outside development the default operator is Bet360 Côte d'Ivoire (D-117), unless another is set.
       expect(readGatewayConfig(PRODUCTION)).toMatchObject({ development: false, mode: 'real', host: '0.0.0.0', defaultOperatorId: 'bet360-ci', betsApiVersion: 'v1', launchKeys: [], gameUrl: null });
+      expect(readGatewayConfig({ ...PRODUCTION, GATEWAY_DEFAULT_OPERATOR_ID: 'bet360-bf' }).defaultOperatorId).toBe('bet360-bf');
       // Outside development no operator has limits of its own in the gateway: they are the bets service's.
       expect(readGatewayConfig(PRODUCTION).operators.map((operator) => [operator.operatorId, operator.currency, operator.fallbackPublicConfig])).toEqual([['bet360-ci', 'XOF', null]]);
       expect(readGatewayConfig(PRODUCTION).settings).toMatchObject({ allowMissingOrigin: false, allowedOrigins: ['https://jeu.bet360.example'] });
@@ -123,7 +123,6 @@ describe('configuration of the gateway process', () => {
       ['no wallet key', { WALLET_HMAC_KEY: undefined }, 'VARIABLE_MISSING'],
       ['no Redis URL', { REDIS_URL: undefined }, 'VARIABLE_MISSING'],
       ['no list of origins', { GATEWAY_ALLOWED_ORIGINS: undefined }, 'VARIABLE_MISSING'],
-      ['no default operator (J6-Y1)', { GATEWAY_DEFAULT_OPERATOR_ID: undefined }, 'VARIABLE_MISSING'],
       ['launch keys without the game URL', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${REAL_SECRET}` }, 'VARIABLE_MISSING'],
       ['a launch key that is a development value', { GATEWAY_LAUNCH_KEYS: `launch-2026:bet360-ci=${GATEWAY_DEV_DEFAULTS.walletSecret}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'DEVELOPMENT_SECRET_OUTSIDE_DEVELOPMENT'],
       ['a launch key identifier of the form dev-sim-…', { GATEWAY_LAUNCH_KEYS: `dev-sim-launch:bet360-ci=${REAL_SECRET}`, GATEWAY_GAME_URL: 'https://jeu.bet360.example/' }, 'SIMULATION_KEY_OUTSIDE_DEVELOPMENT'],
