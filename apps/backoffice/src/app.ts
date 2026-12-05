@@ -1,0 +1,242 @@
+import type { ApiClient, ApiFailure } from './api/client.js';
+import type { DoubleScenario } from './api/double.js';
+import { ROLE_LABELS } from './i18n/labels.js';
+import { HOME_SCREEN_ID, MODULES, mayOpen, visibleModules } from './nav/modules.js';
+import type { Module, Screen } from './nav/modules.js';
+import { hashOf, parseHash } from './nav/router.js';
+import { brandBlock, loadingBlock } from './screens/common.js';
+import { renderLogin } from './screens/login.js';
+import type { DemoAccounts } from './screens/login.js';
+import { renderDashboard, renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
+import type { ScreenContext } from './screens/screens.js';
+import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel } from './state/scope.js';
+import type { OperatorOption, ScopeState } from './state/scope.js';
+import { SessionController } from './state/session.js';
+import type { Me, SessionState } from './state/session.js';
+import { h, replaceChildren } from './ui/dom.js';
+
+/**
+ * The frame of the back-office (J6-I1): sign-in, then a top bar (scope, user), the menu of the
+ * user's rights, and the screen. Everything shown comes from the API (or its double): the frame
+ * holds no figure of its own.
+ */
+export interface AppOptions {
+  readonly root: HTMLElement;
+  readonly client: ApiClient;
+  /** Present when the application runs against the double of the API. */
+  readonly demo: (DemoAccounts & { readonly scenario: DoubleScenario }) | null;
+}
+
+const SCENARIO_LINKS: readonly { readonly scenario: DoubleScenario; readonly label: string; readonly search: string }[] = [
+  { scenario: 'NORMAL', label: 'normale', search: '' },
+  { scenario: 'EMPTY', label: 'vide', search: '?doublure=vide' },
+  { scenario: 'FAILURE', label: 'panne', search: '?doublure=panne' },
+];
+
+const SCREEN_RENDERERS: Readonly<Record<string, (container: HTMLElement, context: ScreenContext) => void>> = {
+  direct: renderDashboard,
+  operateurs: renderOperators,
+};
+
+export class BackofficeApp {
+  readonly #options: AppOptions;
+  readonly #session: SessionController;
+  #scope: ScopeState | null = null;
+  #menuOpen = false;
+  /** Increases at every screen shown: answers for an older screen are dropped. */
+  #screenToken = 0;
+  #lastPhase: SessionState['phase'] | null = null;
+
+  constructor(options: AppOptions) {
+    this.#options = options;
+    this.#session = new SessionController(options.client, (state) => this.#onSession(state));
+    window.addEventListener('hashchange', () => this.#renderSignedIn(true));
+  }
+
+  start(): void {
+    replaceChildren(this.#options.root, h('main', { class: 'login' }, loadingBlock('Ouverture du back-office…')));
+    void this.#session.restore();
+  }
+
+  #onSession(state: SessionState): void {
+    const phaseChanged = state.phase !== this.#lastPhase;
+    this.#lastPhase = state.phase;
+    if (state.phase === 'CHECKING') return;
+    if (state.phase === 'IN') {
+      this.#scope = null;
+      void this.#loadScope(state.me);
+      return;
+    }
+    this.#scope = null;
+    this.#menuOpen = false;
+    const { root, focus } = renderLogin(state, this.#session, this.#options.demo);
+    replaceChildren(this.#options.root, root);
+    document.title = 'Connexion — Back-office';
+    // Keep the focus where the person is typing; after an error, the field to fix.
+    if (phaseChanged || !state.busy) focus.focus();
+  }
+
+  async #loadScope(me: Me): Promise<void> {
+    replaceChildren(this.#options.root, h('main', { class: 'login' }, loadingBlock('Chargement de votre portée…')));
+    const result = await this.#options.client.call('operators', { query: { cursor: null, limit: 100 } });
+    if (!result.ok) this.#onFailure(result.error);
+    const options: OperatorOption[] = result.ok ? result.value.items.map((sheet) => ({ operatorId: sheet.operatorId, name: sheet.name, currency: sheet.currency, timeZone: sheet.timeZone })) : [];
+    if (this.#session.state.phase !== 'IN') return;
+    this.#scope = initialScope(me.user, options);
+    this.#renderSignedIn(false);
+  }
+
+  #onFailure(failure: ApiFailure): void {
+    if (failure.kind === 'API' && (failure.code === 'UNAUTHENTICATED' || failure.code === 'SECOND_FACTOR_REQUIRED')) this.#session.expired();
+  }
+
+  #me(): Me | null {
+    const state = this.#session.state;
+    return state.phase === 'IN' ? state.me : null;
+  }
+
+  #renderSignedIn(moveFocus: boolean): void {
+    const me = this.#me();
+    const scope = this.#scope;
+    if (me === null || scope === null) return;
+    this.#menuOpen = false;
+    const route = parseHash(window.location.hash);
+    const modules = visibleModules(me.user.roles, scope.operatorId);
+    const currentId = route.kind === 'SCREEN' ? route.screen.id : null;
+
+    const main = h('main', { class: 'main', id: 'contenu', tabindex: -1 });
+    const shell = h(
+      'div',
+      { class: 'shell' },
+      this.#topBar(me, scope),
+      this.#sidebar(me, modules, currentId),
+      main,
+    );
+    replaceChildren(this.#options.root, h('a', { class: 'skip-link', href: '#contenu', onclick: (event: Event) => (event.preventDefault(), main.focus()) }, 'Aller au contenu'), shell, this.#demoBanner());
+    this.#renderScreen(main, me, scope, route.kind === 'SCREEN' ? route.screen : null, route.kind === 'NOT_FOUND' ? route.path : '');
+    if (moveFocus) main.querySelector<HTMLElement>('[data-role="page-title"]')?.focus();
+  }
+
+  #renderScreen(main: HTMLElement, me: Me, scope: ScopeState, screen: Screen | null, unknownPath: string): void {
+    const token = ++this.#screenToken;
+    const goHome = (): void => {
+      window.location.hash = hashOf(HOME_SCREEN_ID);
+    };
+    if (screen === null) {
+      document.title = 'Page introuvable — Back-office';
+      return renderUnavailable(main, 'Page introuvable', `L’adresse « ${unknownPath} » ne correspond à aucun écran du back-office.`, goHome);
+    }
+    if (!mayOpen(me.user.roles, screen, scope.operatorId)) {
+      document.title = 'Accès refusé — Back-office';
+      return renderUnavailable(main, 'Accès refusé', `Vos rôles ne donnent pas accès à « ${screen.title} » pour la portée « ${scopeLabel(scope)} ».`, goHome);
+    }
+    const module = MODULES.find((candidate) => candidate.screens.includes(screen));
+    document.title = `${screen.title} — Back-office`;
+    const context: ScreenContext = {
+      client: this.#options.client,
+      screen,
+      moduleTitle: module?.title ?? '',
+      operatorId: scope.operatorId,
+      scopeLabel: scopeLabel(scope),
+      operatorNames: new Map(scope.options.map((option) => [option.operatorId, option.name])),
+      isCurrent: () => token === this.#screenToken,
+      onFailure: (failure) => this.#onFailure(failure),
+    };
+    (SCREEN_RENDERERS[screen.id] ?? renderPlanned)(main, context);
+  }
+
+  #topBar(me: Me, scope: ScopeState): HTMLElement {
+    const toggle = h('button', { class: 'button menu-toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'menu' }, 'Menu');
+    toggle.addEventListener('click', () => this.#setMenu(!this.#menuOpen));
+    return h(
+      'header',
+      { class: 'topbar' },
+      toggle,
+      brandBlock(),
+      h('div', { class: 'spacer' }),
+      this.#scopeControl(scope),
+      h('div', { class: 'user' }, h('span', { class: 'user-name' }, me.user.displayName), h('span', { class: 'user-roles' }, rolesText(me))),
+      h('button', { class: 'button button-quiet', type: 'button', onclick: () => void this.#session.logout() }, 'Se déconnecter'),
+    );
+  }
+
+  #scopeControl(scope: ScopeState): HTMLElement {
+    if (scope.fixed) {
+      return h('div', { class: 'scope' }, h('span', { class: 'scope-caption' }, 'Portée'), h('span', { class: 'scope-fixed', 'data-role': 'scope' }, scopeLabel(scope)));
+    }
+    const select = h(
+      'select',
+      { class: 'select', id: 'scope', 'data-role': 'scope' },
+      h('option', { value: '' }, ALL_OPERATORS_LABEL),
+      scope.options.map((option) => h('option', { value: option.operatorId, selected: option.operatorId === scope.operatorId }, `${option.name} (${option.currency})`)),
+    );
+    select.addEventListener('change', () => {
+      if (this.#scope === null) return;
+      this.#scope = chooseOperator(this.#scope, select.value === '' ? null : select.value);
+      this.#renderSignedIn(false);
+      document.getElementById('scope')?.focus();
+    });
+    return h('div', { class: 'scope' }, h('label', { for: 'scope' }, 'Portée'), select);
+  }
+
+  #sidebar(me: Me, modules: readonly Module[], currentId: string | null): HTMLElement {
+    const nav = h(
+      'nav',
+      { class: 'sidebar', id: 'menu', 'aria-label': 'Modules', hidden: true },
+      h('div', { class: 'sidebar-user' }, h('span', { class: 'user-name' }, me.user.displayName), h('span', { class: 'user-roles' }, rolesText(me))),
+      modules.map((module) =>
+        h(
+          'section',
+          { class: 'nav-module', 'aria-labelledby': `module-${module.id}` },
+          h('h2', { id: `module-${module.id}` }, h('span', { 'aria-hidden': 'true' }, module.letter), module.title),
+          h(
+            'ul',
+            {},
+            module.screens.map((screen) =>
+              h('li', {}, h('a', { class: 'nav-link', href: hashOf(screen.id), 'aria-current': screen.id === currentId ? 'page' : null }, h('span', { class: 'nav-ref', 'aria-hidden': 'true' }, screen.ref), screen.title)),
+            ),
+          ),
+        ),
+      ),
+      h('button', { class: 'button sidebar-close', type: 'button', onclick: () => this.#setMenu(false) }, 'Fermer le menu'),
+    );
+    nav.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.#menuOpen) {
+        this.#setMenu(false);
+        this.#options.root.querySelector<HTMLElement>('.menu-toggle')?.focus();
+      }
+    });
+    return nav;
+  }
+
+  #setMenu(open: boolean): void {
+    this.#menuOpen = open;
+    const nav = document.getElementById('menu');
+    const toggle = this.#options.root.querySelector<HTMLElement>('.menu-toggle');
+    if (nav === null || toggle === null) return;
+    nav.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) nav.querySelector<HTMLElement>('a[aria-current="page"], a')?.focus();
+  }
+
+  #demoBanner(): HTMLElement | null {
+    const demo = this.#options.demo;
+    if (demo === null) return null;
+    return h(
+      'footer',
+      { class: 'double-banner' },
+      h('span', {}, 'Doublure de l’API — aucune donnée réelle, aucun appel réseau.'),
+      h(
+        'nav',
+        { 'aria-label': 'Scénario de la doublure' },
+        'Scénario :',
+        SCENARIO_LINKS.map((link) => h('a', { href: `${window.location.pathname}${link.search}`, 'aria-current': link.scenario === demo.scenario ? 'true' : null }, link.label)),
+      ),
+    );
+  }
+}
+
+function rolesText(me: Me): string {
+  const where = me.user.belongsTo.kind === 'PLATFORM' ? 'plateforme' : me.user.belongsTo.operatorId;
+  return `${me.user.roles.map((role) => ROLE_LABELS[role.role]).join(', ')} · ${where}`;
+}
