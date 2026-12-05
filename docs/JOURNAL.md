@@ -3297,3 +3297,54 @@ Dossiers touchés : `docs/WALLET-API.md`, `services/wallet-connector/`, `service
 - typecheck, lint, build verts ; `npm test` 3 561 réussis, 3 échecs attendus. `test:integration` attend les adaptations de Seydou au protocole 8.
 - Reste de J6-M3 (Mariam) : mode salle, routes d'exploitation par opérateur, fil et mesures avec devise, `drawParameterSchedule` v2. Puis J6-M4.
 - Demandes de contrat en attente pour Awa, relevées par Inès, Yao, Mariam et Koffi : à traiter en un lot (enrôlement du second facteur d'un utilisateur créé par l'API en premier).
+
+## 2026-12-05 — Awa — J6-A3 : lot des demandes de contrat (`j6/awa-contracts2`)
+
+Dossiers touchés : `packages/protocol/src/` (hors `client/`), `packages/protocol/README.md`, `CHANGELOG.md`, `docs/DECISIONS.md` (D-119 à D-129), `docs/PLAN.md` (§8 bis : J6-A3, état de J6, suites par personne), `docs/BACKOFFICE.md` (§7.2, §7.4, §8.3, §10.7), cette entrée. Aucun code de service ni d'application, aucun essai d'un autre propriétaire modifié. Session coupée par le redémarrage du serveur après les six commits ; reprise pour les vérifications et cette entrée.
+
+**Les demandes, numérotées, et leur sort** (T = traitée par un changement de contrat ; R = refusée ; V = renvoyée).
+
+| # | Qui, où | Demande | Sort |
+| --- | --- | --- | --- |
+| 1 | Inès, J6-I1 | Types des réponses du back-office exportés | T : `BACKOFFICE_API_TYPED` (mêmes objets ; `BACKOFFICE_API` garde son type), `BackofficeResponse<…>`, `BackofficeBody`, `BackofficeQuery`, `BackofficeParams`, `BackofficeAny…` (D-119) |
+| 2 | Inès, J6-I7 (1) | `GAME_SUSPENDED`, `PLAYER_EXCLUDED` dans `ERROR_CODES` | T (D-119) ; `BET_REJECTION_CODES` (v7, figé par `PROTOCOL.md` §5.10) inchangé ; `RESERVED_MULTI_OPERATOR_ERROR_CODES` vide pour que `ERROR_CODES_V8` ne double rien |
+| 3 | Inès, J6-I7 (2) | Message de page pour un nouveau ticket | T : `operator-page.ts`, `embedOrigin` facultatif au lancement (D-123) |
+| 4 | Inès, J6-I7 (3) | Pseudo absent d'un lancement par ticket | T : D-124, `DISPLAY_NAME_FALLBACK` ; suites chez Mariam (`session/validate` 1.1) et Yao (`state.sync`) |
+| 5 | Koffi, J6-K1 (1) | `round.betting` d'une salle au contrat | T : `roomEngineMessageSchema`, `roomEngineBroadcastSchema` (D-121) |
+| 6 | Koffi, J6-K1 (2) | Message de changement d'état de la salle | T autrement : c'est `game.state` `ROOM` de la v8, publié par le moteur ; pas de `room.play_state` (D-121) |
+| 7 | Koffi, J6-K1 (3) | Clé `playState` hors de la liste figée | V : Seydou, J6-S1 |
+| 8 | Mariam, J6-M1/M2 (1) | Jeton simulé limité à XOF | R : `shsim1` reste au protocole 7 et à `demo-xof` (D-129) |
+| 9 | Mariam, J6-M1/M2 (2) | Constante de la portée du back-office | T : `scope.ts` (`BACKOFFICE_DB_SCOPE_SETTING`, `BACKOFFICE_PLATFORM_SCOPE`, `backofficeDbScopeValue`) |
+| 10 | Mariam, J6-M1/M2 (3) | Préfixe `v1=` de la signature d'opérateur | T : confirmé, `OPERATOR_AUTH_SIGNATURE_PREFIX`, `…_PATTERN` |
+| 11 | Mariam, J3-M2 (1) | `walletStatementSchema` | V : contrat portefeuille, chez Mariam (`WALLET-API.md` §12, forme provisoire de P-9, D-128) |
+| 12 | Mariam, J3-M2 (2) | Alerte `RECONCILIATION_DISCREPANCY` | T : réservée, `IMMEDIATE` (D-128) |
+| 13 | Mariam, J6-M3 (3) | `drawParameterSchedule` v2 | T : `drawParameterScheduleResponseSchemaV2`, route `…/draw-parameters-v2` (D-122) |
+| 14 | Yao, J6-Y1 (1) | `playerState` avec limites et état du jeu | T : `playerStateResponseSchemaV2`, route `…/players/state-v2` (D-122) |
+| 15 | Yao, J6-Y1 (2) | Clés des tickets | T : `platform-keys.ts` (D-125) |
+| 16 | Yao, J6-Y1 (3) | `launchUrl` `http` en développement ; ticket dans le fragment | T : boucle locale admise ; `ticket=` refusé dans la requête ; exemple corrigé (D-123) |
+| 17 | Yao, J6-Y1 (4) | Qui publie `game.state`, où, pour qui | T : `GAME_STATE_PUBLICATION`, `gameStateBroadcastSchema` (D-121) |
+| 18 | Yao, J6-Y1 (5) | Les deux codes dans `ERROR_CODES` | T (= n° 2) |
+| 19 | Yao, J6-Y1 (6) | Pseudo d'un vrai opérateur | T (= n° 4) |
+| 20 | Yao, J6-Y1 (7) | Relecture des versions 7 et 8 | V : Awa, J6-A2 |
+| 21 | Yao, J6-Y2 (1) | Enrôlement d'un utilisateur créé (urgent) | T : `issueInvitation`, `startEnrollment`, `confirmEnrollment` dans `BACKOFFICE_API_ADDITIONS`, aucun code d'erreur nouveau (D-120) |
+| 22 | Yao, J6-Y2 (2) | `currency` de la configuration initiale | T : route `initializeOperatorConfig` (D-126) ; `applyConfigChange` refuse toujours `currency` |
+| 23 | Yao, J6-Y2 (3) | Rotation de clés : génération, coffre, secret montré une fois | R : aucun secret de portefeuille ou de lanceur dans le back-office en V1 ; procédure d'exploitation (D-127) |
+| 24 | Yao, J6-Y2 (4) | Solde d'un joueur, essai du portefeuille | T : `playerBalance`, `testOperatorWallet` dans `BETS_OPS_API_ADDITIONS` (D-126) |
+| 25 | Yao, J6-Y2 (5) | Noms Redis du back-office et de la présence | T : `platform-keys.ts`, `PLATFORM_REDIS_RIGHTS` (D-125) |
+
+Bilan : **20 traitées (dont 2 doublons), 2 refusées, 3 renvoyées.**
+
+**Compatibilité.** Rien ne casse : ajouts, versions nouvelles à côté (`…V2`), catalogues nouveaux (`…_ADDITIONS`) pour ne pas changer les comptes figés par l'API (47 routes), la passerelle (6 routes internes) et le testeur (20 alertes). Un seul resserrement : un `launchUrl` dont la requête porte `ticket=` est refusé (la passerelle n'en produit pas ; une première version qui exigeait aussi un vrai ticket dans le fragment faisait tomber la doublure du lanceur de Mariam : corrigée, la forme complète est `launchUrlKeepsTicketInFragment`). La v7 accepte désormais les deux codes dans `error` (elle ne les reçoit pas de la passerelle).
+
+**Vérifié.** Depuis la racine, sur le dernier commit : `npm run typecheck` 0, `npm run lint` 0, `npm run build` 0, `npm test` 0 — **178 fichiers, 3 606 réussis, 3 échecs attendus, 16 à faire** (départ : 3 561). Avant le redémarrage, `npm run lint` avait été tué deux fois par manque de mémoire (machine partagée, aucune mémoire d'échange) ; mesuré, le pic d'ESLint n'est pas plus haut qu'à la base (1,8 Go contre 2,3 Go sur le même sous-ensemble). `test:integration` non lancé : aucun service ni migration ne change.
+
+**Non vérifié.** Aucun service ne sert encore les routes ajoutées ; les contrats ne sont éprouvés que par leurs essais et leurs exemples. Le fichier de déclarations de `routes.ts` grossit (environ 650 Ko) avec les types gardés.
+
+**Demandes aux autres** (détail : `PLAN.md` §8 bis, « Suites de J6-A3 »).
+- **Yao** : servir les trois routes d'enrôlement (**urgent**, rejeu sans le jeton) ; brancher `initializeOperatorConfig`, `playerBalance`, `testOperatorWallet` à la place des `503` ; `KEY_ROTATION` validée sans appel ; publier `game.state` `OPERATOR`/`PLAYER` selon `gameStateBroadcastSchema` ; passerelle : lire `playerStateV2`, `drawParameterScheduleV2`, ajouter `displayName` à `state.sync` v8, porter `embedOrigin`, importer les noms Redis du contrat ; `PROTOCOL.md` : les deux codes sont dans `ERROR_CODES`.
+- **Mariam** : servir `playerStateV2`, `drawParameterScheduleV2` et les trois routes d'exploitation ; lever `RECONCILIATION_DISCREPANCY` ; `displayName` facultatif dans `session/validate` 1.1 ; `walletStatementSchema` décrit dans `WALLET-API.md` §12 ; miroir des constantes de portée dans un essai de `db/`.
+- **Koffi** : publier `game.state` `ROOM` à chaque écriture de `playState` ; remplacer `validateRoomEngineMessage` par `roomEngineBroadcastSchema`.
+- **Inès** : écrans d'invitation et d'enrôlement, doublures depuis `BACKOFFICE_ADDITION_EXAMPLES` ; `BackofficeResponse<…>` au lieu de la double dérivation ; client de jeu : nouveau ticket par la page de l'opérateur (`readLaunchLocation`, `operator-page.ts`), puis `displayName`.
+- **Seydou** : J6-S1, relire `playState` et `platform-keys.ts` ; à J6-A2, avec Awa, les huit alertes réservées dans `OPERATIONAL_ALERTS` et ses listes.
+
+**Questions pour le décideur produit.** Aucune nouvelle. R-8 (format du pseudo masqué) et Q-27 restent ouvertes.

@@ -17,6 +17,14 @@ import {
 } from './change-requests.js';
 import { accountingDateSchema, accountingDaySchema, accountingMonthSchema, consolidatedAmountSchema, fxRateSchema, monthlyStatementSchema, reportSummaryResponseSchema } from './finance.js';
 import { operatorCurrencySchema } from '../shared/enums.js';
+import {
+  confirmEnrollmentBodySchema,
+  confirmEnrollmentResponseSchema,
+  issueInvitationBodySchema,
+  issueInvitationResponseSchema,
+  startEnrollmentBodySchema,
+  startEnrollmentResponseSchema,
+} from './enrollment.js';
 import { backofficeUserSchema } from './roles.js';
 import {
   addPlayerNoteBodySchema,
@@ -87,13 +95,63 @@ const exportParams = v.strictObject({ exportId: requestIdSchema });
 const operatorQuery = v.strictObject({ operatorId: v.nullable(operatorIdSchema) });
 const periodQuery = v.strictObject({ operatorIds: v.pipe(v.array(operatorIdSchema), v.minLength(1), v.maxLength(100)), from: accountingDateSchema, to: accountingDateSchema });
 
-const route = (r: BackofficeRoute): BackofficeRoute => r;
-const get = (path: string, action: BackofficeAction | null, target: RouteTarget, response: v.GenericSchema, params: v.GenericSchema | null = null, query: v.GenericSchema | null = null) =>
-  route({ method: 'GET', path, action, target, params, query, body: null, response, writes: false });
-const post = (path: string, action: BackofficeAction | null, target: RouteTarget, body: v.GenericSchema, response: v.GenericSchema, params: v.GenericSchema | null = null) =>
-  route({ method: 'POST', path, action, target, params, query: null, body, response, writes: true });
+/**
+ * A route that KEEPS the type of each of its schemas (J6-A3, D-119; request of Inès, J6-I1): the
+ * application and the service read the type of an answer from the contract
+ * (`BackofficeResponse<'live'>`) instead of re-deriving it. Assignable to `BackofficeRoute`.
+ */
+export interface TypedBackofficeRoute<
+  TParams extends v.GenericSchema | null,
+  TQuery extends v.GenericSchema | null,
+  TBody extends v.GenericSchema | null,
+  TResponse extends v.GenericSchema,
+> extends BackofficeRoute {
+  readonly params: TParams;
+  readonly query: TQuery;
+  readonly body: TBody;
+  readonly response: TResponse;
+}
 
-export const BACKOFFICE_API = {
+const route = <
+  const TMethod extends 'GET' | 'POST',
+  TParams extends v.GenericSchema | null,
+  TQuery extends v.GenericSchema | null,
+  TBody extends v.GenericSchema | null,
+  TResponse extends v.GenericSchema,
+>(r: {
+  readonly method: TMethod;
+  readonly path: string;
+  readonly action: BackofficeAction | null;
+  readonly target: RouteTarget;
+  readonly params: TParams;
+  readonly query: TQuery;
+  readonly body: TBody;
+  readonly response: TResponse;
+  readonly writes: boolean;
+}): TypedBackofficeRoute<TParams, TQuery, TBody, TResponse> & { readonly method: TMethod } => r;
+const get = <TResponse extends v.GenericSchema, TParams extends v.GenericSchema | null = null, TQuery extends v.GenericSchema | null = null>(
+  path: string,
+  action: BackofficeAction | null,
+  target: RouteTarget,
+  response: TResponse,
+  params?: TParams,
+  query?: TQuery,
+) => route({ method: 'GET', path, action, target, params: (params ?? null) as TParams, query: (query ?? null) as TQuery, body: null, response, writes: false });
+const post = <TBody extends v.GenericSchema, TResponse extends v.GenericSchema, TParams extends v.GenericSchema | null = null>(
+  path: string,
+  action: BackofficeAction | null,
+  target: RouteTarget,
+  body: TBody,
+  response: TResponse,
+  params?: TParams,
+) => route({ method: 'POST', path, action, target, params: (params ?? null) as TParams, query: null, body, response, writes: true });
+
+/**
+ * `BACKOFFICE_API` with the type of every schema kept (J6-A3, D-119): the SAME objects. Read the
+ * types of a route from it (`BackofficeResponse<'live'>`); `BACKOFFICE_API` keeps the type it had
+ * (each route a `BackofficeRoute`), so that no code written against it changes.
+ */
+export const BACKOFFICE_API_TYPED = {
   // --- Session (D-110) ---
   login: route({ method: 'POST', path: '/bo/v1/auth/login', action: null, target: 'SESSION', params: null, query: null, body: loginBodySchema, response: loginResponseSchema, writes: false }),
   secondFactor: route({ method: 'POST', path: '/bo/v1/auth/second-factor', action: null, target: 'SESSION', params: null, query: null, body: secondFactorBodySchema, response: meSchema, writes: false }),
@@ -155,7 +213,59 @@ export const BACKOFFICE_API = {
   auditChainCheck: get('/bo/v1/audit/chain', 'READ_AUDIT_LOG', 'PLATFORM', auditChainCheckSchema, null, v.strictObject({ fromMs: auditQuerySchema.entries.fromMs, toMs: auditQuerySchema.entries.toMs })),
 } as const satisfies Record<string, BackofficeRoute>;
 
+export const BACKOFFICE_API: { readonly [TName in keyof typeof BACKOFFICE_API_TYPED]: BackofficeRoute } = BACKOFFICE_API_TYPED;
+
 export type BackofficeRouteName = keyof typeof BACKOFFICE_API;
+
+/**
+ * Routes of `/bo/v1` added after J6-A1 (J6-A3, D-119, D-120), kept APART from `BACKOFFICE_API`
+ * so that the lists the service and the application already count (47 routes) do not change
+ * under their feet. Same rules, same checks, same error codes. The service serves them, the
+ * application stubs them, and they join `BACKOFFICE_API` at J6-A2 (the counts move then).
+ * `BACKOFFICE_API_ALL` is both records.
+ */
+export const BACKOFFICE_API_ADDITIONS_TYPED = {
+  // --- Enrolment of a user created by the API (D-120) ---
+  issueInvitation: post('/bo/v1/users/{userId}/invitation', 'MANAGE_USER', 'BODY', issueInvitationBodySchema, issueInvitationResponseSchema, userParams),
+  startEnrollment: route({ method: 'POST', path: '/bo/v1/auth/enrollment/start', action: null, target: 'SESSION', params: null, query: null, body: startEnrollmentBodySchema, response: startEnrollmentResponseSchema, writes: false }),
+  confirmEnrollment: route({ method: 'POST', path: '/bo/v1/auth/enrollment/confirm', action: null, target: 'SESSION', params: null, query: null, body: confirmEnrollmentBodySchema, response: confirmEnrollmentResponseSchema, writes: false }),
+} as const satisfies Record<string, BackofficeRoute>;
+
+export const BACKOFFICE_API_ADDITIONS: { readonly [TName in keyof typeof BACKOFFICE_API_ADDITIONS_TYPED]: BackofficeRoute } = BACKOFFICE_API_ADDITIONS_TYPED;
+
+export type BackofficeAdditionRouteName = keyof typeof BACKOFFICE_API_ADDITIONS;
+
+/** Every route of `/bo/v1`: those of J6-A1 and the additions. */
+export const BACKOFFICE_API_ALL = { ...BACKOFFICE_API, ...BACKOFFICE_API_ADDITIONS } as const;
+export type BackofficeAnyRouteName = keyof typeof BACKOFFICE_API_ALL;
+
+// ---------------------------------------------------------------------------
+// Types of each part of each route (J6-A3, D-119; request of Inès, J6-I1)
+// ---------------------------------------------------------------------------
+
+type PartType<TSchema, TFallback> = TSchema extends v.GenericSchema ? v.InferOutput<TSchema> : TFallback;
+type RouteRecord = Record<string, { readonly params: unknown; readonly query: unknown; readonly body: unknown; readonly response: v.GenericSchema }>;
+
+/** What a `200` of a route carries (`BackofficeResponseOf<typeof BACKOFFICE_API_TYPED, 'live'>`). */
+export type BackofficeResponseOf<TRoutes extends RouteRecord, TName extends keyof TRoutes> = v.InferOutput<TRoutes[TName]['response']>;
+/** The body a route accepts; `never` for a route without a body. */
+export type BackofficeBodyOf<TRoutes extends RouteRecord, TName extends keyof TRoutes> = PartType<TRoutes[TName]['body'], never>;
+/** The query of a route; `never` without one. */
+export type BackofficeQueryOf<TRoutes extends RouteRecord, TName extends keyof TRoutes> = PartType<TRoutes[TName]['query'], never>;
+/** The path parameters of a route; `never` without them. */
+export type BackofficeParamsOf<TRoutes extends RouteRecord, TName extends keyof TRoutes> = PartType<TRoutes[TName]['params'], never>;
+
+/** Shorthands over the 47 routes: `BackofficeResponse<'live'>` is a `LiveDashboard`. */
+export type BackofficeResponse<TName extends BackofficeRouteName> = BackofficeResponseOf<typeof BACKOFFICE_API_TYPED, TName>;
+export type BackofficeBody<TName extends BackofficeRouteName> = BackofficeBodyOf<typeof BACKOFFICE_API_TYPED, TName>;
+export type BackofficeQuery<TName extends BackofficeRouteName> = BackofficeQueryOf<typeof BACKOFFICE_API_TYPED, TName>;
+export type BackofficeParams<TName extends BackofficeRouteName> = BackofficeParamsOf<typeof BACKOFFICE_API_TYPED, TName>;
+/** The same, over every route, additions included. */
+type AllTypedRoutes = typeof BACKOFFICE_API_TYPED & typeof BACKOFFICE_API_ADDITIONS_TYPED;
+export type BackofficeAnyResponse<TName extends BackofficeAnyRouteName> = BackofficeResponseOf<AllTypedRoutes, TName>;
+export type BackofficeAnyBody<TName extends BackofficeAnyRouteName> = BackofficeBodyOf<AllTypedRoutes, TName>;
+export type BackofficeAnyQuery<TName extends BackofficeAnyRouteName> = BackofficeQueryOf<AllTypedRoutes, TName>;
+export type BackofficeAnyParams<TName extends BackofficeAnyRouteName> = BackofficeParamsOf<AllTypedRoutes, TName>;
 
 /**
  * The right a change request needs, from the kind of its payload (proposal and approval): the
