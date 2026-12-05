@@ -25,6 +25,8 @@ export { createJsonLogger, silentLogger } from './logger.js';
 export type { RunningGateway } from './main.js';
 export { GatewayStartRefusedError, main, startGateway } from './main.js';
 export { isOriginAllowed, parseOriginRules } from './origin.js';
+export { GATEWAY_PRESENCE_KEY_PREFIX, PRESENCE_INTERVAL_MS, PRESENCE_TTL_MS, publishPresence, startPresence } from './presence.js';
+export type { PresenceRedis } from './presence.js';
 export type { RedisGatewayPortsOptions } from './redis-adapters.js';
 export { LAUNCH_TICKET_KEY_PREFIX, createRedisGatewayPorts, createRedisTicketStore } from './redis-adapters.js';
 export type { AcceptInput, AcceptOutcome, AcceptedSession, RereadOutcome, SessionRegistryOptions, SessionStore } from './session-registry.js';

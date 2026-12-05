@@ -10,6 +10,7 @@ import type { GatewayLogger } from './logger.js';
 import { createJsonLogger, errorName } from './logger.js';
 import { createOperatorRegistry } from './operators.js';
 import type { GatewayOperator } from './operators.js';
+import { startPresence } from './presence.js';
 import { createRedisGatewayPorts } from './redis-adapters.js';
 import { createSessionVerifier, listSessionVerifierStartRefusals } from './session-verifier.js';
 
@@ -100,8 +101,11 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
     settings: config.settings,
   });
   let port: number;
+  let stopPresence: () => void = () => undefined;
   try {
     port = await gateway.listen(config.port, config.host);
+    // Connected players per operator, for the live screen of the back-office (J6-Y2).
+    stopPresence = startPresence(redis, gateway.gatewayId, () => gateway.measures().sessionsByOperator, logger);
   } catch (error) {
     closeWallets();
     redis.disconnect();
@@ -114,6 +118,7 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
     port,
     stop() {
       stopping ??= (async () => {
+        stopPresence();
         await gateway.close();
         closeWallets();
         await Promise.all([redis.quit().catch(() => undefined), subscriber.quit().catch(() => undefined)]);
