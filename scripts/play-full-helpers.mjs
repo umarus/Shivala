@@ -111,7 +111,8 @@ function lobby() {
             return send(302, '', { location: body.launchUrl });
           }
           const code = body !== null && typeof body.code === 'string' ? body.code : `HTTP ${String(answer.status)}`;
-          return send(502, failure(`La plateforme a refusé le lancement de Jane Doe (${code}). Voir .play-full/logs/gateway.log et operators.log.`));
+          const known = code === 'TOKEN_REFUSED' ? ' Cause connue au 05/12/2026 : la passerelle ne sait pas encore lire le jeton de l’opérateur simulé (docs/DEMO.md, « Ce qui ne marche pas encore »).' : '';
+          return send(502, failure(`La plateforme a refusé le lancement de Jane Doe (${code}).${known} Journaux : .play-full/logs/gateway.log et operators.log.`));
         })
         .catch(() => send(502, failure("L'opérateur simulé demo-eur ne répond pas. Voir .play-full/logs/operators.log.")));
       return undefined;
