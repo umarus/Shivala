@@ -1,12 +1,12 @@
-import { DRAW_PARAMETER_NOTICE_MS, OPERATOR_RANGED_GAME_CONFIG_KEYS, ROOM_NOTICE_BOUND_GAME_CONFIG_KEYS, isNoticeBoundGameConfigKey } from '@shivala/protocol';
-import type { GameConfigKey, OperatorAllowedRanges } from '@shivala/protocol';
+import { OPERATOR_RANGED_GAME_CONFIG_KEYS } from '@shivala/protocol';
+import type { GameConfigKey, GameConfigScope, OperatorAllowedRanges } from '@shivala/protocol';
 import {
   BACKOFFICE_ACTIONS,
-  ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS,
   changeRequestAction,
   earliestSettingEffectiveAtMs,
   mayApprove,
   mayPerform,
+  settingNoticeRefusal,
 } from '@shivala/protocol/backoffice';
 import type { ActionTarget, BackofficeAction, ChangeRequest, ChangeRequestPayload } from '@shivala/protocol/backoffice';
 
@@ -164,7 +164,7 @@ async function checkPayload(deps: Deps, tx: Tx, payload: ChangeRequestPayload, n
           if (!(values['minBet'] <= values['maxBet'] && values['maxBet'] <= values['maxPayoutPerBet'])) throw new ApiError('INCOHERENT_LIMITS');
         }
       }
-      if (payload.requestedEffectiveAtMs !== null) checkNotice(payload.scope, payload.entries.map((entry) => entry.key), payload.requestedEffectiveAtMs, nowMs);
+      if (payload.requestedEffectiveAtMs !== null) refuseShortNotice(payload.scope, payload.entries.map((entry) => entry.key), payload.requestedEffectiveAtMs, nowMs);
       return;
     }
     case 'ALLOWED_RANGES':
@@ -227,11 +227,14 @@ export async function activeSuperAdmins(tx: Tx): Promise<number> {
   return toInt(row?.count ?? 0);
 }
 
-/** 30 days for a draw parameter of the room (D-117), 24 hours for another bound key (D-055, D-063). */
-function checkNotice(scope: { kind: string }, keys: readonly string[], effectiveAtMs: number, approvedAtMs: number): void {
-  const roomDraw = scope.kind === 'ROOM' && keys.some((key) => (ROOM_NOTICE_BOUND_GAME_CONFIG_KEYS as readonly string[]).includes(key));
-  if (roomDraw && effectiveAtMs < approvedAtMs + ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS) throw new ApiError('OPERATOR_NOTICE_TOO_SHORT');
-  if (keys.some((key) => isNoticeBoundGameConfigKey(key as GameConfigKey)) && effectiveAtMs < approvedAtMs + DRAW_PARAMETER_NOTICE_MS) throw new ApiError('NOTICE_TOO_SHORT');
+/**
+ * 30 days for a draw parameter of the room (D-117); 24 hours + `SETTING_NOTICE_CLOCK_MARGIN_MS`
+ * for another bound key (D-055, D-063, D-130): the database judges the 24 hours again at its own
+ * clock, one call later. The rule is the contract's (`settingNoticeRefusal`), not a copy.
+ */
+function refuseShortNotice(scope: GameConfigScope, keys: readonly GameConfigKey[], effectiveAtMs: number, approvedAtMs: number): void {
+  const refusal = settingNoticeRefusal(scope, keys, effectiveAtMs, approvedAtMs);
+  if (refusal !== null) throw new ApiError(refusal);
 }
 
 function translate(error: unknown): never {
@@ -416,7 +419,7 @@ export async function approveChangeRequest(input: HandlerInput) {
       if (payload.kind === 'SETTING') {
         const keys = payload.entries.map((entry) => entry.key);
         const effectiveAtMs = payload.requestedEffectiveAtMs ?? earliestSettingEffectiveAtMs(payload.scope, keys, nowMs);
-        checkNotice(payload.scope, keys, effectiveAtMs, nowMs);
+        refuseShortNotice(payload.scope, keys, effectiveAtMs, nowMs);
         const applied = await deps.ops.applyConfigChange({
           requestId,
           changeRequestId: row.id,
