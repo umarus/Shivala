@@ -67,12 +67,12 @@ export const UNAVAILABLE_ROUTES = {
   reportConsolidated: 'J6-M4',
   createExport: 'J6-M4',
   exportStatus: 'J6-M4',
-  playerBalance: 'contract: no route of the bets service reads a balance for the back-office',
-  testOperatorWallet: 'contract: no route of the bets service tests a wallet for the back-office',
 } as const;
 
 /** Routes served, that answer `503` for some requests only, while a neighbour is missing. */
 export const PARTLY_AVAILABLE_ROUTES = {
-  approveChangeRequest: 'SETTING needs applyConfigChange (J6-M3); OPERATOR_CREATION and KEY_ROTATION need a contract change',
+  approveChangeRequest: 'SETTING needs applyConfigChange (J6-M3); OPERATOR_CREATION needs initializeOperatorConfig (D-126, not served by the bets service yet)',
   recordRefusedCreditPayout: 'recordRefusedCreditPayout of BETS_OPS_API (J6-M3)',
+  playerBalance: 'playerBalance of BETS_OPS_API_ADDITIONS (D-126): 503 until the bets service serves it',
+  testOperatorWallet: 'testOperatorWallet of BETS_OPS_API_ADDITIONS (D-126): 503 until the bets service serves it',
 } as const;

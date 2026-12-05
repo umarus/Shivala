@@ -98,8 +98,46 @@ export async function operatorWallet(input: HandlerInput) {
   });
 }
 
-/** A connection test signs a call with the operator's wallet key, which the API does not hold: not available (README). */
-export const testOperatorWallet = (): Promise<never> => Promise.resolve(unavailable());
+/**
+ * E2: test of the wallet of an operator for one environment. The call is signed by the bets
+ * service, which holds the wallet key (`testOperatorWallet` of `BETS_OPS_API_ADDITIONS`,
+ * D-126); the API records the outcome on the wallet (`last_test_at`, `last_test_ok`), audits it
+ * and answers the sheet of the environment tested. `503` while the bets service does not serve the route.
+ */
+export async function testOperatorWallet(input: HandlerInput) {
+  const { deps, actor, body, clientAddress } = input;
+  const operatorId = input.params['operatorId'] ?? '';
+  const environment = body['environment'] as 'TEST' | 'PRODUCTION';
+  const requestId = String(body['requestId']);
+  await deps.db.inScope(actor.scope, async (tx) => {
+    await requireOperator(tx, operatorId);
+    const wallet = await tx.query(`SELECT 1 FROM operator_wallets WHERE operator_id = $1 AND environment = $2`, [operatorId, environment]);
+    if (wallet.length === 0) throw new ApiError('NOT_FOUND');
+  });
+  const outcome = await deps.ops.testOperatorWallet({ requestId, operatorId, environment, requestedBy: actor.userId });
+  if (outcome === null || outcome.operatorId !== operatorId || outcome.environment !== environment) return unavailable();
+  await deps.db.inScope(actor.scope, async (tx) => {
+    await tx.query(`UPDATE operator_wallets SET last_test_at = to_timestamp($3::double precision / 1000), last_test_ok = $4 WHERE operator_id = $1 AND environment = $2`, [
+      operatorId,
+      environment,
+      outcome.atMs,
+      outcome.ok,
+    ]);
+    await appendAudit(tx, {
+      event: 'CONFIGURE_OPERATOR_WALLET',
+      actor: { userId: actor.userId, scope: actor.scope },
+      operatorId,
+      objectType: 'operator_wallet',
+      objectId: `${operatorId}:${environment}`,
+      after: auditValue({ test: outcome.ok ? 'OK' : outcome.failure, latencyMs: outcome.latencyMs }),
+      requestId,
+      clientAddress,
+    });
+  });
+  const sheet = (await operatorWallet(input)).environments.find((entry) => entry.environment === environment);
+  if (sheet === undefined) throw new ApiError('NOT_FOUND');
+  return sheet;
+}
 
 // ---------------------------------------------------------------------------
 // E3: users

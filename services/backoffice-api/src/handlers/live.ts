@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { multiplierCentsAt, verifyRound } from '@shivala/fairness';
-import { protocolV8 } from '@shivala/protocol';
-import { broadcastEnvelopeSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
+import { gameStateBroadcastSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
 import type { RoomPlayState } from '@shivala/protocol/multi-operator';
 import * as v from 'valibot';
 
@@ -470,12 +469,18 @@ async function roomCommand(input: HandlerInput, kind: 'PAUSE' | 'RESUME') {
 export const pauseRoom = (input: HandlerInput) => roomCommand(input, 'PAUSE');
 export const resumeRoom = (input: HandlerInput) => roomCommand(input, 'RESUME');
 
-const gameStateEnvelope = broadcastEnvelopeSchema(protocolV8.gameStateMessageSchema);
-
-/** Publishes a `game.state` to the players concerned (the gateway tells them, J6-Y1). A failure is logged, the state stays written. */
+/**
+ * Publishes a `game.state` of scope `OPERATOR` or `PLAYER` to the players concerned, after the
+ * state is written (D-121, `GAME_STATE_PUBLICATION`: the back-office publishes these two, the
+ * engine `ROOM`), checked by `gameStateBroadcastSchema` (the audience of its scope; never the
+ * reason). The gateway tells the sessions (J6-Y1). A failure is logged; the state stays written,
+ * and a gateway reads it again at the next opening of a session.
+ */
 export async function publishGameState(deps: Deps, envelope: unknown): Promise<void> {
   try {
-    await deps.redis.publishBroadcast(deps.config.roomId, JSON.stringify(v.parse(gameStateEnvelope, envelope)));
+    const checked = v.parse(gameStateBroadcastSchema, envelope);
+    if (checked.message.scope === 'ROOM') throw new RangeError('game.state ROOM is published by the engine');
+    await deps.redis.publishBroadcast(deps.config.roomId, JSON.stringify(checked));
   } catch {
     deps.logger.warn('game_state_publish_failed', {});
   }
