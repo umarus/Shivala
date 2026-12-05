@@ -38,6 +38,12 @@ La page parle à la vraie API par défaut. La **doublure** (exemples du contrat,
 | C. Rapports (J6-I4) | C1 synthèse et relevé mensuel, C2 journées, C3 par manche, C4 paiements, C5 exports, consolidé (indicatif), C6 taux | C3 et C6 branchés ; les autres disent « bientôt disponible » tant que l’API répond `503` (J6-M4) |
 | E. Administration (J6-I6) | E1 opérateurs (proposer une création, devise figée), E2 fiche et portefeuille (jamais de secret), E3 utilisateurs et rôles, E4 journal d’audit et vérification de la chaîne | Branchés ; essai du portefeuille : « bientôt disponible » |
 
+### Enrôlement d’un utilisateur créé (D-120)
+
+- **Administration (E3)** : « Inviter » sur la ligne d’un compte actif non enrôlé, et aussitôt après une création (« Émettre l’invitation ») ; le code est redemandé. Le lien `<back-office>/enrolement#invitation=<jeton>` est **affiché une seule fois** avec « Copier le lien » (rien n’est gardé : quitter l’écran l’efface ; aucun courriel n’est envoyé). Réponse rejouée (même `requestId`, jeton `null`) : « Lien déjà remis », avec « Émettre une nouvelle invitation ». Compte désactivé ou déjà enrôlé : refus expliqué (réinitialiser d’abord le second facteur, à deux personnes).
+- **Page publique `/enrolement`** (sans session ni `X-CSRF-Token`) : le jeton est lu dans le fragment et **effacé de la barre d’adresse** avant tout appel ; puis (1) mot de passe, saisi deux fois (12 caractères au moins) ; (2) **QR code dessiné dans la page** à partir d’`otpauthUri` (encodeur maison `src/enrol/qr.ts`, niveau M, versions 1 à 40, aucun service extérieur), la clé à la main, le code de l’application ; (3) les **dix codes de secours**, affichés une fois, « Copier » et « Télécharger (texte) », case « J’ai mis ces codes en lieu sûr » avant d’aller à la connexion. Refus dits clairement : lien plus valable (expiré, déjà utilisé, remplacé, compte désactivé : l’API ne dit pas lequel), code refusé, secret expiré (15 min : retour au mot de passe), compte verrouillé (5 codes faux), trop de tentatives.
+- **Déploiement** : le serveur qui sert la page doit rendre `index.html` pour `/enrolement` (Vite le fait en développement et en `preview`).
+
 Chaque action ouvre une fenêtre de confirmation qui dit son effet ; le code à usage unique est redemandé quand l’API l’exige (validation, gestion des utilisateurs, export) ; un même contenu renvoyé garde son `requestId` (idempotence), un contenu changé en prend un neuf.
 
 ## Vérifier
@@ -46,7 +52,10 @@ Chaque action ouvre une fenêtre de confirmation qui dit son effet ; le code à 
 npm run build -w @shivala/backoffice       # construit, puis vérifie le budget de taille
 npm run screenshots -w @shivala/backoffice # contre la doublure (page lancée en mode doublure)
 BO_URL=http://127.0.0.1:5473/ npm run check:api -w @shivala/backoffice   # contre la VRAIE API
+BO_URL=http://127.0.0.1:5473/ npm run check:enrolment -w @shivala/backoffice   # enrôlement, contre la VRAIE API
 ```
+
+`check:enrolment` (`scripts/enrolment-check.ts`) : un super-administrateur crée un utilisateur et l’invite ; dans un autre navigateur (390×844), la personne ouvre le lien, choisit son mot de passe, lit le secret affiché, saisit un code faux puis le bon (calculé par le script à partir de ce secret, RFC 6238), télécharge ses codes de secours (fichier relu) et se connecte ; puis le même lien est refusé, et une seconde invitation finit verrouillée après cinq codes faux. Captures `docs/enrolement-*.png`. Avec `ENROLMENT_QR_OUT=<fichier.png>`, l’image du QR code est écrite à part pour être lue par un autre lecteur (fait le 2026-12-05 avec le lecteur QR d’OpenCV : il rend l’URI `otpauth://` et le secret affiché).
 
 `check:api` (`scripts/real-api-check.ts`) se connecte avec les comptes de démonstration, ouvre chaque écran, met la salle en pause puis la reprend, fait proposer une demande par un super-administrateur et valider par le second, en 1440×900 et 390×844 ; captures `docs/api-*.png`.
 

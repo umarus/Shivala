@@ -1232,3 +1232,119 @@ th.wrap {
     margin-bottom: 8px;
   }
 }
+
+/* ---- Enrôlement (D-120) : page publique, et lien d'invitation montré une fois ---- */
+
+.enrol-card {
+  width: min(520px, 100%);
+}
+
+.enrol-steps {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.qr-frame {
+  display: grid;
+  place-items: center;
+}
+
+/* Le QR code garde son fond blanc et sa marge blanche, même sur le fond sombre : les lecteurs
+   le demandent. */
+.qr {
+  display: block;
+  width: min(240px, 70vw);
+  height: auto;
+  border-radius: 8px;
+}
+
+.secret-manual {
+  display: grid;
+  gap: 10px;
+}
+
+.secret-manual summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.secret-manual[open] {
+  gap: 10px;
+}
+
+.secret,
+.backup-codes code,
+.link-field {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.secret {
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+
+.backup-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 14px 16px 14px 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.backup-codes code {
+  font-size: 16px;
+}
+
+.codes-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.check-field {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+}
+
+.check-field input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--amber);
+}
+
+.button[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+.copy-status:empty {
+  display: none;
+}
+
+.invitation .link-field {
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .login-card.enrol-card {
+    padding: 20px 16px;
+  }
+
+  .backup-codes {
+    grid-template-columns: 1fr;
+  }
+}

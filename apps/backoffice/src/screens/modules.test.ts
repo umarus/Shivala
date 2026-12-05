@@ -1,11 +1,10 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { BACKOFFICE_EXAMPLES } from '@shivala/protocol/backoffice';
-import type { ChangeRequest } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_API, BACKOFFICE_EXAMPLES } from '@shivala/protocol/backoffice';
+import type { BackofficeRouteName, ChangeRequest } from '@shivala/protocol/backoffice';
 
-import { typedResponseSchema } from '../api/client.js';
-import type { ResponseOf, TypedRouteName } from '../api/client.js';
+import type { ResponseOf } from '../api/client.js';
 import { DOUBLE_PERSONAS } from '../api/personas.js';
 import { findScreen } from '../nav/modules.js';
 import { hashOf, parseHash } from '../nav/router.js';
@@ -32,8 +31,8 @@ import {
 
 /** Screens of J6-I2 to J6-I6: what they write, computed from the contract's examples only. */
 const plain = (text: string): string => text.replace(/[\u00A0\u202F]/g, ' ').replace(/−/g, '-');
-function example<TName extends TypedRouteName>(name: TName): ResponseOf<TName> {
-  return v.parse(typedResponseSchema(name), (BACKOFFICE_EXAMPLES[name] as { response: unknown }).response) as ResponseOf<TName>;
+function example<TName extends BackofficeRouteName>(name: TName): ResponseOf<TName> {
+  return v.parse(BACKOFFICE_API[name].response, (BACKOFFICE_EXAMPLES[name] as { response: unknown }).response) as ResponseOf<TName>;
 }
 const text = (cell: unknown): string => plain(typeof cell === 'string' ? cell : typeof cell === 'object' && cell !== null && 'content' in cell ? String((cell as { content: unknown }).content) : '');
 const TZ = 'Africa/Abidjan';

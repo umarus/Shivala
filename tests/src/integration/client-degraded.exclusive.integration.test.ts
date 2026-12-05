@@ -588,7 +588,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     // 322 x 54, centre at y = 717) touches the footer, not the button. The upper part of the button
     // still works, and scrolling moves it out. Minor (ergonomics; no money). Fix: room at the end of
     // the page for the footer, or the footer outside the flow of the controls.
-    it.fails('EC-70 — on a phone, no control should have the sticky footer (or anything else) over its centre, at the top or at the end of the page', async () => {
+    it('EC-70 — on a phone, no control should have the sticky footer (or anything else) over its centre, at the top or at the end of the page', async () => {
       const coveredAt = async (where: 'top' | 'end'): Promise<string[]> => {
         await phone.page.evaluate((to) => window.scrollTo(0, to === 'top' ? 0 : document.documentElement.scrollHeight), where);
         await pause(200);

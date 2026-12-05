@@ -1,11 +1,11 @@
 import * as v from 'valibot';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { BACKOFFICE_API, BACKOFFICE_EXAMPLES, backofficeUserSchema } from '@shivala/protocol/backoffice';
-import type { BackofficeRouteName } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ADDITION_EXAMPLES, BACKOFFICE_API, BACKOFFICE_EXAMPLES, backofficeUserSchema } from '@shivala/protocol/backoffice';
+import type { BackofficeRouteName, BackofficeUser, ConfirmEnrollmentResponse, IssueInvitationResponse, LiveDashboard, StartEnrollmentResponse } from '@shivala/protocol/backoffice';
 
-import { ApiClient, TYPED_ROUTE_NAMES, fillPath, typedResponseSchema } from './client.js';
-import type { Transport, TransportRequest } from './client.js';
+import { ApiClient, fillPath } from './client.js';
+import type { ResponseOf, Transport, TransportRequest } from './client.js';
 import { DOUBLE_LOCK_AFTER_FAILURES, EUR_DEMO_OPERATOR, XOF_DEMO_OPERATOR, createDoubleTransport, scenarioFromSearch } from './double.js';
 import type { DoubleScenario } from './double.js';
 import { CSRF_HEADER, createHttpTransport, encodeQuery } from './http.js';
@@ -41,12 +41,12 @@ describe('accounts of the double', () => {
 });
 
 describe('typed answers', () => {
-  it('use the schemas of the contract: every example answer passes both', () => {
-    for (const name of TYPED_ROUTE_NAMES) {
-      const example = BACKOFFICE_EXAMPLES[name].response;
-      expect(v.safeParse(BACKOFFICE_API[name].response, example).success, name).toBe(true);
-      expect(v.safeParse(typedResponseSchema(name), example).success, name).toBe(true);
-    }
+  it('are the types of the contract (J6-A3, D-119), additions included: none declared by the application', () => {
+    expectTypeOf<ResponseOf<'live'>>().toEqualTypeOf<LiveDashboard>();
+    expectTypeOf<ResponseOf<'users'>['items'][number]>().toEqualTypeOf<BackofficeUser>();
+    expectTypeOf<ResponseOf<'issueInvitation'>>().toEqualTypeOf<IssueInvitationResponse>();
+    expectTypeOf<ResponseOf<'startEnrollment'>>().toEqualTypeOf<StartEnrollmentResponse>();
+    expectTypeOf<ResponseOf<'confirmEnrollment'>>().toEqualTypeOf<ConfirmEnrollmentResponse>();
   });
 });
 
@@ -161,11 +161,11 @@ describe('double of the API: scope (a user of an operator sees that operator onl
   });
 
   it('answers every route of the contract, for every account, with a valid answer or a refusal — never an unreadable one', async () => {
-    for (const user of DOUBLE_PERSONAS) {
+    for (const user of DOUBLE_PERSONAS.filter((persona) => persona.secondFactorEnrolled)) {
       for (const scenario of ['NORMAL', 'EMPTY'] as const) {
         const client = await signedIn(user.email, scenario);
-        for (const name of ROUTE_NAMES.filter((route) => !SESSION_ROUTES.has(route))) {
-          const example = BACKOFFICE_EXAMPLES[name] as { params?: unknown; query?: unknown; body?: unknown };
+        for (const name of [...ROUTE_NAMES.filter((route) => !SESSION_ROUTES.has(route)), 'issueInvitation' as const]) {
+          const example = ({ ...BACKOFFICE_EXAMPLES, ...BACKOFFICE_ADDITION_EXAMPLES } as Record<string, { params?: unknown; query?: unknown; body?: unknown }>)[name] ?? {};
           const result = await client.callRoute(name, { params: example.params, query: example.query, body: example.body });
           if (!result.ok) expect(result.error, `${user.email} ${scenario} ${name}`).toMatchObject({ kind: 'API', code: 'FORBIDDEN' });
         }

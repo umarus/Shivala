@@ -1,39 +1,7 @@
 import * as v from 'valibot';
 
-import { operatorCurrencySchema } from '@shivala/protocol';
-import {
-  BACKOFFICE_API,
-  accountingDaySchema,
-  auditChainCheckSchema,
-  auditEntrySchema,
-  backofficeErrorSchema,
-  backofficeUserSchema,
-  changeRequestSchema,
-  consolidatedAmountSchema,
-  createUserResponseSchema,
-  emptyResponseSchema,
-  exportStatusSchema,
-  finishedRoundRowSchema,
-  fxRateSchema,
-  liveDashboardSchema,
-  loginResponseSchema,
-  meSchema,
-  monthlyStatementSchema,
-  operatorSheetSchema,
-  operatorWalletSchema,
-  pageOf,
-  playerBalanceSchema,
-  playerBetRowSchema,
-  playerNoteSchema,
-  playerSheetSchema,
-  playerSummarySchema,
-  reportSummaryResponseSchema,
-  roundBetRowSchema,
-  roundVerificationSchema,
-  settingsViewSchema,
-} from '@shivala/protocol/backoffice';
-import { operatorPlayStateSchema, playerBlockStateSchema, refusedCreditSchema, roomPlayStateSchema } from '@shivala/protocol/multi-operator';
-import type { BackofficeErrorCode, BackofficeRoute, BackofficeRouteName } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_API_ALL, backofficeErrorSchema, meSchema } from '@shivala/protocol/backoffice';
+import type { BackofficeAnyResponse, BackofficeAnyRouteName, BackofficeErrorCode, BackofficeRoute } from '@shivala/protocol/backoffice';
 
 /**
  * The one door of the application to the back-office API (`/bo/v1`, D-110). Every call names a
@@ -49,7 +17,7 @@ import type { BackofficeErrorCode, BackofficeRoute, BackofficeRouteName } from '
 
 /** One request, as the transport receives it: already checked against the contract. */
 export interface TransportRequest {
-  readonly name: BackofficeRouteName;
+  readonly name: RouteName;
   readonly method: BackofficeRoute['method'];
   /** Path with its parameters substituted (`/bo/v1/operators/demo-eur`). */
   readonly path: string;
@@ -76,7 +44,7 @@ export interface Transport {
 }
 
 /** Routes that answer as a stream of events rather than one answer. */
-export const STREAM_ROUTES = ['liveStream'] as const satisfies readonly BackofficeRouteName[];
+export const STREAM_ROUTES = ['liveStream'] as const satisfies readonly RouteName[];
 export type StreamRouteName = (typeof STREAM_ROUTES)[number];
 
 export type ApiFailure =
@@ -98,67 +66,17 @@ export interface RouteInput {
 }
 
 /**
- * The TypeScript type of the answers the application reads. The contract keeps its route table
- * as plain `GenericSchema`s; these are the same schemas of the contract (a test checks that every
- * example answer of the contract passes both), used here for their types only: the CHECK is
- * always made with the schema of the route itself.
+ * Every route the application may call: those of J6-A1 and the additions of J6-A3 (enrolment,
+ * D-120), one record (`BACKOFFICE_API_ALL`).
  */
-const TYPED_RESPONSES = {
-  login: loginResponseSchema,
-  secondFactor: meSchema,
-  reauthenticate: meSchema,
-  logout: emptyResponseSchema,
-  me: meSchema,
-  live: liveDashboardSchema,
-  liveStream: liveDashboardSchema,
-  currentRoundBets: pageOf(roundBetRowSchema),
-  rounds: pageOf(finishedRoundRowSchema),
-  pauseRoom: roomPlayStateSchema,
-  resumeRoom: roomPlayStateSchema,
-  suspendOperator: operatorPlayStateSchema,
-  resumeOperator: operatorPlayStateSchema,
-  roomSettings: settingsViewSchema,
-  operatorSettings: settingsViewSchema,
-  changeRequests: pageOf(changeRequestSchema),
-  proposeChangeRequest: changeRequestSchema,
-  approveChangeRequest: changeRequestSchema,
-  rejectChangeRequest: changeRequestSchema,
-  withdrawChangeRequest: changeRequestSchema,
-  reportSummary: reportSummaryResponseSchema,
-  reportDays: pageOf(accountingDaySchema),
-  reportRound: finishedRoundRowSchema,
-  reportMonthly: v.strictObject({ statements: v.array(monthlyStatementSchema) }),
-  reportConsolidated: v.strictObject({ referenceCurrency: operatorCurrencySchema, ggr: v.array(consolidatedAmountSchema) }),
-  createExport: exportStatusSchema,
-  exportStatus: exportStatusSchema,
-  fxRates: pageOf(fxRateSchema),
-  searchPlayers: pageOf(playerSummarySchema),
-  playerSheet: playerSheetSchema,
-  playerBets: pageOf(playerBetRowSchema),
-  playerBalance: playerBalanceSchema,
-  blockPlayer: playerBlockStateSchema,
-  playerNotes: pageOf(playerNoteSchema),
-  addPlayerNote: playerNoteSchema,
-  refusedCredits: pageOf(refusedCreditSchema),
-  recordRefusedCreditPayout: refusedCreditSchema,
-  verifyRound: roundVerificationSchema,
-  operators: pageOf(operatorSheetSchema),
-  operator: operatorSheetSchema,
-  operatorWallet: v.strictObject({ environments: v.array(operatorWalletSchema) }),
-  testOperatorWallet: operatorWalletSchema,
-  users: pageOf(backofficeUserSchema),
-  createUser: createUserResponseSchema,
-  disableUser: backofficeUserSchema,
-  auditLog: pageOf(auditEntrySchema),
-  auditChainCheck: auditChainCheckSchema,
-} as const satisfies Partial<Record<BackofficeRouteName, v.GenericSchema>>;
+export type RouteName = BackofficeAnyRouteName;
 
-export type TypedRouteName = keyof typeof TYPED_RESPONSES;
-export type ResponseOf<TName extends TypedRouteName> = v.InferOutput<(typeof TYPED_RESPONSES)[TName]>;
-export const TYPED_ROUTE_NAMES = Object.keys(TYPED_RESPONSES) as readonly TypedRouteName[];
-export function typedResponseSchema(name: TypedRouteName): v.GenericSchema {
-  return TYPED_RESPONSES[name];
-}
+/**
+ * The type of what a `200` of a route carries, read from the contract (J6-A3, D-119:
+ * `BackofficeAnyResponse<'live'>` is a `LiveDashboard`): the application declares none of its own.
+ * The CHECK of an answer is always made at run time with the schema of the route itself.
+ */
+export type ResponseOf<TName extends RouteName> = BackofficeAnyResponse<TName>;
 
 function issuesOf(result: v.SafeParseResult<v.GenericSchema>): string[] {
   return result.success ? [] : result.issues.map((issue) => `${v.getDotPath(issue) ?? '(racine)'} : ${issue.message}`);
@@ -208,7 +126,7 @@ export class ApiClient {
   }
 
   /** Calls a route the application reads, typed. */
-  async call<TName extends TypedRouteName>(name: TName, input: RouteInput = {}): Promise<ApiResult<ResponseOf<TName>>> {
+  async call<TName extends RouteName>(name: TName, input: RouteInput = {}): Promise<ApiResult<ResponseOf<TName>>> {
     return (await this.callRoute(name, input)) as ApiResult<ResponseOf<TName>>;
   }
 
@@ -217,8 +135,8 @@ export class ApiClient {
    * `onValue` sees it; an unreadable event or a lost stream calls `onFailure`. Returns the closer,
    * or `null` when the transport has no streams (the caller polls instead).
    */
-  stream<TName extends StreamRouteName & TypedRouteName>(name: TName, input: RouteInput, onValue: (value: ResponseOf<TName>) => void, onFailure: (failure: ApiFailure) => void): (() => void) | null {
-    const route: BackofficeRoute = BACKOFFICE_API[name];
+  stream<TName extends StreamRouteName>(name: TName, input: RouteInput, onValue: (value: ResponseOf<TName>) => void, onFailure: (failure: ApiFailure) => void): (() => void) | null {
+    const route: BackofficeRoute = BACKOFFICE_API_ALL[name];
     const issues = inputIssues(route, input);
     if (issues.length > 0) {
       onFailure({ kind: 'INVALID_INPUT', issues });
@@ -245,8 +163,8 @@ export class ApiClient {
   }
 
   /** Calls any route of the contract; the answer is checked, its type left to the caller. */
-  async callRoute(name: BackofficeRouteName, input: RouteInput = {}): Promise<ApiResult<unknown>> {
-    const route: BackofficeRoute = BACKOFFICE_API[name];
+  async callRoute(name: RouteName, input: RouteInput = {}): Promise<ApiResult<unknown>> {
+    const route: BackofficeRoute = BACKOFFICE_API_ALL[name];
     const issues = inputIssues(route, input);
     if (issues.length > 0) return { ok: false, error: { kind: 'INVALID_INPUT', issues } };
 

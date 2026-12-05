@@ -64,10 +64,18 @@ function picture(input: FrameInput, art: SceneArt = loaded(input.quality)): stri
   return log;
 }
 
+/** One drawing: what it drew, and its report. */
+function pictureAndReport(input: FrameInput, art: SceneArt = loaded(input.quality)): { log: string[]; caught: boolean } {
+  const { ctx, log } = recorder();
+  return { log, caught: drawFrame(ctx, 800, 450, input, art).caught };
+}
+
 function caughtAt(input: FrameInput, art: SceneArt = loaded(input.quality)): boolean {
   return drawFrame(recorder().ctx, 800, 450, input, art).caught;
 }
 
+/** The figures drawn from their loops and poses (not the take of the end). */
+const FIGURES = ['runnerRun', 'runnerHalt', 'runnerDown', 'bisonRun', 'bisonHalt', 'bisonStart'] as const;
 /** The filmed pieces: left out, the scene falls back on the still poses under dust. */
 const FILMS = ['impact', 'bisonStart'] as const;
 /** The numbers of a `drawImage` call, after the picture. */
@@ -210,18 +218,23 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
         let soundAt = -1;
         for (let stoppedForMs = 0; stoppedForMs <= 5_000; stoppedForMs += stoppedForMs < 3_400 ? 10 : 800) {
           const input = { phase: 'CRASHED', elapsedMs, tierProgress: progress, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs, quality } as const;
-          const log = picture(input);
-          expect(log.filter((entry) => entry.includes('NaN') || entry.includes('undefined'))).toEqual([]);
-          // No colour of the scene is red: amber at the reddest, green at least half of the red.
+          // One drawing per image, read twice: what it drew, and whether it says the bison caught him.
+          const { log, caught } = pictureAndReport(input);
+          // ONE expectation per image for what every image must be (about 4 800 images: an
+          // expectation per entry of each log made most of the time of this test). Each fault is
+          // named, with the image it is in.
+          const at = `${quality} ${String(elapsedMs)} ms, stopped for ${String(stoppedForMs)} ms`;
+          const faults: string[] = [];
           for (const entry of log) {
+            if (entry.includes('NaN') || entry.includes('undefined')) faults.push(`${at}: not a number in ${entry}`);
+            // No colour of the scene is red: amber at the reddest, green at least half of the red.
             const match = /rgba\((\d+),(\d+),(\d+)/.exec(entry);
-            if (match === null) continue;
-            expect(Number(match[2])).toBeGreaterThanOrEqual(Number(match[1]) * 0.5);
+            if (match !== null && Number(match[2]) < Number(match[1]) * 0.5) faults.push(`${at}: red ${entry}`);
           }
           const call = drawn(log, 'impact').map(numbers)[0];
           if (call === undefined) {
-            expect(frame).toBe(-1);
-            expect(drawn(log, 'runnerRun').length + drawn(log, 'runnerHalt').length).toBeGreaterThan(0);
+            if (frame !== -1) faults.push(`${at}: the take stopped after frame ${String(frame)}`);
+            if (drawn(log, 'runnerRun').length + drawn(log, 'runnerHalt').length === 0) faults.push(`${at}: no runner before the take`);
           } else {
             const now = Math.round(((call[1] ?? 0) - take.pad) / take.cellH) * take.columns + Math.round(((call[0] ?? 0) - take.pad) / take.cellW);
             if (frame === -1) {
@@ -239,14 +252,18 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
               expect(bisonShifts.some((shift) => Math.abs((call[4] ?? 0) - ((gallop[4] ?? 0) + shift * (450 / spec.unit))) < 450 * 0.02)).toBe(true);
             }
             // The take only goes forward, on the ground line, and nothing else of the figures shows.
-            expect(now).toBeGreaterThanOrEqual(frame);
+            if (now < frame) faults.push(`${at}: the take went back from frame ${String(frame)} to ${String(now)}`);
             frame = now;
-            expect((call[5] ?? 0) + take.ground * k).toBeCloseTo(450 * 0.865, 6);
-            for (const name of ['runnerRun', 'runnerHalt', 'runnerDown', 'bisonRun', 'bisonHalt', 'bisonStart']) expect(drawn(log, name)).toHaveLength(0);
+            const ground = (call[5] ?? 0) + take.ground * k;
+            // (`toBeCloseTo(…, 6)`: within 0.5e-6.)
+            if (!(Math.abs(ground - 450 * 0.865) < 0.5e-6)) faults.push(`${at}: the take stands at ${String(ground)}, off the ground line`);
+            const figures = log.filter((entry) => FIGURES.some((name) => entry.startsWith(`drawImage(<${name}>`)));
+            if (figures.length > 0) faults.push(`${at}: a figure besides the take: ${figures.join(' ; ')}`);
           }
           // The sound of the catch waits for the frame of the blow.
-          if (soundAt < 0 && caughtAt(input)) soundAt = stoppedForMs;
-          expect(caughtAt(input)).toBe(frame >= take.contact);
+          if (soundAt < 0 && caught) soundAt = stoppedForMs;
+          if (caught !== frame >= take.contact) faults.push(`${at}: caught ${String(caught)} at frame ${String(frame)} (blow at ${String(take.contact)})`);
+          expect(faults).toEqual([]);
           before = log;
         }
         expect(frame).toBe(take.frames - 1);
@@ -257,8 +274,8 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     expect(picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 6_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground'))).toEqual(
       picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground')),
     );
-    // Draws many full frames for both qualities: about 4 s alone, more than the 5 s default on a
-    // loaded two-processor machine. Its own limit keeps it from failing on load alone.
+    // Draws about 4 800 full frames for both qualities. Its own limit keeps it from failing on
+    // the load of a shared two-processor machine alone.
   }, 30_000);
 
   it('starts a round on film: the bison springs from its standing frame and the gallop takes over on the frame the film ends on', () => {

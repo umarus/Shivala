@@ -1,5 +1,5 @@
-import { BACKOFFICE_API, BACKOFFICE_ERROR_HTTP_STATUS, BACKOFFICE_EXAMPLES, changeRequestAction, mayPerform } from '@shivala/protocol/backoffice';
-import type { ActionTarget, BackofficeAction, BackofficeErrorCode, BackofficeRouteName, BackofficeUser, UserScope } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ADDITION_EXAMPLES, BACKOFFICE_API_ALL, BACKOFFICE_ERROR_HTTP_STATUS, BACKOFFICE_EXAMPLES, ENROLLMENT_PENDING_TTL_MS, INVITATION_TTL_MS, changeRequestAction, mayPerform } from '@shivala/protocol/backoffice';
+import type { ActionTarget, BackofficeAction, BackofficeErrorCode, BackofficeUser, UserScope } from '@shivala/protocol/backoffice';
 import { TEST_OPERATOR_GAME_CONFIGS } from '@shivala/protocol';
 
 import type { Transport, TransportRequest, TransportResponse } from './client.js';
@@ -30,6 +30,11 @@ export const DOUBLE_STREAM_INTERVAL_MS = 1_000;
 
 /** Failures before the account is locked (BACKOFFICE.md §7.2). */
 export const DOUBLE_LOCK_AFTER_FAILURES = 5;
+
+const ENROLMENT = BACKOFFICE_ADDITION_EXAMPLES;
+/** The one invitation the double knows (the example of the contract), and the code it accepts. */
+export const DOUBLE_INVITATION_TOKEN: string = ENROLMENT.startEnrollment.body.invitationToken;
+export const DOUBLE_ENROLMENT_CODE: string = ENROLMENT.confirmEnrollment.body.code;
 
 type Json = Record<string, unknown>;
 type Session = { readonly phase: 'OUT' } | { readonly phase: 'PASSWORD_OK'; readonly user: BackofficeUser } | { readonly phase: 'IN'; readonly user: BackofficeUser };
@@ -82,7 +87,7 @@ function asRecord(value: unknown): Json {
 
 /** Where the right of a route is checked, as the server will (`RouteTarget` of the contract). */
 function targetsOf(request: TransportRequest, user: BackofficeUser): ActionTarget[] {
-  const route = BACKOFFICE_API[request.name];
+  const route = BACKOFFICE_API_ALL[request.name];
   const own: ActionTarget = user.belongsTo.kind === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: user.belongsTo.operatorId };
   const params = asRecord(request.params);
   const query = asRecord(request.query);
@@ -112,7 +117,7 @@ function targetsOf(request: TransportRequest, user: BackofficeUser): ActionTarge
 }
 
 function actionOf(request: TransportRequest): BackofficeAction | null {
-  const action = BACKOFFICE_API[request.name].action;
+  const action = BACKOFFICE_API_ALL[request.name].action;
   if (action !== null) return action;
   const payload = asRecord(asRecord(request.body)['payload']);
   if (request.name === 'proposeChangeRequest' && typeof payload['kind'] === 'string') return changeRequestAction(payload as Parameters<typeof changeRequestAction>[0]);
@@ -136,6 +141,9 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
   };
   const ok = (body: unknown): TransportResponse => ({ status: 200, body: structuredClone(body) });
   const me = (user: BackofficeUser): Json => ({ ...BACKOFFICE_EXAMPLES.me.response, user });
+  const enrolment = { started: false, consumed: false, failures: 0, locked: false };
+  /** `requestId`s of invitations already answered: a replay answers without the token (D-120). */
+  const invitations = new Set<string>();
 
   function sessionRoute(request: TransportRequest): TransportResponse {
     const body = asRecord(request.body);
@@ -144,7 +152,8 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
         const email = String(body['email']);
         if ((failures.get(email) ?? 0) >= DOUBLE_LOCK_AFTER_FAILURES) return fail('ACCOUNT_LOCKED');
         const user = DOUBLE_PERSONAS.find((persona) => persona.email === email);
-        if (user === undefined || body['password'] !== DOUBLE_PASSWORD) {
+        // A created account that never enrolled has no password of its own yet (D-120).
+        if (user === undefined || !user.secondFactorEnrolled || body['password'] !== DOUBLE_PASSWORD) {
           failures.set(email, (failures.get(email) ?? 0) + 1);
           session = { phase: 'OUT' };
           return fail('UNAUTHENTICATED');
@@ -165,6 +174,24 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
       case 'logout':
         session = { phase: 'OUT' };
         return ok({});
+      // Enrolment (D-120): no session; one invitation (the example token), five wrong codes lock it.
+      case 'startEnrollment': {
+        if (enrolment.locked) return fail('ACCOUNT_LOCKED');
+        if (body['invitationToken'] !== DOUBLE_INVITATION_TOKEN || enrolment.consumed) return fail('UNAUTHENTICATED');
+        enrolment.started = true;
+        return ok({ ...ENROLMENT.startEnrollment.response, pendingExpiresAtMs: Date.now() + ENROLLMENT_PENDING_TTL_MS });
+      }
+      case 'confirmEnrollment': {
+        if (enrolment.locked) return fail('ACCOUNT_LOCKED');
+        if (body['invitationToken'] !== DOUBLE_INVITATION_TOKEN || enrolment.consumed || !enrolment.started) return fail('UNAUTHENTICATED');
+        if (body['code'] !== DOUBLE_ENROLMENT_CODE) {
+          enrolment.failures += 1;
+          if (enrolment.failures >= DOUBLE_LOCK_AFTER_FAILURES) enrolment.locked = true;
+          return fail(enrolment.locked ? 'ACCOUNT_LOCKED' : 'UNAUTHENTICATED');
+        }
+        enrolment.consumed = true;
+        return ok(ENROLMENT.confirmEnrollment.response);
+      }
       default:
         if (session.phase !== 'IN') return fail(session.phase === 'PASSWORD_OK' ? 'SECOND_FACTOR_REQUIRED' : 'UNAUTHENTICATED');
         return ok(me(session.user));
@@ -173,7 +200,7 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
 
   function answer(request: TransportRequest, user: BackofficeUser): TransportResponse {
     const scope = user.belongsTo;
-    const example = BACKOFFICE_EXAMPLES[request.name as Exclude<BackofficeRouteName, never>] as { readonly response: unknown };
+    const example = ({ ...BACKOFFICE_EXAMPLES, ...BACKOFFICE_ADDITION_EXAMPLES } as Record<string, { readonly response: unknown }>)[request.name] ?? { response: null };
     const empty = scenario === 'EMPTY';
     switch (request.name) {
       case 'live':
@@ -194,6 +221,16 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
         const sheet = [XOF_SHEET, EUR_SHEET].find((candidate) => candidate['operatorId'] === wanted);
         return sheet === undefined ? fail('NOT_FOUND') : ok(sheet);
       }
+      case 'issueInvitation': {
+        const userId = String(asRecord(request.params)['userId']);
+        const target = DOUBLE_PERSONAS.find((persona) => persona.userId === userId);
+        if (target === undefined) return fail('NOT_FOUND', request.body);
+        if (target.disabled || target.secondFactorEnrolled) return fail('STATE_CONFLICT', request.body);
+        const requestId = String(asRecord(request.body)['requestId']);
+        const replay = invitations.has(requestId);
+        invitations.add(requestId);
+        return ok({ userId, invitationToken: replay ? null : DOUBLE_INVITATION_TOKEN, expiresAtMs: Date.now() + INVITATION_TTL_MS });
+      }
       case 'users':
         return ok({ items: DOUBLE_PERSONAS.filter((persona) => scope.kind === 'PLATFORM' || (persona.belongsTo.kind === 'OPERATOR' && persona.belongsTo.operatorId === scope.operatorId)), nextCursor: null });
       default: {
@@ -205,7 +242,7 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
   }
 
   async function respond(request: TransportRequest): Promise<TransportResponse> {
-    const route = BACKOFFICE_API[request.name];
+    const route = BACKOFFICE_API_ALL[request.name];
     if (route.target === 'SESSION' && route.action === null) return sessionRoute(request);
     if (session.phase !== 'IN') return fail(session.phase === 'PASSWORD_OK' ? 'SECOND_FACTOR_REQUIRED' : 'UNAUTHENTICATED', request.body);
     if (route.writes && request.csrf !== csrf) return fail('CSRF_REJECTED', request.body);
