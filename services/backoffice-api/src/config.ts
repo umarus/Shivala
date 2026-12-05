@@ -37,6 +37,8 @@ export interface BackofficeConfig {
   readonly allowedOrigins: readonly string[];
   /** Read the client address from `X-Forwarded-For` (behind a proxy of the platform only). */
   readonly trustProxy: boolean;
+  /** Attempts of login, code and re-authentication per client address and 5 minutes (`429` beyond). */
+  readonly authAttemptsPerWindow: number;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -139,5 +141,6 @@ export function readBackofficeConfig(env: Environment = process.env): Backoffice
     verificationPageUrl,
     allowedOrigins,
     trustProxy: text('BACKOFFICE_TRUST_PROXY') === '1',
+    authAttemptsPerWindow: integer('BACKOFFICE_AUTH_ATTEMPTS_PER_5_MIN', 30, 1, 100_000),
   };
 }

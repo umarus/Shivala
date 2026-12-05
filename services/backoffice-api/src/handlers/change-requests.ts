@@ -84,7 +84,10 @@ export function requestOf(row: RequestRow): ChangeRequest {
 }
 
 async function loadRequest(tx: Tx, id: string, lock = false): Promise<RequestRow> {
-  const [row] = await tx.query<RequestRow>(`${REQUEST_SELECT} WHERE r.id = $1${lock ? ' FOR UPDATE OF r' : ''}`, [id]);
+  // Two decisions of one request wait for each other (the role may not `SELECT ... FOR UPDATE`
+  // a table it cannot update): a lock of the transaction on the identifier.
+  if (lock) await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('shivala.change_request:' || $1, 0))`, [id]);
+  const [row] = await tx.query<RequestRow>(`${REQUEST_SELECT} WHERE r.id = $1`, [id]);
   // Out of the scope and absent look the same: the row-level security hides the first.
   if (row === undefined) throw new ApiError('NOT_FOUND');
   return row;
@@ -504,11 +507,15 @@ export async function withdrawChangeRequest(input: HandlerInput) {
  */
 export async function sweepExpiredRequests(deps: Deps): Promise<number> {
   return deps.db.inScope(PLATFORM, async (tx) => {
-    const rows = await tx.query<RequestRow>(`${REQUEST_SELECT} WHERE d.decision IS NULL AND r.expires_at <= clock_timestamp() ORDER BY r.expires_at LIMIT 100 FOR UPDATE OF r SKIP LOCKED`);
+    const rows = await tx.query<RequestRow>(`${REQUEST_SELECT} WHERE d.decision IS NULL AND r.expires_at <= clock_timestamp() ORDER BY r.expires_at LIMIT 100`);
     for (const row of rows) {
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('shivala.change_request:' || $1, 0))`, [row.id]);
+      const decided = await tx.query(`SELECT 1 FROM change_request_decisions WHERE change_request_id = $1`, [row.id]);
+      if (decided.length > 0) continue;
       await insertDecision(tx, row, 'EXPIRED', null, null);
       await appendAudit(tx, { event: 'CHANGE_REQUEST_EXPIRED', actor: null, operatorId: row.operator_id, objectType: 'change_request', objectId: row.id, clientAddress: null });
     }
     return rows.length;
   });
 }
+

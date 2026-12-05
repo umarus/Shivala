@@ -42,7 +42,8 @@ export interface BackofficeRedis {
   exists(key: string): Promise<boolean>;
 }
 
-export function createBackofficeRedis(redis: Redis): BackofficeRedis {
+/** `broadcastChannel`: replaces the channel of the room (tests: Pub/Sub ignores the logical databases). */
+export function createBackofficeRedis(redis: Redis, options: { readonly broadcastChannel?: string } = {}): BackofficeRedis {
   return {
     async readRoom(roomId) {
       const keys = roomRedisKeys(roomId);
@@ -53,7 +54,7 @@ export function createBackofficeRedis(redis: Redis): BackofficeRedis {
       await redis.xadd(roomRedisStreams(roomId).engineCommands, '*', STREAM_PAYLOAD_FIELD, commandJson);
     },
     async publishBroadcast(roomId, envelopeJson) {
-      await redis.publish(roomPubSubChannels(roomId).broadcast, envelopeJson);
+      await redis.publish(options.broadcastChannel ?? roomPubSubChannels(roomId).broadcast, envelopeJson);
     },
     async claimTotpStep(userId, step) {
       return (await redis.set(`${BACKOFFICE_REDIS_PREFIX}totp:${userId}:${String(step)}`, '1', 'PX', 120_000, 'NX')) === 'OK';

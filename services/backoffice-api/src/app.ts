@@ -28,8 +28,12 @@ export interface StartOptions {
   /** Replaces the client of the bets service (tests). */
   readonly ops?: BetsOps;
   readonly nowMs?: () => number;
+  /** Clock of the one-time codes (tests); default: `nowMs`. */
+  readonly totpNowMs?: () => number;
   /** Expiry of the requests at two people; default every minute, `null` for never (tests). */
   readonly sweepIntervalMs?: number | null;
+  /** Replaces the broadcast channel of the room (tests). */
+  readonly broadcastChannel?: string;
 }
 
 /** Starts the service: database pool, Redis, HTTP server, expiry of the requests. */
@@ -42,10 +46,11 @@ export async function startBackofficeApi(options: StartOptions): Promise<Running
   const deps: Deps = {
     config,
     db,
-    redis: createBackofficeRedis(redis),
+    redis: createBackofficeRedis(redis, options.broadcastChannel === undefined ? {} : { broadcastChannel: options.broadcastChannel }),
     ops: options.ops ?? (config.betsOps === null ? unavailableBetsOps : createBetsOps(config.betsOps)),
     logger,
     nowMs: options.nowMs ?? Date.now,
+    totpNowMs: options.totpNowMs ?? options.nowMs ?? Date.now,
   };
   const { server, stopStreams } = createBackofficeServer(deps, HANDLERS, { dashboard: liveDashboard });
   await new Promise<void>((resolve, reject) => {

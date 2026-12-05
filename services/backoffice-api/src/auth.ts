@@ -38,10 +38,11 @@ interface CredentialRow extends Record<string, unknown> {
   second_factor_enrolled: boolean;
   disabled: boolean;
   failed_login_count: number;
-  locked_until: Date | null;
+  /** Computed by the database against its own clock. */
+  locked: boolean;
 }
 
-const CREDENTIAL_COLUMNS = 'user_id, operator_id, password_hash, totp_secret_ciphertext, second_factor_enrolled, disabled, failed_login_count, locked_until';
+const CREDENTIAL_COLUMNS = 'user_id, operator_id, password_hash, totp_secret_ciphertext, second_factor_enrolled, disabled, failed_login_count, coalesce(locked_until > clock_timestamp(), false) AS locked';
 
 const scopeOf = (operatorId: string | null): UserScope => (operatorId === null ? PLATFORM : { kind: 'OPERATOR', operatorId });
 const auditActor = (row: Pick<CredentialRow, 'user_id' | 'operator_id'>) => ({ userId: row.user_id, scope: scopeOf(row.operator_id) });
@@ -54,7 +55,8 @@ export interface ResolvedSession {
   readonly scope: UserScope;
   /** The second factor was given (otherwise only `/auth/second-factor` is open). */
   readonly verified: boolean;
-  readonly reauthenticatedAtMs: number | null;
+  /** End of the window of the last re-authentication, when it is still open (database clock). */
+  readonly reauthenticatedUntilMs: number | null;
   /** The earlier of the absolute end and the end by inactivity, as of this request. */
   readonly expiresAtMs: number;
 }
@@ -110,7 +112,6 @@ async function countFailure(tx: Tx, row: CredentialRow, clientAddress: string | 
   return true;
 }
 
-const isLocked = (row: CredentialRow, nowMs: number): boolean => row.locked_until !== null && row.locked_until.getTime() > nowMs;
 
 /** Inserts a session; returns its value (the cookie). `verified`: the second factor was given. */
 async function openSession(deps: Deps, tx: Tx, userId: string, clientAddress: string | null, verified: boolean): Promise<string> {
@@ -137,7 +138,7 @@ export async function login(deps: Deps, email: string, password: string, clientA
   }
   const passwordOk = await verifyPassword(password, row.password_hash);
   const scope = scopeOf(row.operator_id);
-  if (isLocked(row, deps.nowMs())) throw new ApiError('ACCOUNT_LOCKED');
+  if (row.locked) throw new ApiError('ACCOUNT_LOCKED');
   const outcome = await deps.db.inScope(scope, async (tx) => {
     if (!passwordOk || row.disabled || !row.second_factor_enrolled || row.totp_secret_ciphertext === null) {
       await appendAudit(tx, { event: 'LOGIN_FAILED', actor: auditActor(row), operatorId: row.operator_id, objectType: 'backoffice_user', objectId: row.user_id, clientAddress });
@@ -159,7 +160,7 @@ async function checkCode(deps: Deps, tx: Tx, row: CredentialRow, code: string): 
       deps.logger.error('second_factor_secret_unreadable', { userId: row.user_id });
       return false;
     }
-    const step = matchTotp(secret, code, deps.nowMs());
+    const step = matchTotp(secret, code, deps.totpNowMs());
     secret.fill(0);
     return step !== null && (await deps.redis.claimTotpStep(row.user_id, step));
   }
@@ -175,13 +176,15 @@ export async function resolveSession(deps: Deps, sessionValue: string): Promise<
   if (!/^[A-Za-z0-9_-]{43}$/.test(sessionValue)) return null;
   const sessionHash = sha256Hex(sessionValue);
   const rows = await deps.db.inScope(PLATFORM, async (tx) => {
-    const found = await tx.query<{ user_id: string; operator_id: string | null; verified: boolean; reauthenticated_at: Date | null; expires_at: Date; last_seen_at: Date }>(
+    const found = await tx.query<{ user_id: string; operator_id: string | null; verified: boolean; reauthenticated_until: Date | null; expires_at: Date; last_seen_at: Date }>(
       `UPDATE backoffice_sessions s SET last_seen_at = clock_timestamp()
          FROM backoffice_users u
         WHERE s.session_hash = $1 AND u.id = s.user_id AND s.ended_at IS NULL AND u.disabled_at IS NULL
           AND s.expires_at > clock_timestamp() AND s.last_seen_at > clock_timestamp() - $2::interval
-       RETURNING s.user_id, u.operator_id, s.second_factor_at IS NOT NULL AS verified, s.reauthenticated_at, s.expires_at, s.last_seen_at`,
-      [sessionHash, `${String(SESSION_IDLE_MS)} milliseconds`],
+       RETURNING s.user_id, u.operator_id, s.second_factor_at IS NOT NULL AS verified,
+                 CASE WHEN s.reauthenticated_at + $3::interval > clock_timestamp() THEN s.reauthenticated_at + $3::interval END AS reauthenticated_until,
+                 s.expires_at, s.last_seen_at`,
+      [sessionHash, `${String(SESSION_IDLE_MS)} milliseconds`, `${String(REAUTHENTICATION_VALIDITY_MS)} milliseconds`],
     );
     return found;
   });
@@ -193,7 +196,7 @@ export async function resolveSession(deps: Deps, sessionValue: string): Promise<
     userId: row.user_id,
     scope: scopeOf(row.operator_id),
     verified: row.verified,
-    reauthenticatedAtMs: toMsOrNull(row.reauthenticated_at),
+    reauthenticatedUntilMs: toMsOrNull(row.reauthenticated_until),
     expiresAtMs: Math.min(toMs(row.expires_at), toMs(row.last_seen_at) + SESSION_IDLE_MS),
   };
 }
@@ -205,7 +208,7 @@ export async function resolveSession(deps: Deps, sessionValue: string): Promise<
 export async function giveSecondFactor(deps: Deps, session: ResolvedSession, code: string, clientAddress: string | null): Promise<string> {
   const row = await deps.db.inScope(session.scope, (tx) => readCredentialsById(tx, session.userId));
   if (row === null) throw new ApiError('UNAUTHENTICATED');
-  if (isLocked(row, deps.nowMs())) throw new ApiError('ACCOUNT_LOCKED');
+  if (row.locked) throw new ApiError('ACCOUNT_LOCKED');
   const outcome = await deps.db.inScope(session.scope, async (tx) => {
     if (!(await checkCode(deps, tx, row, code))) {
       await appendAudit(tx, { event: 'LOGIN_FAILED', actor: auditActor(row), operatorId: row.operator_id, objectType: 'backoffice_user', objectId: row.user_id, clientAddress });
@@ -224,7 +227,7 @@ export async function giveSecondFactor(deps: Deps, session: ResolvedSession, cod
 export async function reauthenticate(deps: Deps, session: ResolvedSession, code: string, clientAddress: string | null): Promise<void> {
   const row = await deps.db.inScope(session.scope, (tx) => readCredentialsById(tx, session.userId));
   if (row === null) throw new ApiError('UNAUTHENTICATED');
-  if (isLocked(row, deps.nowMs())) throw new ApiError('ACCOUNT_LOCKED');
+  if (row.locked) throw new ApiError('ACCOUNT_LOCKED');
   const outcome = await deps.db.inScope(session.scope, async (tx) => {
     if (!(await checkCode(deps, tx, row, code))) {
       await appendAudit(tx, { event: 'LOGIN_FAILED', actor: auditActor(row), operatorId: row.operator_id, objectType: 'backoffice_user', objectId: row.user_id, clientAddress });
@@ -256,16 +259,15 @@ export async function logout(deps: Deps, session: ResolvedSession, actor: Actor,
 export async function meOf(deps: Deps, session: ResolvedSession) {
   const user = await deps.db.inScope(session.scope, (tx) => loadUser(tx, session.userId));
   if (user === null || user.disabled) throw new ApiError('UNAUTHENTICATED');
-  const reauthenticatedUntilMs = session.reauthenticatedAtMs === null ? null : session.reauthenticatedAtMs + REAUTHENTICATION_VALIDITY_MS;
   return {
     user,
     csrf: csrfValueOf(session.sessionValue, deps.config.sessionKey),
     sessionExpiresAtMs: session.expiresAtMs,
-    reauthenticatedUntilMs: reauthenticatedUntilMs !== null && reauthenticatedUntilMs > deps.nowMs() ? reauthenticatedUntilMs : null,
+    reauthenticatedUntilMs: session.reauthenticatedUntilMs,
   };
 }
 
-/** `true` while the last re-authentication of the session is less than 5 minutes old. */
-export function isReauthenticated(deps: Deps, session: ResolvedSession): boolean {
-  return session.reauthenticatedAtMs !== null && session.reauthenticatedAtMs + REAUTHENTICATION_VALIDITY_MS > deps.nowMs();
+/** `true` while the last re-authentication of the session is less than 5 minutes old (as of the request). */
+export function isReauthenticated(_deps: Deps, session: ResolvedSession): boolean {
+  return session.reauthenticatedUntilMs !== null;
 }

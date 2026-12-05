@@ -13,4 +13,6 @@ export interface Deps {
   readonly logger: BackofficeLogger;
   /** Wall clock (one-time codes, answers' `asOfMs`). Instants written in the base are the base's. */
   readonly nowMs: () => number;
+  /** Clock of the one-time codes: the wall clock, except in the tests (a code is good once per step). */
+  readonly totpNowMs: () => number;
 }

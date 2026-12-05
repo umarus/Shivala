@@ -123,7 +123,7 @@ export interface BackofficeServer {
 }
 
 export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live: LiveStreamSource): BackofficeServer {
-  const limiter = new AttemptLimiter();
+  const limiter = new AttemptLimiter(deps.config.authAttemptsPerWindow);
   const streams = new Set<() => void>();
 
   function clientAddressOf(request: IncomingMessage): string | null {
