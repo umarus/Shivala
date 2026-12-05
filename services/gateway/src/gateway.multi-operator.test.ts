@@ -144,7 +144,7 @@ describe('version 8: a session of an operator, its currency, its limits, its sta
     await attempt({ type: 'session.open', protocolVersion: 8, operatorId: 'tiers-inconnu', credential: { kind: 'TOKEN', token: 'whatever-token-0001' } });
     setup.eurVerifier.sessions.set('eur-token-in-xof', tokenSession('p-9', 'XOF'));
     await attempt({ type: 'session.open', protocolVersion: 8, operatorId: EUR_OPERATOR, credential: { kind: 'TOKEN', token: 'eur-token-in-xof' } });
-    await attempt({ type: 'session.open', protocolVersion: 8, operatorId: EUR_OPERATOR, token: 'eur-token-in-xof' });
+    await attempt({ type: 'session.open', protocolVersion: 8, operatorId: EUR_OPERATOR, credential: { kind: 'TICKET', ticket: 'not-a-ticket' } });
     await attempt({ type: 'session.open', protocolVersion: 8, credential: { kind: 'TOKEN', token: 'eur-token-in-xof' } });
     expect(setup.g.log.of('session_refused').map((line) => line['reason'])).toEqual(['OPERATOR_UNKNOWN', 'CURRENCY_MISMATCH', 'TOKEN_MALFORMED', 'TOKEN_MALFORMED']);
     // The token presented for demo-eur went to the verifier of demo-eur only.

@@ -177,15 +177,22 @@ describe('every refusal: error / UNAUTHENTICATED, close 4002, the reason in the 
 
   it('another protocol version than the gateway speaks: close 4005 without a message, and the token is not even read', async () => {
     const g = await start();
-    // J6-Y1: the gateway speaks 7 and 8; the versions around them are refused.
-    for (const version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 2]) {
+    // J6-Y1: the gateway speaks 7 and 8; the versions around them are refused, and so is a
+    // frame of version 7 that announces 8 (a client built against another version).
+    for (const version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 1]) {
       const c = await client(g.url);
       c.open(freshToken(), version);
       expect(await c.closed()).toBe(WS_CLOSE_CODES.protocolMismatch);
       expect(c.received).toEqual([]);
     }
+    const v8Frame = await client(g.url);
+    v8Frame.send({ type: 'session.open', protocolVersion: 7, operatorId: 'demo-xof', credential: { kind: 'TOKEN', token: freshToken() } });
+    expect(await v8Frame.closed()).toBe(WS_CLOSE_CODES.protocolMismatch);
+    const future = await client(g.url);
+    future.open(freshToken(), PROTOCOL_VERSION + 2);
+    expect(await future.closed()).toBe(WS_CLOSE_CODES.protocolMismatch);
     expect(g.wallet.validated).toEqual([]);
-    expect(g.log.of('protocol_mismatch')).toHaveLength(2);
+    expect(g.log.of('protocol_mismatch')).toHaveLength(4);
   });
 
   it('a second frame while the session is being opened closes the connection; a second session.open on an open session is INVALID_MESSAGE and the connection is kept', async () => {

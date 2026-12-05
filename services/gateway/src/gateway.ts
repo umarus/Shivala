@@ -594,6 +594,13 @@ export class Gateway {
       this.#logger.warn('protocol_mismatch', { connectionId: connection.id, clientVersion: version });
       return this.#end(connection, WS_CLOSE_CODES.protocolMismatch, null);
     }
+    // A frame of the form of the OTHER version than it announces (a version 7 frame announcing 8,
+    // or the reverse) is a client built against another version: 4005, it reloads.
+    const formOf = 'credential' in record && !('token' in record) ? protocolV8.PROTOCOL_VERSION : 'token' in record && !('credential' in record) ? PROTOCOL_VERSION_V7 : null;
+    if (formOf !== null && typeof version === 'number' && formOf !== version) {
+      this.#logger.warn('protocol_mismatch', { connectionId: connection.id, clientVersion: version, frameVersion: formOf });
+      return this.#end(connection, WS_CLOSE_CODES.protocolMismatch, null);
+    }
     let credential: Credential | null = null;
     if (version === PROTOCOL_VERSION_V7) {
       const parsed = parseClientMessageV7(decoded);
