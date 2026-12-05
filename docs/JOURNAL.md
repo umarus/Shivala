@@ -3166,3 +3166,9 @@ Branche `j6/mariam-m1`. Dossiers touchés : `db/`, `services/wallet-connector/`,
 - **Koffi (J6-K1)** : une manche dont la configuration ne porte plus `maxRoundExposure` (configuration de salle) est acceptée ; aucun compteur n'est ouvert à sa création ; `rounds.room_id` vaut `main` par défaut ; l'indice de chaîne est unique par salle (même nom de contrainte).
 - **Seydou** : aucun essai de `tests/` modifié ; `secrecy` parcourt désormais 37 tables ; pour J6-S1 : `multi-operator.integration.test.ts` montre la méthode (liste des relations tirée de `information_schema`), à reprendre par la vraie porte.
 - **Inès** : rien.
+
+## 2026-12-05 — Coordination : J6-M1 et J6-M2 intégrés
+
+- Fusion de `j6/mariam-m1` (schéma multi-opérateurs, migrations 0012-0013, cloisonnement par la base, connecteur multi-portefeuilles, plateforme simulée `demo-xof` + `demo-eur`). typecheck, lint, build verts ; `npm test` 3 407 réussis, 3 échecs attendus.
+- `test:integration` complet sur J6-K1 + J6-M1/M2 réunis, machine calme : 413 réussis (2 échecs attendus) puis passe exclusive 161 réussis (3 échecs attendus). Un passage vert ; EC-55 (trois de suite) reste à faire par Seydou.
+- `seed:demo` est renommé `seed:demo-operators` : vérifier `scripts/play.sh` à l'intégration de J6-Y1.
