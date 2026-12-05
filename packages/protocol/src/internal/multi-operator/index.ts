@@ -9,14 +9,17 @@
  * root of the package, because the game client and the back-office need them too.
  */
 export * from './bets-api.js';
+export * from './bets-api-v2.js';
 export * from './broadcast.js';
 export * from './catalog.js';
+export * from './engine-broadcast.js';
 export * from './events.js';
 export * from './examples.js';
 export * from './game-state.js';
 export * from './identifiers.js';
 export * from './launcher.js';
 export * from './ops-api.js';
+export * from './platform-keys.js';
 export * from './refused-credit.js';
 export * from './rooms.js';
 export * from './round-snapshot.js';

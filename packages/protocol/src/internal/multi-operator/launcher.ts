@@ -60,7 +60,48 @@ export const operatorPlayerTokenSchema = v.pipe(v.string(), v.regex(/^[\x21-\x7E
 /** Languages of the game screen. French in V1; English comes with the first operator who asks (BACKOFFICE.md §11). */
 export const LAUNCH_LANGUAGES = ['fr', 'en'] as const;
 
-const httpsUrlSchema = v.pipe(v.string(), v.maxLength(2_048), v.regex(/^https:\/\/[\x21-\x7E]+$/, 'an https URL'));
+/**
+ * A page URL of the launch (D-123): `https`, or `http` on the LOOPBACK only (`127.0.0.1`,
+ * `localhost`, `[::1]`, any port), for the development page of Vite. The contract admits the
+ * second form; refusing it outside development is the gateway's configuration (D-097).
+ */
+export const LAUNCH_LOOPBACK_URL_PATTERN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?(\/[\x21-\x7E]*)?$/;
+export const launchPageUrlSchema = v.pipe(
+  v.string(),
+  v.maxLength(2_048),
+  v.check((url) => /^https:\/\/[\x21-\x7E]+$/.test(url) || LAUNCH_LOOPBACK_URL_PATTERN.test(url), 'an https URL, or http on the loopback (development)'),
+);
+
+/**
+ * The origin of the operator's page that frames the game (D-123): scheme, host, port; no path.
+ * Given in the launch request when the operator's page can hand a new ticket to the game
+ * (`OPERATOR_PAGE_MESSAGES`); the launch URL carries it in its query (`embedOrigin=`).
+ */
+export const embedOriginSchema = v.pipe(
+  v.string(),
+  v.maxLength(256),
+  v.check(
+    (origin) => /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(origin) || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(origin),
+    'an https origin (scheme, host, port), or http on the loopback (development)',
+  ),
+);
+
+/** Query parameter of the launch URL that names the origin of the operator's page (D-123). */
+export const LAUNCH_URL_EMBED_ORIGIN_PARAM = 'embedOrigin';
+
+/** `true` when the ticket of a launch URL is in its fragment (`#ticket=`) and nowhere before it. */
+export function launchUrlKeepsTicketInFragment(url: string): boolean {
+  const hashAt = url.indexOf('#');
+  if (hashAt < 0) return false;
+  return !/[?&]ticket=/.test(url.slice(0, hashAt)) && /^ticket=[A-Za-z0-9_-]{43}(&|$)/.test(url.slice(hashAt + 1));
+}
+
+/**
+ * Prefix of the value of `x-operator-signature`: `v1=` then 64 lowercase hex characters, exactly
+ * like the internal calls (`INTERNAL_AUTH_SIGNATURE_PREFIX`, D-093). Confirmed for Mariam (J6-A3).
+ */
+export const OPERATOR_AUTH_SIGNATURE_PREFIX = 'v1=';
+export const OPERATOR_AUTH_SIGNATURE_PATTERN = /^v1=[0-9a-f]{64}$/;
 
 export const launchRequestSchema = v.strictObject({
   requestId: requestIdSchema,
@@ -68,8 +109,14 @@ export const launchRequestSchema = v.strictObject({
   operatorId: operatorIdSchema,
   operatorPlayerToken: operatorPlayerTokenSchema,
   language: v.picklist(LAUNCH_LANGUAGES),
-  /** Where the game sends the player back (lobby of the operator). */
-  returnUrl: httpsUrlSchema,
+  /** Where the game sends the player back (lobby of the operator). Loopback `http` admitted for development (D-123). */
+  returnUrl: launchPageUrlSchema,
+  /**
+   * Optional (J6-A3, D-123): origin of the operator's page that frames the game. Given, the game
+   * may ask that page for a new ticket when its connection is lost (`OPERATOR_PAGE_MESSAGES`);
+   * absent, the game asks the player to launch it again from the operator's site.
+   */
+  embedOrigin: v.optional(embedOriginSchema),
 });
 export type LaunchRequest = v.InferOutput<typeof launchRequestSchema>;
 
@@ -88,8 +135,12 @@ export const LAUNCH_REFUSAL_CODES = [
 export const launchResponseSchema = v.variant('outcome', [
   v.strictObject({
     outcome: v.literal('LAUNCHED'),
-    /** URL of the game with the operator's public identifier and the ticket. */
-    launchUrl: httpsUrlSchema,
+    /**
+     * URL of the game: `<game page>?operator=<operatorId>[&embedOrigin=<origin>]#ticket=<ticket>`.
+     * The ticket is in the FRAGMENT, which a browser sends to no server (D-123); never in the
+     * query. Loopback `http` admitted for development.
+     */
+    launchUrl: v.pipe(launchPageUrlSchema, v.check(launchUrlKeepsTicketInFragment, 'the ticket is in the fragment of the launch URL (#ticket=), never in its query')),
     currency: operatorCurrencySchema,
     ticketExpiresAtMs: wallClockMsSchema,
   }),
