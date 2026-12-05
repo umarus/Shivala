@@ -3543,3 +3543,23 @@ Fichiers : `scripts/play-full.sh`, `scripts/play-full-helpers.mjs`, `package.jso
 - **Yao** — `services/gateway/src/session-verifier.ts` : en mode simulé, seul le jeton signé `shsim1` est lu ; le jeton opaque d'un opérateur simulé (`shop1.…`, D-111, D-129) est refusé `TOKEN_MALFORMED` sans demander au portefeuille de l'opérateur. Le lanceur répond donc `TOKEN_REFUSED` à `demo-eur` : **Jane Doe ne peut pas jouer** (12,34 € non vérifiés).
 - **Awa / Yao** — `earliestSettingEffectiveAtMs` (`packages/protocol/src/backoffice/change-requests.ts`) rend exactement validation + 24 h ; la base (`game_config_draw_parameter_notice`) juge à son propre instant, un peu plus tard : un réglage proposé « au plus tôt » est toujours refusé `NOTICE_TOO_SHORT` à la validation. Contourné dans DEMO.md (date explicite).
 - **Mariam** — `/internal/v2/players/state-v2` non servi (401 avec les clés internes) : la passerelle revient à `playerState` (journal `bets_call_failed`), sans effet visible.
+
+## 2026-12-05 — Awa — Réglage « au plus tôt » refusé par la base : marge explicite (D-130) (`j6/awa-notice`)
+
+Fichiers : `packages/protocol/src/backoffice/change-requests.ts`, `examples.ts`, `backoffice.test.ts` ; `docs/DECISIONS.md` (D-130), `docs/BACKOFFICE.md` (B2), `docs/DEMO.md` (§ e et § 8). Aucun fichier de service, de base ni d'application.
+
+**Défaut.** `earliestSettingEffectiveAtMs` rendait validation + 24 h exactement (horloge de l'API) ; la base recompte à l'insertion, à son horloge, un appel plus tard : toujours `NOTICE_TOO_SHORT`.
+
+**Règle retenue (D-130).** `SETTING_NOTICE_CLOCK_MARGIN_MS` = 60 000. Au plus tôt, pour une clé liée : validation + 24 h + 60 s ; salle (Q-35) : validation + 30 jours, inchangé ; autre clé : la validation. Nouvelle fonction `settingNoticeRefusal(scope, keys, effectiveAtMs, approvedAtMs)` → `'OPERATOR_NOTICE_TOO_SHORT' | 'NOTICE_TOO_SHORT' | null` : une date demandée est tenue au même seuil. La base garde exactement 24 h : le préavis réel n'est jamais plus court. Exemple `approveChangeRequest` aligné (effet = validation + 24 h + 60 s, annonce de la base 40 ms après la validation).
+
+**Essais de contrat** (`backoffice.test.ts`) : l'instant « au plus tôt » est accepté par la règle de la base (`satisfiesDrawParameterNotice`) pour une insertion de 0 à 60 s après la validation, refusé au-delà ; jamais moins de 24 h ; le défaut d'origine (validation + 24 h, insertion 1 ms plus tard) est refusé ; marge une seule fois pour plusieurs clés ; marge > garde de publication + tolérance de validation (5 s + 5 s) ; `settingNoticeRefusal` aux bornes (−1 ms, au plus tôt, 30 jours, clé libre) ; l'exemple d'une validation respecte le préavis.
+
+**Pour Yao** (`services/backoffice-api/src/handlers/change-requests.ts`) :
+1. Remplacer `checkNotice(...)` par `const refusal = settingNoticeRefusal(payload.scope, keys, effectiveAtMs, nowMs); if (refusal !== null) throw new ApiError(refusal);` (import depuis `@shivala/protocol/backoffice`) et supprimer `checkNotice` : sinon une date explicite entre validation + 24 h et + 24 h 01 passe l'API et peut être refusée par la base.
+2. Garder `payload.requestedEffectiveAtMs ?? earliestSettingEffectiveAtMs(payload.scope, keys, nowMs)` avec le **même** `nowMs` que le contrôle (déjà le cas) ; le prendre juste avant l'appel `applyConfigChange`, pas plus tôt dans la transaction.
+3. Essai dans `bets-wiring.integration.test.ts` (vraie base) : réglage `maxBet` avec `requestedEffectiveAtMs: null`, validé → `APPLIED`, `effectiveAtMs − announcedAtMs ≥ 24 h` ; et une date explicite à validation + 24 h → `422 NOTICE_TOO_SHORT` sans ligne écrite.
+4. Exploitation : horloge de l'hôte de l'API synchronisée (NTP) à 5 s de la base, comme le moteur (D-071).
+
+**Pour Mariam** (`db/`, `services/bets`) : rien d'obligatoire. Ne **pas** reporter la marge dans `game_config_draw_parameter_notice` ni dans le recontrôle de `game-config.ts` (24 h exactes, c'est le minimum dû aux joueurs). À confirmer en vérifiant avec Yao l'essai 3 sur la vraie base ; `ops-v2` traduit déjà la contrainte en `NOTICE_TOO_SHORT`.
+
+**Pour le coordinateur.** DEMO.md garde la date explicite (§ e, § 8) jusqu'à l'adaptation de Yao, sa vérification sur la vraie base et un nouveau `npm run play:full` ; ensuite retirer les deux mentions. `packages/protocol/README.md` et `CHANGELOG.md` (hors de mes dossiers) : ajouter `SETTING_NOTICE_CLOCK_MARGIN_MS` et `settingNoticeRefusal`.

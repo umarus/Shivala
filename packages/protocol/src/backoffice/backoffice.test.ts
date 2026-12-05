@@ -1,7 +1,12 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { DRAW_PARAMETER_NOTICE_MS } from '../shared/draw-parameter-notice.js';
+import {
+  DRAW_PARAMETER_NOTICE_MS,
+  NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS,
+  NOTICE_PUBLICATION_GUARD_MS,
+  satisfiesDrawParameterNotice,
+} from '../shared/draw-parameter-notice.js';
 import {
   AUDIT_EVENTS,
   BACKOFFICE_ACTIONS,
@@ -13,9 +18,11 @@ import type { ActionTarget, BackofficeAction } from './actions.js';
 import {
   CHANGE_REQUEST_TTL_MS,
   ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS,
+  SETTING_NOTICE_CLOCK_MARGIN_MS,
   changeRequestPayloadSchema,
   changeRequestSchema,
   earliestSettingEffectiveAtMs,
+  settingNoticeRefusal,
 } from './change-requests.js';
 import { BACKOFFICE_ERROR_CODES, BACKOFFICE_ERROR_HTTP_STATUS } from './errors.js';
 import { BACKOFFICE_EXAMPLES } from './examples.js';
@@ -208,9 +215,54 @@ describe('D-106, D-117 — change requests and notices', () => {
     expect(ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS).toBe(30 * DRAW_PARAMETER_NOTICE_MS);
     expect(earliestSettingEffectiveAtMs({ kind: 'ROOM', roomId: 'main' }, ['houseEdgeBps'], 0)).toBe(ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS);
     expect(earliestSettingEffectiveAtMs({ kind: 'ROOM', roomId: 'main' }, ['bettingDurationMs', 'maxMultiplierCents'], 10)).toBe(10 + ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS);
-    expect(earliestSettingEffectiveAtMs({ kind: 'OPERATOR', operatorId: 'demo-eur' }, ['maxBet'], 10)).toBe(10 + DRAW_PARAMETER_NOTICE_MS);
+    expect(earliestSettingEffectiveAtMs({ kind: 'OPERATOR', operatorId: 'demo-eur' }, ['maxBet'], 10)).toBe(10 + DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS);
     expect(earliestSettingEffectiveAtMs({ kind: 'OPERATOR', operatorId: 'demo-eur' }, ['minBet'], 10)).toBe(10);
     expect(earliestSettingEffectiveAtMs({ kind: 'ROOM', roomId: 'main' }, ['bettingDurationMs'], 10)).toBe(10);
+  });
+
+  it('D-130 — the earliest entry into force of a bound key passes the database, judged a call later at its own clock, and never gives less than 24 hours', () => {
+    const operator = { kind: 'OPERATOR', operatorId: 'demo-xof' } as const;
+    const approvedAtMs = 1_780_000_000_123;
+    const earliest = earliestSettingEffectiveAtMs(operator, ['maxBet'], approvedAtMs);
+    // The margin is explicit, a constant, and wider than the agreement asked of the clocks (D-071).
+    expect(SETTING_NOTICE_CLOCK_MARGIN_MS).toBe(60_000);
+    expect(SETTING_NOTICE_CLOCK_MARGIN_MS).toBeGreaterThan(NOTICE_PUBLICATION_GUARD_MS + NOTICE_ANNOUNCEMENT_COMMIT_TOLERANCE_MS);
+    expect(SETTING_NOTICE_CLOCK_MARGIN_MS * 60).toBeLessThan(DRAW_PARAMETER_NOTICE_MS);
+    // The database inserts the row d ms after the approval (call + clock difference): accepted for any d up to the margin.
+    for (const delayMs of [0, 1, 7, 250, 5_000, 30_000, SETTING_NOTICE_CLOCK_MARGIN_MS]) {
+      expect(satisfiesDrawParameterNotice({ announcedAtMs: approvedAtMs + delayMs, effectiveAtMs: earliest }), String(delayMs)).toBe(true);
+    }
+    // Beyond the margin the database refuses: the players never get less than 24 hours.
+    expect(satisfiesDrawParameterNotice({ announcedAtMs: approvedAtMs + SETTING_NOTICE_CLOCK_MARGIN_MS + 1, effectiveAtMs: earliest })).toBe(false);
+    expect(earliest - approvedAtMs).toBeGreaterThanOrEqual(DRAW_PARAMETER_NOTICE_MS);
+    // The defect of 2026-12-05: exactly approval + 24 h is refused by an insertion 1 ms later.
+    expect(satisfiesDrawParameterNotice({ announcedAtMs: approvedAtMs + 1, effectiveAtMs: approvedAtMs + DRAW_PARAMETER_NOTICE_MS })).toBe(false);
+    // Several keys at once: the margin once, not per key; a key not bound gets none.
+    expect(earliestSettingEffectiveAtMs(operator, ['minBet', 'maxBet', 'maxPayoutPerBet'], approvedAtMs)).toBe(earliest);
+    expect(earliestSettingEffectiveAtMs(operator, ['minBet'], approvedAtMs)).toBe(approvedAtMs);
+  });
+
+  it('D-130 — the API refuses at approval any date earlier than the earliest, with the code the database would have given, and accepts the earliest itself', () => {
+    const operator = { kind: 'OPERATOR', operatorId: 'demo-xof' } as const;
+    const room = { kind: 'ROOM', roomId: 'main' } as const;
+    const at = 1_780_000_000_000;
+    for (const [scope, keys] of [[operator, ['maxBet']], [operator, ['minBet']], [room, ['houseEdgeBps']], [room, ['bettingDurationMs']]] as const) {
+      expect(settingNoticeRefusal(scope, keys, earliestSettingEffectiveAtMs(scope, keys, at), at), keys.join()).toBeNull();
+    }
+    expect(settingNoticeRefusal(operator, ['maxBet'], at + DRAW_PARAMETER_NOTICE_MS, at)).toBe('NOTICE_TOO_SHORT');
+    expect(settingNoticeRefusal(operator, ['maxBet'], at + DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS - 1, at)).toBe('NOTICE_TOO_SHORT');
+    expect(settingNoticeRefusal(operator, ['maxBet'], at + 2 * DRAW_PARAMETER_NOTICE_MS, at)).toBeNull();
+    expect(settingNoticeRefusal(room, ['houseEdgeBps'], at + ROOM_DRAW_PARAMETER_OPERATOR_NOTICE_MS - 1, at)).toBe('OPERATOR_NOTICE_TOO_SHORT');
+    expect(settingNoticeRefusal(room, ['bettingDurationMs', 'maxMultiplierCents'], at + DRAW_PARAMETER_NOTICE_MS * 2, at)).toBe('OPERATOR_NOTICE_TOO_SHORT');
+    expect(settingNoticeRefusal(operator, ['minBet'], at, at)).toBeNull();
+    // The example of an approval "at the earliest": the database instants leave the full notice.
+    const approved = v.parse(changeRequestSchema, BACKOFFICE_EXAMPLES.approveChangeRequest.response);
+    const payload = approved.payload;
+    if (payload.kind !== 'SETTING' || approved.decidedAtMs === null || approved.announcedAtMs === null || approved.effectiveAtMs === null) throw new Error('example');
+    expect(payload.requestedEffectiveAtMs).toBeNull();
+    expect(approved.effectiveAtMs).toBe(earliestSettingEffectiveAtMs(payload.scope, payload.entries.map((entry) => entry.key), approved.decidedAtMs));
+    expect(approved.announcedAtMs).toBeGreaterThan(approved.decidedAtMs);
+    expect(satisfiesDrawParameterNotice({ announcedAtMs: approved.announcedAtMs, effectiveAtMs: approved.effectiveAtMs })).toBe(true);
   });
 
   it('a request expires 72 hours after its proposal, never changes the currency, and is never decided by its author', () => {
