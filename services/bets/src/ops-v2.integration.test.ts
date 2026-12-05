@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createBetsHttpServer } from './http.js';
 import { GameConfigService } from './config-service.js';
 import { OperatorWalletLatency, UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, recordOperatorRefusedCreditPayout } from './ops-v2.js';
+import { readMoneyMeasures } from './store.js';
 import { walletTxSettles } from './testing/harness.js';
 import type { TwoOperatorBench } from './testing/two-operators.js';
 import { EUR, JANE, JON, XOF, startTwoOperatorBench } from './testing/two-operators.js';
@@ -86,6 +87,8 @@ describe('J6-M3 — operation routes of the back-office, per operator (/ops/v2)'
     expect(measures).toMatchObject({ operatorId: EUR, currency: 'EUR', round: { roundId, betCount: 2, staked: 1_734, exposureCap: 7_500_000 }, creditsPending: 0, refusedCreditsDue: 0, walletLatencyP95Ms: 40 });
     expect(measures.round?.exposure).toBeGreaterThan(0);
     expect(await operatorMeasures(pool, XOF)).toMatchObject({ currency: 'XOF', round: { betCount: 1, staked: 10_000 }, walletLatencyP95Ms: null });
+    // The single-operator measures (/ops/v1) are those of the legacy operator, in XOF: the cents of demo-eur are not added to francs.
+    expect(await readMoneyMeasures(pool, 100)).toMatchObject({ operatorId: XOF, currency: 'XOF', currentRound: { roundId, stakes: 10_000, bets: 1 } });
 
     // The credit of Jane's gain is refused for good by the wallet of demo-eur (D-066).
     const creditTxId = deriveTxId(jane, 'CREDIT');
