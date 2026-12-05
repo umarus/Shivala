@@ -100,7 +100,12 @@ function passwordCard(flow: EnrolmentFlow, state: Extract<EnrolmentState, { step
   return { root, focus: password };
 }
 
-function secretCard(flow: EnrolmentFlow, state: Extract<EnrolmentState, { step: 'SECRET' }>): { root: HTMLElement; focus: HTMLElement } {
+/** What the page remembers between two drawings of a step (the key typed by hand stays open after a refused code). */
+export interface ViewMemory {
+  manualOpen: boolean;
+}
+
+function secretCard(flow: EnrolmentFlow, state: Extract<EnrolmentState, { step: 'SECRET' }>, memory: ViewMemory): { root: HTMLElement; focus: HTMLElement } {
   const secret: StartEnrollmentResponse = state.secret;
   const status = h('p', { class: 'muted copy-status', role: 'status' });
   const code = h('input', {
@@ -135,7 +140,7 @@ function secretCard(flow: EnrolmentFlow, state: Extract<EnrolmentState, { step: 
     h('div', { class: 'qr-frame' }, qrFigure(secret.otpauthUri)),
     h(
       'details',
-      { class: 'secret-manual' },
+      { class: 'secret-manual', open: memory.manualOpen, ontoggle: (event: Event) => (memory.manualOpen = (event.currentTarget as HTMLDetailsElement).open) },
       h('summary', {}, 'Impossible de scanner ? Saisir la clé à la main'),
       h('p', {}, 'Clé : ', h('code', { class: 'secret', 'data-role': 'totp-secret' }, groupSecret(secret.totpSecret))),
       h('p', { class: 'muted' }, `Type : basé sur l’heure (TOTP) · ${secret.algorithm} · ${secret.digits} chiffres · ${secret.periodSeconds} secondes.`),
@@ -187,7 +192,7 @@ function endCard(title: string, text: string): { root: HTMLElement; focus: HTMLE
   return { root, focus: root.querySelector<HTMLElement>('#enrol-title') ?? root };
 }
 
-export function enrolmentView(flow: EnrolmentFlow, state: EnrolmentState): { readonly root: HTMLElement; readonly focus: HTMLElement } {
+export function enrolmentView(flow: EnrolmentFlow, state: EnrolmentState, memory: ViewMemory = { manualOpen: false }): { readonly root: HTMLElement; readonly focus: HTMLElement } {
   switch (state.step) {
     case 'NO_INVITATION':
       return endCard(NO_INVITATION_TITLE, NO_INVITATION_TEXT);
@@ -198,7 +203,7 @@ export function enrolmentView(flow: EnrolmentFlow, state: EnrolmentState): { rea
     case 'PASSWORD':
       return passwordCard(flow, state);
     case 'SECRET':
-      return secretCard(flow, state);
+      return secretCard(flow, state, memory);
     case 'CODES':
       return codesCard(state);
   }
@@ -210,8 +215,10 @@ export function enrolmentView(flow: EnrolmentFlow, state: EnrolmentState): { rea
  */
 export function mountEnrolment(root: HTMLElement, client: ApiClient, token: string | null, now: () => number = Date.now): EnrolmentFlow {
   let last: EnrolmentState['step'] | null = null;
+  const memory: ViewMemory = { manualOpen: false };
   const show = (state: EnrolmentState): void => {
-    const { root: view, focus } = enrolmentView(flow, state);
+    if (state.step !== 'SECRET') memory.manualOpen = false;
+    const { root: view, focus } = enrolmentView(flow, state, memory);
     replaceChildren(root, view);
     document.title = 'Activation de l’accès — Back-office';
     const busy = 'busy' in state && state.busy;
