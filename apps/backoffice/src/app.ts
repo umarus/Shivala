@@ -1,15 +1,16 @@
 import type { ApiClient, ApiFailure } from './api/client.js';
 import type { DoubleScenario } from './api/double.js';
 import { ROLE_LABELS } from './i18n/labels.js';
-import { HOME_SCREEN_ID, MODULES, mayOpen, visibleModules } from './nav/modules.js';
+import { HOME_SCREEN_ID, mayOpen, moduleOf, visibleModules } from './nav/modules.js';
 import type { Module, Screen } from './nav/modules.js';
 import { hashOf, parseHash } from './nav/router.js';
 import { brandBlock, loadingBlock } from './screens/common.js';
 import { renderLogin } from './screens/login.js';
 import type { DemoAccounts } from './screens/login.js';
-import { renderDashboard, renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
-import type { ScreenContext } from './screens/screens.js';
-import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel } from './state/scope.js';
+import type { ScreenContext } from './screens/kit.js';
+import { renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
+import { DEFAULT_TIME_ZONE } from './format/time.js';
+import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel, scopeTimeZone } from './state/scope.js';
 import type { OperatorOption, ScopeState } from './state/scope.js';
 import { SessionController } from './state/session.js';
 import type { Me, SessionState } from './state/session.js';
@@ -24,19 +25,45 @@ import { quote } from './ui/text.js';
 export interface AppOptions {
   readonly root: HTMLElement;
   readonly client: ApiClient;
-  /** Present when the application runs against the double of the API. */
-  readonly demo: (DemoAccounts & { readonly scenario: DoubleScenario }) | null;
+  /** Present when the application runs against the double of the API (asked for, or no API answering). */
+  readonly demo: (DemoAccounts & { readonly scenario: DoubleScenario; readonly reason: 'ASKED' | 'NO_API' }) | null;
 }
 
 const SCENARIO_LINKS: readonly { readonly scenario: DoubleScenario; readonly label: string; readonly search: string }[] = [
-  { scenario: 'NORMAL', label: 'normale', search: '' },
+  { scenario: 'NORMAL', label: 'normale', search: '?doublure' },
   { scenario: 'EMPTY', label: 'vide', search: '?doublure=vide' },
   { scenario: 'FAILURE', label: 'panne', search: '?doublure=panne' },
 ];
 
-const SCREEN_RENDERERS: Readonly<Record<string, (container: HTMLElement, context: ScreenContext) => void>> = {
-  direct: renderDashboard,
-  operateurs: renderOperators,
+type Renderer = (container: HTMLElement, context: ScreenContext) => void;
+
+/**
+ * The screens of each module, loaded when first opened (one chunk per module): the first load
+ * of the page stays within its budget (`scripts/size.mjs`).
+ */
+const SCREEN_RENDERERS: Readonly<Record<string, () => Promise<Renderer>>> = {
+  direct: async () => (await import('./screens/live.js')).renderDashboard,
+  manche: async () => (await import('./screens/live.js')).renderCurrentRound,
+  manches: async () => (await import('./screens/live.js')).renderRounds,
+  'etat-du-jeu': async () => (await import('./screens/live.js')).renderGameState,
+  reglages: async () => (await import('./screens/settings.js')).renderSettings,
+  validations: async () => (await import('./screens/settings.js')).renderChangeQueue,
+  'reglages-historique': async () => (await import('./screens/settings.js')).renderSettingsHistory,
+  synthese: async () => (await import('./screens/reports.js')).renderSummary,
+  journees: async () => (await import('./screens/reports.js')).renderDays,
+  'rapport-manche': async () => (await import('./screens/reports.js')).renderRoundReport,
+  paiements: async () => (await import('./screens/reports.js')).renderPayments,
+  exports: async () => (await import('./screens/reports.js')).renderExports,
+  consolide: async () => (await import('./screens/reports.js')).renderConsolidated,
+  taux: async () => (await import('./screens/reports.js')).renderFxRates,
+  joueurs: async () => (await import('./screens/players.js')).renderPlayerSearch,
+  joueur: async () => (await import('./screens/players.js')).renderPlayerSheet,
+  'gains-a-verser': async () => (await import('./screens/players.js')).renderRefusedCredits,
+  verification: async () => (await import('./screens/players.js')).renderVerification,
+  operateurs: async () => renderOperators,
+  operateur: async () => (await import('./screens/admin.js')).renderOperatorSheet,
+  utilisateurs: async () => (await import('./screens/admin.js')).renderUsers,
+  audit: async () => (await import('./screens/admin.js')).renderAuditLog,
 };
 
 export class BackofficeApp {
@@ -47,6 +74,8 @@ export class BackofficeApp {
   /** Increases at every screen shown: answers for an older screen are dropped. */
   #screenToken = 0;
   #lastPhase: SessionState['phase'] | null = null;
+  /** What the screen shown asked to run when it is left (live stream, timers). */
+  #cleanups: (() => void)[] = [];
 
   constructor(options: AppOptions) {
     this.#options = options;
@@ -59,7 +88,17 @@ export class BackofficeApp {
     void this.#session.restore();
   }
 
+  #leaveScreen(): void {
+    const cleanups = this.#cleanups;
+    this.#cleanups = [];
+    for (const cleanup of cleanups) cleanup();
+  }
+
   #onSession(state: SessionState): void {
+    if (state.phase !== 'IN') {
+      this.#screenToken += 1;
+      this.#leaveScreen();
+    }
     const phaseChanged = state.phase !== this.#lastPhase;
     this.#lastPhase = state.phase;
     if (state.phase === 'CHECKING') return;
@@ -114,11 +153,12 @@ export class BackofficeApp {
       main,
     );
     replaceChildren(this.#options.root, h('a', { class: 'skip-link', href: '#contenu', onclick: (event: Event) => (event.preventDefault(), main.focus()) }, 'Aller au contenu'), shell, this.#demoBanner());
-    this.#renderScreen(main, me, scope, route.kind === 'SCREEN' ? route.screen : null, route.kind === 'NOT_FOUND' ? route.path : '');
+    this.#renderScreen(main, me, scope, route.kind === 'SCREEN' ? route.screen : null, route.kind === 'SCREEN' ? route.args : new URLSearchParams(), route.kind === 'NOT_FOUND' ? route.path : '');
     if (moveFocus) main.querySelector<HTMLElement>('[data-role="page-title"]')?.focus();
   }
 
-  #renderScreen(main: HTMLElement, me: Me, scope: ScopeState, screen: Screen | null, unknownPath: string): void {
+  #renderScreen(main: HTMLElement, me: Me, scope: ScopeState, screen: Screen | null, args: URLSearchParams, unknownPath: string): void {
+    this.#leaveScreen();
     const token = ++this.#screenToken;
     const goHome = (): void => {
       window.location.hash = hashOf(HOME_SCREEN_ID);
@@ -131,7 +171,7 @@ export class BackofficeApp {
       document.title = 'Accès refusé — Back-office';
       return renderUnavailable(main, 'Accès refusé', 'Cet écran n’est pas dans vos droits', `Vos rôles ne donnent pas accès à ${quote(screen.title)} pour la portée ${quote(scopeLabel(scope))}. Le menu ne montre que les écrans de vos droits.`, goHome);
     }
-    const module = MODULES.find((candidate) => candidate.screens.includes(screen));
+    const module = moduleOf(screen);
     document.title = `${screen.title} — Back-office`;
     const context: ScreenContext = {
       client: this.#options.client,
@@ -140,10 +180,33 @@ export class BackofficeApp {
       operatorId: scope.operatorId,
       scopeLabel: scopeLabel(scope),
       operatorNames: new Map(scope.options.map((option) => [option.operatorId, option.name])),
+      operators: scope.options,
+      args,
+      timeZone: scopeTimeZone(scope) ?? DEFAULT_TIME_ZONE,
+      me: () => this.#me() ?? me,
+      reauthenticate: async (code) => {
+        const result = await this.#options.client.call('reauthenticate', { body: { code } });
+        if (result.ok) this.#session.updateMe(result.value);
+        return result;
+      },
       isCurrent: () => token === this.#screenToken,
+      onLeave: (cleanup) => {
+        if (token === this.#screenToken) this.#cleanups.push(cleanup);
+        else cleanup();
+      },
       onFailure: (failure) => this.#onFailure(failure),
     };
-    (SCREEN_RENDERERS[screen.id] ?? renderPlanned)(main, context);
+    const load = SCREEN_RENDERERS[screen.id];
+    if (load === undefined) return renderPlanned(main, context);
+    replaceChildren(main, loadingBlock());
+    void load().then(
+      (render) => {
+        if (context.isCurrent()) render(main, context);
+      },
+      () => {
+        if (context.isCurrent()) renderUnavailable(main, 'Écran indisponible', 'Cet écran n’a pas pu être chargé', 'Le fichier de cet écran n’a pas été reçu. Vérifiez la connexion, puis rechargez la page.', goHome);
+      },
+    );
   }
 
   #topBar(me: Me, scope: ScopeState): HTMLElement {
@@ -226,7 +289,7 @@ export class BackofficeApp {
     return h(
       'footer',
       { class: 'double-banner' },
-      h('span', {}, 'Doublure de l’API — aucune donnée réelle, aucun appel réseau.'),
+      h('span', {}, demo.reason === 'NO_API' ? 'L’API du back-office ne répond pas : doublure de l’API — aucune donnée réelle.' : 'Doublure de l’API (mode de développement demandé) — aucune donnée réelle, aucun appel réseau.'),
       h(
         'nav',
         { 'aria-label': 'Scénario de la doublure' },

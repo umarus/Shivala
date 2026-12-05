@@ -13,7 +13,8 @@ import { DOUBLE_CODES, DOUBLE_PASSWORD, DOUBLE_PERSONAS } from './personas.js';
  * screen: `NORMAL` (the examples), `EMPTY` (nothing happens: no round, no bet, empty lists) and
  * `FAILURE` (every route but the session answers `503`).
  *
- * It is NOT the API: no persistence, no idempotence, no audit. It exists until J6-Y2.
+ * It is NOT the API: no persistence, no idempotence, no audit. Since J6-Y2 it is an EXPLICIT
+ * development mode (`?doublure`, `VITE_BO_API=double`, or no API answering): `src/api/mode.ts`.
  */
 export const DOUBLE_SCENARIOS = ['NORMAL', 'EMPTY', 'FAILURE'] as const;
 export type DoubleScenario = (typeof DOUBLE_SCENARIOS)[number];
@@ -23,6 +24,9 @@ export interface DoubleOptions {
   /** Delay of every answer, to see the loading states (0 in tests). */
   readonly latencyMs?: number;
 }
+
+/** One event a second, like the API (README of `services/backoffice-api`). */
+export const DOUBLE_STREAM_INTERVAL_MS = 1_000;
 
 /** Failures before the account is locked (BACKOFFICE.md §7.2). */
 export const DOUBLE_LOCK_AFTER_FAILURES = 5;
@@ -218,6 +222,27 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
     async send(request: TransportRequest): Promise<TransportResponse> {
       if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
       return respond(request);
+    },
+    /** The live stream of the double: the answer of the route every second, until an error. */
+    stream(request: TransportRequest, onData: (body: unknown) => void, onError: () => void): () => void {
+      let stopped = false;
+      const tick = async (): Promise<void> => {
+        const response = await respond(request);
+        if (stopped) return;
+        if (response.status !== 200) {
+          stopped = true;
+          clearInterval(timer);
+          onError();
+          return;
+        }
+        onData(response.body);
+      };
+      const timer = setInterval(() => void tick(), DOUBLE_STREAM_INTERVAL_MS);
+      void tick();
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
     },
   };
 }

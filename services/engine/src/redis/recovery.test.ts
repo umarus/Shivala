@@ -146,4 +146,12 @@ describe('a transition of a round is never cut in two batches (engine writer)', 
     // A broadcast that follows no public state (a refusal, a heartbeat) may open a batch.
     expect(cutOf([event(1), BROADCAST, event(2)], 1)).toBe(1);
   });
+
+  it('the state of a room leaves with its game.state (D-121)', () => {
+    const PLAY_STATE: WriteOp = { kind: 'PLAY_STATE', json: '{}' };
+    // Settlement then pause: EVENT SNAPSHOT PLAY_STATE BROADCAST.
+    const settleAndPause = [event(1), SNAPSHOT, PLAY_STATE, BROADCAST, ACK];
+    expect(cutOf(settleAndPause, 3)).toBe(4);
+    expect(cutOf(settleAndPause, 2)).toBe(2);
+  });
 });

@@ -145,6 +145,24 @@ export const GAME_CONFIG_ROWS_SQL = `
    ORDER BY g.id`;
 
 /**
+ * J6-M3 — the rows a player of operator `$1` may consult (`drawParameterSchedule` of
+ * `/internal/v2`): those of the room `main` and those of that operator, with the same columns as
+ * `GAME_CONFIG_ROWS_SQL`. Oldest row first.
+ */
+export const GAME_CONFIG_ROWS_OF_OPERATOR_SQL = `
+  SELECT g.id, g.key, g.value,
+         floor(extract(epoch FROM g.created_at) * 1000)::bigint AS created_at_ms,
+         floor(extract(epoch FROM g.valid_from) * 1000)::bigint AS valid_from_ms,
+         CASE WHEN current_setting('track_commit_timestamp') = 'on'
+              THEN floor(extract(epoch FROM pg_xact_commit_timestamp(g.xmin)) * 1000)::bigint
+         END AS committed_at_ms,
+         v.verdict, v.reason
+    FROM game_config g
+    LEFT JOIN game_config_notice_verdicts v ON v.config_id = g.id
+   WHERE g.room_id = 'main' OR g.operator_id = $1
+   ORDER BY g.id`;
+
+/**
  * The database clock, as an integer of milliseconds, and the highest chain index recorded
  * (`chainWatermark` of the configuration snapshot, D-030). Read AFTER the rows: no row read
  * before can have been announced later than this instant.

@@ -60,13 +60,18 @@ const DEFAULT_MAX_BATCH_OPS = 1_000;
  * chain cursor goes with the opening it belongs to, and the public state (with its
  * announcement) with the event it follows. The engine that takes over after a stop reads the
  * events and the public state and relies on their saying the same thing (J3-K1, D-086 point 3).
+ * Likewise the state of a room and its `game.state` (D-121): `PLAY_STATE BROADCAST`.
  */
 export function cutOf(queue: readonly WriteOp[], maxBatchOps: number): number {
   let cut = Math.min(queue.length, Math.max(1, maxBatchOps));
   while (cut < queue.length) {
     const before = queue[cut - 1];
     const after = queue[cut];
-    const inGroup = before?.kind === 'CHAIN_CURSOR' || after?.kind === 'SNAPSHOT' || (before?.kind === 'SNAPSHOT' && after?.kind === 'BROADCAST');
+    const inGroup =
+      before?.kind === 'CHAIN_CURSOR' ||
+      after?.kind === 'SNAPSHOT' ||
+      (before?.kind === 'SNAPSHOT' && after?.kind === 'BROADCAST') ||
+      (before?.kind === 'PLAY_STATE' && after?.kind === 'BROADCAST');
     if (!inGroup) {
       break;
     }

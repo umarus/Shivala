@@ -52,6 +52,24 @@ export interface EngineEventReaderOptions {
   readonly logger: BetsLogger;
   /** Most entries taken in one read. */
   readonly count?: number;
+  /** J6-M3: the stream read (default `REDIS_STREAMS.engineEvents`; the engine of a room: `roomRedisStreams(room).engineEvents`). */
+  readonly stream?: string;
+  /**
+   * J6-M3: how a payload (parsed JSON) becomes an engine event (default: `engineEventSchema` of
+   * the single-operator contract). The room mode reads the multi-operator contract and refuses
+   * an event of another room (`room-mode.ts`).
+   */
+  readonly decode?: (payload: unknown) => DecodedEngineEvent;
+}
+
+/** What `decode` makes of a payload: an event to apply, or why it is not one (field names only). */
+export type DecodedEngineEvent = { readonly ok: true; readonly event: EngineEvent } | { readonly ok: false; readonly problem: string };
+
+/** The single-operator decoding: `engineEventSchema` of the root of `@shivala/protocol`. */
+export function decodeSingleOperatorEngineEvent(payload: unknown): DecodedEngineEvent {
+  const parsed = v.safeParse(engineEventSchema, payload);
+  if (parsed.success) return { ok: true, event: parsed.output };
+  return { ok: false, problem: `schema: ${parsed.issues.map((issue) => (issue.path ?? []).map((item) => String(item.key)).join('.')).join(', ')}` };
 }
 
 export interface PumpReport {
@@ -78,6 +96,8 @@ type StreamItems = readonly (readonly [id: string, fields: string[] | null])[];
 export class RedisEngineEventReader {
   readonly #options: EngineEventReaderOptions;
   readonly #count: number;
+  readonly #stream: string;
+  readonly #decodePayload: (payload: unknown) => DecodedEngineEvent;
   /** Entries known not to be valid events: logged and reported once, even if their acknowledgement must be sent again. */
   readonly #invalid = new Set<string>();
   /** Entries in conflict already handed to `apply` (kept in the database): not applied again at each turn. */
@@ -93,12 +113,14 @@ export class RedisEngineEventReader {
   constructor(options: EngineEventReaderOptions) {
     this.#options = options;
     this.#count = options.count ?? DEFAULT_COUNT;
+    this.#stream = options.stream ?? REDIS_STREAMS.engineEvents;
+    this.#decodePayload = options.decode ?? decodeSingleOperatorEngineEvent;
   }
 
   /** Creates the consumer group from the first event if it does not exist yet (same call as the engine's). */
   async ensureGroup(): Promise<void> {
     try {
-      await this.#options.redis.xgroup('CREATE', REDIS_STREAMS.engineEvents, BETS_CONSUMER_GROUP, '0', 'MKSTREAM');
+      await this.#options.redis.xgroup('CREATE', this.#stream, BETS_CONSUMER_GROUP, '0', 'MKSTREAM');
     } catch (error) {
       if (!isBusyGroup(error)) throw error;
     }
@@ -162,7 +184,7 @@ export class RedisEngineEventReader {
         if (this.#stopped) return;
         // Wakes up at the first new entry; what it delivers lands in the pending list of this
         // consumer and is applied by the turn that follows.
-        await blocking.xreadgroup('GROUP', BETS_CONSUMER_GROUP, consumer, 'COUNT', this.#count, 'BLOCK', this.#blockMs(settings.engineEventReadBlockMs), 'STREAMS', REDIS_STREAMS.engineEvents, '>');
+        await blocking.xreadgroup('GROUP', BETS_CONSUMER_GROUP, consumer, 'COUNT', this.#count, 'BLOCK', this.#blockMs(settings.engineEventReadBlockMs), 'STREAMS', this.#stream, '>');
       } catch (error) {
         if (this.#stopped) return;
         logger.warn('engine_events_read_failed', { error: error instanceof Error ? error.name : 'unknown' });
@@ -178,7 +200,7 @@ export class RedisEngineEventReader {
 
   async #pumpOnce(): Promise<PumpReport> {
     const { redis, consumer, settings } = this.#options;
-    const stream = REDIS_STREAMS.engineEvents;
+    const stream = this.#stream;
     const entries = new Map<string, Entry>();
     const collect = (items: StreamItems | null | undefined): void => {
       for (const [id, fields] of items ?? []) if (!entries.has(id)) entries.set(id, this.#decode(id, fields));
@@ -239,19 +261,24 @@ export class RedisEngineEventReader {
       // A claimed entry whose message was deleted from the stream comes back without fields.
       problem = 'no payload field';
     } else {
+      let json: unknown;
       try {
-        const parsed = v.safeParse(engineEventSchema, JSON.parse(payload));
-        if (parsed.success) return { id, event: parsed.output };
-        problem = `schema: ${parsed.issues.map((issue) => (issue.path ?? []).map((item) => String(item.key)).join('.')).join(', ')}`;
+        json = JSON.parse(payload);
       } catch {
-        problem = 'payload is not JSON';
+        json = undefined;
+      }
+      if (json === undefined) problem = 'payload is not JSON';
+      else {
+        const decoded = this.#decodePayload(json);
+        if (decoded.ok) return { id, event: decoded.event };
+        problem = decoded.problem;
       }
     }
     if (!this.#invalid.has(id)) {
       this.#invalid.add(id);
       if (this.#invalid.size > 10_000) this.#invalid.clear();
       this.#options.logger.error('engine_event_rejected', { id, problem });
-      this.#options.alerts.raise({ code: 'STREAM_ENTRY_REJECTED', context: { stream: REDIS_STREAMS.engineEvents, id, problem } });
+      this.#options.alerts.raise({ code: 'STREAM_ENTRY_REJECTED', context: { stream: this.#stream, id, problem } });
     }
     return { id, event: null };
   }

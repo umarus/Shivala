@@ -40,6 +40,8 @@ export const DECISION_REJECTION_REASONS = [
   'MANUAL_ABOVE_TARGET',
   'MANUAL_ABOVE_FORCED_THRESHOLD',
   'UNEXPECTED_REQUEST_ID',
+  /** J6-M3, room mode: the decision names another operator than the bet's (D-060 on (operator, player)). */
+  'OPERATOR_MISMATCH',
 ] as const;
 export type DecisionRejectionReason = (typeof DECISION_REJECTION_REASONS)[number];
 
@@ -48,6 +50,8 @@ export interface DecisionContext {
   readonly bet: {
     readonly roundId: string;
     readonly playerId: string;
+    /** Operator of the bet; checked when the decision names one (room mode, J6-M3). */
+    readonly operatorId?: string;
     readonly autoCashoutCents: number | null;
     readonly forcedCashoutCents: number;
   };
@@ -59,7 +63,10 @@ export interface DecisionContext {
   };
 }
 
-type Decision = Pick<EngineCashoutDecided, 'roundId' | 'playerId' | 'kind' | 'multiplierCents' | 'requestId'>;
+type Decision = Pick<EngineCashoutDecided, 'roundId' | 'playerId' | 'kind' | 'multiplierCents' | 'requestId'> & {
+  /** The operator the engine of a room names with the player (multi-operator contract); absent in the single-operator contract. */
+  readonly operatorId?: string;
+};
 
 const KIND_CHECKS: Readonly<Record<CashoutKind, (decision: Decision, context: DecisionContext) => DecisionRejectionReason | null>> = {
   // Decided at the reception time: never beyond a threshold at which the engine itself cashes the bet.
@@ -82,6 +89,7 @@ const KIND_CHECKS: Readonly<Record<CashoutKind, (decision: Decision, context: De
 export function crossCheckCashoutDecision(decision: Decision, context: DecisionContext): DecisionRejectionReason | null {
   const { bet, round } = context;
   if (decision.playerId !== bet.playerId) return 'PLAYER_MISMATCH';
+  if (decision.operatorId !== undefined && decision.operatorId !== bet.operatorId) return 'OPERATOR_MISMATCH';
   if (decision.roundId !== bet.roundId || round.id !== bet.roundId) return 'ROUND_MISMATCH';
   if (!round.running) return 'ROUND_NOT_RUNNING';
   if (decision.multiplierCents > round.maxMultiplierCents) return 'ABOVE_MAX_MULTIPLIER';

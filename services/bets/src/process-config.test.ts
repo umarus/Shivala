@@ -1,8 +1,9 @@
 import { BETS_INTERNAL_API } from '@shivala/protocol';
+import { BETS_INTERNAL_API_ADDITIONS, BETS_INTERNAL_API as BETS_INTERNAL_API_V2, BETS_OPS_API as BETS_OPS_API_V2 } from '@shivala/protocol/multi-operator';
 import { SIMULATOR_DEV_WALLET_KEY } from '@shivala/wallet-connector';
 import { describe, expect, it } from 'vitest';
 
-import { BETS_OPS_API } from './http.js';
+import { BETS_OPS_PATHS } from './http.js';
 import { PROCESS_CONFIG_REFUSALS, ProcessConfigError, readBetsProcessConfig } from './process-config.js';
 import type { ProcessConfigRefusal } from './process-config.js';
 
@@ -45,9 +46,29 @@ describe('configuration of the bets process, read from the environment (J3-M1)',
       internalAuthKeys: [],
       logLevel: 'info',
       feed: { displayNames: { 'sim-jon-do': 'Jon Do' }, visibleChars: 3 },
+      roomId: null,
     });
     expect(config.wallet).toMatchObject({ baseUrl: 'http://127.0.0.1:8082', keyId: SIMULATOR_DEV_WALLET_KEY.keyId, allowInsecureHttp: true });
     expect(new TextDecoder().decode(config.wallet.secret)).toBe(SIMULATOR_DEV_WALLET_KEY.secret);
+  });
+
+  it('J6-M3: ENGINE_ROOM_ID=main, the variable of the engine, turns the room mode on; another room is refused (D-102)', () => {
+    expect(readBetsProcessConfig({ ...DEV, ENGINE_ROOM_ID: 'main' }).roomId).toBe('main');
+    expect(readBetsProcessConfig({ ...DEV, ENGINE_ROOM_ID: '' }).roomId).toBeNull();
+    expect(refusal({ ...DEV, ENGINE_ROOM_ID: 'vip' })).toMatchObject({ code: 'VARIABLE_INVALID' });
+    expect(refusal({ ...DEV, ENGINE_ROOM_ID: 'vip' }).message).toContain('ENGINE_ROOM_ID');
+  });
+
+  it('J6-M3: BETS_CONFIG_DATABASE_URL, the login of shivala_config for /ops/v2/config/apply, is optional and never the login of the service', () => {
+    expect(readBetsProcessConfig(DEV).configDatabaseUrl).toBeNull();
+    expect(readBetsProcessConfig({ ...DEV, BETS_CONFIG_DATABASE_URL: 'postgres://config:x@127.0.0.1:5432/shivala' }).configDatabaseUrl).toBe('postgres://config:x@127.0.0.1:5432/shivala');
+    expect(refusal({ ...DEV, BETS_CONFIG_DATABASE_URL: DEV.DATABASE_URL ?? '' })).toMatchObject({ code: 'VARIABLE_INVALID' });
+    expect(refusal({ ...DEV, BETS_CONFIG_DATABASE_URL: 'mysql://x' })).toMatchObject({ code: 'VARIABLE_INVALID' });
+  });
+
+  it('J6-M3: a key of the gateway calls /internal/v1 and /internal/v2; a key of operations the routes of the back-office (/ops/v2), never the other way round', () => {
+    expect(BETS_OPS_PATHS).toEqual(expect.arrayContaining([...Object.values(BETS_OPS_API_V2).map((route) => route.path), '/ops/v1/measures']));
+    expect(BETS_OPS_PATHS.some((path) => path.startsWith('/internal/'))).toBe(false);
   });
 
   it('a real environment: everything is explicit, the migrations are verified, the calls are authenticated', () => {
@@ -55,8 +76,8 @@ describe('configuration of the bets process, read from the environment (J3-M1)',
     expect(config).toMatchObject({ development: false, integrationMode: 'real', host: '10.0.0.5', port: 9001, migrations: 'verify', instanceId: 'bets-a', feed: { displayNames: {} } });
     expect(config.wallet).toMatchObject({ baseUrl: REAL.WALLET_BASE_URL, keyId: 'game-crash-1', allowInsecureHttp: false });
     expect(config.internalAuthKeys.map((key) => [key.keyId, key.caller, key.routes])).toEqual([
-      ['gateway-1', 'gateway', Object.values(BETS_INTERNAL_API).map((route) => route.path)],
-      ['ops-1', 'operations', Object.values(BETS_OPS_API).map((route) => route.path)],
+      ['gateway-1', 'gateway', [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2), BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2].map((route) => route.path)],
+      ['ops-1', 'operations', BETS_OPS_PATHS],
     ]);
     // A key of the gateway cannot call an operations route, and the reverse.
     expect(config.internalAuthKeys[0]?.routes.some((path) => path.startsWith('/ops/'))).toBe(false);

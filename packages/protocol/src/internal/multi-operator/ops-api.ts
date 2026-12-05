@@ -1,11 +1,11 @@
 import * as v from 'valibot';
 
-import { gameConfigScopeSchema, scopedGameConfigEntrySchema } from '../../shared/config-scopes.js';
+import { gameConfigScopeSchema, operatorGameConfigSchema, scopedGameConfigEntrySchema } from '../../shared/config-scopes.js';
 import { OPERATOR_FIXED_GAME_CONFIG_KEYS } from '../../shared/config-scopes.js';
 import { operatorCurrencySchema } from '../../shared/enums.js';
 import { nonNegativeMinorUnitsSchema } from '../../shared/money.js';
 import { operatorIdSchema } from '../../shared/operators.js';
-import { betIdSchema, requestIdSchema, roundIdSchema, wallClockMsSchema } from '../../shared/primitives.js';
+import { betIdSchema, playerIdSchema, requestIdSchema, roundIdSchema, wallClockMsSchema } from '../../shared/primitives.js';
 import { GAME_CONFIG_KEYS } from '../../shared/game-config.js';
 import { userIdSchema } from './identifiers.js';
 import { refusedCreditSchema } from './refused-credit.js';
@@ -109,3 +109,127 @@ export const recordRefusedCreditPayoutResponseSchema = v.variant('outcome', [
   v.strictObject({ outcome: v.literal('RECORDED'), refusedCredit: refusedCreditSchema }),
   v.strictObject({ outcome: v.literal('REJECTED'), code: v.picklist(['NOT_FOUND', 'ALREADY_PAID']) }),
 ]);
+
+// ---------------------------------------------------------------------------
+// Additions of J6-A3 (D-119, D-126): requests of Yao (J6-Y2, points 2 and 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Operation routes added after J6-A1, kept apart from `BETS_OPS_API` (D-119) so that no list
+ * a service already counts changes under its feet. Same rules: signed with the key of the
+ * back-office API (D-093), idempotent by `requestId` for the writes. They merge into
+ * `BETS_OPS_API` at J6-A2.
+ * - `initializeOperatorConfig`: the FIRST configuration of an operator, currency included,
+ *   when its creation is approved (`OPERATOR_CREATION`).
+ * - `playerBalance`: the balance of a player read from the wallet of his operator (screen D2,
+ *   `READ_PLAYER_BALANCE`): the bets service holds the wallet clients and their keys, the
+ *   back-office API holds none (D-110, D-127).
+ * - `testOperatorWallet`: one signed call to the wallet of an operator, to see that address,
+ *   key and answers are right (screen E2, `CONFIGURE_OPERATOR_WALLET`).
+ */
+export const BETS_OPS_API_ADDITIONS = {
+  initializeOperatorConfig: { method: 'POST', path: '/ops/v2/operators/config/initialize' },
+  playerBalance: { method: 'POST', path: '/ops/v2/players/balance' },
+  testOperatorWallet: { method: 'POST', path: '/ops/v2/wallet/test' },
+} as const;
+
+/**
+ * The first configuration of an operator (D-126). Not a change: the very first value of a key
+ * is not announced (D-055) and takes effect at once; the currency is written here and never
+ * again (`applyConfigChange` keeps refusing it, D-114). The bets service inserts the seven
+ * operator keys under `shivala_config`, in one transaction, only if the operator has none yet.
+ */
+export const initializeOperatorConfigRequestSchema = v.pipe(
+  v.strictObject({
+    requestId: requestIdSchema,
+    changeRequestId: requestIdSchema,
+    operatorId: operatorIdSchema,
+    config: operatorGameConfigSchema,
+    proposedBy: userIdSchema,
+    approvedBy: userIdSchema,
+  }),
+  v.check((request) => request.proposedBy !== request.approvedBy, 'a creation is approved by another person than its author (D-108)'),
+);
+export type InitializeOperatorConfigRequest = v.InferOutput<typeof initializeOperatorConfigRequestSchema>;
+
+export const INITIALIZE_OPERATOR_CONFIG_REFUSAL_CODES = [
+  /** The operator already has a configuration: what follows is a change (`applyConfigChange`). */
+  'ALREADY_INITIALIZED',
+  /** `config.currency` is not the currency the operator was created with (D-114). */
+  'CURRENCY_MISMATCH',
+  /** Unknown operator. */
+  'SCOPE_UNKNOWN',
+] as const;
+
+export const initializeOperatorConfigResponseSchema = v.variant('outcome', [
+  v.strictObject({ outcome: v.literal('APPLIED'), appliedAtMs: wallClockMsSchema }),
+  v.strictObject({ outcome: v.literal('REJECTED'), code: v.picklist(INITIALIZE_OPERATOR_CONFIG_REFUSAL_CODES) }),
+]);
+export type InitializeOperatorConfigResponse = v.InferOutput<typeof initializeOperatorConfigResponseSchema>;
+
+/** Balance of one player, read from his operator's wallet (`GET /balance` of the wallet contract). Read only: no `requestId`. */
+export const playerBalanceRequestSchema = v.strictObject({ operatorId: operatorIdSchema, playerId: playerIdSchema });
+export type PlayerBalanceRequest = v.InferOutput<typeof playerBalanceRequestSchema>;
+
+export const playerBalanceResponseSchema = v.variant('outcome', [
+  v.strictObject({
+    outcome: v.literal('OK'),
+    operatorId: operatorIdSchema,
+    playerId: playerIdSchema,
+    /** Always the operator's currency: an answer in another one is refused by the connector (D-114). */
+    currency: operatorCurrencySchema,
+    balance: nonNegativeMinorUnitsSchema,
+    readAtMs: wallClockMsSchema,
+  }),
+  /** The wallet does not know the player. */
+  v.strictObject({ outcome: v.literal('PLAYER_NOT_FOUND') }),
+  /** No usable answer in time, or an answer that does not match the contract (alerted by the connector). */
+  v.strictObject({ outcome: v.literal('WALLET_UNAVAILABLE') }),
+]);
+export type PlayerBalanceResponse = v.InferOutput<typeof playerBalanceResponseSchema>;
+
+export const WALLET_ENVIRONMENTS = ['TEST', 'PRODUCTION'] as const;
+
+/**
+ * Test of the wallet of an operator for one environment (D-126). The bets service makes ONE
+ * signed `GET /balance` for a player identifier that cannot exist (`WALLET_TEST_PLAYER_ID`) and
+ * expects a signed, well-formed `PLAYER_NOT_FOUND`: it proves the address, the key, the
+ * signature of the answer and the currency, and moves no money. Idempotent by `requestId`.
+ */
+export const WALLET_TEST_PLAYER_ID = 'shivala-wallet-test-0';
+
+export const testOperatorWalletRequestSchema = v.strictObject({
+  requestId: requestIdSchema,
+  operatorId: operatorIdSchema,
+  environment: v.picklist(WALLET_ENVIRONMENTS),
+  requestedBy: userIdSchema,
+});
+export type TestOperatorWalletRequest = v.InferOutput<typeof testOperatorWalletRequestSchema>;
+
+export const WALLET_TEST_FAILURES = [
+  /** The bets service holds no client for this operator and environment (address or key not installed). */
+  'NOT_CONFIGURED',
+  /** No answer in time (connection refused, timeout). */
+  'UNREACHABLE',
+  /** The wallet refused our signature (`401`). */
+  'SIGNATURE_REFUSED',
+  /** The answer is not signed, or not by the expected key. */
+  'ANSWER_NOT_SIGNED',
+  /** The answer does not match the wallet contract. */
+  'ANSWER_INVALID',
+] as const;
+
+export const testOperatorWalletResponseSchema = v.pipe(
+  v.strictObject({
+    operatorId: operatorIdSchema,
+    environment: v.picklist(WALLET_ENVIRONMENTS),
+    atMs: wallClockMsSchema,
+    ok: v.boolean(),
+    /** `null` exactly when `ok`. Never the text of the answer nor a header. */
+    failure: v.nullable(v.picklist(WALLET_TEST_FAILURES)),
+    /** Delay of the call, `null` when nothing answered. */
+    latencyMs: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
+  }),
+  v.check((answer) => answer.ok === (answer.failure === null), 'a test fails with a reason, and succeeds without one'),
+);
+export type TestOperatorWalletResponse = v.InferOutput<typeof testOperatorWalletResponseSchema>;

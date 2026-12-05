@@ -845,7 +845,7 @@ But : à la fin de J6, deux opérateurs de démonstration, **`demo-xof` (XOF) et
 
 **Porte d'entrée (D-100) : franchie le 2026-12-04 (D-113).** Dossier validé, Q-28 à Q-31 et Q-33 à Q-37 tranchées, Q-32 retirée, construction lancée. **La condition « après la clôture de J3 » est levée** : le propriétaire veut avancer (ce qui reste ouvert de J3 est ci-dessous). **J5 passe toujours après J6** et vérifie la version multi-opérateurs. Une seule salle partagée (D-102) : les trois tâches conditionnelles J6-K2, J6-M6, J6-Y3 sortent de la V1.
 
-**Ampleur.** 20 tâches en 6 vagues (0 à 5). Par personne : Awa 2, Mariam 5, Koffi 1, Yao 2, Inès 7, Seydou 3.
+**Ampleur.** 21 tâches en 6 vagues (0 à 5), dont J6-A3 ajoutée le 2026-12-05. Par personne : Awa 3, Mariam 5, Koffi 1, Yao 2, Inès 7, Seydou 3.
 
 ### Ce qui reste ouvert du jalon 3, et pourquoi cela ne bloque pas J6 (2026-12-04)
 
@@ -882,14 +882,14 @@ Tout le code d'argent actuel suppose des **francs entiers**. Après J6, un monta
 
 | Vague | Tâches | En parallèle ? |
 | --- | --- | --- |
-| 0 | **J6-A1** (contrats) — **faite le 2026-12-04** | Non : tout en dépend |
+| 0 | **J6-A1** (contrats) — **faite le 2026-12-04** ; **J6-A3** (lot des demandes de contrat) — **faite le 2026-12-05** | Non : tout en dépend |
 | 1 | J6-M1 (schéma), J6-M2 (portefeuilles), J6-K1 (salle, pause), J6-Y1 (passerelle, protocole 8, lanceur), J6-I1 (socle de l'application, contre des doublures) | Oui, entre elles |
 | 2 | J6-M3 (mises multi-opérateurs, après J6-M1, J6-M2, J6-K1), J6-Y2 (API du back-office, après J6-M1), J6-M5 (contrat portefeuille 1.1) | Oui, entre elles |
 | 3 | J6-M4 (rapports, clôtures, exports ; après J6-M3 et J3-M2), J6-I2, J6-I3, J6-I4, J6-I5, J6-I6 (écrans, branchés sur J6-Y2 au fil de l'eau), J6-I7 (client de jeu, après J6-Y1) | Oui, sauf au sein des tâches d'Inès (une développeuse : I2 → I3 → I5 → I4 → I6, I7 quand J6-Y1 est intégrée) |
 | 4 | J6-S1, J6-S2, J6-S3 | Oui, entre elles ; après l'intégration des vagues 1 à 3 |
 | 5 | J6-A2 | Non : clôture |
 
-**Règle de migration (D-118).** Chaque service passe des contrats mono-opérateurs de la racine de `@shivala/protocol` à ceux de l'entrée **`@shivala/protocol/multi-operator`**, qui portent les mêmes noms : changer l'import, puis suivre le compilateur. Les contrats mono-opérateurs restent jusqu'à J6-A2, pour qu'aucun service ne casse celui d'un autre en route. Les codes réservés (`RESERVED_MULTI_OPERATOR_ERROR_CODES`, `RESERVED_MULTI_OPERATOR_ALERTS`) entrent dans `ERROR_CODES` et `OPERATIONAL_ALERTS` — par un commit d'Awa — au moment où la tâche qui les lève est intégrée. Les données de développement (base, Redis) sont effacées au passage.
+**Règle de migration (D-118).** Chaque service passe des contrats mono-opérateurs de la racine de `@shivala/protocol` à ceux de l'entrée **`@shivala/protocol/multi-operator`**, qui portent les mêmes noms : changer l'import, puis suivre le compilateur. Les contrats mono-opérateurs restent jusqu'à J6-A2, pour qu'aucun service ne casse celui d'un autre en route. Les codes réservés (`RESERVED_MULTI_OPERATOR_ERROR_CODES`, `RESERVED_MULTI_OPERATOR_ALERTS`) entrent dans `ERROR_CODES` et `OPERATIONAL_ALERTS` — par un commit d'Awa — au moment où la tâche qui les lève est intégrée. **Fait le 2026-12-05 (J6-A3, D-119) pour les deux codes du joueur ; les alertes entrent toutes ensemble à J6-A2**, avec les listes figées du testeur. Une route ou une version nouvelle d'après J6-A1 vit dans un catalogue `…_ADDITIONS` ou sous un nom `…V2` jusqu'à J6-A2 (D-119). Les données de développement (base, Redis) sont effacées au passage.
 
 ### J6-A1 — Contrats du multi-opérateurs et du back-office (faite le 2026-12-04)
 
@@ -897,6 +897,36 @@ Tout le code d'argent actuel suppose des **francs entiers**. Après J6, un monta
 - **Produit (D-118).** *Racine, ajouts seulement* : `operatorIdSchema`, `roomIdSchema`, `DEFAULT_ROOM_ID` (`main`), `playerRefSchema` ; `CURRENCIES` = XOF, EUR, USD, `CURRENCY_EXPONENTS` (0, 2, 2), `operatorCurrencySchema` ; montants en unités mineures (`minorUnitsSchema`, `moneySchema`, `signedMoneySchema`…), `parseDecimalAmount`, `formatMinorUnits` ; répartition des seize clés (`GAME_CONFIG_KEY_SCOPES`, `ROOM_GAME_CONFIG_KEYS`, `OPERATOR_GAME_CONFIG_KEYS`), configurations de salle et d'opérateur, cinq clés liées réparties, plages autorisées, entrée de configuration avec sa portée (`scopedGameConfigEntrySchema`) ; codes `GAME_SUSPENDED`, `PLAYER_EXCLUDED` et alertes nouvelles, réservés. *Entrée `multi-operator`* : contrats internes avec (`operatorId`, `playerId`) sous les mêmes noms qu'à la racine (API interne des mises `/internal/v2`, événements avec `roomId`, commande d'encaissement, diffusion, session vérifiée, titulaire de session, crédits refusés) ; noms Redis par salle ; commandes durables **pause** et **reprise** de la salle ; état de jeu d'un opérateur, blocage d'un joueur ; lanceur `POST /operator/v1/launch` (ticket de 60 s) ; routes d'exploitation appelées par le back-office. *Entrée `backoffice`* : rôles et portées, actions avec droits, nombre de validations, réauthentification et audit ; routes `/bo/v1` avec leurs schémas ; codes d'erreur ; préavis de 30 jours aux opérateurs (D-117) ; relevé mensuel (D-117) ; taux et consolidé indicatif (D-115) ; exemples.
 - **Pas fait dans J6-A1, et pourquoi.** Le protocole client version 8 (`src/client/`, Yao) : il se propose en J6-Y1 avec Awa, sur la base de ces contrats. `ARCHITECTURE.md` §10 : décrit le contrat ; l'état réel s'écrira en J6-A2.
 - **Validation (faite).** Essais de contrat : un joueur sans opérateur est refusé par chaque schéma interne multi-opérateurs qui nomme un joueur ; un montant EUR ou USD en centimes passe, un montant décimal ou flottant est refusé, un montant XOF avec des centimes est refusé ; aucune clé de configuration sans portée ni dans les deux ; chaque route `/bo/v1` déclare ses droits ; exemples valides pour chaque schéma ; `npm test` (liste des essais du testeur à reprendre au journal).
+
+### J6-A3 — Lot des demandes de contrat (faite le 2026-12-05)
+
+- **Propriétaire :** Awa. **Dossiers :** `packages/protocol/src/` hors `client/`, `docs/`, `CHANGELOG.md`.
+- **Produit (D-119 à D-129).** Les 25 demandes de contrat notées au journal depuis J6-A1 (Inès J6-I1 et J6-I7 ; Koffi J6-K1 ; Mariam J6-M1/M2, J6-M3, J3-M2 ; Yao J6-Y1 et J6-Y2), en un lot : 20 traitées par un changement de contrat (dont deux en double), 2 refusées avec leur raison (D-127, D-129), 3 renvoyées à leur propriétaire (liste et réponses : entrée « Awa — J6-A3 » du journal). Codes du joueur vivants ; enrôlement du second facteur ; `playerState` v2 ; `drawParameterSchedule` v2 ; messages du moteur d'une salle et publication de `game.state` ; noms Redis de la plateforme ; URL de lancement, nouveau ticket par la page de l'opérateur, pseudo ; routes d'exploitation pour le back-office ; types des réponses du back-office ; portée d'une transaction ; `RECONCILIATION_DISCREPANCY` réservée.
+- **Validation (faite).** Essais de contrat pour chaque ajout (`contracts-j6a3.test.ts`, `backoffice-j6a3.test.ts`, `operator-page.test.ts`, `reserved-codes.test.ts`) ; `typecheck`, `lint`, `build`, `npm test` verts ; aucun essai d'un autre propriétaire modifié.
+
+### État de J6 au 2026-12-05 (après J6-A3)
+
+**Fait et intégré.** J6-A1 ; vague 1 (J6-M1, J6-M2, J6-K1, J6-Y1, J6-I1) ; J6-I7 ; J6-Y2 (39 routes servies sur 47) ; J6-M5 ; J3-M2 (rapprochement par opérateur) ; première partie de J6-M3 ; J6-A3.
+
+**En cours.** Fin de J6-M3 et J6-M4 (Mariam) ; écrans J6-I2 à J6-I6 (Inès) ; adaptations du testeur au protocole 8 (Seydou).
+
+**Suites de J6-A3, par personne** (à intégrer avec la tâche en cours de chacun ; aucune ne bloque une autre tâche, sauf mention) :
+
+| Qui | Quoi | Contrat | Bloque |
+| --- | --- | --- | --- |
+| **Yao** (J6-Y2 suite) | Servir `issueInvitation`, `startEnrollment`, `confirmEnrollment` (`BACKOFFICE_API_ADDITIONS`, D-120) ; ne jamais garder le jeton d'invitation dans le magasin de rejeu (`invitationToken: null` au rejeu) ; refus de connexion d'un compte non enrôlé | `enrollment.ts` | **Oui** : sans elles, aucun compte créé ne se connecte (J6-I6, J6-S2) |
+| Yao (J6-Y2 suite) | Validation de `OPERATOR_CREATION` → `initializeOperatorConfig` ; `playerBalance` et `wallet/test` → routes d'exploitation des mises au lieu de `503` ; `KEY_ROTATION` validée sans appel (D-127) ; publier `game.state` `OPERATOR`/`PLAYER` selon `gameStateBroadcastSchema` | `BETS_OPS_API_ADDITIONS`, `engine-broadcast.ts` | Les routes `503` de l'API |
+| Yao (passerelle) | Lire `playerStateV2` (limites et état du jeu durables) dès que Mariam la sert ; `drawParameterScheduleV2` pour `parameters.schedule` en version 8 (changement de forme de ce message : à proposer) ; `displayName` dans `state.sync` v8 (D-124) ; `embedOrigin` dans l'URL de lancement si la demande le porte ; préfixes Redis importés du contrat (`launchTicketKey`, `gatewayPresenceKey`) ; dans `PROTOCOL.md`, dire que les deux codes sont dans `ERROR_CODES` | `bets-api-v2.ts`, `launcher.ts`, `platform-keys.ts` | — |
+| **Mariam** (J6-M3 fin) | Servir `playerStateV2` et `drawParameterScheduleV2` (`BETS_INTERNAL_API_ADDITIONS`) ; `initializeOperatorConfig`, `playerBalance`, `testOperatorWallet` (`BETS_OPS_API_ADDITIONS`) | `bets-api-v2.ts`, `ops-api.ts` | Les suites de Yao ci-dessus |
+| Mariam (J3-M2 suite) | Lever `RECONCILIATION_DISCREPANCY` pour chaque écart autre qu'un débit tardif (D-128) | `alerts.ts` | — |
+| Mariam (portefeuille 1.1) | `displayName` facultatif dans la réponse `session/validate` 1.1 (D-124) ; décrire `walletStatementSchema` dans `WALLET-API.md` §12 comme forme provisoire de P-9 (D-128) ; miroir des constantes de portée (`DB_BACKOFFICE_SCOPE_SETTING` = `BACKOFFICE_DB_SCOPE_SETTING`…) dans un essai de `db/` | `WALLET-API.md`, `scope.ts` | — |
+| **Koffi** | Publier `game.state` `ROOM` à chaque écriture de `playState` ; remplacer `validateRoomEngineMessage` par `roomEngineBroadcastSchema` | `engine-broadcast.ts` | — |
+| **Inès** (J6-I6, J6-I1) | Écrans d'invitation et d'enrôlement (secret et codes montrés une fois, QR code tiré de `otpauthUri` dans la page) ; doublures des trois routes depuis `BACKOFFICE_ADDITION_EXAMPLES` ; remplacer la double dérivation des types par `BackofficeResponse<…>` | `enrollment.ts`, `routes.ts` | — |
+| Inès (J6-I7 suite) | Demande d'un nouveau ticket à la page de l'opérateur quand `embedOrigin` est donné (`operator-page.ts`, `readLaunchLocation`) ; afficher `displayName` de `state.sync` quand Yao l'aura ajouté | `operator-page.ts` | — |
+| **Seydou** (J6-S1) | Relire la clé `playState` et les noms de `platform-keys.ts` (hors de la liste figée de `secrecy.test.ts`) ; à J6-A2, avec Awa, faire entrer les huit alertes réservées dans `OPERATIONAL_ALERTS` et ses listes figées | — | J6-A2 |
+| **Awa** (J6-A2) | Relecture des versions 7 et 8 du protocole (demande de Yao, J6-Y1 point 7) ; fusion des catalogues `…_ADDITIONS` et des versions `…V2` ; retrait de `RESERVED_MULTI_OPERATOR_ERROR_CODES` ; procédure de rotation des clés dans `RUNBOOK.md` (D-127) | — | — |
+
+**Ce qui reste avant la clôture (J6-A2).** J6-M3 (mode salle, routes d'exploitation, fil et mesures avec devise), J6-M4, J6-I2 à J6-I6, les suites ci-dessus, J6-S1 à J6-S3, puis J6-A2.
 
 ### J6-M1 — Schéma multi-opérateurs et rôle du back-office
 
@@ -1096,7 +1126,7 @@ Créées par Awa à partir des écarts de `TEST-REPORT.md`, une par écart, attr
 | J2 Moteur, mises, portefeuille simulé, base (**relu le 2026-12-01, clôture proposée avec réserves** : D-078 à D-089 ; fusion dans `main` par le coordinateur) | J2-A1, J2-M1, J2-M2, J2-M3, J2-M4, J2-M5, J2-K1, J2-K2, J2-K3, J2-K4, J2-Y1, J2-Y2, J2-S1, J2-S2, J2-A2 | Awa, Mariam, Koffi, Yao, Seydou | **Oui** entre Mariam et Koffi, de bout en bout. **Non** au sein d'une même file (J2-M1/M2 → M3 → M4 ; J2-K1 → K2, K3), ni pour J2-S1, J2-S2 (après le développement), J2-A2 |
 | J3 Passerelle et bout en bout | **J3-A0, J3-CK1, J3-M0**, J3-Y1, J3-Y2, J3-Y3, J3-M1, J3-M2, J3-M3, J3-K1, J3-K2, J3-A1, J3-S1, J3-S2, J3-A2 | Yao, Mariam, Koffi, Awa, Seydou | **Oui** entre Yao, Mariam et Koffi. **Non** pour J3-A1 (après J3-Y2, J3-M1, J3-K2), J3-S1 et J3-S2 (après J3-A1), J3-A2 |
 | J4 Client de jeu | J4-I1, J4-I2, J4-I3, J4-I4, J4-I5, J4-I6, J4-S1, J4-A1 | Inès, Seydou, Awa | **Oui** par rapport à J2 et J3 (J4-I1 à J4-I5 démarrent dès la fin de J1). **Non** en interne (une seule développeuse) ; J4-I6 et J4-S1 attendent J3-A1 |
-| J6 Back-office et multi-opérateurs (**validé le 2026-12-04, en construction** : D-099 à D-118 ; J6-A1 faite) | J6-A1, J6-M1, J6-M2, J6-M3, J6-M4, J6-M5, J6-K1, J6-Y1, J6-Y2, J6-I1 à J6-I7, J6-S1, J6-S2, J6-S3, J6-A2 ; J6-K2, J6-M6, J6-Y3 hors V1 | Awa, Mariam, Koffi, Yao, Inès, Seydou | **Oui** entre propriétaires en vagues 1 à 3. **Non** pour J6-A1 (d'abord, faite), J6-S* (après intégration), J6-A2 ; les écrans d'Inès se suivent |
+| J6 Back-office et multi-opérateurs (**validé le 2026-12-04, en construction** : D-099 à D-129 ; J6-A1 et J6-A3 faites) | J6-A1, J6-A3, J6-M1, J6-M2, J6-M3, J6-M4, J6-M5, J6-K1, J6-Y1, J6-Y2, J6-I1 à J6-I7, J6-S1, J6-S2, J6-S3, J6-A2 ; J6-K2, J6-M6, J6-Y3 hors V1 | Awa, Mariam, Koffi, Yao, Inès, Seydou | **Oui** entre propriétaires en vagues 1 à 3. **Non** pour J6-A1 (d'abord, faite), J6-S* (après intégration), J6-A2 ; les écrans d'Inès se suivent |
 | J5 Vérification complète | J5-S1, J5-S2, J5-S3, J5-S4, J5-S5, J5-K1, J5-M1, J5-C*, J5-A1 | Seydou, Koffi, Mariam, Awa (corrections : tous) | **Oui** pour J5-S1, J5-K1, J5-M1 et les corrections. **Non** pour J5-S4 (charge seule sur la machine), J5-S5 (état final), J5-A1 |
 
 ## 10. Décisions produit qui bloquent un jalon

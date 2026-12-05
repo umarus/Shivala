@@ -47,6 +47,8 @@ export const DB_TABLES = {
   accountingDayAdjustments: 'accounting_day_adjustments',
   monthlyStatements: 'monthly_statements',
   exports: 'exports',
+  /** 0014 (J6-M4): the content of a CSV export, with its SHA-256. */
+  exportFiles: 'export_files',
 } as const;
 export type DbTableName = (typeof DB_TABLES)[keyof typeof DB_TABLES];
 export const DB_TABLE_NAMES: readonly DbTableName[] = Object.values(DB_TABLES);
@@ -73,6 +75,7 @@ export const APPEND_ONLY_TABLES = [
   DB_TABLES.accountingDays,
   DB_TABLES.accountingDayAdjustments,
   DB_TABLES.monthlyStatements,
+  DB_TABLES.exportFiles,
 ] as const satisfies readonly DbTableName[];
 
 export const DB_ROUND_STATES = ['BETTING', 'RUNNING', 'CRASHED', 'SETTLED'] as const;

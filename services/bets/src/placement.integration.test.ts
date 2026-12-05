@@ -65,7 +65,7 @@ describe('bets service: placing a bet (J2-M3)', () => {
       h.deliverEngineEventsTo(service);
       const roundId = await h.engine.openRound();
       const response = await service.placeBet(h.placeRequest(roundId, { amount: 750 }));
-      expect(activated).toEqual([{ betId: betIdOf(response), roundId, playerId: TEST_PLAYER, amount: 750 }]);
+      expect(activated).toEqual([{ betId: betIdOf(response), roundId, playerId: TEST_PLAYER, amount: 750, operatorId: 'demo-xof', currency: 'XOF' }]);
       // A refused bet is never announced.
       h.wallet.ledger.setBalance(OTHER_PLAYER, 0);
       await service.placeBet(h.placeRequest(roundId, { playerId: OTHER_PLAYER }));

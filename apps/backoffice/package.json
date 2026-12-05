@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:full": "bash scripts/dev-full.sh",
     "build": "vite build && node scripts/size.mjs",
     "preview": "vite preview",
     "size": "node scripts/size.mjs",
     "screenshots": "node scripts/run-ts.mjs scripts/screenshots.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
     "test": "vitest run --root ../.. apps/backoffice/src/",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "check:api": "node scripts/run-ts.mjs scripts/real-api-check.ts"
   },
   "dependencies": {
     "@shivala/protocol": "*",

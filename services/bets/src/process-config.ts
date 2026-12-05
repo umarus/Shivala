@@ -1,9 +1,10 @@
-import { BETS_INTERNAL_API, INTERNAL_AUTH_KEY_ID_PATTERN, INTERNAL_AUTH_MIN_SECRET_BYTES, isDevelopmentEnvironment, isDevelopmentSecret, isSimulationKeyId, resolveIntegrationMode } from '@shivala/protocol';
-import type { IntegrationMode } from '@shivala/protocol';
+import { INTERNAL_AUTH_KEY_ID_PATTERN, INTERNAL_AUTH_MIN_SECRET_BYTES, isDevelopmentEnvironment, isDevelopmentSecret, isSimulationKeyId, resolveIntegrationMode } from '@shivala/protocol';
+import type { IntegrationMode, RoomId } from '@shivala/protocol';
+import { DEFAULT_ROOM_ID } from '@shivala/protocol';
 import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import { SIMULATOR_DEV_WALLET_KEY, WALLET_SIGNATURE_MIN_SECRET_BYTES } from '@shivala/wallet-connector';
 
-import { BETS_OPS_API } from './http.js';
+import { BETS_GATEWAY_PATHS, BETS_OPS_PATHS } from './http.js';
 import type { InternalAuthKey } from './internal-auth.js';
 
 /**
@@ -70,6 +71,18 @@ export interface BetsProcessConfig {
   /** R-8, provisional: nickname of a player, by `playerId`, and how many of its characters the public feed shows. */
   readonly feed: { readonly displayNames: Readonly<Record<string, string>>; readonly visibleChars: number };
   readonly logLevel: 'info' | 'warn' | 'error' | 'silent';
+  /**
+   * J6-M3 — the room this service plays with the engine of that room (`ENGINE_ROOM_ID`, the very
+   * variable of the engine of J6-K1): Redis names of the room and multi-operator contracts
+   * (`room-mode.ts`). `null` (variable absent): the single-operator contract of J3, unchanged.
+   * One room in this version (D-102): `main` only.
+   */
+  readonly roomId: RoomId | null;
+  /**
+   * J6-M3 — `BETS_CONFIG_DATABASE_URL`: a login member of `shivala_config` only, with which
+   * `/ops/v2/config/apply` writes a validated change (D-033, D-075). `null`: that route answers 503.
+   */
+  readonly configDatabaseUrl: string | null;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -110,8 +123,8 @@ function url(env: Environment, name: string, value: string, protocols: readonly 
 
 /**
  * Keys of the callers (D-093). `BETS_INTERNAL_AUTH_KEYS`: the gateway, the six routes of
- * `BETS_INTERNAL_API`. `BETS_OPS_AUTH_KEYS`: operations and customer service, the routes of
- * `BETS_OPS_API` (D-066). Same format for both: `keyId=secret`, several separated by a comma
+ * `/internal/v1` and `/internal/v2` (`BETS_GATEWAY_PATHS`). `BETS_OPS_AUTH_KEYS`: operations,
+ * customer service and the back-office API, the routes of `BETS_OPS_PATHS` (D-066, J6-M3, J6-M4). Same format for both: `keyId=secret`, several separated by a comma
  * (two keys valid at once: a secret is changed without a stop). The secret is the text after
  * the first `=`, used as UTF-8 bytes, at least 32 bytes; it holds no comma.
  */
@@ -130,11 +143,11 @@ function authKeys(env: Environment, name: string, caller: string, routes: readon
 }
 
 function internalAuthKeys(env: Environment, development: boolean): readonly InternalAuthKey[] {
-  const gateway = authKeys(env, 'BETS_INTERNAL_AUTH_KEYS', 'gateway', Object.values(BETS_INTERNAL_API).map((route) => route.path), development);
+  const gateway = authKeys(env, 'BETS_INTERNAL_AUTH_KEYS', 'gateway', BETS_GATEWAY_PATHS, development);
   if (gateway.length === 0 && !development) {
     throw new ProcessConfigError('INTERNAL_AUTH_SECRET_MISSING', 'BETS_INTERNAL_AUTH_KEYS is not set: outside development the internal API never serves unauthenticated calls (D-093)');
   }
-  const operations = authKeys(env, 'BETS_OPS_AUTH_KEYS', 'operations', Object.values(BETS_OPS_API).map((route) => route.path), development);
+  const operations = authKeys(env, 'BETS_OPS_AUTH_KEYS', 'operations', BETS_OPS_PATHS, development);
   // Without a key of the gateway nothing is authenticated: a key of operations alone would close the routes of the gateway.
   if (gateway.length === 0 && operations.length > 0) throw new ProcessConfigError('VARIABLE_MISSING', 'BETS_OPS_AUTH_KEYS is set without BETS_INTERNAL_AUTH_KEYS: set both, or neither (development)');
   const keys = [...gateway, ...operations];
@@ -161,6 +174,22 @@ function feedDisplayNames(env: Environment, mode: IntegrationMode): Readonly<Rec
     throw new ProcessConfigError('VARIABLE_INVALID', `${name} must be a JSON object of nicknames (1 to 32 characters) by playerId`);
   }
   return parsed as Record<string, string>;
+}
+
+function configDatabaseUrl(env: Environment): string | null {
+  const value = present(env, 'BETS_CONFIG_DATABASE_URL');
+  if (value === undefined) return null;
+  url(env, 'BETS_CONFIG_DATABASE_URL', value, ['postgres:', 'postgresql:']);
+  if (value === present(env, 'DATABASE_URL')) throw new ProcessConfigError('VARIABLE_INVALID', 'BETS_CONFIG_DATABASE_URL must be another login than DATABASE_URL: a member of shivala_config only (D-075)');
+  return value;
+}
+
+/** `ENGINE_ROOM_ID`: absent, the single-operator contract; `main`, the room of V1 (D-102); anything else is refused. */
+function roomOf(env: Environment): RoomId | null {
+  const raw = present(env, 'ENGINE_ROOM_ID');
+  if (raw === undefined) return null;
+  if (raw !== DEFAULT_ROOM_ID) throw new ProcessConfigError('VARIABLE_INVALID', `ENGINE_ROOM_ID must be ${DEFAULT_ROOM_ID}: one room in this version (D-102)`);
+  return raw;
 }
 
 export function readBetsProcessConfig(env: Environment): BetsProcessConfig {
@@ -223,5 +252,7 @@ export function readBetsProcessConfig(env: Environment): BetsProcessConfig {
     instanceId,
     feed: { displayNames: feedDisplayNames(env, mode.mode), visibleChars: integer(env, 'BETS_FEED_NAME_VISIBLE_CHARS', PROVISIONAL_FEED_NAME_VISIBLE_CHARS, 1, 29) },
     logLevel: oneOf(env, 'LOG_LEVEL', ['info', 'warn', 'error', 'silent'] as const, 'info'),
+    roomId: roomOf(env),
+    configDatabaseUrl: configDatabaseUrl(env),
   };
 }

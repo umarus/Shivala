@@ -40,9 +40,11 @@ describe('J6-K1 — names of the room (roomRedisKeys, roomRedisStreams, roomPubS
       broadcast: roomPubSubChannels('main').broadcast,
     });
     for (const name of Object.values(room.names)) expect(name).toMatch(/^shivala:room:main:/);
-    // The keys of the write script, in its order; the ninth is the state of the room.
-    expect(writeKeysOf(room.names)).toHaveLength(9);
-    expect(writeKeysOf(room.names)[8]).toBe(keys.playState);
+    // The keys of the write script, in its order; the eighth is the state of the room. The
+    // broadcast channel is no key (J6-K2): an account needs no key right on it.
+    expect(writeKeysOf(room.names)).toHaveLength(8);
+    expect(writeKeysOf(room.names)[7]).toBe(keys.playState);
+    expect(writeKeysOf(room.names)).not.toContain(room.names.broadcast);
   });
 
   it('the single-operator contract keeps the global names of J3, and has no state of the room', () => {
@@ -53,7 +55,8 @@ describe('J6-K1 — names of the room (roomRedisKeys, roomRedisStreams, roomPubS
       engineEvents: REDIS_STREAMS.engineEvents,
       broadcast: REDIS_PUBSUB_CHANNELS.broadcast,
     });
-    expect(writeKeysOf(SINGLE_OPERATOR_ROOM.names)).toHaveLength(8);
+    expect(writeKeysOf(SINGLE_OPERATOR_ROOM.names)).toHaveLength(7);
+    expect(writeKeysOf(SINGLE_OPERATOR_ROOM.names)).not.toContain(REDIS_PUBSUB_CHANNELS.broadcast);
   });
 
   it('a malformed room identifier is refused', () => {
@@ -63,7 +66,7 @@ describe('J6-K1 — names of the room (roomRedisKeys, roomRedisStreams, roomPubS
   it('the state of the room travels as one operation of the write script', () => {
     const op = writeOpOf({ kind: 'PLAY_STATE', playState: { roomId: 'main', state: 'PAUSED', sinceMs: 1, requestId: 'r', requestedBy: 'u' } });
     if (op.kind !== 'PLAY_STATE') throw new Error('not a state of the room');
-    expect(encodeWriteBatch(4, [op])).toEqual(['4', STREAM_PAYLOAD_FIELD, 'engine', 'P', op.json]);
+    expect(encodeWriteBatch(4, [op], engineRoom('main').names.broadcast)).toEqual(['4', STREAM_PAYLOAD_FIELD, 'engine', 'shivala:room:main:pubsub:broadcast', 'P', op.json]);
   });
 });
 

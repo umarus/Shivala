@@ -58,3 +58,11 @@ export function sessionIsReplacedBy(
 ): boolean {
   return holder.operatorId === connection.operatorId && holder.playerId === connection.playerId && holder.generation > connection.generation;
 }
+
+/**
+ * The name a player is shown under when his operator gives none (J6-A3, D-124). The pseudo is the
+ * operator's (`displayName` of `session/validate` 1.1, optional): the platform never invents one
+ * from the player's identifier, and never shows that identifier. The masked form in the public
+ * feed is R-8's (open).
+ */
+export const DISPLAY_NAME_FALLBACK = 'Joueur';

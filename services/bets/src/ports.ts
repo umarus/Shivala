@@ -1,4 +1,4 @@
-import type { BetsEvent, BroadcastAudience, ServerMessage } from '@shivala/protocol';
+import type { BetsEvent, BroadcastAudience, OperatorCurrency, ServerMessage } from '@shivala/protocol';
 import { WALLET_CALL_TIMEOUTS_MS } from '@shivala/wallet-connector';
 
 import type { BetsAlertCode } from './wallet-outcomes.js';
@@ -21,7 +21,18 @@ export interface BetsEventSink {
  * every message against the client protocol before it calls this port.
  */
 export interface BetsBroadcaster {
-  publish(audience: BroadcastAudience, message: ServerMessage): void;
+  /**
+   * `routing` (J6-M3): the operator and the currency the message is about, when it is about one
+   * bet or one operator. The single-operator broadcast ignores it; the broadcast of a ROOM needs
+   * it to name the player as (operator, player) and to give the feed its currency (Q-36, D-117).
+   */
+  publish(audience: BroadcastAudience, message: ServerMessage, routing?: BroadcastRouting): void;
+}
+
+/** Who a message is about, for the broadcast of a room (J6-M3): the operator of the bet or of the changed key, and its currency. */
+export interface BroadcastRouting {
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
 }
 
 /**
@@ -69,7 +80,7 @@ export const systemWallClock: WallClock = Object.freeze({ nowMs: (): number => D
  * format and source are an open product question (R-8): the publication itself is J3-M1.
  */
 export interface BetActivationListener {
-  onBetActive(bet: { readonly betId: string; readonly roundId: string; readonly playerId: string; readonly amount: number }): void;
+  onBetActive(bet: { readonly betId: string; readonly roundId: string; readonly playerId: string; readonly amount: number; readonly operatorId?: string; readonly currency?: OperatorCurrency }): void;
 }
 
 /**
