@@ -14,6 +14,10 @@ import { OPERATOR_STATUS_LABELS } from './operators-model.js';
 import { auditCells, chainView, creationConfig, nextStatuses, operatorFacts, userCells, walletFacts } from './admin-model.js';
 import type { BackofficeUserRow, OperatorSheet } from './admin-model.js';
 import { parseFixed } from './settings-model.js';
+import { INVITATION_CONFLICT_TEXT, invitationView, mayBeInvited } from '../enrol/enrolment-model.js';
+import type { InvitationView } from '../enrol/enrolment-model.js';
+import { formatDateTime } from '../format/time.js';
+import { copyText } from '../ui/clipboard.js';
 
 /**
  * Administration (J6-I6): the sheet of an operator and its wallet (E1, E2), the users and their
@@ -231,7 +235,24 @@ export function renderUsers(container: HTMLElement, context: ScreenContext): voi
   const targetFor = (user: BackofficeUserRow) => (user.belongsTo.kind === 'PLATFORM' ? ({ kind: 'PLATFORM' } as const) : ({ kind: 'OPERATOR', operatorId: user.belongsTo.operatorId } as const));
   let reload = (): void => undefined;
 
+  // --- Invitation (D-120): the link is shown ONCE, here, and forgotten when the screen is left ---
+  const invite = (user: { readonly userId: string; readonly displayName: string; readonly email: string }): void =>
+    openAction(context, {
+      title: `Inviter ${user.displayName}`,
+      lines: [
+        `Un lien d’activation pour ${user.email} : à usage unique, valable 24 heures, il remplace toute invitation précédente. La personne y choisit son mot de passe et enrôle son second facteur.`,
+        'Le lien ne sera affiché qu’une fois : remettez-le par un canal sûr (aucun courriel n’est envoyé). Cette action redemande votre code à usage unique.',
+      ],
+      fields: [],
+      confirmLabel: 'Émettre l’invitation',
+      reauthentication: true,
+      send: (_values, requestId) => context.client.call('issueInvitation', { params: { userId: user.userId }, body: { requestId } }),
+      explain: (failure) => (failure.kind === 'API' && failure.code === 'STATE_CONFLICT' ? INVITATION_CONFLICT_TEXT : null),
+      done: (answer) => replaceChildren(notice, invitationPanel(user, invitationView(window.location.origin, answer), () => invite(user), () => replaceChildren(notice))),
+    });
+
   const create = (): void => {
+    const values = { email: '', displayName: '' };
     const scopes = ownScope.kind === 'PLATFORM' ? [{ value: '', label: 'Plateforme' }, ...context.operators.map((option) => ({ value: option.operatorId, label: option.name }))] : [{ value: ownScope.operatorId, label: ownScope.operatorId }];
     openAction(context, {
       title: 'Créer un utilisateur',
@@ -244,13 +265,27 @@ export function renderUsers(container: HTMLElement, context: ScreenContext): voi
       ],
       confirmLabel: 'Créer',
       reauthentication: true,
-      check: (values) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values['email'] ?? '') ? null : 'Adresse électronique invalide.'),
+      check: (typed) => {
+        values.email = (typed['email'] ?? '').trim();
+        values.displayName = typed['displayName'] ?? '';
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) ? null : 'Adresse électronique invalide.';
+      },
       send: (values, requestId) => {
         const belongsTo = values['scope'] === '' ? ({ kind: 'PLATFORM' } as const) : ({ kind: 'OPERATOR', operatorId: values['scope'] ?? '' } as const);
         return context.client.call('createUser', { body: { requestId, email: values['email'] ?? '', displayName: values['displayName'] ?? '', belongsTo, roles: [{ role: values['role'] as (typeof DIRECT_ROLES)[number], scope: belongsTo, exportsAllowed: false }] } });
       },
       done: (created) => {
-        replaceChildren(notice, h('p', { class: 'notice' }, `Utilisateur ${created.userId} créé ; invitation valable jusqu’au ${new Date(created.invitationExpiresAtMs).toISOString().slice(0, 16).replace('T', ' ')} (UTC).`));
+        const email = values.email;
+        const displayName = values.displayName;
+        replaceChildren(
+          notice,
+          h(
+            'div',
+            { class: 'notice', role: 'status' },
+            h('p', {}, `Utilisateur ${displayName} (${email}) créé. Il ne peut pas se connecter avant d’avoir choisi son mot de passe et enrôlé son second facteur : émettez maintenant son invitation.`),
+            h('button', { class: 'button button-primary', type: 'button', 'data-role': 'invite-created', onclick: () => invite({ userId: created.userId, displayName, email }) }, 'Émettre l’invitation'),
+          ),
+        );
         reload();
       },
     });
@@ -308,6 +343,7 @@ export function renderUsers(container: HTMLElement, context: ScreenContext): voi
       const target = targetFor(user);
       const self = user.userId === me.user.userId;
       const actions = [
+        !self && mayBeInvited(user) && mayPerform(roles, 'MANAGE_USER', target) ? h('button', { class: 'button button-quiet', type: 'button', 'data-role': 'invite', onclick: () => invite(user) }, 'Inviter') : null,
         !self && !user.disabled && mayPerform(roles, 'MANAGE_USER', target) ? h('button', { class: 'button button-quiet', type: 'button', onclick: () => disable(user) }, 'Désactiver') : null,
         !self && !user.disabled && (mayPerform(roles, 'ASSIGN_SENSITIVE_ROLE', target) || mayPerform(roles, 'ASSIGN_ADMIN_ROLE', { kind: 'PLATFORM' })) ? h('button', { class: 'button button-quiet', type: 'button', onclick: () => assign(user) }, 'Donner un rôle') : null,
         !self && mayPerform(roles, 'RESET_SECOND_FACTOR', target) ? h('button', { class: 'button button-quiet', type: 'button', onclick: () => reset(user) }, 'Second facteur') : null,
@@ -316,6 +352,40 @@ export function renderUsers(container: HTMLElement, context: ScreenContext): voi
     },
     empty: { title: 'Aucun utilisateur', text: 'Aucun utilisateur dans votre portée.' },
   });
+}
+
+/**
+ * The answer of an invitation for the administrator: the link, once, with « Copier », or, when the
+ * API answered a replay of the same request (the token is kept nowhere), the way to issue another.
+ */
+function invitationPanel(user: { readonly displayName: string; readonly email: string }, view: InvitationView, again: () => void, close: () => void): HTMLElement {
+  const until = formatDateTime(view.expiresAtMs, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (view.kind === 'REPLAYED') {
+    return h(
+      'section',
+      { class: 'panel invitation', 'aria-labelledby': 'invitation-title', 'data-role': 'invitation' },
+      h('h2', { id: 'invitation-title' }, `Invitation de ${user.displayName}`),
+      h('p', { class: 'form-info', role: 'status' }, 'Lien déjà remis : cette demande avait déjà reçu sa réponse, et le lien n’est gardé nulle part. Pour en remettre un, émettez une nouvelle invitation (elle remplace la précédente).'),
+      h('div', { class: 'actions-row' }, h('button', { class: 'button button-primary', type: 'button', onclick: again }, 'Émettre une nouvelle invitation'), h('button', { class: 'button button-quiet', type: 'button', onclick: close }, 'Fermer')),
+    );
+  }
+  const status = h('p', { class: 'muted copy-status', role: 'status' });
+  const field = h('input', { id: 'invitation-link', class: 'link-field', type: 'text', readonly: true, value: view.link, 'data-role': 'invitation-link', 'aria-describedby': 'invitation-help' });
+  field.addEventListener('focus', () => field.select());
+  return h(
+    'section',
+    { class: 'panel invitation', 'aria-labelledby': 'invitation-title', 'data-role': 'invitation' },
+    h('h2', { id: 'invitation-title' }, `Lien d’activation de ${user.displayName}`),
+    h('p', { id: 'invitation-help' }, `Affiché une seule fois : copiez-le maintenant et remettez-le à ${user.email} par un canal sûr. À usage unique, valable jusqu’au ${until}.`),
+    h('div', { class: 'field' }, h('label', { for: 'invitation-link' }, 'Lien'), field),
+    h(
+      'div',
+      { class: 'actions-row' },
+      h('button', { class: 'button button-primary', type: 'button', 'data-role': 'copy-invitation', onclick: () => void copyText(view.link).then((done) => replaceChildren(status, done ? 'Lien copié dans le presse-papiers.' : 'Copie impossible ici : sélectionnez le lien et copiez-le à la main.')) }, 'Copier le lien'),
+      h('button', { class: 'button button-quiet', type: 'button', onclick: close }, 'J’ai remis le lien'),
+    ),
+    status,
+  );
 }
 
 // --- E4 ---

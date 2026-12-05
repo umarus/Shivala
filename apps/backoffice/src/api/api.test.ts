@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { BACKOFFICE_API, BACKOFFICE_EXAMPLES, backofficeUserSchema } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ADDITION_EXAMPLES, BACKOFFICE_API, BACKOFFICE_EXAMPLES, backofficeUserSchema } from '@shivala/protocol/backoffice';
 import type { BackofficeRouteName, BackofficeUser, ConfirmEnrollmentResponse, IssueInvitationResponse, LiveDashboard, StartEnrollmentResponse } from '@shivala/protocol/backoffice';
 
 import { ApiClient, fillPath } from './client.js';
@@ -161,11 +161,11 @@ describe('double of the API: scope (a user of an operator sees that operator onl
   });
 
   it('answers every route of the contract, for every account, with a valid answer or a refusal — never an unreadable one', async () => {
-    for (const user of DOUBLE_PERSONAS) {
+    for (const user of DOUBLE_PERSONAS.filter((persona) => persona.secondFactorEnrolled)) {
       for (const scenario of ['NORMAL', 'EMPTY'] as const) {
         const client = await signedIn(user.email, scenario);
-        for (const name of ROUTE_NAMES.filter((route) => !SESSION_ROUTES.has(route))) {
-          const example = BACKOFFICE_EXAMPLES[name] as { params?: unknown; query?: unknown; body?: unknown };
+        for (const name of [...ROUTE_NAMES.filter((route) => !SESSION_ROUTES.has(route)), 'issueInvitation' as const]) {
+          const example = ({ ...BACKOFFICE_EXAMPLES, ...BACKOFFICE_ADDITION_EXAMPLES } as Record<string, { params?: unknown; query?: unknown; body?: unknown }>)[name] ?? {};
           const result = await client.callRoute(name, { params: example.params, query: example.query, body: example.body });
           if (!result.ok) expect(result.error, `${user.email} ${scenario} ${name}`).toMatchObject({ kind: 'API', code: 'FORBIDDEN' });
         }

@@ -85,6 +85,8 @@ export interface ActionOptions<T> {
   readonly done: (value: T) => void;
   /** Sentence shown when the API answers `503` (the route is not served yet). */
   readonly unavailable?: string;
+  /** A sentence of the action's own for a refusal (`null`: the general one). */
+  readonly explain?: (failure: ApiFailure) => string | null;
 }
 
 /**
@@ -120,7 +122,7 @@ export function openAction<T>(context: ScreenContext, options: ActionOptions<T>)
       context.onFailure(result.error);
       if (result.error.kind === 'API' && result.error.code === 'REAUTHENTICATION_REQUIRED') return { error: failureMessage(result.error), askCode: true };
       if (isUnavailable(result.error) && options.unavailable !== undefined) return { error: `Bientôt disponible : ${options.unavailable}`, tone: 'info' };
-      return { error: failureMessage(result.error) };
+      return { error: options.explain?.(result.error) ?? failureMessage(result.error) };
     },
   });
 }
