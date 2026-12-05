@@ -3,6 +3,7 @@
 | | |
 | --- | --- |
 | Version du contrat | `1.0.0-draft.2` — **proposition**, à valider par l'équipe portefeuille Bet360. Remplace `1.0.0-draft.1` (historique ci-dessous) |
+| Version suivante | `1.1.0` — **proposition**, plateforme multi-opérateurs (XOF, EUR, USD) : §12. Les §1 à §11 décrivent la version `1.0.0-draft.2`, telle que transmise à Bet360, sans changement |
 | Auteur | Équipe du jeu crash (connecteur portefeuille) |
 | Destinataire | Équipe qui gère le portefeuille interne de Bet360 |
 | Statut | Les règles ci-dessous sont celles que le jeu attend. Les points que nous ne pouvons pas fixer seuls sont au §10, sous forme de questions. |
@@ -17,6 +18,7 @@ Ce document se lit seul. Il décrit les cinq appels que le jeu fait au portefeui
 | --- | --- | --- |
 | `1.0.0-draft.1` | 2026-11-28 | Première version transmise |
 | `1.0.0-draft.2` | 2026-11-28 | Voir la liste ci-dessous |
+| `1.1.0` | 2026-12-05 | Plateforme multi-opérateurs (D-111, D-114) : **nouvelle version, au §12**. `currency` obligatoire dans `debit`, `credit`, `rollback` et répétée par la réponse `OK` ; `amount` en unités mineures de `currency` ; `session/validate` et `balance` répondent la devise du compte (`XOF`, `EUR` ou `USD`) ; une clé par opérateur et par environnement. La version `1.0.0-draft.2` (§1 à §11) reste celle transmise à Bet360 |
 
 De `1.0.0-draft.1` à `1.0.0-draft.2` :
 
@@ -581,3 +583,200 @@ Les numéros sont ceux de la version `1.0.0-draft.1` ; P-13 et P-14 sont nouvell
 - Portefeuille simulé (D-051) : `OK` sans mouvement pour l'annulation d'un débit inconnu, `DEBIT_ROLLED_BACK` pour le débit tardif ; deux réglages pour les tests (`DEBIT_NOT_FOUND` ; débit tardif appliqué).
 - Tant que la documentation réelle du portefeuille n'est pas reçue, un portefeuille simulé implémente ce contrat. Le portefeuille réel peut différer : l'écart sera absorbé dans le seul connecteur.
 - **Intégration simulée (2026-12-02, D-096 à D-098).** En attendant vos réponses, l'équipe du jeu développe contre une plateforme Bet360 simulée et un compte de démonstration « Jon Do » : [`INTEGRATION-SIMULEE.md`](INTEGRATION-SIMULEE.md). Ce document-là contient des **hypothèses de simulation** (jeton de session, réponses provisoires à P-1, P-2 et P-3) ; il ne modifie pas ce contrat, dont la version reste `1.0.0-draft.2`, et aucune de ses hypothèses ne vaut réponse à une question du §10.
+
+## 12. Version `1.1.0` — plusieurs opérateurs, plusieurs devises
+
+| | |
+| --- | --- |
+| Version | `1.1.0` — **proposition**, à valider par chaque opérateur avec son équipe portefeuille |
+| Remplace | Rien : la version `1.0.0-draft.2` (§1 à §11) reste celle transmise à Bet360 et reste lisible telle quelle. La `1.1.0` s'en déduit par les seuls changements de ce §12 |
+| Décisions | D-111 (lancement chez un opérateur, contrat `1.1.0`), D-114 (devises, unités mineures), D-116 (pas de kit de conformité dans cette version) |
+
+La plateforme sert désormais plusieurs opérateurs. Chacun a **son** portefeuille, à **son** adresse, avec **sa** clé, et **une seule devise** (`XOF`, `EUR` ou `USD`), fixée une fois pour toutes. Le jeu n'appelle jamais le portefeuille d'un opérateur pour le joueur d'un autre, et ne convertit jamais une devise en une autre.
+
+**Tout ce que les §1 à §11 disent reste vrai en `1.1.0`**, sauf les points du §12.1 : les cinq appels et leurs chemins, la règle d'idempotence (§5), les codes de refus et d'erreur (§6), la signature (§7), les délais (§8), les questions (§10).
+
+### 12.1 Ce qui change par rapport à `1.0.0-draft.2`
+
+| Point | `1.0.0-draft.2` | `1.1.0` |
+| --- | --- | --- |
+| Montants (`amount`, `balance`) | Francs CFA entiers | **Entiers d'unités mineures** de `currency` (§12.2) |
+| `currency` dans `debit`, `credit`, `rollback` | Absente (XOF implicite) | **Obligatoire** : la devise du compte du joueur, donc celle de l'opérateur |
+| Réponse `OK` de `debit`, `credit`, `rollback` | Reprend `txId` (et `originalTxId`) | Reprend aussi **`currency`**, à l'identique (§12.3) |
+| `session/validate` | `currency` vaut `XOF`, rien d'autre | `currency` vaut la devise du compte : `XOF`, `EUR` ou `USD` |
+| `balance` | `balance` seul | `balance` **et** `currency` |
+| Mouvement dans une autre devise que le compte | — | **Rejeté** : `400`, `INVALID_REQUEST`, rien n'est fait ni mémorisé (§12.3) |
+| Clés de signature | Une clé par environnement | **Une clé par opérateur et par environnement** (§12.5) |
+
+Pour un portefeuille en francs CFA, le passage de `1.0.0-draft.2` à `1.1.0` se résume à lire `"currency": "XOF"` dans les mouvements et à la répéter dans les réponses : l'unité mineure du franc CFA est le franc, les montants ne changent pas.
+
+### 12.2 Montants en unités mineures
+
+Un montant est un **nombre entier JSON** d'unités mineures de la devise (norme ISO 4217) : jamais un nombre à virgule, jamais une chaîne.
+
+| Devise | Exposant | Unité mineure | Exemple : le montant… | …s'écrit |
+| --- | --- | --- | --- | --- |
+| `XOF` | 0 | le franc | 5 000 F CFA | `5000` |
+| `EUR` | 2 | le centime | 12,34 € | `1234` |
+| `USD` | 2 | le cent | 0,01 $ | `1` |
+
+- Le plus petit montant d'un mouvement est **une unité mineure** (1 F, 0,01 €) : `amount` ≥ 1.
+- `12.34`, `"1234"` et `0` sont refusés : `400`, `INVALID_REQUEST`.
+- Un gain est calculé par le jeu en unités mineures et **arrondi à l'unité mineure inférieure** : une mise de 12,34 € encaissée à 1,37x rapporte ⌊ 1234 × 137 / 100 ⌋ = `1690`, soit 16,90 €. Le portefeuille crédite le montant reçu, sans le recalculer.
+- Un portefeuille qui tient ses comptes autrement (en unités principales, en décimal) convertit chez lui, sans arrondi : un montant reçu est toujours exact.
+
+### 12.3 La devise, vérifiée des deux côtés
+
+- **Le jeu** envoie dans chaque mouvement la devise de l'opérateur du joueur, et refuse avant tout envoi un mouvement dans une autre devise. Il refuse aussi une session dont `session/validate` répond une autre devise que celle de l'opérateur : le joueur n'entre pas dans le jeu.
+- **Le portefeuille** rejette un mouvement dont `currency` n'est pas la devise du compte du joueur, ou qui n'a pas de `currency` : `400`, `"outcome": "ERROR"`, `"code": "INVALID_REQUEST"`. Comme toute requête rejetée (§2.3), **rien n'est fait, rien n'est mémorisé**. C'est un garde-fou contre un mouvement envoyé au mauvais opérateur.
+- **La réponse `OK`** d'un `debit`, d'un `credit` ou d'un `rollback` reprend `currency` à l'identique, comme `txId` (§2.4). Une réponse `OK` dans une autre devise est illisible pour le jeu : ni un succès ni un échec, une issue inconnue, rejouée avec le même `txId`, et une alerte dès la première occurrence.
+
+### 12.4 Les cinq appels en `1.1.0`
+
+Les tableaux des §3.1 à §3.5 restent valables ; s'y ajoutent les champs ci-dessous. Exemples pour un compte en euros.
+
+**`POST /session/validate`.** Requête inchangée. Réponse `OK` : `currency` vaut la devise du compte (`XOF`, `EUR` ou `USD`). Refus inchangés.
+
+<!-- exemple-1.1: sessionValidate.request -->
+```json v1.1
+{ "token": "example-session-token-not-a-real-one" }
+```
+
+<!-- exemple-1.1: sessionValidate.response -->
+```json v1.1
+{ "outcome": "OK", "playerId": "player-2002", "currency": "EUR", "limits": {} }
+```
+
+<!-- exemple-1.1: sessionValidate.response -->
+```json v1.1
+{ "outcome": "REFUSED", "code": "SESSION_EXPIRED" }
+```
+
+**`GET /balance`.** Requête inchangée : `GET /balance?playerId=player-2002`. Réponse `OK` : `balance` en unités mineures, et `currency`.
+
+<!-- exemple-1.1: balance.response -->
+```json v1.1
+{ "outcome": "OK", "balance": 500000, "currency": "EUR" }
+```
+
+<!-- exemple-1.1: balance.response -->
+```json v1.1
+{ "outcome": "REFUSED", "code": "PLAYER_NOT_FOUND" }
+```
+
+**`POST /debit`.** Requête : les champs du §3.3, `amount` en unités mineures, et `currency` (obligatoire). Réponse `OK` : `txId`, `balance` en unités mineures, `currency` répétée.
+
+| Champ ajouté | Type | Description |
+| --- | --- | --- |
+| `currency` | `"XOF"`, `"EUR"` ou `"USD"` | Devise du compte, celle de l'opérateur. Requête et réponse `OK` |
+
+<!-- exemple-1.1: debit.request -->
+```json v1.1
+{
+  "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit",
+  "playerId": "player-2002",
+  "roundId": "r-000042",
+  "betId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34",
+  "amount": 1234,
+  "currency": "EUR"
+}
+```
+
+<!-- exemple-1.1: debit.response -->
+```json v1.1
+{ "outcome": "OK", "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit", "balance": 498766, "currency": "EUR" }
+```
+
+<!-- exemple-1.1: debit.response -->
+```json v1.1
+{ "outcome": "REFUSED", "code": "INSUFFICIENT_FUNDS" }
+```
+
+Le même débit pour un opérateur en francs CFA : les montants du §3.3, et `"currency": "XOF"`.
+
+<!-- exemple-1.1: debitXof.request -->
+```json v1.1
+{
+  "txId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:debit",
+  "playerId": "player-1001",
+  "roundId": "r-000042",
+  "betId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11",
+  "amount": 500,
+  "currency": "XOF"
+}
+```
+
+<!-- exemple-1.1: debitXof.response -->
+```json v1.1
+{ "outcome": "OK", "txId": "3f2c1a9e-5b7d-4c1e-9a55-0d6f2b8e7c11:debit", "balance": 12000, "currency": "XOF" }
+```
+
+**`POST /credit`.** Comme le débit : `amount` (le gain, arrondi au centime inférieur par le jeu) et `currency` dans la requête ; `currency` répétée dans la réponse `OK`.
+
+<!-- exemple-1.1: credit.request -->
+```json v1.1
+{
+  "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:credit",
+  "playerId": "player-2002",
+  "roundId": "r-000042",
+  "betId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34",
+  "amount": 1690,
+  "currency": "EUR"
+}
+```
+
+<!-- exemple-1.1: credit.response -->
+```json v1.1
+{ "outcome": "OK", "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:credit", "balance": 500456, "currency": "EUR" }
+```
+
+<!-- exemple-1.1: credit.response -->
+```json v1.1
+{ "outcome": "REFUSED", "code": "DEBIT_NOT_FOUND" }
+```
+
+**`POST /rollback`.** Les champs du §3.5 et `currency`, la devise du débit annulé ; `currency` répétée dans la réponse `OK`.
+
+<!-- exemple-1.1: rollback.request -->
+```json v1.1
+{
+  "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:rollback",
+  "originalTxId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit",
+  "playerId": "player-2002",
+  "currency": "EUR"
+}
+```
+
+<!-- exemple-1.1: rollback.response -->
+```json v1.1
+{ "outcome": "OK", "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:rollback", "originalTxId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit", "balance": 500000, "currency": "EUR" }
+```
+
+<!-- exemple-1.1: rollback.response -->
+```json v1.1
+{ "outcome": "REFUSED", "code": "DEBIT_ALREADY_CREDITED" }
+```
+
+**Mouvement sans `currency`, dans une autre devise, ou avec un montant décimal** : rejeté.
+
+<!-- exemple-1.1: error -->
+```json v1.1
+{ "outcome": "ERROR", "code": "INVALID_REQUEST" }
+```
+
+### 12.5 Une clé par opérateur et par environnement
+
+- Chaque opérateur reçoit, pour chaque environnement (recette, production), **sa** clé : un `X-Game-Key-Id` et un secret qui ne servent qu'à lui. Deux opérateurs ne partagent jamais un identifiant de clé ni un secret ; la plateforme refuse de démarrer hors développement si c'est le cas, ou si un opérateur actif n'a pas sa clé.
+- L'adresse de base du portefeuille est propre à chaque opérateur et à chaque environnement (§2.1).
+- La signature est celle du §7, inchangée : mêmes en-têtes, même texte signé, même fenêtre de 30 secondes, même mémoire des nonces. Les règles du §7.6 (taille, transmission, rotation) s'appliquent à chaque clé.
+- La clé du lanceur (`POST /operator/v1/launch`, D-111) est une autre clé, dans l'autre sens : c'est l'opérateur qui signe. Elle n'est pas décrite ici.
+
+### 12.6 Questions et recette
+
+- **Les questions P-1 à P-14 du §10 se posent à chaque opérateur**, P-3 en tête ; ses réponses sont rangées dans sa fiche. P-9 (relevé des mouvements pour le rapprochement quotidien) compte davantage avec plusieurs opérateurs : le rapprochement se fait opérateur par opérateur, dans sa devise.
+- **Pas de kit de conformité dans cette version** (D-116, question Q-38 ouverte) : la liste de `BACKOFFICE.md` §8.4 sert de fiche de recette manuelle du portefeuille de recette d'un opérateur.
+
+### 12.7 Pour l'équipe du jeu
+
+- Schémas `1.1.0` : `services/wallet-connector/src/contract/schemas-v1-1.ts` (`WALLET_CALLS_V1_1`, `WALLET_CONTRACT_VERSION_V1_1`), lecture des réponses `readWalletResponseV11` (`txId`, `originalTxId` et `currency` comparés à la requête), exemples `WALLET_API_EXAMPLES_V1_1`. Les blocs `json v1.1` de ce §12 sont validés contre ces schémas par `wallet-api-doc.test.ts`.
+- Client par opérateur : `createOperatorWallets` ; portefeuilles simulés `demo-xof` (Jon Do, 5 000 000 F) et `demo-eur` (Jane Doe, 5 000,00 € = `500000`), qui appliquent ce §12, refus `INVALID_REQUEST` compris.
