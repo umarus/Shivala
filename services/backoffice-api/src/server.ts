@@ -12,6 +12,7 @@ import type { Deps } from './context.js';
 import { csrfValueOf, sameText, sha256Hex } from './crypto.js';
 import { confirmEnrollment, startEnrollment } from './enrollment.js';
 import { ApiError } from './errors.js';
+import { EXPORT_FILE_PATH, exportFile } from './handlers/reports.js';
 import { CSRF_HEADER, decodeQuery, matchRoute } from './http-codec.js';
 import { errorName } from './logger.js';
 import { actorOf, appendAudit, loadUser, ownTarget } from './users.js';
@@ -169,6 +170,11 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
       url = new URL(request.url ?? '/', 'http://backoffice.invalid');
     } catch {
       sendError(response, 'NOT_FOUND', null);
+      return;
+    }
+    const fileMatch = method === 'GET' ? EXPORT_FILE_PATH.exec(url.pathname) : null;
+    if (fileMatch !== null) {
+      await serveExportFile(request, response, fileMatch[1] ?? '');
       return;
     }
     const found = matchRoute(method, url.pathname);
@@ -348,6 +354,47 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
     }
     if (replayKey !== null) await deps.redis.completeRequest(replayKey, JSON.stringify({ bodyHash, state: 'DONE', answer: replayableAnswer(name, answer) }), IDEMPOTENCY_TTL_MS);
     send(response, 200, answer);
+  }
+
+  /**
+   * `GET /bo/v1/exports/{exportId}/file` (the `downloadPath` of a ready export, C5): a verified
+   * session, the right `EXPORT_REPORTS` on what the user sees, an export of its scope whose link
+   * has not expired. The bytes of the CSV, their SHA-256 in `x-content-sha256`; audited.
+   */
+  async function serveExportFile(request: IncomingMessage, response: ServerResponse, exportId: string): Promise<void> {
+    const cookie = cookieValue(request);
+    const session = cookie === null ? null : await resolveSession(deps, cookie);
+    if (session === null) {
+      sendError(response, 'UNAUTHENTICATED', null);
+      return;
+    }
+    if (!session.verified) {
+      sendError(response, 'SECOND_FACTOR_REQUIRED', null);
+      return;
+    }
+    const user = await deps.db.inScope(session.scope, (tx) => loadUser(tx, session.userId));
+    if (user === null || user.disabled) {
+      sendError(response, 'UNAUTHENTICATED', null);
+      return;
+    }
+    const actor = actorOf(user);
+    if (!mayPerform(actor.assignments, 'EXPORT_REPORTS', ownTarget(actor.scope))) {
+      sendError(response, 'FORBIDDEN', null);
+      return;
+    }
+    const file = await exportFile({ deps, actor, clientAddress: clientAddressOf(request) }, exportId);
+    if (file === null) {
+      sendError(response, 'NOT_FOUND', null);
+      return;
+    }
+    response.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'content-type': 'text/csv; charset=utf-8',
+      'content-length': String(file.content.byteLength),
+      'content-disposition': `attachment; filename="${exportId}.csv"`,
+      'x-content-sha256': file.sha256,
+    });
+    response.end(file.content);
   }
 
   async function openLiveStream(input: HandlerInput, request: IncomingMessage, response: ServerResponse): Promise<void> {

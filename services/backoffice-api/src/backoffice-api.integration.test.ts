@@ -207,13 +207,8 @@ describe('J6-Y2 — back-office API (/bo/v1)', () => {
       expect(errorOf(await client.request('POST', '/bo/v1/operators/demo-xof/suspend', { body, headers: { origin: 'https://evil.example' } }))).toBe('CSRF_REJECTED');
     });
 
-    it(`answers 503 SERVICE_UNAVAILABLE on the ${String(Object.keys(UNAVAILABLE_ROUTES).length)} routes whose data does not exist yet`, async () => {
-      const client = await connect(SUPER_1);
-      await client.reauth();
-      for (const name of Object.keys(UNAVAILABLE_ROUTES) as BackofficeRouteName[]) {
-        const answer = await call(client, name);
-        expect([name, answer.status, errorOf(answer)]).toEqual([name, 503, 'SERVICE_UNAVAILABLE']);
-      }
+    it('no route answers 503 whatever the data since J6-M4: the reports and exports are served (bets-wiring.integration.test.ts)', () => {
+      expect(Object.keys(UNAVAILABLE_ROUTES)).toEqual([]);
     });
   });
 

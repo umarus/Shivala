@@ -20,7 +20,7 @@ import {
 } from '@shivala/protocol';
 import type { OperatorPublicConfig, PlayerRef, RecentRoundsResponse } from '@shivala/protocol';
 import { gatewayCashoutRequestedSchema, gatewaySessionSignalSchema, roomPlayStateSchema, sessionIsReplacedBy, verifiedSessionSchema } from '@shivala/protocol/multi-operator';
-import type { PublicRoundSnapshot, VerifiedSession } from '@shivala/protocol/multi-operator';
+import type { PlayerStateResponse, PublicRoundSnapshot, VerifiedSession } from '@shivala/protocol/multi-operator';
 import { WebSocketServer } from 'ws';
 import type { RawData, WebSocket } from 'ws';
 
@@ -268,6 +268,8 @@ export class Gateway {
   readonly #announcedRounds: string[] = [];
   /** Limits of an operator as the single-operator engine publishes them with its round (the default operator only). */
   readonly #liveLimits = new Map<string, OperatorPublicConfig>();
+  /** Routes of J6-A3 the bets service answered `NOT_SERVED`: not called again by this process. */
+  readonly #notServed = new Set<'playerStateV2' | 'drawParameterScheduleV2'>();
   /** Where the engine is: the generation of the last round snapshot or round message seen. */
   #engine: EngineGeneration = 'LEGACY';
   #snapshotRefresh: Promise<void> | null = null;
@@ -1120,11 +1122,63 @@ export class Gateway {
    * The bets of the player FIRST, the round after (PROTOCOL.md §7.1): a status never runs ahead
    * of its round. The configuration and the state are those of the player's operator.
    */
+  /**
+   * The state of a player from the bets service: `playerStateV2` (limits of his operator and
+   * state of the game, durable, D-122) while the bets service serves it; once it answers
+   * `NOT_SERVED`, `playerState` of J6-Y1 for the life of the process (logged once); another
+   * refusal of the v2 route falls back for that call only.
+   */
+  async #playerStateOf(player: PlayerRef): Promise<{ readonly state: PlayerStateResponse; readonly durable: { readonly operatorConfig: OperatorPublicConfig; readonly gameState: protocolV8.GameState } | null } | null> {
+    if (this.#bets.playerStateV2 !== undefined && !this.#notServed.has('playerStateV2')) {
+      const answer = await this.#bets.playerStateV2(player);
+      if (answer.ok) {
+        const { roomId: _room, operatorConfig, gameState, ...state } = answer.value;
+        return { state, durable: { operatorConfig, gameState } };
+      }
+      // The bets service is not there: neither route would answer.
+      if (answer.reason === 'TIMEOUT' || answer.reason === 'NETWORK_ERROR') return null;
+      if (answer.reason === 'NOT_SERVED') {
+        this.#notServed.add('playerStateV2');
+        this.#logger.warn('bets_route_not_served', { route: 'playerStateV2' });
+      }
+      // Any other refusal (a key not yet allowed on the route, an answer out of the contract): the route of J6-Y1 for this call.
+    }
+    const state = await this.#bets.playerState(player);
+    return state.ok ? { state: state.value, durable: null } : null;
+  }
+
+  /**
+   * The limits of an operator in force, refreshed from `drawParameterScheduleV2` (D-122) when the
+   * bets service serves it: `maxBet` and `maxPayoutPerBet` of the schedule, `minBet` from what
+   * the gateway knows (it is not bound by the notice, hence not in the schedule).
+   */
+  async #refreshLimits(operatorId: string, currency: string): Promise<void> {
+    if (this.#bets.drawParameterScheduleV2 === undefined || this.#notServed.has('drawParameterScheduleV2')) return;
+    const known = this.#operatorConfig(operatorId);
+    if (known === null) return;
+    const answer = await this.#bets.drawParameterScheduleV2(operatorId);
+    if (!answer.ok) {
+      if (answer.reason === 'NOT_SERVED') {
+        this.#notServed.add('drawParameterScheduleV2');
+        this.#logger.warn('bets_route_not_served', { route: 'drawParameterScheduleV2' });
+      }
+      return;
+    }
+    if (answer.value.operatorId !== operatorId || answer.value.currency !== currency) {
+      this.#logger.error('bets_answer_of_another_operator', { route: 'drawParameterScheduleV2', operatorId });
+      return;
+    }
+    const { maxBet, maxPayoutPerBet } = answer.value.currentLimits;
+    if (known.minBet <= maxBet) this.#liveLimits.set(operatorId, { ...known, maxBet, maxPayoutPerBet });
+  }
+
   async #buildSync(session: VerifiedSession, walletBalance: number | undefined): Promise<Extract<ServerMessageV8, { type: 'state.sync' }> | null> {
     const player: PlayerRef = { operatorId: session.operatorId, playerId: session.playerId };
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const state = await this.#bets.playerState(player);
-      if (!state.ok) return null;
+      const read0 = await this.#playerStateOf(player);
+      if (read0 === null) return null;
+      const state = { ok: true as const, value: read0.state };
+      if (read0.durable === null) await this.#refreshLimits(session.operatorId, session.currency);
       if (state.value.operatorId !== session.operatorId || state.value.playerId !== session.playerId || state.value.currency !== session.currency) {
         this.#logger.error('bets_answer_of_another_operator', { route: 'playerState', operatorId: session.operatorId });
         return null;
@@ -1136,7 +1190,7 @@ export class Gateway {
         this.#logger.warn('round_snapshot_unreadable', { error: errorName(error) });
         return null;
       }
-      const operatorConfig = this.#operatorConfig(session.operatorId);
+      const operatorConfig = read0.durable?.operatorConfig ?? this.#operatorConfig(session.operatorId);
       if (operatorConfig === null || operatorConfig.currency !== session.currency) {
         this.#logger.error('operator_config_unknown', { operatorId: session.operatorId });
         return null;
@@ -1147,7 +1201,8 @@ export class Gateway {
         serverTime: this.#nowMs(),
         walletBalance,
         operatorConfig,
-        gameState: this.#gameState.forPlayer(player, read.room),
+        // The room as the gateway reads it now; the operator and the player as the bets service keeps them, when it says.
+        gameState: read0.durable === null ? this.#gameState.forPlayer(player, read.room) : { ...read0.durable.gameState, room: this.#gameState.forPlayer(player, read.room).room },
         displayName: session.displayName,
       });
       if (sync !== null) return sync;

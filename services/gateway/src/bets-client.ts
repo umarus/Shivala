@@ -24,7 +24,10 @@ import type {
 } from '@shivala/protocol';
 import { DEFAULT_ROOM_ID } from '@shivala/protocol';
 import {
-  BETS_INTERNAL_API as V2_ROUTES,
+  BETS_INTERNAL_API as V2_BASE_ROUTES,
+  BETS_INTERNAL_API_ADDITIONS,
+  drawParameterScheduleResponseSchemaV2,
+  playerStateResponseSchemaV2,
   cancelBetResponseSchema,
   drawParameterScheduleResponseSchema,
   placeBetResponseSchema,
@@ -34,6 +37,8 @@ import {
 } from '@shivala/protocol/multi-operator';
 import type {
   BetView,
+  DrawParameterScheduleResponseV2,
+  PlayerStateResponseV2,
   CancelBetRequest,
   CancelBetResponse,
   DrawParameterScheduleResponse,
@@ -77,6 +82,14 @@ export interface BetsApi {
   recentRounds(request: RecentRoundsRequest): Promise<BetsCallResult<RecentRoundsResponse>>;
   voidedRounds(request: VoidedRoundsRequest): Promise<BetsCallResult<VoidedRoundsResponse>>;
   drawParameterSchedule(operatorId: string): Promise<BetsCallResult<DrawParameterScheduleResponse>>;
+  /**
+   * J6-A3 (D-122, `BETS_INTERNAL_API_ADDITIONS`): the state of a player WITH the limits of his
+   * operator and the state of the game, durable in the bets service; and the schedule split by
+   * scope with the limits in force. `NOT_SERVED` while the bets service does not serve them
+   * (its `404`): the gateway then keeps the routes of J6-Y1. Optional for a double.
+   */
+  playerStateV2?(player: PlayerRef): Promise<BetsCallResult<PlayerStateResponseV2>>;
+  drawParameterScheduleV2?(operatorId: string): Promise<BetsCallResult<DrawParameterScheduleResponseV2>>;
 }
 
 /** The single-operator API (`/internal/v1/`), as the bets service serves it until J6-M3. */
@@ -164,6 +177,8 @@ class SignedPoster<TRoutes extends RouteTable> {
     } catch (error) {
       return fail(errorName(error) === 'TimeoutError' || errorName(error) === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR', null);
     }
+    // A route the bets service does not serve (yet): said apart, the caller may fall back.
+    if (response.status === 404) return fail('NOT_SERVED', 404);
     if (response.status !== 200) return fail('HTTP_ERROR', response.status);
     if (text.length > RESPONSE_MAX_BYTES) return fail('INVALID_RESPONSE', 200);
     let json: unknown;
@@ -183,6 +198,8 @@ class SignedPoster<TRoutes extends RouteTable> {
 }
 
 /** The multi-operator routes (`/internal/v2/`, J6-M3). */
+const V2_ROUTES = { ...V2_BASE_ROUTES, ...BETS_INTERNAL_API_ADDITIONS } as const;
+
 export class HttpBetsClient implements BetsApi {
   readonly #poster: SignedPoster<typeof V2_ROUTES>;
 
@@ -212,6 +229,14 @@ export class HttpBetsClient implements BetsApi {
 
   drawParameterSchedule(operatorId: string): Promise<BetsCallResult<DrawParameterScheduleResponse>> {
     return this.#poster.post('drawParameterSchedule', { operatorId }, drawParameterScheduleResponseSchema);
+  }
+
+  playerStateV2(player: PlayerRef): Promise<BetsCallResult<PlayerStateResponseV2>> {
+    return this.#poster.post('playerStateV2', { operatorId: player.operatorId, playerId: player.playerId }, playerStateResponseSchemaV2);
+  }
+
+  drawParameterScheduleV2(operatorId: string): Promise<BetsCallResult<DrawParameterScheduleResponseV2>> {
+    return this.#poster.post('drawParameterScheduleV2', { operatorId }, drawParameterScheduleResponseSchemaV2);
   }
 }
 

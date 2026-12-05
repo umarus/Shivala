@@ -73,23 +73,22 @@ Refus des étapes 2 et 3 : `401 UNAUTHENTICATED` sans détail (jeton inconnu, re
 - **Journal d'audit** : les lignes que la base écrit pour un service sont listées comme lignes du système (`userId: null`, ce que le service a écrit dans `after`) : `game_config.inserted` et `game_config.notice_verdict` sous `CHANGE_ROOM_SETTING` / `CHANGE_OPERATOR_SETTING`, `refused_credit.payout_recorded` sous `RECORD_REFUSED_CREDIT_PAYOUT`. Les lignes que le service de mises écrit lui-même (`bets-service`, rapprochement) restent hors liste, faute d'événement au contrat ; la vérification de la chaîne les compte.
 - **Rotation de clés** (D-127) : la validation autorise et inscrit au journal, sans appel.
 
-## Routes « non disponibles » (`503 SERVICE_UNAVAILABLE`)
+## Routes servies par le service de mises, et `503`
 
-**6 routes** répondent toujours `503`, faute des données (`src/handlers/index.ts`, `UNAVAILABLE_ROUTES`) :
+**Aucune route ne répond `503` quelles que soient les données** (`UNAVAILABLE_ROUTES` vide depuis J6-M4).
 
-| Route | Pourquoi |
-| --- | --- |
-| `GET /bo/v1/reports/summary`, `GET /bo/v1/reports/days`, `GET /bo/v1/reports/monthly`, `GET /bo/v1/reports/consolidated` | Rapports, clôtures, relevés, consolidé : J6-M4 |
-| `POST /bo/v1/exports`, `GET /bo/v1/exports/{exportId}` | Exports CSV : J6-M4 |
+- **Rapports** (`reports/summary`, `days`, `monthly`, `consolidated`) : fonctions de `@shivala/bets/reports`, appelées dans la transaction de la requête (rôle `shivala_backoffice`, portée fixée) ; un opérateur invisible pour la portée (`ReportScopeError`) → `403`.
+- **Exports** : `POST /bo/v1/exports` → `createExport` (fichier construit et rangé tout de suite, ligne d'audit `EXPORT_REPORTS` avec l'empreinte) ; `GET /bo/v1/exports/{id}` → `readExportStatus` ; **`GET /bo/v1/exports/{id}/file`** (le `downloadPath`, hors catalogue du contrat) → `readExportFile` : session vérifiée, droit `EXPORT_REPORTS`, lien de 24 h non expiré, CSV en `text/csv`, empreinte dans `x-content-sha256`, ligne `EXPORT_DOWNLOADED`.
 
-**En partie** (`503` tant que le service de mises ne sert pas la route appelée ; rien n'est écrit) — `PARTLY_AVAILABLE_ROUTES` :
+**`503` seulement quand le service de mises ne répond pas la route `/ops/v2` appelée** (rien n'est écrit) — `PARTLY_AVAILABLE_ROUTES` :
 
-- `GET /bo/v1/operators/{operatorId}/players/{playerId}/balance` : `playerBalance` (`/ops/v2/players/balance`, D-126) ; servie dès que le service de mises la sert (`404` pour un joueur inconnu du portefeuille).
-- `POST /bo/v1/operators/{operatorId}/wallet/test` : `testOperatorWallet` (`/ops/v2/wallet/test`, D-126) ; résultat écrit sur la fiche du portefeuille et répondu (fiche de l'environnement essayé).
-- `POST /bo/v1/change-requests/{id}/approve` d'un **réglage** (`SETTING`) : `applyConfigChange` (`/ops/v2/config/apply`, J6-M3) ; d'une **création d'opérateur** : `initializeOperatorConfig` (`/ops/v2/operators/config/initialize`, D-126), et l'ordre des deux écritures reste à convenir avec Mariam (l'opérateur doit exister avant sa première configuration). Une **rotation de clés** est validée (D-127).
-- `POST /bo/v1/operators/{operatorId}/refused-credits/{betId}/payouts` : `recordRefusedCreditPayout` du service de mises (J6-M3).
+- validation d'un **réglage** → `/ops/v2/config/apply` (le service de mises a besoin de `BETS_CONFIG_DATABASE_URL`) ;
+- validation d'une **création d'opérateur** → l'API écrit l'opérateur (`DRAFT`), ses plages et sa part marquées de la demande, puis `/ops/v2/operators/config/initialize`, puis la décision ; un échec entre les deux laisse la demande proposée, une nouvelle validation reprend (ordre convenu avec Mariam, journal) ;
+- **versement** d'un gain à verser → `/ops/v2/refused-credits/payouts` ;
+- **solde** d'un joueur → `/ops/v2/players/balance` (`503` aussi quand le portefeuille ne répond pas : `WALLET_UNAVAILABLE`) ;
+- **essai du portefeuille** → `/ops/v2/wallet/test` (le résultat, même un échec, est inscrit sur la fiche).
 
-`GET /bo/v1/rooms/{roomId}/settings` et `GET /bo/v1/operators/{operatorId}/settings` sont servies ; `proposedBy` et `approvedBy` y restent `null` tant que le service de mises n'écrit pas la demande dans la ligne de configuration (J6-M3).
+Une **rotation de clés** est validée sans appel (D-127).
 
 ## Variables d'environnement
 
