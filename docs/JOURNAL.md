@@ -3030,3 +3030,32 @@ Branche `j6/awa-backoffice`. Documentation seulement : je n'ai touché que `docs
 - **Q-36** fil public d'une salle partagée → *tous les joueurs, pseudos masqués, sans nom d'opérateur, avec la devise*.
 - **Q-37** qui construit → *Inès l'interface, Yao l'API et le lanceur ; `TEAM.md` à compléter par le propriétaire*.
 Rappel : **Q-27** (arrêt volontaire du moteur) conditionne la pause du back-office ; **D-038** (limites du jeu) devient « les limites de chaque opérateur ».
+
+## 2026-12-04 — Awa — J6-A1 : réponses du propriétaire, contrats du multi-opérateurs et du back-office
+
+Branche `j6/awa-a1`. Dossiers touchés : `docs/` (hors `SPEC.md`, `TEAM.md`, `TEST-REPORT.md`), `CHANGELOG.md`, `packages/protocol/` (`src/shared/`, `src/internal/multi-operator/` et `src/backoffice/`, nouveaux ; `package.json` pour deux entrées ; README ; l'essai de l'entrée simulée).
+
+**Fait.**
+
+1. **Réponses du propriétaire inscrites** (D-113 à D-117) : dossier `BACKOFFICE.md` **validé**, construction lancée ; « pour les devises : XOF, euro, dollars » (D-114 : XOF exposant 0, EUR et USD exposant 2, montants en unités mineures, gain arrondi au centime inférieur en EUR et USD) ; consolidation par devise, consolidé seulement indicatif au taux saisi et daté (D-115) ; « oublie les exigences réglementaires » (D-116 : Q-32 retirée, exports génériques CSV seulement) ; recommandations validées en bloc (D-117 : relevé mensuel avec report des mois négatifs, deux super-administrateurs au moins, préavis de 30 jours aux opérateurs appliqué par le back-office, fil commun). Forme du contrat : D-118. Précondition « après la clôture de J3 » levée ; ce qui reste de J3 est listé dans `PLAN.md` §8 bis.
+2. **Documents.** `BACKOFFICE.md` (devises, consolidation, réglementaire retiré, §6.7 relevé mensuel, §10.7) ; `PLAN.md` §8 bis réécrit (fiches J6 ajustées, tableau « Devises à centimes : ce que chaque service doit migrer », règle de migration, J6-M5 réduite au contrat 1.1, J6-K2/M6/Y3 hors V1) ; `ARCHITECTURE.md` §10 ; index des questions.
+3. **J6-A1, contrats** (détail : `CHANGELOG.md`). Racine : opérateurs, salles, joueur = (opérateur, identifiant), `CURRENCIES` = XOF, EUR, USD avec leurs exposants, montants en unités mineures avec leur devise, `parseDecimalAmount`, portée des seize clés, configurations de salle et d'opérateur, plages autorisées, codes et alertes **réservés**. Entrée `@shivala/protocol/multi-operator` : contrats internes multi-opérateurs sous les mêmes noms que les mono-opérateurs (`/internal/v2`, `roomId` partout, pause et reprise, lanceur, `/ops/v2`, noms Redis par salle). Entrée `@shivala/protocol/backoffice` : rôles, droits (`BACKOFFICE_ACTIONS`, `mayPerform`, `mayApprove`), 47 routes `/bo/v1` avec schémas et exemples, erreurs, relevé mensuel, consolidé indicatif, journal d'audit chaîné.
+
+**Vérifié.** Depuis la racine, après le dernier commit de code : `npm run typecheck` 0, `npm run lint` 0, `npm run build` 0, `npm test` 0 — **150 fichiers, 3 254 réussis, 3 échecs attendus, 16 à faire** (au début de la conception : 144 fichiers, 3 089). **Aucun essai du testeur n'échoue** : j'ai gardé hors des catalogues vivants ce qui aurait cassé ses listes figées (`ERROR_CODES`, vingt alertes) et le client de jeu (`ERROR_LABELS` exhaustif). Un essai à moi (`internal/simulated/platform.test.ts`, liste des entrées du paquet) mis à jour pour les deux entrées nouvelles. Je n'ai pas lancé `npm run test:integration` : aucun service ni migration ne change.
+
+**Non vérifié.** Rien n'est encore mis en œuvre : les contrats ne sont éprouvés que par leurs essais et leurs exemples. Le coût réel des montants à centimes dans le service de mises (produits en `BigInt`) se verra en J6-M3.
+
+**En suspens.**
+- **Q-38** (nouvelle) : le kit de conformité du portefeuille, retiré comme demandé avec le réglementaire, n'était pas réglementaire (D-116).
+- Q-27 (pause en fin de manche, provisoire), R-8 (format du pseudo masqué), `TEAM.md` (deux dossiers nouveaux, à écrire par le propriétaire).
+- Codes réservés à faire entrer dans les catalogues vivants par un commit d'Awa, avec la tâche qui les lève (`GAME_SUSPENDED` et `PLAYER_EXCLUDED` avec J6-Y1 et J6-I7).
+- Ma relecture de la version 7 du protocole, à faire avec la version 8 (J6-Y1).
+
+**Demandes aux autres (vague 1, prête à lancer).**
+- **Mariam — J6-M1** (schéma, `db/`) et **J6-M2** (connecteur multi-portefeuilles, `demo-xof` et `demo-eur`) : après J3-M2 si possible ; lire le tableau « Devises à centimes ».
+- **Koffi — J6-K1** (salle, configuration de salle, pause et reprise ; noms Redis `roomRedisKeys`).
+- **Yao — J6-Y1** (passerelle, protocole 8 avec moi, lanceur) ; puis J6-Y2.
+- **Inès — J6-I1** (socle de `apps/backoffice` contre des doublures tirées de `BACKOFFICE_API` et `BACKOFFICE_EXAMPLES`).
+- **Seydou** — rien à reprendre dans `tests/src/contracts/` aujourd'hui. Pour J6-S1 : les noms Redis et constructeurs de clés de l'entrée `multi-operator` échappent à la liste figée de `secrecy.test.ts`, qui ne lit que la racine (D-118) ; à relire. À J6-M5 : `wallet-contract.test.ts` exige que `session/validate` refuse EUR ; il faudra le reprendre quand le contrat 1.1 l'acceptera.
+
+**Questions pour le décideur produit.** **Q-38** — voulait-il retirer aussi le kit de conformité technique du portefeuille d'un opérateur (essai de signature, d'idempotence, du débit tardif P-3), ou seulement le réglementaire ? *Recommandation : le garder, sous le nom « recette technique du portefeuille », dès qu'un premier opérateur tiers est en vue.*
