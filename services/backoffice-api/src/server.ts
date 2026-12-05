@@ -1,14 +1,15 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
-import { BACKOFFICE_ACTIONS, BACKOFFICE_API, mayPerform } from '@shivala/protocol/backoffice';
-import type { ActionTarget, BackofficeAction, BackofficeErrorCode, BackofficeRoute, BackofficeRouteName } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ACTIONS, BACKOFFICE_API, ONE_TIME_SECRET_FIELDS, mayPerform } from '@shivala/protocol/backoffice';
+import type { ActionTarget, BackofficeAction, BackofficeAnyRouteName, BackofficeErrorCode, BackofficeRoute } from '@shivala/protocol/backoffice';
 import * as v from 'valibot';
 
 import { AttemptLimiter, SESSION_COOKIE, SESSION_MAX_MS, giveSecondFactor, isReauthenticated, login, logout, meOf, reauthenticate, resolveSession } from './auth.js';
 import type { ResolvedSession } from './auth.js';
 import type { Deps } from './context.js';
 import { csrfValueOf, sameText, sha256Hex } from './crypto.js';
+import { confirmEnrollment, startEnrollment } from './enrollment.js';
 import { ApiError } from './errors.js';
 import { CSRF_HEADER, decodeQuery, matchRoute } from './http-codec.js';
 import { errorName } from './logger.js';
@@ -27,7 +28,7 @@ import type { Actor } from './users.js';
  */
 export interface HandlerInput {
   readonly deps: Deps;
-  readonly routeName: BackofficeRouteName;
+  readonly routeName: BackofficeAnyRouteName;
   readonly actor: Actor;
   readonly session: ResolvedSession;
   readonly params: Record<string, string>;
@@ -37,8 +38,20 @@ export interface HandlerInput {
 }
 
 export type Handler = (input: HandlerInput) => Promise<unknown>;
-/** Every route of the contract but the five of the session, which the server answers itself. */
-export type HandlerTable = Readonly<Record<Exclude<BackofficeRouteName, 'login' | 'secondFactor' | 'reauthenticate' | 'logout' | 'me' | 'liveStream'>, Handler>>;
+/** Routes the server answers itself: the session, the live stream, the two steps of an enrolment (no session). */
+export type ServerRouteName = 'login' | 'secondFactor' | 'reauthenticate' | 'logout' | 'me' | 'liveStream' | 'startEnrollment' | 'confirmEnrollment';
+/** Every route of the contract (`BACKOFFICE_API_ALL`, additions included) but those of the server. */
+export type HandlerTable = Readonly<Record<Exclude<BackofficeAnyRouteName, ServerRouteName>, Handler>>;
+
+/**
+ * What the replay store keeps of an answer: the answer, with every field that carries a secret
+ * ONCE set to `null` (`ONE_TIME_SECRET_FIELDS`, D-120: the invitation token is never in Redis).
+ */
+export function replayableAnswer(name: BackofficeAnyRouteName, answer: unknown): unknown {
+  const fields = (ONE_TIME_SECRET_FIELDS as Partial<Record<BackofficeAnyRouteName, readonly string[]>>)[name];
+  if (fields === undefined || typeof answer !== 'object' || answer === null) return answer;
+  return { ...answer, ...Object.fromEntries(fields.map((field) => [field, null])) };
+}
 
 export interface LiveStreamSource {
   /** One `liveDashboardSchema` value for the user, filtered by its scope. */
@@ -198,11 +211,22 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
     }
 
     // --- Session routes ---
-    if (name === 'login' || name === 'secondFactor' || name === 'reauthenticate') {
+    if (name === 'login' || name === 'secondFactor' || name === 'reauthenticate' || name === 'startEnrollment' || name === 'confirmEnrollment') {
       if (clientAddress !== null && !limiter.allow(clientAddress, deps.nowMs())) {
         sendError(response, 'RATE_LIMITED', null);
         return;
       }
+    }
+    // --- Enrolment (D-120): no session, the invitation token in the body ---
+    if (name === 'startEnrollment' || name === 'confirmEnrollment') {
+      const token = String(body['invitationToken']);
+      const answer = name === 'startEnrollment' ? await startEnrollment(deps, token, String(body['password'])) : await confirmEnrollment(deps, token, String(body['code']), clientAddress);
+      if (!v.safeParse(route.response, answer).success) {
+        deps.logger.error('answer_outside_contract', { route: name, path: '' });
+        throw new ApiError('INTERNAL_ERROR');
+      }
+      send(response, 200, answer);
+      return;
     }
     if (name === 'login') {
       const value = await login(deps, String(body['email']), String(body['password']), clientAddress);
@@ -316,7 +340,7 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
       if (replayKey !== null) await deps.redis.releaseRequest(replayKey);
       throw error;
     }
-    if (replayKey !== null) await deps.redis.completeRequest(replayKey, JSON.stringify({ bodyHash, state: 'DONE', answer }), IDEMPOTENCY_TTL_MS);
+    if (replayKey !== null) await deps.redis.completeRequest(replayKey, JSON.stringify({ bodyHash, state: 'DONE', answer: replayableAnswer(name, answer) }), IDEMPOTENCY_TTL_MS);
     send(response, 200, answer);
   }
 

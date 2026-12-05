@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AUDIT_EVENTS, mayPerform } from '@shivala/protocol/backoffice';
+import { AUDIT_EVENTS, INVITATION_TTL_MS, mayPerform } from '@shivala/protocol/backoffice';
 import type { RoleAssignment, UserScope } from '@shivala/protocol/backoffice';
 
 import { hashPassword, randomToken } from '../crypto.js';
@@ -124,14 +124,12 @@ export async function users(input: HandlerInput) {
   });
 }
 
-/** Lifetime of an invitation (BACKOFFICE.md §5.5 E3). */
-export const INVITATION_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * E3: creates an account with the roles that need one person only (customer service, read
  * only); the others are requests at two people. The account has no usable password and no
- * second factor until its invitation is accepted — which the contract has no route for yet
- * (README: request to Awa). The password hash is that of a random value nobody knows.
+ * second factor until its enrolment (D-120): an invitation (`issueInvitation`), then the two
+ * steps the person takes (`enrollment.ts`). The password hash is that of a random value nobody knows.
  */
 export async function createUser(input: HandlerInput) {
   const { deps, actor, body, clientAddress } = input;

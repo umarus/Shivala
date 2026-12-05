@@ -14,7 +14,12 @@ import type { Redis } from 'ioredis';
  *
  * Its own keys (to add to the contract, request to Awa in the journal):
  * - `shivala:backoffice:request:<userId>:<requestId>`: the answer of a write, for its replay (72 h);
- * - `shivala:backoffice:totp:<userId>:<step>`: a one-time code used once (2 minutes).
+ * - `shivala:backoffice:totp:<userId>:<step>`: a one-time code used once (2 minutes);
+ * - `shivala:backoffice:invitation:<SHA-256 of the token>`: the user an invitation is for and its
+ *   end (24 h); `shivala:backoffice:invitation-of:<userId>`: the SHA-256 of the user's current
+ *   invitation, so that a new one replaces it (24 h) (D-120; to add to `PLATFORM_REDIS_RIGHTS`);
+ * - `shivala:backoffice:enrollment:<userId>`: an enrolment started and not confirmed: the SHA-256
+ *   of its invitation and its end (15 min). The pending secret itself is in the base, encrypted.
  * It also READS the presence hashes of the gateways (`shivala:gateway:presence:<gatewayId>`,
  * connections per operator) and the holder key of a player's session (connected or not).
  * Neither holds a secret: a stored answer is what the contract lets the user see.
@@ -40,6 +45,38 @@ export interface BackofficeRedis {
   /** Sum per operator of the connection counts the gateways publish (one hash per gateway, expiring). */
   readPresence(prefix: string): Promise<Map<string, number>>;
   exists(key: string): Promise<boolean>;
+  /** Stores an invitation by the SHA-256 of its token; the previous invitation of the user stops working. */
+  saveInvitation(userId: string, tokenHash: string, expiresAtMs: number, ttlMs: number): Promise<void>;
+  /** The invitation of a token's SHA-256, if it is still the user's current one. */
+  readInvitation(tokenHash: string): Promise<StoredInvitation | null>;
+  /** Removes an invitation (used) and the pending enrolment of its user. */
+  consumeInvitation(userId: string, tokenHash: string): Promise<void>;
+  savePendingEnrollment(userId: string, record: PendingEnrollment, ttlMs: number): Promise<void>;
+  readPendingEnrollment(userId: string): Promise<PendingEnrollment | null>;
+}
+
+export interface StoredInvitation {
+  readonly userId: string;
+  readonly expiresAtMs: number;
+}
+
+export interface PendingEnrollment {
+  readonly tokenHash: string;
+  readonly pendingExpiresAtMs: number;
+}
+
+export const invitationKey = (tokenHash: string): string => `${BACKOFFICE_REDIS_PREFIX}invitation:${tokenHash}`;
+export const invitationOfKey = (userId: string): string => `${BACKOFFICE_REDIS_PREFIX}invitation-of:${userId}`;
+export const pendingEnrollmentKey = (userId: string): string => `${BACKOFFICE_REDIS_PREFIX}enrollment:${userId}`;
+
+function parseRecord<T>(text: string | null, check: (value: Record<string, unknown>) => boolean): T | null {
+  if (text === null) return null;
+  try {
+    const value = JSON.parse(text) as unknown;
+    return typeof value === 'object' && value !== null && check(value as Record<string, unknown>) ? (value as T) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `broadcastChannel`: replaces the channel of the room (tests: Pub/Sub ignores the logical databases). */
@@ -86,6 +123,30 @@ export function createBackofficeRedis(redis: Redis, options: { readonly broadcas
     },
     async exists(key) {
       return (await redis.exists(key)) === 1;
+    },
+    async saveInvitation(userId, tokenHash, expiresAtMs, ttlMs) {
+      const previous = await redis.get(invitationOfKey(userId));
+      const batch = redis.multi();
+      if (previous !== null) batch.del(invitationKey(previous));
+      batch.del(pendingEnrollmentKey(userId));
+      batch.set(invitationKey(tokenHash), JSON.stringify({ userId, expiresAtMs }), 'PX', ttlMs);
+      batch.set(invitationOfKey(userId), tokenHash, 'PX', ttlMs);
+      await batch.exec();
+    },
+    async readInvitation(tokenHash) {
+      const found = parseRecord<StoredInvitation>(await redis.get(invitationKey(tokenHash)), (value) => typeof value['userId'] === 'string' && typeof value['expiresAtMs'] === 'number');
+      if (found === null) return null;
+      // Only the user's current invitation works (a replaced one may survive in a race).
+      return (await redis.get(invitationOfKey(found.userId))) === tokenHash ? found : null;
+    },
+    async consumeInvitation(userId, tokenHash) {
+      await redis.multi().del(invitationKey(tokenHash)).del(invitationOfKey(userId)).del(pendingEnrollmentKey(userId)).exec();
+    },
+    async savePendingEnrollment(userId, record, ttlMs) {
+      await redis.set(pendingEnrollmentKey(userId), JSON.stringify(record), 'PX', ttlMs);
+    },
+    async readPendingEnrollment(userId) {
+      return parseRecord<PendingEnrollment>(await redis.get(pendingEnrollmentKey(userId)), (value) => typeof value['tokenHash'] === 'string' && typeof value['pendingExpiresAtMs'] === 'number');
     },
   };
 }

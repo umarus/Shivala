@@ -1,3 +1,4 @@
+import { issueInvitation } from '../enrollment.js';
 import { unavailable } from '../errors.js';
 import type { HandlerTable } from '../server.js';
 import { auditChainCheck, auditLog, createUser, disableUser, fxRates, operator, operatorWallet, operators, testOperatorWallet, users } from './admin.js';
@@ -53,6 +54,7 @@ export const HANDLERS: HandlerTable = {
   users,
   createUser,
   disableUser,
+  issueInvitation,
   auditLog,
   auditChainCheck,
 };

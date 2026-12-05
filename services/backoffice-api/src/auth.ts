@@ -30,7 +30,7 @@ export const REAUTHENTICATION_VALIDITY_MS = 5 * 60_000;
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCK_DURATION_MS = 15 * 60_000;
 
-interface CredentialRow extends Record<string, unknown> {
+export interface CredentialRow extends Record<string, unknown> {
   user_id: string;
   operator_id: string | null;
   password_hash: string;
@@ -44,8 +44,8 @@ interface CredentialRow extends Record<string, unknown> {
 
 const CREDENTIAL_COLUMNS = 'user_id, operator_id, password_hash, totp_secret_ciphertext, second_factor_enrolled, disabled, failed_login_count, coalesce(locked_until > clock_timestamp(), false) AS locked';
 
-const scopeOf = (operatorId: string | null): UserScope => (operatorId === null ? PLATFORM : { kind: 'OPERATOR', operatorId });
-const auditActor = (row: Pick<CredentialRow, 'user_id' | 'operator_id'>) => ({ userId: row.user_id, scope: scopeOf(row.operator_id) });
+export const scopeOf = (operatorId: string | null): UserScope => (operatorId === null ? PLATFORM : { kind: 'OPERATOR', operatorId });
+export const auditActor = (row: Pick<CredentialRow, 'user_id' | 'operator_id'>) => ({ userId: row.user_id, scope: scopeOf(row.operator_id) });
 
 /** A session as found from its cookie. */
 export interface ResolvedSession {
@@ -91,7 +91,7 @@ async function readCredentials(tx: Tx, email: string): Promise<CredentialRow | n
   return rows[0] ?? null;
 }
 
-async function readCredentialsById(tx: Tx, userId: string): Promise<CredentialRow | null> {
+export async function readCredentialsById(tx: Tx, userId: string): Promise<CredentialRow | null> {
   const rows = await tx.query<CredentialRow>(`SELECT ${CREDENTIAL_COLUMNS} FROM backoffice_user_credentials_by_id($1)`, [userId]);
   return rows[0] ?? null;
 }
@@ -100,7 +100,7 @@ async function readCredentialsById(tx: Tx, userId: string): Promise<CredentialRo
  * Counts a failure (password or code) under the user's scope; at the fifth, locks the account
  * for 15 minutes, ends its sessions and writes `ACCOUNT_LOCKED`. Returns `true` when it locked.
  */
-async function countFailure(tx: Tx, row: CredentialRow, clientAddress: string | null): Promise<boolean> {
+export async function countFailure(tx: Tx, row: CredentialRow, clientAddress: string | null): Promise<boolean> {
   const updated = await tx.query<{ failed_login_count: number }>(
     `UPDATE backoffice_users SET failed_login_count = failed_login_count + 1 WHERE id = $1 RETURNING failed_login_count`,
     [row.user_id],

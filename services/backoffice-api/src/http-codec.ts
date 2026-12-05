@@ -1,9 +1,9 @@
-import { BACKOFFICE_API } from '@shivala/protocol/backoffice';
-import type { BackofficeRoute, BackofficeRouteName } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_API_ALL } from '@shivala/protocol/backoffice';
+import type { BackofficeAnyRouteName, BackofficeRoute } from '@shivala/protocol/backoffice';
 import type * as v from 'valibot';
 
 /**
- * How a request reaches the routes of the contract (`BACKOFFICE_API`), decided here and written
+ * How a request reaches the routes of the contract (`BACKOFFICE_API_ALL`: the 47 routes and the additions of J6-A3), decided here and written
  * in the README of the service (J6-Y2, asked by Inès in J6-I1):
  *
  * - the anti-forgery value travels in the header `X-CSRF-Token` on every route that writes;
@@ -89,13 +89,13 @@ export function encodeQuery(query: unknown): string {
 // ---------------------------------------------------------------------------
 
 export interface MatchedRoute {
-  readonly name: BackofficeRouteName;
+  readonly name: BackofficeAnyRouteName;
   readonly route: BackofficeRoute;
   readonly params: Record<string, string> | null;
 }
 
 interface CompiledRoute {
-  readonly name: BackofficeRouteName;
+  readonly name: BackofficeAnyRouteName;
   readonly route: BackofficeRoute;
   readonly pattern: RegExp;
   readonly keys: readonly string[];
@@ -103,7 +103,7 @@ interface CompiledRoute {
   readonly literalCount: number;
 }
 
-const COMPILED: readonly CompiledRoute[] = (Object.entries(BACKOFFICE_API) as [BackofficeRouteName, BackofficeRoute][])
+const COMPILED: readonly CompiledRoute[] = (Object.entries(BACKOFFICE_API_ALL) as [BackofficeAnyRouteName, BackofficeRoute][])
   .map(([name, route]) => {
     const keys: string[] = [];
     const source = route.path

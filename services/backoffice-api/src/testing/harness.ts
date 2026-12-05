@@ -54,6 +54,8 @@ export interface Harness {
   readonly pool: pg.Pool;
   /** A fresh one-time code (the clock moves one step first). */
   code(): string;
+  /** A fresh one-time code of another secret (an enrolled user's), the clock moved one step first. */
+  codeOf(secret: Uint8Array): string;
   close(): Promise<void>;
 }
 
@@ -79,6 +81,10 @@ export async function startHarness(): Promise<Harness> {
     code() {
       clock += 30_000;
       return totpCode(demoSecret(), clock);
+    },
+    codeOf(secret) {
+      clock += 30_000;
+      return totpCode(secret, clock);
     },
     async close() {
       await api.close();
