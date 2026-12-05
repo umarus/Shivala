@@ -3093,3 +3093,9 @@ Dossiers touchés : `apps/backoffice/` (nouveau) ; à la racine, **seulement** `
 - Les écrans des tâches J6-I2 à J6-I6 annoncent leur tâche ; aucun contenu inventé.
 
 **Demandes aux autres.** Yao : confirmer ou corriger les deux points ci-dessus avant de brancher J6-I2. Seydou (J6-S2) : `src/ui/hygiene.test.ts` liste les règles du navigateur tenues par l'application.
+
+## 2026-12-05 — Coordination : J6-I1 intégré
+
+- Fusion de `j6/ines-i1` (socle `apps/backoffice`, doublure des 47 routes, 93 nouveaux tests). typecheck, lint, build verts ; `npm test` 3 346 réussis, 3 échecs attendus, 1 dépassement de délai.
+- Ce dépassement : `renderer.test.ts` (« ends a round in one take »), 5 s dépassées sur une machine à 2 processeurs chargée à 14 par trois agents en parallèle ; le code n'est pas touché par J6-I1. Pour Seydou : envisager un délai propre à ce test.
+- À trancher entre Yao et Inès : nom de l'en-tête anti-falsification (`X-CSRF-Token` provisoire) et encodage des `GET`. Pour Awa : les types de réponse ne sont pas exportés par le contrat.
