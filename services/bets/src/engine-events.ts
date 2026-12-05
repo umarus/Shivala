@@ -70,6 +70,13 @@ export const OUTCOME_ENGINE_EVENT_TYPES = [
 
 type EventOf<TType extends EngineEvent['type']> = Extract<EngineEvent, { type: TType }>;
 
+/**
+ * A cashout decision as the engine of a ROOM writes it (J6-M3, `room-mode.ts`): the decision of
+ * the single-operator contract plus the operator of the player, cross-checked with the bet's
+ * (D-060 on (operator, player)). In the single-operator contract `operatorId` is absent.
+ */
+export type RoomCashoutDecision = EventOf<'engine.cashout_decided'> & { readonly operatorId?: string };
+
 /** Alert an applied event is recorded with when it met a situation the contracts exclude (O-8, D-060). */
 type AnomalyCode = 'ENGINE_EVENT_ANOMALY' | 'ENGINE_DECISION_REJECTED';
 
@@ -209,7 +216,7 @@ export class EngineEventApplier {
 
     for (const alert of after.alerts) this.#deps.alerts.raise(alert);
     for (const bet of after.activated) {
-      this.#deps.activation?.onBetActive({ betId: bet.id, roundId: bet.roundId, playerId: bet.playerId, amount: bet.amount });
+      this.#deps.activation?.onBetActive({ betId: bet.id, roundId: bet.roundId, playerId: bet.playerId, amount: bet.amount, operatorId: bet.operatorId, currency: bet.currency });
     }
     for (const cashout of after.cashed) this.#deps.onBetCashed(cashout);
     for (const betId of after.notify) this.#deps.notifier.notify(betId);
@@ -403,7 +410,7 @@ export class EngineEventApplier {
    * Either failure moves no money: the event is kept in full as a disputed gain, an alert is
    * raised, the cursor advances and the bet follows the fate of its round.
    */
-  async #cashoutDecided(client: pg.PoolClient, event: EventOf<'engine.cashout_decided'>, after: AfterCommit): Promise<Effect> {
+  async #cashoutDecided(client: pg.PoolClient, event: RoomCashoutDecision, after: AfterCommit): Promise<Effect> {
     const found = await findBet(client, event.betId);
     if (found === null) return ANOMALY;
     // Lock order: the round (read only: its state changes under the cursor lock, which is held), then the bet.

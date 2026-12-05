@@ -1,5 +1,6 @@
 import { BETS_INTERNAL_API, INTERNAL_AUTH_KEY_ID_PATTERN, INTERNAL_AUTH_MIN_SECRET_BYTES, isDevelopmentEnvironment, isDevelopmentSecret, isSimulationKeyId, resolveIntegrationMode } from '@shivala/protocol';
-import type { IntegrationMode } from '@shivala/protocol';
+import type { IntegrationMode, RoomId } from '@shivala/protocol';
+import { DEFAULT_ROOM_ID } from '@shivala/protocol';
 import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import { SIMULATOR_DEV_WALLET_KEY, WALLET_SIGNATURE_MIN_SECRET_BYTES } from '@shivala/wallet-connector';
 
@@ -70,6 +71,13 @@ export interface BetsProcessConfig {
   /** R-8, provisional: nickname of a player, by `playerId`, and how many of its characters the public feed shows. */
   readonly feed: { readonly displayNames: Readonly<Record<string, string>>; readonly visibleChars: number };
   readonly logLevel: 'info' | 'warn' | 'error' | 'silent';
+  /**
+   * J6-M3 — the room this service plays with the engine of that room (`ENGINE_ROOM_ID`, the very
+   * variable of the engine of J6-K1): Redis names of the room and multi-operator contracts
+   * (`room-mode.ts`). `null` (variable absent): the single-operator contract of J3, unchanged.
+   * One room in this version (D-102): `main` only.
+   */
+  readonly roomId: RoomId | null;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -163,6 +171,14 @@ function feedDisplayNames(env: Environment, mode: IntegrationMode): Readonly<Rec
   return parsed as Record<string, string>;
 }
 
+/** `ENGINE_ROOM_ID`: absent, the single-operator contract; `main`, the room of V1 (D-102); anything else is refused. */
+function roomOf(env: Environment): RoomId | null {
+  const raw = present(env, 'ENGINE_ROOM_ID');
+  if (raw === undefined) return null;
+  if (raw !== DEFAULT_ROOM_ID) throw new ProcessConfigError('VARIABLE_INVALID', `ENGINE_ROOM_ID must be ${DEFAULT_ROOM_ID}: one room in this version (D-102)`);
+  return raw;
+}
+
 export function readBetsProcessConfig(env: Environment): BetsProcessConfig {
   const development = isDevelopmentEnvironment(env);
   const mode = resolveIntegrationMode(env);
@@ -223,5 +239,6 @@ export function readBetsProcessConfig(env: Environment): BetsProcessConfig {
     instanceId,
     feed: { displayNames: feedDisplayNames(env, mode.mode), visibleChars: integer(env, 'BETS_FEED_NAME_VISIBLE_CHARS', PROVISIONAL_FEED_NAME_VISIBLE_CHARS, 1, 29) },
     logLevel: oneOf(env, 'LOG_LEVEL', ['info', 'warn', 'error', 'silent'] as const, 'info'),
+    roomId: roomOf(env),
   };
 }

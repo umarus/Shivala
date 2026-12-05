@@ -1,7 +1,7 @@
-import { DATABASE_SESSION_FACTS_SQL, GAME_CONFIG_CLOCK_SQL, GAME_CONFIG_ROWS_SQL, RECORD_NOTICE_VERDICT_SQL } from '@shivala/db';
+import { DB_LEGACY_OPERATOR_ID, DATABASE_SESSION_FACTS_SQL, GAME_CONFIG_CLOCK_SQL, GAME_CONFIG_ROWS_SQL, RECORD_NOTICE_VERDICT_SQL } from '@shivala/db';
 import type { DbNoticeVerdict, DbNoticeVerdictReason } from '@shivala/db';
 import type { DrawParameterScheduleResponse, GameConfigKey, GameConfigSnapshot } from '@shivala/protocol';
-import { REDIS_KEYS, drawParameterScheduleResponseSchema, gameConfigSnapshotSchema } from '@shivala/protocol';
+import { GAME_CONFIG_KEY_SCOPES, REDIS_KEYS, drawParameterScheduleResponseSchema, gameConfigSnapshotSchema } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
 import * as v from 'valibot';
@@ -90,8 +90,8 @@ export interface GameConfigSnapshotStore {
   put(snapshot: GameConfigSnapshot): Promise<boolean>;
 }
 
-// A replica that is late must not put an older configuration back: compare, then set, in one step.
-const PUT_SNAPSHOT_LUA = `
+/** A replica that is late must not put an older configuration back: compare, then set, in one step. Also used for the configuration of a room (`room-mode.ts`). */
+export const PUT_SNAPSHOT_LUA = `
 local current = redis.call('GET', KEYS[1])
 if current then
   local ok, decoded = pcall(cjson.decode, current)
@@ -172,6 +172,8 @@ export class GameConfigService {
   /** Highest version this process handed to the engine (key AND event written). */
   #publishedVersion = 0;
   #current: GameConfigSnapshot | null = null;
+  /** The last versions this process published, whole (sixteen keys): the operator part of a round of the room (J6-M3, `room-mode.ts`). */
+  readonly #published = new Map<number, GameConfigSnapshot['config']>();
   /** Problems already reported by this process: one alert per row, or per blocked version. */
   readonly #reported = new Set<string>();
   #refreshing: Promise<ConfigRefreshReport> | null = null;
@@ -182,6 +184,16 @@ export class GameConfigService {
     this.#logger = deps.logger ?? silentLogger;
     this.#broadcaster = deps.broadcaster ?? silentBroadcaster;
     this.#clock = deps.clock ?? systemWallClock;
+  }
+
+  /**
+   * J6-M3, room mode: the whole configuration (sixteen keys) of a version this process published,
+   * or `null` when it does not know it (published by another replica, or forgotten). The engine
+   * of a room only knows the nine keys of the room; the legacy operator's keys of its round are
+   * those of the same version.
+   */
+  configOfVersion(configVersion: number): GameConfigSnapshot['config'] | null {
+    return this.#published.get(configVersion) ?? null;
   }
 
   /** The last snapshot this process handed to the engine, or `null` before `start()`. */
@@ -311,7 +323,9 @@ export class GameConfigService {
       recorded.push({ configId: row.id, key: row.key, verdict: row.verdict.verdict, reason: row.verdict.reason });
       if (row.verdict.verdict === 'ACCEPTED') {
         this.#logger.info('config_change_accepted', { configId: row.id, key: row.key, effectiveAtMs: row.validFromMs });
-        publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, { type: 'parameters.announced', change: announcedChange(row) });
+        // A change of an operator's limit concerns the players of that operator only (room mode, J6-M3).
+        const routing = (GAME_CONFIG_KEY_SCOPES as Readonly<Record<string, string>>)[row.key] === 'OPERATOR' ? { operatorId: DB_LEGACY_OPERATOR_ID, currency: 'XOF' as const } : undefined;
+        publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, { type: 'parameters.announced', change: announcedChange(row) }, routing);
       } else {
         this.#reportRejected(row);
       }
@@ -351,6 +365,8 @@ export class GameConfigService {
     }
     this.#publishedVersion = Math.max(this.#publishedVersion, snapshot.configVersion);
     this.#current = snapshot;
+    this.#published.set(snapshot.configVersion, snapshot.config);
+    if (this.#published.size > 64) this.#published.delete(Math.min(...this.#published.keys()));
     this.#logger.info('config_published', { configVersion: snapshot.configVersion, chainWatermark: snapshot.chainWatermark });
   }
 

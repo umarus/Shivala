@@ -94,6 +94,8 @@ describe('crossCheckCashoutDecision: what is checked before any money moves (D-0
     expect(crossCheckCashoutDecision({ ...manual, kind: 'AUTO', multiplierCents: 250, requestId: null }, context)).toBeNull();
     expect(crossCheckCashoutDecision({ ...manual, kind: 'MAX_PAYOUT', multiplierCents: 500_000, requestId: null }, { ...context, round: { ...context.round, maxMultiplierCents: 1_000_000 } })).toBeNull();
     expect(crossCheckCashoutDecision({ ...manual, kind: 'MAX_MULTIPLIER', multiplierCents: 100_000, requestId: null }, context)).toBeNull();
+    // Room mode: the same operator passes; a decision that names no operator is the single-operator contract.
+    expect(crossCheckCashoutDecision({ ...manual, operatorId: 'demo-xof' }, { ...context, bet: { ...context.bet, operatorId: 'demo-xof' } })).toBeNull();
   });
 
   it.each([
@@ -110,13 +112,14 @@ describe('crossCheckCashoutDecision: what is checked before any money moves (D-0
     ['MANUAL above the target of the bet', { ...manual, multiplierCents: 251 }, context, 'MANUAL_ABOVE_TARGET'],
     ['MANUAL above the forced cashout threshold', { ...manual, multiplierCents: 600 }, { ...context, bet: { ...context.bet, autoCashoutCents: null, forcedCashoutCents: 500 } }, 'MANUAL_ABOVE_FORCED_THRESHOLD'],
     ['a requestId on a decision nobody asked for', { ...manual, kind: 'AUTO', multiplierCents: 250 }, context, 'UNEXPECTED_REQUEST_ID'],
+    ['another operator (engine of a room, J6-M3)', { ...manual, operatorId: 'demo-eur' }, { ...context, bet: { ...context.bet, operatorId: 'demo-xof' } }, 'OPERATOR_MISMATCH'],
   ] as const)('rejects %s', (_label, decision, decisionContext, reason) => {
     expect(crossCheckCashoutDecision(decision, decisionContext)).toBe(reason);
   });
 
   it('has a test for every rejection reason', () => {
     expect([...DECISION_REJECTION_REASONS].sort()).toEqual(
-      ['ABOVE_MAX_MULTIPLIER', 'AUTO_NOT_AT_TARGET', 'MANUAL_ABOVE_FORCED_THRESHOLD', 'MANUAL_ABOVE_TARGET', 'MANUAL_WITHOUT_REQUEST_ID', 'MAX_MULTIPLIER_NOT_AT_MAXIMUM', 'MAX_PAYOUT_NOT_AT_THRESHOLD', 'PLAYER_MISMATCH', 'ROUND_MISMATCH', 'ROUND_NOT_RUNNING', 'UNEXPECTED_REQUEST_ID'],
+      ['ABOVE_MAX_MULTIPLIER', 'AUTO_NOT_AT_TARGET', 'MANUAL_ABOVE_FORCED_THRESHOLD', 'MANUAL_ABOVE_TARGET', 'MANUAL_WITHOUT_REQUEST_ID', 'MAX_MULTIPLIER_NOT_AT_MAXIMUM', 'MAX_PAYOUT_NOT_AT_THRESHOLD', 'OPERATOR_MISMATCH', 'PLAYER_MISMATCH', 'ROUND_MISMATCH', 'ROUND_NOT_RUNNING', 'UNEXPECTED_REQUEST_ID'],
     );
   });
 });

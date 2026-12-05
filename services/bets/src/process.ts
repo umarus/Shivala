@@ -1,5 +1,7 @@
 import { applyMigrations, readMigrationStatus } from '@shivala/db';
-import { HttpWalletClient, createWalletCallRecorder } from '@shivala/wallet-connector';
+import { HttpWalletClient, createOperatorWalletCallRecorder, createOperatorWallets, createWalletCallRecorder, readOperatorWalletConfigs } from '@shivala/wallet-connector';
+import type { OperatorWallets } from '@shivala/wallet-connector';
+import { roomRedisStreams } from '@shivala/protocol/multi-operator';
 import type { FastifyInstance } from 'fastify';
 import { Redis } from 'ioredis';
 import pg from 'pg';
@@ -18,6 +20,7 @@ import type { BetsProcessConfig } from './process-config.js';
 import { ProcessConfigError, readBetsProcessConfig } from './process-config.js';
 import { RedisBetsBroadcaster } from './publications.js';
 import { RedisBetsEventSink } from './redis-events.js';
+import { RoomBetsBroadcaster, RoomBetsEventSink, RoomConfigSnapshotStore, betOwnerFromDatabase, decodeRoomEngineEvent, roomPlayStateReader } from './room-mode.js';
 import { BetsService } from './service.js';
 
 /**
@@ -139,16 +142,33 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
     closers.push(async () => {
       wallet.close();
     });
+    // J6-M3: one wallet per operator (contract 1.1) when `WALLET_OPERATORS` names them
+    // (`readOperatorWalletConfigs` of @shivala/wallet-connector); the client above keeps serving
+    // the legacy operator when it is not in that list.
+    const operatorWalletRecorder = createOperatorWalletCallRecorder();
+    let operatorWallets: OperatorWallets | null = null;
+    if (env['WALLET_OPERATORS'] !== undefined && env['WALLET_OPERATORS'] !== '') {
+      const opened = createOperatorWallets({ operators: readOperatorWalletConfigs(env), observer: operatorWalletRecorder, env });
+      operatorWallets = opened;
+      closers.push(async () => {
+        opened.close();
+      });
+      logger.info('operator_wallets', { operators: opened.operatorIds.join(',') });
+    }
 
     // An alert is a line of the log at level `error`, marked `alert`, and a counter of the measures.
     // Routing it to a person (pager, dashboard) is the deployment's job (J5).
     const alerts = new AlertCounter({ raise: (alert) => logger.error('alert', { ...alert.context, alert: alert.code }) });
     const settings: Required<BetsSettings> = { ...DEFAULT_BETS_SETTINGS, ...options.settings };
-    const events = new RedisBetsEventSink(redis);
-    const broadcaster = new RedisBetsBroadcaster(redis, { logger });
+    // J6-M3: the room mode (`ENGINE_ROOM_ID=main`) speaks the multi-operator contracts on the Redis names of the room.
+    const roomId = config.roomId;
+    const events = roomId === null ? new RedisBetsEventSink(redis) : new RoomBetsEventSink(redis, roomId, betOwnerFromDatabase(pool));
+    const broadcaster = roomId === null ? new RedisBetsBroadcaster(redis, { logger }) : new RoomBetsBroadcaster(redis, roomId, { logger });
+    if (roomId !== null) logger.info('room_mode', { roomId });
 
     // 3. The game configuration: start conditions, then publication to the engine.
-    const gameConfig = new GameConfigService({ pool, events, snapshots: new RedisGameConfigSnapshotStore(redis), development: config.development, alerts, logger, broadcaster });
+    const snapshots = roomId === null ? new RedisGameConfigSnapshotStore(redis) : new RoomConfigSnapshotStore(redis, roomId);
+    const gameConfig = new GameConfigService({ pool, events, snapshots, development: config.development, alerts, logger, broadcaster });
     const snapshot = await gameConfig.start();
     logger.info('game_config_published', { configVersion: snapshot.configVersion });
 
@@ -162,14 +182,29 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
       settings,
       broadcaster,
       config: gameConfig,
+      ...(operatorWallets === null ? {} : { operatorWallets }),
       maskPlayerName: createFeedNameMasker(config.feed.displayNames, config.feed.visibleChars),
       drainEngineEvents: async () => {
         await reader?.drain();
       },
+      ...(roomId === null ? {} : { roomPlayState: roomPlayStateReader(redis, roomId, logger) }),
       ...(config.creditQueue === 'bullmq' ? { creditDispatcher: (worker) => new BullCreditDispatcher({ connection: { url: config.redisUrl }, worker, settings, logger }) } : {}),
     });
     closers.push(() => service.stop());
-    reader = new RedisEngineEventReader({ redis, consumer: config.instanceId, apply: (event) => service.applyEngineEvent(event), settings, alerts, logger });
+    reader = new RedisEngineEventReader({
+      redis,
+      consumer: config.instanceId,
+      apply: (event) => service.applyEngineEvent(event),
+      settings,
+      alerts,
+      logger,
+      ...(roomId === null
+        ? {}
+        : {
+            stream: roomRedisStreams(roomId).engineEvents,
+            decode: decodeRoomEngineEvent(roomId, (version) => gameConfig.configOfVersion(version) ?? gameConfig.current?.config ?? null),
+          }),
+    });
     const startedReader = reader;
     closers.push(() => startedReader.stop());
 

@@ -311,7 +311,8 @@ export class BetsService {
           deps.activation?.onBetActive(bet);
           // `feed.bet` (D-053): published once the bet is ACTIVE, when the player has a public name (R-8, provisional).
           const maskedName = this.#maskPlayerName?.(bet.playerId) ?? null;
-          if (maskedName !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, feedBetMessage(bet, maskedName));
+          const routing = bet.operatorId === undefined || bet.currency === undefined ? undefined : { operatorId: bet.operatorId, currency: bet.currency };
+          if (maskedName !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, feedBetMessage(bet, maskedName), routing);
         },
       },
       onRollbackRecorded: () => {
@@ -1027,7 +1028,7 @@ export class BetsService {
     this.#rememberBalance(operatorId, playerId, balance);
     findBet(this.#pool, betId)
       .then((bet) => {
-        if (bet !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'PLAYER', playerId }, balanceUpdatedMessage(cause, balance, toBetView(bet)));
+        if (bet !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'PLAYER', playerId }, balanceUpdatedMessage(cause, balance, toBetView(bet)), { operatorId: bet.operatorId, currency: bet.currency });
       })
       .catch((error: unknown) => {
         this.#logger.warn('balance_update_not_published', { betId, error: describe(error) });

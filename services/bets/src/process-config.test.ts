@@ -45,9 +45,17 @@ describe('configuration of the bets process, read from the environment (J3-M1)',
       internalAuthKeys: [],
       logLevel: 'info',
       feed: { displayNames: { 'sim-jon-do': 'Jon Do' }, visibleChars: 3 },
+      roomId: null,
     });
     expect(config.wallet).toMatchObject({ baseUrl: 'http://127.0.0.1:8082', keyId: SIMULATOR_DEV_WALLET_KEY.keyId, allowInsecureHttp: true });
     expect(new TextDecoder().decode(config.wallet.secret)).toBe(SIMULATOR_DEV_WALLET_KEY.secret);
+  });
+
+  it('J6-M3: ENGINE_ROOM_ID=main, the variable of the engine, turns the room mode on; another room is refused (D-102)', () => {
+    expect(readBetsProcessConfig({ ...DEV, ENGINE_ROOM_ID: 'main' }).roomId).toBe('main');
+    expect(readBetsProcessConfig({ ...DEV, ENGINE_ROOM_ID: '' }).roomId).toBeNull();
+    expect(refusal({ ...DEV, ENGINE_ROOM_ID: 'vip' })).toMatchObject({ code: 'VARIABLE_INVALID' });
+    expect(refusal({ ...DEV, ENGINE_ROOM_ID: 'vip' }).message).toContain('ENGINE_ROOM_ID');
   });
 
   it('a real environment: everything is explicit, the migrations are verified, the calls are authenticated', () => {
