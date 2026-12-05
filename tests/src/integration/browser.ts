@@ -554,6 +554,23 @@ function spawnSyncText(command: string, args: readonly string[]): string {
  * to CHOOSE rounds long enough for a hand on a mouse, and to check what the screen shows at the end.
  */
 export function crashOracle(seedChainFile: string, salt: string): (round: { seedHash: string; houseEdgeBps: number; maxMultiplierCents: number }) => number | null {
+  const chain = crashChain(seedChainFile, salt);
+  return (round) => {
+    const index = chain.indexOf(round);
+    return index === null ? null : chain.crashAt(index, round);
+  };
+}
+
+/**
+ * The same oracle, by chain index: which round of the chain a `round.betting` is, and the crash
+ * point of ANY round of the chain, including the ones still to come (J6, Seydou: lets a test
+ * wait for the round it needs instead of hoping it comes within a fixed number of rounds).
+ */
+export function crashChain(seedChainFile: string, salt: string): {
+  readonly length: number;
+  indexOf(round: { seedHash: string }): number | null;
+  crashAt(index: number, params: { houseEdgeBps: number; maxMultiplierCents: number }): number | null;
+} {
   const file = JSON.parse(readFileSync(seedChainFile, 'utf8')) as { originSeed: string; length: number };
   const chain = buildSeedChain(file.originSeed, file.length, { hash: nodeHashProvider });
   const seeds: string[] = [];
@@ -562,10 +579,13 @@ export function crashOracle(seedChainFile: string, salt: string): (round: { seed
     seeds.push(seed);
     if (index + 1 < file.length) indexOfHash.set(seed, index + 1);
   }
-  return (round) => {
-    const index = indexOfHash.get(round.seedHash);
-    const seed = index === undefined ? undefined : seeds[index];
-    return seed === undefined ? null : referenceCrashPointCents(seed, salt, basisPointsToHouseEdge(round.houseEdgeBps), round.maxMultiplierCents);
+  return {
+    length: file.length,
+    indexOf: (round) => indexOfHash.get(round.seedHash) ?? null,
+    crashAt: (index, params) => {
+      const seed = seeds[index];
+      return seed === undefined ? null : referenceCrashPointCents(seed, salt, basisPointsToHouseEdge(params.houseEdgeBps), params.maxMultiplierCents);
+    },
   };
 }
 

@@ -4,7 +4,7 @@ import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { GamePage, artFiles, centsOfFrench, chromeAvailable, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer } from './browser.js';
+import { GamePage, artFiles, centsOfFrench, chromeAvailable, crashChain, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer } from './browser.js';
 import type { ClientServer } from './browser.js';
 import type { Client, Stack } from './stack.js';
 import { Books, fact, pause, placeMessage, startStack, until } from './stack.js';
@@ -31,6 +31,7 @@ let stack: Stack;
 let client: ClientServer;
 let browser: Browser;
 let oracle: ReturnType<typeof crashOracle>;
+let chain: ReturnType<typeof crashChain>;
 /** Every page Jon ever had in this file: his books are kept from what ALL of them were told. */
 const pages: GamePage[] = [];
 /** And every WebSocket the test opened as Jon. */
@@ -75,14 +76,45 @@ async function checkMoney(label: string, game: GamePage): Promise<number> {
   return counts.walletHttp;
 }
 
-/** The next round whose crash point (oracle) is at least `atLeast`, announced on `game`'s screen. */
-async function longRound(game: GamePage, atLeast: number, tries = 25): Promise<Of<'round.betting'>> {
-  for (let attempt = 0; attempt < tries; attempt += 1) {
-    const round = await game.freshBetting();
-    const crash = oracle(round);
-    if (crash !== null && crash >= atLeast) return round;
+/**
+ * How far ahead in the chain a test may wait for the round it needs. A round reaches 7,00x with
+ * probability 0,97 / 7 ≈ 0,139 (house edge 3 %): the chance that none of 120 rounds in a row does
+ * is 0,861^120 ≈ 1,7e-8. Nothing else is left to chance: the chain is read in advance.
+ */
+const LOOKAHEAD_ROUNDS = 120;
+/** One round of CONFIG lasts at most betting + crashed + the run to 7,00x... and rarely more: 25 s is a wide bound per round waited. */
+const PER_ROUND_WAITED_MS = 25_000;
+
+/**
+ * The next round announced on `game`'s screen whose crash point is in [`atLeast`, `below`).
+ *
+ * J6 (Seydou): it used to take the first such round among the next 25 announced, and failed
+ * when the chain had none there (« no round reaching 7,00x in 25 rounds », seen twice by the
+ * coordinator on 2026-12-04). It now READS THE CHAIN AHEAD (the chain file of the stack and the
+ * public salt: the oracle the test already trusts for every crash point it checks) and waits for
+ * the first qualifying round of the chain, however far it is, up to `LOOKAHEAD_ROUNDS`. The wait
+ * is bounded by the chain itself; the test's own timeout allows for the worst case.
+ */
+async function roundBetween(game: GamePage, atLeast: number, below = Number.POSITIVE_INFINITY): Promise<Of<'round.betting'>> {
+  const fits = (crash: number | null): boolean => crash !== null && crash >= atLeast && crash < below;
+  const label = `a round crashing in [${frenchMultiplier(atLeast)}, ${Number.isFinite(below) ? frenchMultiplier(below) : '∞'})`;
+  const first = await game.freshBetting();
+  const firstIndex = chain.indexOf(first);
+  if (firstIndex === null) throw new Error(`${label}: round ${first.roundId} is not in the chain file of the stack`);
+  let round = first;
+  for (;;) {
+    const index = chain.indexOf(round);
+    if (index === null) throw new Error(`${label}: round ${round.roundId} is not in the chain file of the stack`);
+    if (fits(oracle(round))) {
+      fact(`client-degraded: ${label}: chain index ${String(index)}, ${String(index - firstIndex)} round(s) waited`);
+      return round;
+    }
+    let target = index + 1;
+    while (target < firstIndex + LOOKAHEAD_ROUNDS && !fits(chain.crashAt(target, round))) target += 1;
+    if (target >= firstIndex + LOOKAHEAD_ROUNDS) throw new Error(`${label}: none in the chain from index ${String(firstIndex)} to ${String(firstIndex + LOOKAHEAD_ROUNDS - 1)} (odds about 1e-8 for 7,00x)`);
+    // Wait for it (or for whatever comes, if the page skipped it: then look again from there).
+    while ((chain.indexOf(round) ?? Number.POSITIVE_INFINITY) < target) round = await game.freshBetting();
   }
-  throw new Error(`no round reaching ${frenchMultiplier(atLeast)} in ${String(tries)} rounds`);
 }
 
 async function openPage(options: Parameters<typeof GamePage.open>[2] = {}): Promise<GamePage> {
@@ -102,6 +134,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     browser = await launchChrome();
     expect(stack.env.engine['PUBLIC_SALT']).toBe(SALT);
     oracle = crashOracle(stack.seedChainFile, SALT);
+    chain = crashChain(stack.seedChainFile, SALT);
     game = await openPage();
     await game.goto();
     await game.waitOnline();
@@ -115,7 +148,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
   }, 60_000);
 
   it('the link is cut in mid-race with a bet running: the page asks a NEW token, comes back by itself, shows the bet and cashes it at the server\'s multiplier', async () => {
-    const round = await longRound(game, 350);
+    const round = await roundBetween(game, 350);
     const before = await stack.walletBalance(JON);
     const accepted = await game.bet(1, 3_000);
     await game.page.waitForSelector('[data-role="stage"][data-phase="RUNNING"]', { timeout: 30_000 });
@@ -146,7 +179,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
   }, 300_000);
 
   it('the page is RELOADED in mid-race with a bet running: after the reload the bet is on screen and is cashed at the server\'s multiplier', async () => {
-    const round = await longRound(game, 400);
+    const round = await roundBetween(game, 400);
     const before = await stack.walletBalance(JON);
     const accepted = await game.bet(2, 4_000);
     await game.page.waitForSelector('[data-role="stage"][data-phase="RUNNING"]', { timeout: 30_000 });
@@ -170,7 +203,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
   }, 300_000);
 
   it('a round VOIDED under the player (the engine stopped in mid-race): the screen says "Manche annulée", the stake comes back on screen as in the wallet, the voided log of the fairness page names the round', async () => {
-    const round = await longRound(game, 400);
+    const round = await roundBetween(game, 400);
     const before = await stack.walletBalance(JON);
     const accepted = await game.bet(1, 6_000);
     await game.page.waitForSelector('[data-role="stage"][data-phase="RUNNING"]', { timeout: 30_000 });
@@ -218,7 +251,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
   }, 300_000);
 
   it('the game opened on a SECOND device in mid-race: the first page is told and stays still, the second shows the bet and cashes it; "Reprendre ici" takes the game back', async () => {
-    const round = await longRound(game, 450);
+    const round = await roundBetween(game, 450);
     const before = await stack.walletBalance(JON);
     const accepted = await game.bet(1, 2_500);
     await game.page.waitForSelector('[data-role="stage"][data-phase="RUNNING"]', { timeout: 30_000 });
@@ -247,7 +280,7 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
   }, 300_000);
 
   it('a bet.cashed LOST on its way to the page: what the screen says while the answer is missing, and that it ends right (state.request after the crash)', async () => {
-    const round = await longRound(game, 350);
+    const round = await roundBetween(game, 350);
     const before = await stack.walletBalance(JON);
     const accepted = await game.bet(1, 5_000);
     let lost = 0;
@@ -338,8 +371,16 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     }, 120_000);
 
     /** One trip away from the screen; asserts what the player sees once back. */
-    async function away(label: string, how: 'hide' | 'freeze', atLeast: number, ms: number): Promise<void> {
-      const round = await longRound(page, atLeast);
+    /**
+     * `when`: WITHIN the race (the page is back while the round still runs) or ACROSS the crash
+     * (the round stops while the page is away). J6 (Seydou): the round is chosen for it from the
+     * chain, and the test now CHECKS that the trip was what its name says (before, a round
+     * crashing above 8,4x made an "across" trial silently a "within" one).
+     */
+    async function away(label: string, how: 'hide' | 'freeze', when: 'within' | 'across', ms: number): Promise<void> {
+      // Within: 7,00x is reached 7,8 s into the race, the page leaves 0,5 s in and is away `ms`.
+      // Across: between 3,00x (4,4 s) and 6,00x (7,2 s) for an 8 s trip starting 0,5 s in.
+      const round = when === 'within' ? await roundBetween(page, 700) : await roundBetween(page, 300, 600);
       const crash = oracle(round) ?? 0;
       await page.page.waitForSelector('[data-role="stage"][data-phase="RUNNING"]', { timeout: 30_000 });
       const started = await until('round.started', () => page.last('round.started', (message) => message.roundId === round.roundId), 10_000, 10);
@@ -361,6 +402,10 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       const lastShown = seen.at(-1);
       const line = `${label}: crash ${frenchMultiplier(crash)}; away ${String(backAt - awayAt)} ms; ${String(seen.length)} texts; drift ${String(Math.min(0, ...drifts))} to ${String(Math.max(0, ...drifts))} ms; highest shown ${frenchMultiplier(maxShown)}${maxShown > crash ? ` (${String(Math.round(instantOf(maxShown) - instantOf(crash)))} ms of curve beyond the crash)` : ''}; ${String(beyond.length)} texts above the crash point after coming back${beyond.length > 0 ? `, during ${String((beyond.at(-1)?.at ?? 0) - (beyond[0]?.at ?? 0))} ms (${String(beyond[0]?.text)} to ${String(beyond.at(-1)?.text)})` : ''}; first texts back ${JSON.stringify(afterBack.slice(0, 3).map((entry) => `${entry.text} ${String(entry.phase)} +${String(entry.at - backAt)} ms`))}; last ${String(lastShown?.text)} (${String(lastShown?.phase)})`;
       fact(`client-degraded: background: ${line}`);
+      // The trip was the one the test names: the crash instant (server clock, from round.started) against the trip.
+      const crashAt = started.startedAt + instantOf(crash);
+      if (when === 'across') expect({ left: awayAt < crashAt, backAfter: backAt > crashAt }, `${line}; crash at ${String(Math.round(crashAt - awayAt))} ms into the trip`).toEqual({ left: true, backAfter: true });
+      else expect(crashAt, `${line}; back ${String(Math.round(crashAt - backAt))} ms before the crash`).toBeGreaterThan(backAt + 1_000);
       // A text shown is within 60 ms of the curve at its instant (two frames of the light mode, and the clock estimate):
       // NO drift accumulates while the tab is away. Beyond the crash, at most what the latency of round.crashed allows.
       for (const drift of drifts) expect(Math.abs(drift), line).toBeLessThanOrEqual(60);
@@ -371,16 +416,19 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       else expect(lastShown?.text, line).toBe(frenchMultiplier(crash));
     }
 
+    // Timeout: 400 s of play as before, plus the worst wait the chain may impose (two 7,00x rounds).
     it('hidden 2 s within the race, hidden across the crash, frozen 2 s within the race: no drift, nothing above the crash point', async () => {
-      await away('hidden 2 s within the race', 'hide', 700, 2_000);
-      await away('hidden across the crash', 'hide', 150, 8_000);
-      await away('frozen 2 s within the race', 'freeze', 700, 2_000);
-    }, 400_000);
+      await away('hidden 2 s within the race', 'hide', 'within', 2_000);
+      await away('hidden across the crash', 'hide', 'across', 8_000);
+      await away('frozen 2 s within the race', 'freeze', 'within', 2_000);
+    }, 400_000 + 2 * LOOKAHEAD_ROUNDS * PER_ROUND_WAITED_MS);
 
-    // EC-65 (Inès): woken up, the page draws the race of a round that is over before it reads the frames that waited.
-    it('EC-65 — frozen across the crash: once awake, the page shows for a moment a multiplier the round never reached', async () => {
-      for (let trial = 0; trial < 3; trial += 1) await away(`frozen across the crash (trial ${String(trial + 1)})`, 'freeze', 150, 8_000);
-    }, 300_000);
+    // EC-65 (Inès, fixed 2026-12-04; flipped by the coordinator, confirmed by Seydou in J6 — each trial
+    // is now checked to be ACROSS the crash). Woken up, the page drew the race of a round that was over
+    // before it read the frames that waited.
+    it('EC-65 CLOSED — frozen across the crash: once awake, the page never shows a multiplier the round did not reach (it drew 10,58x for a 1,78x crash before the fix)', async () => {
+      for (let trial = 0; trial < 3; trial += 1) await away(`frozen across the crash (trial ${String(trial + 1)})`, 'freeze', 'across', 8_000);
+    }, 300_000 + 3 * LOOKAHEAD_ROUNDS * PER_ROUND_WAITED_MS);
   });
 
   describe('the art missing or slow: the game stays playable and right', () => {
@@ -464,16 +512,33 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       await game.waitOnline(30_000);
     }, 60_000);
 
-    // EC-67 (Inès): styles.css, `@media (max-width: 560px) { .foot span:first-child { display: none } }`.
+    // EC-67 (Inès; it was `@media (max-width: 560px) { .foot span:first-child { display: none } }`; fixed
+    // 2026-12-04, flipped by the coordinator, confirmed by Seydou in J6 with the viewport check below).
     it('EC-67 — "argent fictif" and "18+" should be shown on a phone as they are on a computer', async () => {
       const shown = await phone.page.evaluate(() => [...document.querySelectorAll('body *')].filter((node) => node.children.length === 0 && /argent fictif/.test(node.textContent ?? '') && /18\+/.test(node.textContent ?? '') && node.checkVisibility()).length);
       expect(shown).toBeGreaterThan(0);
+      // Shown means ON THE SCREEN, without scrolling: inside the 360 x 740 viewport, at the top of the page and at its end.
+      const inViewport = (): Promise<boolean> =>
+        phone.page.evaluate(() =>
+          [...document.querySelectorAll('body *')]
+            .filter((node) => node.children.length === 0 && /argent fictif/.test(node.textContent ?? '') && /18\+/.test(node.textContent ?? '') && node.checkVisibility())
+            .some((node) => {
+              const rect = node.getBoundingClientRect();
+              return rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight && rect.left >= 0 && rect.right <= window.innerWidth;
+            }),
+        );
+      await phone.page.evaluate(() => window.scrollTo(0, 0));
+      expect(await inViewport(), 'top of the page').toBe(true);
+      await phone.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await inViewport(), 'end of the page').toBe(true);
+      await phone.page.evaluate(() => window.scrollTo(0, 0));
     });
 
-    // EC-68 (Inès): touch targets of 28 to 43 px on a phone.
+    // EC-68 (Inès; touch targets were 28 to 43 px; fixed 2026-12-04, flipped by the coordinator, confirmed by
+    // Seydou in J6, with links, selects and ARIA buttons counted too).
     it('EC-68 — every touch target of the phone screen should be at least 44 x 44 px', async () => {
       const small = await phone.page.evaluate(() =>
-        [...document.querySelectorAll('button, input')]
+        [...document.querySelectorAll('button, input, a[href], select, [role="button"]')]
           .filter((node): node is HTMLElement => node instanceof HTMLElement && node.checkVisibility())
           .map((node) => (node instanceof HTMLInputElement && node.type === 'checkbox' ? (node.closest('label') ?? node) : node))
           .map((node) => ({ role: node.getAttribute('data-role') ?? node.className, rect: node.getBoundingClientRect() }))
@@ -482,6 +547,40 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       );
       fact(`client-degraded: phone touch targets under 44 px: ${String(small.length)} — ${JSON.stringify([...new Set(small)])}`);
       expect(small).toEqual([]);
+    });
+
+    // EC-70 (Inès; found by Seydou in J6 while confirming EC-67 and EC-68): the footer made sticky for
+    // EC-67 lies over the controls that reach the bottom of the screen. On the first screen of a
+    // 360 x 740 phone, a finger at the centre of the bet button of the second panel ("action",
+    // 322 x 54, centre at y = 717) touches the footer, not the button. The upper part of the button
+    // still works, and scrolling moves it out. Minor (ergonomics; no money). Fix: room at the end of
+    // the page for the footer, or the footer outside the flow of the controls.
+    it.fails('EC-70 — on a phone, no control should have the sticky footer (or anything else) over its centre, at the top or at the end of the page', async () => {
+      const coveredAt = async (where: 'top' | 'end'): Promise<string[]> => {
+        await phone.page.evaluate((to) => window.scrollTo(0, to === 'top' ? 0 : document.documentElement.scrollHeight), where);
+        await pause(200);
+        return phone.page.evaluate((label) =>
+          [...document.querySelectorAll('button, input, a[href], select, [role="button"]')]
+            .filter((node): node is HTMLElement => node instanceof HTMLElement && node.checkVisibility())
+            .map((node) => (node instanceof HTMLInputElement && node.type === 'checkbox' ? (node.closest('label') ?? node) : node))
+            .flatMap((node) => {
+              const rect = node.getBoundingClientRect();
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              // Only a control whose centre is on the screen: what a finger can aim at.
+              if (rect.width <= 2 || x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return [];
+              const hit = document.elementFromPoint(x, y);
+              if (hit !== null && (node.contains(hit) || hit.contains(node))) return [];
+              const by = hit === null ? 'nothing' : `${hit.tagName.toLowerCase()}.${hit.className}`;
+              return [`${label}: ${node.getAttribute('data-role') ?? node.className} ${String(Math.round(rect.width))}x${String(Math.round(rect.height))} under ${by} at (${String(Math.round(x))}, ${String(Math.round(y))})`];
+            }),
+          where,
+        );
+      };
+      const covered = [...(await coveredAt('top')), ...(await coveredAt('end'))];
+      await phone.page.evaluate(() => window.scrollTo(0, 0));
+      fact(`client-degraded: phone controls with something over their centre: ${JSON.stringify(covered)}`);
+      expect(covered).toEqual([]);
     });
   });
 

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -702,6 +702,17 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
       stack.bets = await startBets(extra);
     },
     async stop() {
+      // J6 (Seydou): what each process said, kept when S1_PROC_LOG_DIR names a directory — the
+      // only trace of a service that stalled under load (seen once: an engine that stopped
+      // opening rounds after the second one, load 12, the test saw only « a new round » time out).
+      const logDir = process.env['S1_PROC_LOG_DIR'];
+      if (logDir !== undefined && logDir !== '') {
+        mkdirSync(logDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        procs.forEach((proc, index) => {
+          writeFileSync(path.join(logDir, `${stamp}-${String(index)}-${proc.name}.log`), `alive at stop: ${String(proc.alive())}\n${proc.output()}`);
+        });
+      }
       await Promise.all(procs.filter((proc) => proc.alive()).map((proc) => proc.stop()));
       walletClient.close();
       await stack.sim.close().catch(() => undefined);
