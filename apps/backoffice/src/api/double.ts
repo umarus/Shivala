@@ -1,5 +1,5 @@
-import { BACKOFFICE_API, BACKOFFICE_ERROR_HTTP_STATUS, BACKOFFICE_EXAMPLES, changeRequestAction, mayPerform } from '@shivala/protocol/backoffice';
-import type { ActionTarget, BackofficeAction, BackofficeErrorCode, BackofficeRouteName, BackofficeUser, UserScope } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_ADDITION_EXAMPLES, BACKOFFICE_API_ALL, BACKOFFICE_ERROR_HTTP_STATUS, BACKOFFICE_EXAMPLES, changeRequestAction, mayPerform } from '@shivala/protocol/backoffice';
+import type { ActionTarget, BackofficeAction, BackofficeErrorCode, BackofficeUser, UserScope } from '@shivala/protocol/backoffice';
 import { TEST_OPERATOR_GAME_CONFIGS } from '@shivala/protocol';
 
 import type { Transport, TransportRequest, TransportResponse } from './client.js';
@@ -82,7 +82,7 @@ function asRecord(value: unknown): Json {
 
 /** Where the right of a route is checked, as the server will (`RouteTarget` of the contract). */
 function targetsOf(request: TransportRequest, user: BackofficeUser): ActionTarget[] {
-  const route = BACKOFFICE_API[request.name];
+  const route = BACKOFFICE_API_ALL[request.name];
   const own: ActionTarget = user.belongsTo.kind === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: user.belongsTo.operatorId };
   const params = asRecord(request.params);
   const query = asRecord(request.query);
@@ -112,7 +112,7 @@ function targetsOf(request: TransportRequest, user: BackofficeUser): ActionTarge
 }
 
 function actionOf(request: TransportRequest): BackofficeAction | null {
-  const action = BACKOFFICE_API[request.name].action;
+  const action = BACKOFFICE_API_ALL[request.name].action;
   if (action !== null) return action;
   const payload = asRecord(asRecord(request.body)['payload']);
   if (request.name === 'proposeChangeRequest' && typeof payload['kind'] === 'string') return changeRequestAction(payload as Parameters<typeof changeRequestAction>[0]);
@@ -173,7 +173,7 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
 
   function answer(request: TransportRequest, user: BackofficeUser): TransportResponse {
     const scope = user.belongsTo;
-    const example = BACKOFFICE_EXAMPLES[request.name as Exclude<BackofficeRouteName, never>] as { readonly response: unknown };
+    const example = ({ ...BACKOFFICE_EXAMPLES, ...BACKOFFICE_ADDITION_EXAMPLES } as Record<string, { readonly response: unknown }>)[request.name] ?? { response: null };
     const empty = scenario === 'EMPTY';
     switch (request.name) {
       case 'live':
@@ -205,7 +205,7 @@ export function createDoubleTransport(options: DoubleOptions = {}): DoubleTransp
   }
 
   async function respond(request: TransportRequest): Promise<TransportResponse> {
-    const route = BACKOFFICE_API[request.name];
+    const route = BACKOFFICE_API_ALL[request.name];
     if (route.target === 'SESSION' && route.action === null) return sessionRoute(request);
     if (session.phase !== 'IN') return fail(session.phase === 'PASSWORD_OK' ? 'SECOND_FACTOR_REQUIRED' : 'UNAUTHENTICATED', request.body);
     if (route.writes && request.csrf !== csrf) return fail('CSRF_REJECTED', request.body);
