@@ -5,8 +5,7 @@ import path from 'node:path';
 
 import { buildSeedChain } from '@shivala/fairness';
 import { nodeHashProvider } from '@shivala/fairness/node';
-import type { ServerMessage } from '@shivala/protocol';
-import { serverMessageSchema, validate } from '@shivala/protocol';
+import { protocolV8, validate } from '@shivala/protocol';
 import { chromium } from 'playwright-core';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 
@@ -14,6 +13,14 @@ import { basisPointsToHouseEdge } from '../fairness/fairness-adapter.js';
 import { referenceCrashPointCents } from '../fairness/reference.js';
 import { REPOSITORY, freePort, pause, until } from './stack.js';
 import type { Stack } from './stack.js';
+
+/**
+ * J6-I7: the game client speaks version 8 of the protocol (`session.open` with `operatorId` and a
+ * `credential`; amounts in minor units of the session's currency — whole francs for XOF, as
+ * before). Everything the page receives is judged by the version 8 schemas.
+ */
+type ServerMessage = protocolV8.ServerMessage;
+const serverMessageSchema = protocolV8.serverMessageSchema;
 
 /**
  * J4-S1 — THE GAME CLIENT IN A REAL BROWSER, AGAINST THE REAL STACK.
@@ -482,7 +489,9 @@ export class GamePage {
 
 /** Frames of `game` sent by the page: the keys of each type, against what the protocol allows the client to say. */
 export const CLIENT_FRAME_KEYS: Readonly<Record<string, readonly string[]>> = {
-  'session.open': ['protocolVersion', 'token', 'type'],
+  // Version 8 (J6-I7): the operator, and the credential (`{ kind: 'TOKEN', token }` without a
+  // launch ticket, `{ kind: 'TICKET', ticket }` with one) instead of `token`.
+  'session.open': ['credential', 'operatorId', 'protocolVersion', 'type'],
   'bet.place': ['amount', 'autoCashout', 'requestId', 'roundId', 'slot', 'type'],
   'bet.cancel': ['betId', 'type'],
   'bet.cashout': ['betId', 'requestId', 'type'],
@@ -491,11 +500,25 @@ export const CLIENT_FRAME_KEYS: Readonly<Record<string, readonly string[]>> = {
   'voided.request': ['beforeChainIndex', 'limit', 'type'],
 };
 
+/**
+ * Frames of the page that are not EXACTLY a client frame of version 8: unknown type, a key more
+ * or less than the list above, or a value the strict schema of the protocol refuses (which also
+ * judges what is inside `credential`).
+ */
 export function strangeFrames(sent: readonly Record<string, unknown>[]): Record<string, unknown>[] {
   return sent.filter((message) => {
     const allowed = CLIENT_FRAME_KEYS[String(message['type'])];
-    return allowed === undefined || JSON.stringify(Object.keys(message).sort()) !== JSON.stringify([...allowed].sort());
+    if (allowed === undefined || JSON.stringify(Object.keys(message).sort()) !== JSON.stringify([...allowed].sort())) return true;
+    return !validate(protocolV8.clientMessageSchema, message).ok;
   });
+}
+
+/** The session token a `session.open` of version 8 carries (`credential.token`), or null. */
+export function tokenOf(frame: Record<string, unknown> | undefined): string | null {
+  const credential = frame?.['credential'];
+  if (typeof credential !== 'object' || credential === null) return null;
+  const token = (credential as Record<string, unknown>)['token'];
+  return typeof token === 'string' ? token : null;
 }
 
 /** French rendering of a multiplier as the client prints it: 237 → "2,37x". */
@@ -554,6 +577,23 @@ function spawnSyncText(command: string, args: readonly string[]): string {
  * to CHOOSE rounds long enough for a hand on a mouse, and to check what the screen shows at the end.
  */
 export function crashOracle(seedChainFile: string, salt: string): (round: { seedHash: string; houseEdgeBps: number; maxMultiplierCents: number }) => number | null {
+  const chain = crashChain(seedChainFile, salt);
+  return (round) => {
+    const index = chain.indexOf(round);
+    return index === null ? null : chain.crashAt(index, round);
+  };
+}
+
+/**
+ * The same oracle, by chain index: which round of the chain a `round.betting` is, and the crash
+ * point of ANY round of the chain, including the ones still to come (J6, Seydou: lets a test
+ * wait for the round it needs instead of hoping it comes within a fixed number of rounds).
+ */
+export function crashChain(seedChainFile: string, salt: string): {
+  readonly length: number;
+  indexOf(round: { seedHash: string }): number | null;
+  crashAt(index: number, params: { houseEdgeBps: number; maxMultiplierCents: number }): number | null;
+} {
   const file = JSON.parse(readFileSync(seedChainFile, 'utf8')) as { originSeed: string; length: number };
   const chain = buildSeedChain(file.originSeed, file.length, { hash: nodeHashProvider });
   const seeds: string[] = [];
@@ -562,10 +602,13 @@ export function crashOracle(seedChainFile: string, salt: string): (round: { seed
     seeds.push(seed);
     if (index + 1 < file.length) indexOfHash.set(seed, index + 1);
   }
-  return (round) => {
-    const index = indexOfHash.get(round.seedHash);
-    const seed = index === undefined ? undefined : seeds[index];
-    return seed === undefined ? null : referenceCrashPointCents(seed, salt, basisPointsToHouseEdge(round.houseEdgeBps), round.maxMultiplierCents);
+  return {
+    length: file.length,
+    indexOf: (round) => indexOfHash.get(round.seedHash) ?? null,
+    crashAt: (index, params) => {
+      const seed = seeds[index];
+      return seed === undefined ? null : referenceCrashPointCents(seed, salt, basisPointsToHouseEdge(params.houseEdgeBps), params.maxMultiplierCents);
+    },
   };
 }
 

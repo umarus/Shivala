@@ -35,6 +35,8 @@ import type { Bench } from './bench.js';
  */
 
 const ROUNDS = Number(process.env['SHIVALA_S1_SECRECY_ROUNDS'] ?? '25');
+/** How long the observation may go on after the last round played, if the machine was too loaded to capture enough. */
+const EXTRA_OBSERVATION_MS = 90_000;
 const SEED = Number(process.env['SHIVALA_S1_SEED'] ?? '20261130');
 const PLAYERS = ['s1-awa', 's1-binta', 's1-cheikh'] as const;
 const START_BALANCE = 100_000_000;
@@ -273,6 +275,15 @@ describe('J2-S1 (e) — secrecy of the crash point at run time, on everything th
       await playRound(round);
     }
     await b.noPendingMovement(30_000);
+    // J6 (Seydou, EC-55): the observation must not be vacuous (more captures than rounds, below).
+    // Alone, about 45 captures a round; with the machine at load 16 (four agents and the parallel
+    // pass), 21 in 25 rounds once. The engine goes on opening rounds of the same chain (40 ranks
+    // known beyond ROUNDS), and every capture is judged the same way: observe on, bounded, until
+    // the captures outnumber the rounds played.
+    const observeUntil = Date.now() + EXTRA_OBSERVATION_MS;
+    while (captureCount <= ROUNDS && Date.now() < observeUntil && b.tap.events('engine.round_opened').length < ROUNDS + 35) {
+      await pause(100);
+    }
     observing = false;
     await observation;
     observer.disconnect();
@@ -419,5 +430,5 @@ describe('J2-S1 (e) — secrecy of the crash point at run time, on everything th
     // Alone on the machine: about 45 captures per round. With the whole suite in parallel: a few.
     expect(captureCount).toBeGreaterThan(ROUNDS);
     expect(revealedIn.size).toBeGreaterThanOrEqual(ROUNDS);
-  }, QUIET_SERVER_WAIT_MS + 120_000 + ROUNDS * 5_000);
+  }, QUIET_SERVER_WAIT_MS + 120_000 + ROUNDS * 5_000 + EXTRA_OBSERVATION_MS);
 });

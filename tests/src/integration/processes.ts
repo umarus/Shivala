@@ -62,7 +62,8 @@ function start(role: 'engine' | 'bets', env: Record<string, string>, awaitReady 
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`the ${role} process did not become ready: ${lines.join(' | ')}`));
-    }, 20_000);
+      // J6 (EC-55): 60 s (was 20 s). At load 12, a process compiled at start by the loader said nothing in 20 s.
+    }, 60_000);
     const onText = (chunk: Buffer): void => {
       buffer += chunk.toString('utf8');
       let newline = buffer.indexOf('\n');
