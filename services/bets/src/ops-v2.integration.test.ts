@@ -162,6 +162,17 @@ describe('J6-M3 — operation routes of the back-office, per operator (/ops/v2)'
         status: 200,
         body: { outcome: 'REJECTED', code: 'NOT_FOUND' },
       });
+      // The balance of a player read at ITS operator's wallet; the test of a wallet (routes of the bets service, J6-M4).
+      const withWallets = createBetsHttpServer(bench.h.service, { opsV2: { pool, wallets: { operatorWallets: bench.wallets } } });
+      try {
+        expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: EUR, playerId: JANE })).toMatchObject({ status: 200, body: { outcome: 'OK', operatorId: EUR, playerId: JANE, currency: 'EUR', balance: 500_000 } });
+        expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: EUR, playerId: 'nobody-here' })).toMatchObject({ status: 200, body: { outcome: 'REFUSED' } });
+        expect(await post(withWallets, '/ops/v2/wallets/test', { operatorId: XOF })).toMatchObject({ status: 200, body: { operatorId: XOF, ok: true } });
+        expect(await post(without, '/ops/v2/wallets/test', { operatorId: XOF })).toMatchObject({ status: 200, body: { ok: false } });
+        expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: 'demo-nobody', playerId: JANE })).toMatchObject({ status: 400 });
+      } finally {
+        await withWallets.close();
+      }
     } finally {
       await without.close();
       await withConfig.close();

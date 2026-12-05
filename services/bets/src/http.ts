@@ -13,7 +13,7 @@ import {
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
 } from '@shivala/protocol';
-import { DEFAULT_ROOM_ID } from '@shivala/protocol';
+import { DEFAULT_ROOM_ID, operatorIdSchema, playerIdSchema } from '@shivala/protocol';
 import {
   BETS_INTERNAL_API as BETS_INTERNAL_API_V2,
   cancelBetRequestSchema as cancelBetRequestSchemaV2,
@@ -42,7 +42,8 @@ import type pg from 'pg';
 import * as v from 'valibot';
 
 import type { InternalCallVerifier } from './internal-auth.js';
-import { UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, recordOperatorRefusedCreditPayout } from './ops-v2.js';
+import type { WalletProbes } from './ops-v2.js';
+import { BETS_OPS_API_WALLETS, UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, readPlayerBalance, recordOperatorRefusedCreditPayout, testOperatorWallet } from './ops-v2.js';
 import type { Queryable } from './store.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
@@ -97,6 +98,10 @@ export const BETS_OPS_API = {
   recordRefusedCreditPayout: { method: 'POST', path: '/ops/v1/refused-credits/payouts' },
 } as const;
 
+/** Bodies of `BETS_OPS_API_WALLETS` (not in the contract yet, J6-M4). */
+export const playerBalanceRequestSchema = v.strictObject({ operatorId: operatorIdSchema, playerId: playerIdSchema });
+export const testOperatorWalletRequestSchema = v.strictObject({ operatorId: operatorIdSchema });
+
 const opsText = (max: number) => v.pipe(v.string(), v.minLength(1), v.maxLength(max));
 /** Body of `recordRefusedCreditPayout`: the gain paid, who paid it, and the reference of the payment at Bet360. */
 export const recordRefusedCreditPayoutRequestSchema = v.strictObject({ txId: opsText(128), paidBy: opsText(128), paymentReference: opsText(256) });
@@ -116,11 +121,13 @@ export interface BetsHttpServerOptions {
     readonly pool: Queryable;
     readonly configPool?: pg.Pool;
     readonly latencyP95Ms?: (operatorId: string) => number | null;
+    /** The wallets of this process, for the balance of a player and the test of a wallet (`BETS_OPS_API_WALLETS`). */
+    readonly wallets?: WalletProbes;
   };
 }
 
 /** Every path a key of operations may call (D-093): the single-operator routes and the routes of the back-office. */
-export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API).map((route) => route.path), ...Object.values(BETS_OPS_API_V2).map((route) => route.path)];
+export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API), ...Object.values(BETS_OPS_API_V2), ...Object.values(BETS_OPS_API_WALLETS)].map((route) => route.path);
 /** Every path a key of the gateway may call: `/internal/v1` and `/internal/v2` (D-118: both while the gateway migrates). */
 export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API).map((route) => route.path), ...Object.values(BETS_INTERNAL_API_V2).map((route) => route.path)];
 
@@ -234,6 +241,9 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
     route(BETS_OPS_API_V2.measures.path, operatorMeasuresRequestSchema, operatorMeasuresResponseSchema, ({ operatorId }) => operatorMeasures(ops.pool, operatorId, ops.latencyP95Ms));
     route(BETS_OPS_API_V2.refusedCredits.path, refusedCreditsRequestSchemaV2, refusedCreditsResponseSchemaV2, ({ operatorId }) => operatorRefusedCredits(ops.pool, operatorId));
     route(BETS_OPS_API_V2.recordRefusedCreditPayout.path, recordRefusedCreditPayoutRequestSchemaV2, recordRefusedCreditPayoutResponseSchemaV2, (body) => recordOperatorRefusedCreditPayout(ops.pool, body));
+    const wallets = ops.wallets ?? {};
+    route(BETS_OPS_API_WALLETS.playerBalance.path, playerBalanceRequestSchema, null, (body) => readPlayerBalance(ops.pool, wallets, body));
+    route(BETS_OPS_API_WALLETS.testOperatorWallet.path, testOperatorWalletRequestSchema, null, (body) => testOperatorWallet(ops.pool, wallets, body));
   }
 
   // A body that is too large, or any other refusal of the HTTP layer: the same 400 as a body of the wrong shape.

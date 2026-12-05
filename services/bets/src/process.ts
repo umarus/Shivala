@@ -255,7 +255,12 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
     const server: FastifyInstance = createBetsHttpServer(service, {
       logger,
       measures,
-      opsV2: { pool, latencyP95Ms: (operatorId) => latency.p95Ms(operatorId), ...(configPool === undefined ? {} : { configPool }) },
+      opsV2: {
+        pool,
+        latencyP95Ms: (operatorId) => latency.p95Ms(operatorId),
+        wallets: { legacy: { operatorId: DB_LEGACY_OPERATOR_ID, client: wallet }, ...(operatorWallets === null ? {} : { operatorWallets }) },
+        ...(configPool === undefined ? {} : { configPool }),
+      },
       ...(config.internalAuthKeys.length === 0 ? {} : { auth: new InternalCallVerifier({ keys: config.internalAuthKeys }) }),
     });
     closers.push(() => server.close());
