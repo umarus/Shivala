@@ -18,7 +18,8 @@
     "migrate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js up",
     "migrate:status": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js status",
     "seed:dev": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js seed-dev",
-    "seed:demo": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js seed-demo"
+    "seed:demo": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js seed-demo",
+    "seed:demo-operators": "tsc -p tsconfig.build.json && node --env-file-if-exists=../.env dist/cli.js seed-demo-operators"
   },
   "dependencies": {
     "pg": "^8.23.1",

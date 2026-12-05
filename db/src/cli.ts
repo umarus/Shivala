@@ -1,9 +1,9 @@
 import { readDatabaseUrl } from './database-url.js';
-import { seedDemonstrationGameConfig, seedDevelopmentGameConfig } from './dev-seed.js';
+import { seedDemonstrationGameConfig, seedDemonstrationOperators, seedDevelopmentGameConfig } from './dev-seed.js';
 import { findDrift, formatStatus } from './migration-status.js';
 import { applyMigrations, readMigrationStatus } from './migrator.js';
 
-const USAGE = 'Usage: node dist/cli.js <up|status|seed-dev|seed-demo>   (see db/README.md)';
+const USAGE = 'Usage: node dist/cli.js <up|status|seed-dev|seed-demo|seed-demo-operators>   (see db/README.md)';
 
 function print(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -14,7 +14,7 @@ function printError(line: string): void {
 }
 
 async function run(command: string | undefined): Promise<number> {
-  if (command !== 'up' && command !== 'status' && command !== 'seed-dev' && command !== 'seed-demo') {
+  if (command !== 'up' && command !== 'status' && command !== 'seed-dev' && command !== 'seed-demo' && command !== 'seed-demo-operators') {
     printError(USAGE);
     return 2;
   }
@@ -48,6 +48,12 @@ async function run(command: string | undefined): Promise<number> {
   if (command === 'seed-demo') {
     const inserted = await seedDemonstrationGameConfig({ connectionString, env: process.env });
     print(`${inserted} game_config row(s) inserted (DEMONSTRATION VALUES - NOT PRODUCT DECISIONS, development with the simulated Bet360 only).`);
+    return 0;
+  }
+
+  if (command === 'seed-demo-operators') {
+    const inserted = await seedDemonstrationOperators({ connectionString, env: process.env });
+    print(`${inserted} row(s) inserted: the demonstration operator demo-eur and its limits in euro cents (development with the simulated platform only).`);
     return 0;
   }
 

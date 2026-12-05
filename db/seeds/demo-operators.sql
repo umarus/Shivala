@@ -10,7 +10,7 @@
 --   payout           at most 7 500.00 EUR    (maxPayoutPerBet 750000)
 --   round            at most 75 000.00 EUR   (maxRoundExposure 7500000)
 --
--- Not a migration: applied by `npm run seed:demo -w @shivala/db` after demo-game-config.sql,
+-- Not a migration: applied by `npm run seed:demo-operators -w @shivala/db`, after `seed:demo`,
 -- with the same refusal outside development and the simulated platform. Ordinary inserts: the
 -- triggers apply. Idempotent: an operator or a key that exists is left alone.
 

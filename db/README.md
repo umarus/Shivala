@@ -123,6 +123,7 @@ Depuis la racine du dépôt :
 | `npm run migrate:status -w @shivala/db` | Liste chaque migration : `applied`, `pending`, `MODIFIED`, `MISSING FILE`. Lecture seule : ne crée rien. |
 | `npm run seed:dev -w @shivala/db` | Insère le jeu de données de développement de `game_config` (valeurs de test). Refuse `NODE_ENV=production`. |
 | `npm run seed:demo -w @shivala/db` | Insère la configuration de **démonstration** de `game_config`. Refuse hors `NODE_ENV=development\|test` avec `BET360_INTEGRATION_MODE=simulated`. |
+| `npm run seed:demo-operators -w @shivala/db` | Insère le second opérateur de démonstration `demo-eur` et ses limites en centimes (J6-M1). Mêmes refus. |
 | `npm test -w @shivala/db` | Tests unitaires (sans base). |
 
 Codes de sortie : `0` réussite ; `1` échec d'exécution ou conflit (migration appliquée modifiée ou supprimée) ; `2` configuration absente ou invalide.
@@ -194,7 +195,7 @@ Référence : `docs/BACKOFFICE.md` §3.5, §4, §6, §10.2 ; D-101 à D-118.
 
 - **Migration des données existantes, sans perte** : toutes les mises, mouvements, compteurs d'exposition, crédits refusés et versements appartiennent à l'opérateur de démonstration **`demo-xof`** (XOF), créé par `0012` ; toutes les manches à la salle **`main`** ; les seize lignes de configuration se répartissent entre la salle `main` (neuf clés) et `demo-xof` (sept clés) selon `GAME_CONFIG_KEY_SCOPES` ; les joueurs sont tirés des mises ; les lignes d'audit sont chaînées dans leur ordre d'écriture. Essai : `multi-operator-migration.integration.test.ts` (schéma 0001–0011, données, puis 0012–0013 : chaque ligne inchangée).
 - **Transition (D-118)** : le service de mises écrit encore pour un seul opérateur. `bets.operator_id` vaut par défaut l'opérateur « hérité » (`shivala_legacy_operator_id()` = `demo-xof`) ; les autres tables d'argent prennent l'opérateur et la devise de leur mise ; une ligne de configuration insérée sans portée prend celle de sa clé ; une manche dont la configuration porte encore `maxRoundExposure` (configuration mono-opérateur de D-030) ouvre aussitôt le compteur de `demo-xof`, comme avant ; `GAME_CONFIG_ROWS_SQL` ne lit que la salle `main` et `demo-xof`. Ces défauts disparaissent quand le service nomme l'opérateur (J6-M3, J6-A2).
-- `npm run seed:demo` installe en plus le second opérateur de démonstration **`demo-eur`** (EUR, limites en centimes : `seeds/demo-operators.sql`, valeurs de `TEST_OPERATOR_GAME_CONFIGS`).
+- `npm run seed:demo-operators -w @shivala/db` (après `seed:demo`, mêmes refus hors développement) installe le second opérateur de démonstration **`demo-eur`** (EUR, limites en centimes : `seeds/demo-operators.sql`, valeurs de `TEST_OPERATOR_GAME_CONFIGS`). `seed:demo` reste inchangé : les seize clés de `demo-xof`.
 
 ### Le mur entre opérateurs : sécurité au niveau des lignes (D-105)
 

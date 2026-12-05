@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { seedDemonstrationGameConfig } from './dev-seed.js';
+import { DevSeedRefusedError, seedDemonstrationGameConfig, seedDemonstrationOperators } from './dev-seed.js';
 import { auditLineFieldsOf, auditLineHash, firstBrokenAuditLine } from './audit-chain.js';
 import type { AuditLogLineRow } from './audit-chain.js';
 import { AUDIT_CHAIN_CHECK_SQL, AUDIT_LOG_LINES_SQL, OPERATOR_CONFIG_VALUE_AT_SQL } from './queries.js';
@@ -671,11 +671,15 @@ describe.skipIf(adminUrl === undefined)('J6-M1 — multi-operator schema and the
   });
 
   describe('the two demonstration operators (BACKOFFICE.md §8.3)', () => {
-    it('seed:demo installs demo-eur and its limits in euro cents next to demo-xof; a replay inserts nothing', async () => {
+    it('seed:demo-operators installs demo-eur and its limits in euro cents next to demo-xof; a replay inserts nothing; refused outside development', async () => {
       const demo = await createTestDatabase(adminUrl ?? '');
       try {
         const env = { NODE_ENV: 'development', BET360_INTEGRATION_MODE: 'simulated' };
-        expect(await seedDemonstrationGameConfig({ connectionString: demo.connectionString, env })).toBe(16 + 1 + 7);
+        await expect(seedDemonstrationOperators({ connectionString: demo.connectionString, env: { NODE_ENV: 'production', BET360_INTEGRATION_MODE: 'simulated' } })).rejects.toBeInstanceOf(DevSeedRefusedError);
+        expect(await seedDemonstrationGameConfig({ connectionString: demo.connectionString, env })).toBe(16);
+        expect(await seedDemonstrationOperators({ connectionString: demo.connectionString, env })).toBe(1 + 7);
+        expect(await seedDemonstrationOperators({ connectionString: demo.connectionString, env })).toBe(0);
+        // The legacy configuration is untouched: the code written for one operator reads its sixteen keys.
         expect(await seedDemonstrationGameConfig({ connectionString: demo.connectionString, env })).toBe(0);
         expect((await demo.pool.query(`SELECT id, currency FROM operators ORDER BY id`)).rows).toEqual([
           { id: 'demo-eur', currency: 'EUR' },
