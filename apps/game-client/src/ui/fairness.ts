@@ -1,8 +1,8 @@
-import type { ParametersScheduleMessage, VoidedRoundsMessage } from '@shivala/protocol';
-
 import { explainRound, verdictLabel } from '../fairness/explain.js';
 import type { RoundToVerify } from '../fairness/explain.js';
-import { formatBasisPoints, formatFrancs, formatMultiplier, multiplierInputText, parseMultiplierInput } from '../format/units.js';
+import { formatMoney } from '../format/money.js';
+import { formatBasisPoints, formatMultiplier, multiplierInputText, parseMultiplierInput } from '../format/units.js';
+import type { Currency, ParametersScheduleMessage, VoidedRoundsMessage } from '../net/protocol.js';
 import type { HistoryEntry } from '../state/store.js';
 
 /**
@@ -16,6 +16,8 @@ export interface FairnessDeps {
   readonly defaultSalt: string;
   readonly requestParameters: () => void;
   readonly requestVoided: () => void;
+  /** Currency of the session: the limits of `parameters.schedule` are in its minor units (protocol version 8). */
+  readonly currency: () => Currency;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -223,12 +225,14 @@ export class FairnessDialog {
   }
 
   showParameters(message: ParametersScheduleMessage): void {
+    const currency = this.#deps.currency();
+    const amountText = (minor: number): string => formatMoney(minor, currency);
     const rows: [string, string][] = [
       ['Marge', formatBasisPoints(message.current.houseEdgeBps)],
       ['Multiplicateur maximal', formatMultiplier(message.current.maxMultiplierCents)],
-      ['Mise maximale', formatFrancs(message.currentLimits.maxBet)],
-      ['Gain maximal par mise', formatFrancs(message.currentLimits.maxPayoutPerBet)],
-      ['Plafond par manche', formatFrancs(message.currentLimits.maxRoundExposure)],
+      ['Mise maximale', amountText(message.currentLimits.maxBet)],
+      ['Gain maximal par mise', amountText(message.currentLimits.maxPayoutPerBet)],
+      ['Plafond par manche', amountText(message.currentLimits.maxRoundExposure)],
     ];
     const table = el('dl', 'fair-params');
     for (const [name, value] of rows) table.append(el('dt', undefined, name), el('dd', undefined, value));

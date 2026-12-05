@@ -1,24 +1,32 @@
-import { PROTOCOL_VERSION, validate } from '@shivala/protocol';
+import { OPERATOR_ID_PATTERN, validate } from '@shivala/protocol';
+import { launchTicketSchema } from '@shivala/protocol/multi-operator';
 import { JON_DO_DEMO_ACCOUNT, simulatedSessionResponseSchema } from '@shivala/protocol/simulated';
 
+import { PROTOCOL_VERSION } from './protocol.js';
+import type { SessionCredential, SessionOpenMessage } from './protocol.js';
+
 /**
- * THE module that knows how the client gets a session token and opens its connection:
- * the URL of the (simulated) Bet360 platform, the URL of the gateway and the way the token is
- * handed to the gateway. Everything is a `VITE_…` setting, so that aligning the client on the
- * gateway (protocol version 7, written by Yao) is a change of settings or of this file only.
+ * THE module that knows how the client opens its session (protocol version 8, PROTOCOL §9.1,
+ * §9.2, D-111). Two ways, one `session.open`:
  *
- * docs/INTEGRATION-SIMULEE.md §B.2: a FRESH token is asked from `POST /sim/session` before
- * EVERY connection; the client never reads the token itself, only the fields beside it.
- * The token never travels in a URL by default (DECISIONS: "jamais dans l'URL").
+ * - LAUNCH BY TICKET (an operator's site): the page is loaded from the launch URL
+ *   `https://<jeu>/?operator=<operatorId>#ticket=<ticket>`. The client reads both once, erases
+ *   the fragment from the address bar (`main.ts`), and sends `credential: { kind: 'TICKET' }`.
+ *   A ticket serves ONCE: to reconnect, a NEW launch is needed (the page message by which the
+ *   operator's page would hand a new ticket is not in the contract yet: the screen asks the
+ *   player to relaunch the game from the operator's site).
+ * - TOKEN (development, `npm run play`): no ticket in the URL. A FRESH token is asked from the
+ *   simulated platform (`POST /sim/session`, docs/INTEGRATION-SIMULEE.md §B.2) before EVERY
+ *   connection and sent as `credential: { kind: 'TOKEN' }`. The client never reads the token.
+ *
+ * The operator is the one of the URL (`?operator=`), else `VITE_OPERATOR_ID`, else
+ * `DEFAULT_OPERATOR_ID`: `demo-xof`, the operator of the demonstration player Jon Do and the
+ * default operator of the development gateway (`GATEWAY_DEV_DEFAULTS.defaultOperatorId`).
+ * Neither the ticket nor the token is ever written in a URL of a request, a storage or a log.
  */
 
-export type TokenTransport =
-  /** The token is the first message sent once the socket is open (recommended, default). */
-  | 'first-message'
-  /** The token is a query parameter of the gateway URL. Development fallback only. */
-  | 'query'
-  /** Nothing is sent: for a server that asks for no token. */
-  | 'none';
+/** The operator of Jon Do (XOF), default operator of the development gateway (J6-Y1). */
+export const DEFAULT_OPERATOR_ID = 'demo-xof';
 
 export interface SessionSettings {
   /** Where the browser posts to get a token. Relative by default: the development server forwards `/sim`. */
@@ -26,14 +34,16 @@ export interface SessionSettings {
   /** WebSocket URL of the gateway. By default the page's own origin, path `/ws`, forwarded by the development server. */
   readonly gatewayUrl: string;
   readonly playerId: string;
-  readonly tokenTransport: TokenTransport;
-  /** JSON text of the first message; `$TOKEN` and `$VERSION` are replaced. */
-  readonly authMessageTemplate: string;
-  /** Name of the query parameter when `tokenTransport` is `query`. */
-  readonly tokenQueryParam: string;
+  /** Public identifier of the operator named in `session.open`. */
+  readonly operatorId: string;
 }
 
-export const DEFAULT_AUTH_MESSAGE_TEMPLATE = '{"type":"session.open","token":"$TOKEN","protocolVersion":$VERSION}';
+/** What the launch URL carries: the operator (query) and the single-use ticket (fragment). */
+export interface LaunchParameters {
+  readonly operatorId: string | null;
+  readonly ticket: string | null;
+}
+
 /** Path of the page's own origin that the development server forwards to the gateway. */
 export const DEFAULT_GATEWAY_PATH = '/ws';
 
@@ -44,21 +54,35 @@ function text(env: Env, key: string): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
+/** Reads `?operator=` and `#ticket=` of the launch URL. A malformed value is ignored. */
+export function readLaunch(location: { readonly search: string; readonly hash: string }): LaunchParameters {
+  const operator = new URLSearchParams(location.search).get('operator');
+  const ticket = new URLSearchParams(location.hash.replace(/^#/, '')).get('ticket');
+  return {
+    operatorId: operator !== null && OPERATOR_ID_PATTERN.test(operator) ? operator : null,
+    ticket: ticket !== null && validate(launchTicketSchema, ticket).ok ? ticket : null,
+  };
+}
+
+/** The URL of the page without its fragment: what the address bar keeps once the ticket is read. */
+export function withoutFragment(href: string): string {
+  const index = href.indexOf('#');
+  return index < 0 ? href : href.slice(0, index);
+}
+
 /** Reads the `VITE_…` settings. `location` gives the origin the page was loaded from. */
-export function readSessionSettings(env: Env, location: { readonly protocol: string; readonly host: string }): SessionSettings {
-  const transport = text(env, 'VITE_TOKEN_TRANSPORT');
+export function readSessionSettings(env: Env, location: { readonly protocol: string; readonly host: string }, launch: LaunchParameters | null = null): SessionSettings {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  const configured = text(env, 'VITE_OPERATOR_ID');
   return {
     platformUrl: text(env, 'VITE_PLATFORM_URL') ?? '/sim/session',
     gatewayUrl: text(env, 'VITE_GATEWAY_URL') ?? `${scheme}://${location.host}${DEFAULT_GATEWAY_PATH}`,
     playerId: text(env, 'VITE_PLAYER_ID') ?? JON_DO_DEMO_ACCOUNT.playerId,
-    tokenTransport: transport === 'query' || transport === 'none' ? transport : 'first-message',
-    authMessageTemplate: text(env, 'VITE_AUTH_MESSAGE_TEMPLATE') ?? DEFAULT_AUTH_MESSAGE_TEMPLATE,
-    tokenQueryParam: text(env, 'VITE_TOKEN_QUERY_PARAM') ?? 'token',
+    operatorId: launch?.operatorId ?? (configured !== null && OPERATOR_ID_PATTERN.test(configured) ? configured : DEFAULT_OPERATOR_ID),
   };
 }
 
-/** What the client keeps of a token answer. The token itself is opaque. */
+/** What the client keeps of a token answer of the simulated platform. The token itself is opaque. */
 export interface SessionTicket {
   readonly token: string;
   readonly sessionId: string;
@@ -67,14 +91,27 @@ export interface SessionTicket {
   readonly expiresAtMs: number;
 }
 
+/** The credential of ONE connection, with what the client may show of it. */
+export interface SessionGrant {
+  readonly credential: SessionCredential;
+  /** The operator's session to renew at the next connection, when known (token path). */
+  readonly sessionId: string | null;
+  /** The pseudo of the player, when the credential came with it (token path); `null` with a ticket. */
+  readonly displayName: string | null;
+}
+
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string },
 ) => Promise<{ readonly ok: boolean; readonly status: number; json(): Promise<unknown> }>;
 
 export class SessionError extends Error {
-  constructor(readonly reason: 'NETWORK' | 'REFUSED' | 'INVALID_ANSWER', detail: string) {
-    super(`session token: ${reason} (${detail})`);
+  constructor(
+    /** `RELAUNCH`: the launch ticket was used; only a new launch from the operator's site opens a session. */
+    readonly reason: 'NETWORK' | 'REFUSED' | 'INVALID_ANSWER' | 'RELAUNCH',
+    detail: string,
+  ) {
+    super(`session credential: ${reason} (${detail})`);
     this.name = 'SessionError';
   }
 }
@@ -94,7 +131,7 @@ async function postSession(settings: SessionSettings, fetchLike: FetchLike, sess
 }
 
 /**
- * Asks the platform for a fresh token: of the same Bet360 session when one is known
+ * Asks the platform for a fresh token: of the same session when one is known
  * (`previousSessionId`), of a new one otherwise or when the platform no longer knows it.
  */
 export async function requestSessionTicket(
@@ -111,15 +148,42 @@ export async function requestSessionTicket(
   return { token, sessionId, playerId, displayName, expiresAtMs };
 }
 
-/** URL to open: the gateway's, with the token only when the transport is `query`. */
-export function gatewayUrlFor(settings: SessionSettings, ticket: SessionTicket): string {
-  if (settings.tokenTransport !== 'query') return settings.gatewayUrl;
-  const separator = settings.gatewayUrl.includes('?') ? '&' : '?';
-  return `${settings.gatewayUrl}${separator}${encodeURIComponent(settings.tokenQueryParam)}=${encodeURIComponent(ticket.token)}`;
+/**
+ * The credential of each connection: the launch ticket for the FIRST one when the page was
+ * launched with one (never again: it is forgotten once handed out), a fresh token otherwise.
+ */
+export class CredentialSource {
+  readonly #settings: SessionSettings;
+  readonly #fetch: FetchLike;
+  readonly #launchedByTicket: boolean;
+  #ticket: string | null;
+
+  constructor(settings: SessionSettings, fetchLike: FetchLike, ticket: string | null) {
+    this.#settings = settings;
+    this.#fetch = fetchLike;
+    this.#ticket = ticket;
+    this.#launchedByTicket = ticket !== null;
+  }
+
+  /** `true` when the page was opened from an operator's launch URL. */
+  get launchedByTicket(): boolean {
+    return this.#launchedByTicket;
+  }
+
+  async next(previousSessionId: string | null): Promise<SessionGrant> {
+    const ticket = this.#ticket;
+    if (ticket !== null) {
+      this.#ticket = null;
+      return { credential: { kind: 'TICKET', ticket }, sessionId: null, displayName: null };
+    }
+    if (this.#launchedByTicket) throw new SessionError('RELAUNCH', 'the launch ticket was used');
+    const answer = await requestSessionTicket(this.#settings, this.#fetch, previousSessionId);
+    return { credential: { kind: 'TOKEN', token: answer.token }, sessionId: answer.sessionId, displayName: answer.displayName };
+  }
 }
 
-/** First frame to send once the socket is open, or `null` when the transport sends none. */
-export function firstFrameFor(settings: SessionSettings, ticket: SessionTicket): string | null {
-  if (settings.tokenTransport !== 'first-message') return null;
-  return settings.authMessageTemplate.replaceAll('$TOKEN', ticket.token).replaceAll('$VERSION', String(PROTOCOL_VERSION));
+/** The first frame of every connection: `session.open` of protocol version 8. */
+export function sessionOpenFrame(settings: SessionSettings, grant: SessionGrant): string {
+  const message: SessionOpenMessage = { type: 'session.open', protocolVersion: PROTOCOL_VERSION, operatorId: settings.operatorId, credential: grant.credential };
+  return JSON.stringify(message);
 }

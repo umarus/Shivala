@@ -1,17 +1,20 @@
 import { seedHash } from '@shivala/fairness';
-import { openRoundIdOf, STATE_SYNC_EXAMPLES } from '@shivala/protocol';
-import type { ServerMessage } from '@shivala/protocol';
+import { STATE_SYNC_EXAMPLES } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
+import { openRoundIdOf } from '../net/protocol.js';
+import type { ServerMessage } from '../net/protocol.js';
 import { initialState, reduce } from '../state/store.js';
 import type { GameEvent, GameState } from '../state/store.js';
-import { checkDraft, panelView } from './panel-view.js';
+import { syncV8 } from '../test-support/v8.js';
+import { checkDraft, panelView, playNotice } from './panel-view.js';
 import type { PanelDraft } from './panel-view.js';
 
 const DEPS = { hashOfSeed: (seed: string) => seedHash(seed), openRoundIdOf };
 const DRAFT: PanelDraft = { amountText: '1 000', autoEnabled: false, autoText: '2,00' };
-const BETTING = Object.values(STATE_SYNC_EXAMPLES).find((sync) => sync.round?.state === 'BETTING' && sync.bets.length === 0);
-if (BETTING === undefined) throw new Error('no BETTING example in the protocol');
+const BETTING_V7 = Object.values(STATE_SYNC_EXAMPLES).find((sync) => sync.round?.state === 'BETTING' && sync.bets.length === 0);
+if (BETTING_V7 === undefined) throw new Error('no BETTING example in the protocol');
+const BETTING = syncV8(BETTING_V7);
 const ROUND_ID = BETTING.round?.roundId ?? '';
 
 function play(...events: GameEvent[]): GameState {
@@ -106,25 +109,109 @@ describe('bet panel: what the button does in each state (J4-I4)', () => {
   });
 });
 
-describe('bet panel: what can be typed (bounds of publicConfig, D-046)', () => {
-  const round = play().round;
+describe('bet panel: what can be typed (bounds of the operator, D-046, D-114)', () => {
+  const { round, money } = play();
 
   it('accepts a whole amount within the limits of the round', () => {
-    expect(checkDraft(DRAFT, round)).toEqual({ amount: 1_000, autoCashout: null, hint: null });
-    expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText: '2,5' }, round)).toEqual({ amount: 1_000, autoCashout: 250, hint: null });
+    expect(checkDraft(DRAFT, round, money)).toEqual({ amount: 1_000, autoCashout: null, hint: null });
+    expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText: '2,5' }, round, money)).toEqual({ amount: 1_000, autoCashout: 250, hint: null });
   });
 
   it('refuses a non-integer amount and an amount outside the limits', () => {
-    expect(checkDraft({ ...DRAFT, amountText: '12,5' }, round).hint).not.toBeNull();
-    expect(checkDraft({ ...DRAFT, amountText: '50' }, round).hint).toBe('Mise minimale : 100\u00a0F.');
-    expect(checkDraft({ ...DRAFT, amountText: '200000' }, round).hint).toBe('Mise maximale : 100\u00a0000\u00a0F.');
+    expect(checkDraft({ ...DRAFT, amountText: '12,5' }, round, money).hint).not.toBeNull();
+    expect(checkDraft({ ...DRAFT, amountText: '50' }, round, money).hint).toBe('Mise minimale : 100\u00a0F.');
+    expect(checkDraft({ ...DRAFT, amountText: '200000' }, round, money).hint).toBe('Mise maximale : 100\u00a0000\u00a0F.');
     expect(panelView(play(), 1, { ...DRAFT, amountText: '50' }, null)).toMatchObject({ disabled: true });
   });
 
   it('refuses an automatic target below 1,01x or above the maximum of the round', () => {
     for (const autoText of ['1', '1,00', 'abc', '1000,01']) {
-      expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText }, round).hint).toContain('Encaissement automatique');
+      expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText }, round, money).hint).toContain('Encaissement automatique');
     }
-    expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText: '1,01' }, round).autoCashout).toBe(101);
+    expect(checkDraft({ ...DRAFT, autoEnabled: true, autoText: '1,01' }, round, money).autoCashout).toBe(101);
+  });
+});
+
+describe('bet panel in euros (protocol version 8, D-114)', () => {
+  const EUR = syncV8(BETTING_V7, 'demo-eur');
+  const eur = (...events: GameEvent[]): GameState => {
+    let state = reduce(initialState(), { type: 'local.connection', status: 'ONLINE' }, DEPS);
+    for (const event of [EUR as ServerMessage, ...events]) state = reduce(state, event, DEPS);
+    return state;
+  };
+  const { round, money } = eur();
+
+  it('converts what is typed in euros into cents: « 12,34 » leaves as 1234, « 12,345 » is refused', () => {
+    expect(checkDraft({ ...DRAFT, amountText: '12,34' }, round, money)).toEqual({ amount: 1_234, autoCashout: null, hint: null });
+    expect(checkDraft({ ...DRAFT, amountText: '12.3' }, round, money).amount).toBe(1_230);
+    expect(checkDraft({ ...DRAFT, amountText: '12' }, round, money).amount).toBe(1_200);
+    const refused = checkDraft({ ...DRAFT, amountText: '12,345' }, round, money);
+    expect(refused.amount).toBeNull();
+    expect(refused.hint).toContain('Deux décimales');
+  });
+
+  it('checks the limits of the EUR operator, written in euros', () => {
+    expect(checkDraft({ ...DRAFT, amountText: '0,05' }, round, money).hint).toBe('Mise minimale : 0,10\u00a0€.');
+    expect(checkDraft({ ...DRAFT, amountText: '150,01' }, round, money).hint).toBe('Mise maximale : 150,00\u00a0€.');
+    expect(checkDraft({ ...DRAFT, amountText: '150' }, round, money).amount).toBe(15_000);
+  });
+
+  it('writes stakes, estimates and payouts in euros and cents', () => {
+    const placed = eur(
+      { type: 'local.place_sent', slot: 1, pending: { requestId: 'q1', roundId: ROUND_ID, amount: 1_234, autoCashout: null } },
+      { type: 'bet.accepted', requestId: 'q1', betId: 'b1', roundId: ROUND_ID, slot: 1, amount: 1_234, autoCashout: null, balance: 498_766 },
+    );
+    expect(panelView(placed, 1, { ...DRAFT, amountText: '12,34' }, null)).toMatchObject({ status: 'Mise : 12,34\u00a0€', sub: '12,34\u00a0€' });
+    const racing = reduce(placed, started, DEPS);
+    expect(panelView(racing, 1, DRAFT, 137).sub).toBe('≈ 16,90\u00a0€');
+    expect(panelView(eur(), 1, { ...DRAFT, amountText: '2,5' }, null).label).toBe('Miser 2,50\u00a0€');
+  });
+
+  it('a player of demo-xof cannot bet centimes: « 100,50 » is refused', () => {
+    const xof = play().money;
+    expect(checkDraft({ ...DRAFT, amountText: '100,50' }, round, xof)).toMatchObject({ amount: null, hint: 'Saisissez un montant entier en F CFA.' });
+  });
+});
+
+describe('bet panel: pause, suspension, exclusion (D-107)', () => {
+  const at = (scope: 'ROOM' | 'OPERATOR' | 'PLAYER', state: string): ServerMessage => ({ type: 'game.state', scope, state, sinceMs: 1_795_000_001_000 }) as ServerMessage;
+
+  it('a suspension arrives without reloading: no new bet, the bet in play may still be cashed out', () => {
+    const suspended = play(placeSent, accepted, at('OPERATOR', 'SUSPENDED'));
+    expect(playNotice(suspended.play)).toContain('suspendues');
+    expect(panelView(suspended, 2, DRAFT, null)).toMatchObject({ action: 'NONE', disabled: true, label: 'Mises suspendues' });
+    expect(panelView(suspended, 1, DRAFT, null)).toMatchObject({ action: 'CANCEL', disabled: false });
+    expect(panelView(reduce(suspended, started, DEPS), 1, DRAFT, 150)).toMatchObject({ action: 'CASHOUT', disabled: false });
+    const back = reduce(suspended, at('OPERATOR', 'ACTIVE'), DEPS);
+    expect(playNotice(back.play)).toBeNull();
+    expect(panelView(back, 2, DRAFT, null)).toMatchObject({ action: 'PLACE', disabled: false });
+  });
+
+  it('an excluded player is told so and offered no bet; a bet kept for the next round is dropped', () => {
+    const running = play(started, { type: 'local.queue', slot: 2, queued: { amount: 1_000, autoCashout: null } });
+    const excluded = reduce(running, at('PLAYER', 'EXCLUDED'), DEPS);
+    expect(excluded.slots[1].queued).toBeNull();
+    expect(excluded.slots[1].error).toBe('PLAYER_EXCLUDED');
+    expect(panelView(excluded, 2, DRAFT, 150)).toMatchObject({ action: 'NONE', label: 'Mises impossibles', disabled: true });
+    expect(playNotice(excluded.play)).toContain('ne pouvez plus miser');
+  });
+
+  it('a pause is announced, lets the round in progress end, then offers nothing until the room opens again', () => {
+    const requested = play(at('ROOM', 'PAUSE_REQUESTED'));
+    expect(playNotice(requested.play)).toBe('Le jeu se met en pause à la fin de cette manche.');
+    // Betting of the round still open is allowed; nothing is kept for a round that will not open.
+    expect(panelView(requested, 1, DRAFT, null)).toMatchObject({ action: 'PLACE', disabled: false });
+    expect(panelView(reduce(requested, started, DEPS), 1, DRAFT, 150)).toMatchObject({ action: 'NONE', label: 'Pause après cette manche' });
+    const paused = reduce(reduce(requested, started, DEPS), at('ROOM', 'PAUSED'), DEPS);
+    expect(playNotice(paused.play)).toContain('en pause');
+    expect(panelView(paused, 1, DRAFT, null)).toMatchObject({ action: 'NONE', label: 'Jeu en pause', disabled: true });
+    expect(playNotice(reduce(paused, at('ROOM', 'OPEN'), DEPS).play)).toBeNull();
+  });
+
+  it('state.sync carries the three levels: a player who connects during a suspension sees it at once', () => {
+    const state = reduce(initialState(), syncV8(BETTING_V7, 'demo-xof', { room: 'OPEN', operator: 'SUSPENDED', player: 'ACTIVE' }), DEPS);
+    expect(playNotice(state.play)).toContain('suspendues');
+    // A game.state before any state.sync is ignored: state.sync will say all three levels.
+    expect(reduce(initialState(), at('ROOM', 'PAUSED'), DEPS).play).toBeNull();
   });
 });

@@ -515,6 +515,14 @@ button:disabled {
   max-width: 88%;
 }
 
+/* Pause, suspension, exclusion (D-107): stays on the scene as long as the state lasts. */
+.game-state {
+  margin-top: 10px;
+  border-color: #c8902e;
+  color: #ffe2a8;
+  font-size: clamp(14px, 2vw, 19px);
+}
+
 .seed {
   position: absolute;
   left: 10px;

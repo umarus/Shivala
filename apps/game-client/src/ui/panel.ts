@@ -1,7 +1,7 @@
-import type { ErrorCode } from '@shivala/protocol';
-
-import { formatAmount, multiplierInputText, parseAmountInput, parseMultiplierInput, sanitizeAmountText } from '../format/units.js';
+import { currencyLabel, DEFAULT_CURRENCY, defaultAmount, moneyInputText, parseMoneyInput, quickAmounts, sanitizeMoneyText } from '../format/money.js';
+import { multiplierInputText, parseMultiplierInput } from '../format/units.js';
 import { errorLabel } from '../i18n/errors.js';
+import type { Currency, ErrorCode } from '../net/protocol.js';
 import { slotOf } from '../state/store.js';
 import type { GameState } from '../state/store.js';
 import { checkDraft, panelView } from './panel-view.js';
@@ -16,8 +16,6 @@ export interface PanelIntents {
   clearError(slot: 1 | 2): void;
 }
 
-const QUICK_AMOUNTS = [500, 1_000, 5_000, 10_000] as const;
-
 const TEMPLATE = `
   <div class="panel-head">
     <h2></h2>
@@ -25,7 +23,7 @@ const TEMPLATE = `
   </div>
   <div class="panel-fields">
     <label class="field amount">
-      <span class="field-label">Mise (F CFA)</span>
+      <span class="field-label" data-role="amount-label">Mise (F CFA)</span>
       <input type="text" inputmode="numeric" autocomplete="off" data-role="amount" aria-label="Montant de la mise en francs CFA" />
     </label>
     <div class="quick" data-role="quick"></div>
@@ -54,6 +52,9 @@ export class BetPanel {
   readonly #status: HTMLElement;
   readonly #message: HTMLElement;
   readonly #quick: HTMLElement;
+  readonly #amountLabel: HTMLElement;
+  /** Currency of the amount field: the session's once known, the default operator's before. */
+  #currency: Currency = DEFAULT_CURRENCY;
   #action: PanelAction = 'NONE';
   #state: GameState | null = null;
   #signature = '';
@@ -81,21 +82,18 @@ export class BetPanel {
     this.#status = find('status');
     this.#message = find('message');
     this.#quick = find('quick');
-    this.#amount.value = formatAmount(slot === 1 ? 1_000 : 500);
+    this.#amountLabel = find('amount-label');
     this.#auto.value = multiplierInputText(200);
-
-    for (const amount of QUICK_AMOUNTS) this.#addQuick(formatAmount(amount), () => amount);
-    this.#addQuick('½', (current) => Math.max(1, Math.floor(current / 2)));
-    this.#addQuick('×2', (current) => current * 2);
+    this.#showCurrency();
 
     this.#amount.addEventListener('input', () => {
-      // A non-integer amount cannot be typed: anything but digits is dropped.
-      this.#amount.value = sanitizeAmountText(this.#amount.value);
+      // XOF: anything but digits is dropped (no centime). EUR, USD: digits and one separator.
+      this.#amount.value = sanitizeMoneyText(this.#amount.value, this.#currency);
       this.#changed();
     });
     this.#amount.addEventListener('blur', () => {
-      const value = parseAmountInput(this.#amount.value);
-      if (value !== null) this.#amount.value = formatAmount(value);
+      const typed = parseMoneyInput(this.#amount.value, this.#currency);
+      if (typed.ok) this.#amount.value = moneyInputText(typed.minor, this.#currency);
     });
     this.#amount.addEventListener('focus', () => this.#amount.select());
     this.#auto.addEventListener('input', () => {
@@ -115,16 +113,36 @@ export class BetPanel {
     this.#button.addEventListener('click', () => this.#act());
   }
 
+  /**
+   * Field label, starting amount and quick-bet chips in the currency of the session (100 F is
+   * not worth 100 €). Called once at start (default operator's currency) and again only if the
+   * first `state.sync` names another currency: a player of the default operator sees no change.
+   */
+  #showCurrency(): void {
+    const currency = this.#currency;
+    const label = currencyLabel(currency);
+    this.#amountLabel.textContent = `Mise (${label})`;
+    this.#amount.setAttribute('aria-label', currency === 'XOF' ? 'Montant de la mise en francs CFA' : `Montant de la mise en ${label}`);
+    this.#amount.inputMode = currency === 'XOF' ? 'numeric' : 'decimal';
+    this.#amount.value = moneyInputText(defaultAmount(this.#slot, currency), currency);
+    this.#quick.replaceChildren();
+    for (const quick of quickAmounts(currency)) this.#addQuick(quick.label, () => quick.minor);
+    this.#addQuick('½', (current) => Math.max(1, Math.floor(current / 2)));
+    this.#addQuick('×2', (current) => current * 2);
+  }
+
   #addQuick(label: string, next: (current: number) => number): void {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'quick-chip';
     button.textContent = label;
     button.addEventListener('click', () => {
-      const current = parseAmountInput(this.#amount.value) ?? 0;
-      const max = this.#state?.round?.publicConfig.maxBet ?? Number.MAX_SAFE_INTEGER;
-      const min = this.#state?.round?.publicConfig.minBet ?? 1;
-      this.#amount.value = formatAmount(Math.min(max, Math.max(min, next(current))));
+      const typed = parseMoneyInput(this.#amount.value, this.#currency);
+      const current = typed.ok ? typed.minor : 0;
+      const limits = this.#state?.money?.limits;
+      const max = limits?.maxBet ?? Number.MAX_SAFE_INTEGER;
+      const min = limits?.minBet ?? 1;
+      this.#amount.value = moneyInputText(Math.min(max, Math.max(min, next(current))), this.#currency);
       this.#changed();
     });
     this.#quick.append(button);
@@ -141,7 +159,7 @@ export class BetPanel {
   }
 
   #act(): void {
-    const check = checkDraft(this.#draft(), this.#state?.round ?? null);
+    const check = checkDraft(this.#draft(), this.#state?.round ?? null, this.#state?.money ?? null);
     switch (this.#action) {
       case 'PLACE':
       case 'QUEUE':
@@ -162,6 +180,12 @@ export class BetPanel {
   /** Redraws the panel if what it shows changed. Cheap enough to be called at every frame. */
   update(state: GameState, liveMultiplierCents: number | null): void {
     this.#state = state;
+    const currency = state.money?.currency ?? this.#currency;
+    if (currency !== this.#currency) {
+      this.#currency = currency;
+      this.#showCurrency();
+      this.#signature = '';
+    }
     const view = panelView(state, this.#slot, this.#draft(), liveMultiplierCents);
     const error: ErrorCode | null = slotOf(state, this.#slot).error;
     const message = error !== null ? errorLabel(error) : (view.hint ?? '');

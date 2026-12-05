@@ -1,4 +1,4 @@
-import type { ErrorCode } from '@shivala/protocol';
+import type { ErrorCode } from '../net/protocol.js';
 
 /**
  * Text shown to the player for each stable code of the protocol (PROTOCOL §2.5). Plain French,
@@ -27,6 +27,9 @@ export const ERROR_LABELS: Readonly<Record<ErrorCode, string>> = {
   BET_NOT_ACTIVE: 'Cette mise n’est plus en jeu.',
   ROUND_NOT_RUNNING: 'La course n’est pas en cours.',
   CASHOUT_TOO_LATE: 'Trop tard : le bison a rattrapé le coureur avant votre encaissement.',
+  // Version 8 (D-107): the reason typed by the staff is never known to the player.
+  GAME_SUSPENDED: 'Les mises sont suspendues par votre opérateur pour le moment. Vos mises en cours vont à leur terme.',
+  PLAYER_EXCLUDED: 'Vous ne pouvez plus miser à ce jeu. Vos mises en cours vont à leur terme. Contactez le service client.',
 };
 
 export function errorLabel(code: ErrorCode): string {
