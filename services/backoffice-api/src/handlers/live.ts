@@ -31,6 +31,8 @@ interface PublicSnapshot {
   readonly startedAtMs: number | null;
   readonly crashPointCents: number | null;
   readonly growthRatePerMs: number | null;
+  /** Maximal multiplier of the round (the crash point never exceeds it). */
+  readonly maxMultiplierCents: number | null;
 }
 
 /** Reads the fields of a public snapshot the screen needs; anything unreadable is "no round". */
@@ -50,6 +52,7 @@ export function readSnapshot(json: string | null): PublicSnapshot | null {
       startedAtMs: typeof raw['startedAtMs'] === 'number' ? raw['startedAtMs'] : null,
       crashPointCents: typeof raw['crashPointCents'] === 'number' ? raw['crashPointCents'] : null,
       growthRatePerMs: typeof config?.['growthRatePerMs'] === 'number' ? config['growthRatePerMs'] : null,
+      maxMultiplierCents: typeof raw['maxMultiplierCents'] === 'number' && Number.isSafeInteger(raw['maxMultiplierCents']) && raw['maxMultiplierCents'] >= 100 ? raw['maxMultiplierCents'] : null,
     };
   } catch {
     return null;
@@ -68,13 +71,31 @@ function roomPlayStateOf(json: string | null, roomId: string, fallbackSinceMs: n
   return { roomId, state: 'OPEN', sinceMs: fallbackSinceMs, requestId: null, requestedBy: null };
 }
 
-/** Public multiplier of a running round as the player's screen shows it; never above a known crash point. */
-function publicMultiplier(snapshot: PublicSnapshot, nowMs: number): number | null {
-  if (snapshot.state !== 'RUNNING' || snapshot.startedAtMs === null || snapshot.growthRatePerMs === null) return null;
+/**
+ * Time the engine is given to write the end of a round that reached its maximal multiplier: past
+ * it, a snapshot still `RUNNING` is the last word of an engine that stopped (defect 3 of Inès).
+ */
+export const STALE_ROUND_GRACE_MS = 3_000;
+
+/**
+ * Public multiplier of a running round as the player's screen shows it, extrapolated from the
+ * snapshot, NEVER above the maximal multiplier of the round (the crash point never is).
+ * `null` when the round is not running, or when the snapshot is stale: the round would have
+ * reached its maximum more than `STALE_ROUND_GRACE_MS` ago, so its engine has stopped writing.
+ * The contract has no field for "engine silent" yet (request to Awa): `RUNNING` with a `null`
+ * multiplier is how the screen learns it, and the service logs `live_round_stale`.
+ */
+export function publicMultiplier(snapshot: PublicSnapshot, nowMs: number): { readonly multiplierCents: number | null; readonly stale: boolean } {
+  // A snapshot of the contract always carries its maximum; without one, nothing can be bounded: no multiplier.
+  if (snapshot.state !== 'RUNNING' || snapshot.startedAtMs === null || snapshot.growthRatePerMs === null || snapshot.maxMultiplierCents === null) return { multiplierCents: null, stale: false };
+  const elapsedMs = Math.max(0, nowMs - snapshot.startedAtMs);
+  const ceiling = snapshot.maxMultiplierCents;
   try {
-    return Math.max(100, multiplierCentsAt(Math.max(0, nowMs - snapshot.startedAtMs), snapshot.growthRatePerMs));
+    if (multiplierCentsAt(Math.max(0, elapsedMs - STALE_ROUND_GRACE_MS), snapshot.growthRatePerMs) > ceiling) return { multiplierCents: null, stale: true };
+    return { multiplierCents: Math.min(ceiling, Math.max(100, multiplierCentsAt(elapsedMs, snapshot.growthRatePerMs))), stale: false };
   } catch {
-    return null;
+    // Beyond the safe integers: far past any maximum.
+    return { multiplierCents: null, stale: true };
   }
 }
 
@@ -177,6 +198,8 @@ export async function liveDashboard(input: HandlerInput): Promise<unknown> {
     }
     return result;
   });
+  const multiplier = snapshot === null ? null : publicMultiplier(snapshot, nowMs);
+  if (snapshot !== null && multiplier?.stale === true) deps.logger.warn('live_round_stale', { roomId, roundId: snapshot.roundId });
   return {
     asOfMs: nowMs,
     roomId,
@@ -184,7 +207,7 @@ export async function liveDashboard(input: HandlerInput): Promise<unknown> {
     round:
       snapshot === null
         ? null
-        : { roundId: snapshot.roundId, state: snapshot.state, openedAtMs: snapshot.openedAtMs, multiplierCents: publicMultiplier(snapshot, nowMs), closesAtMs: snapshot.closesAtMs },
+        : { roundId: snapshot.roundId, state: snapshot.state, openedAtMs: snapshot.openedAtMs, multiplierCents: multiplier?.multiplierCents ?? null, closesAtMs: snapshot.closesAtMs },
     operators,
     connectedPlayersTotal: actor.scope.kind === 'PLATFORM' ? [...presence.values()].reduce((sum, count) => sum + count, 0) : null,
   };

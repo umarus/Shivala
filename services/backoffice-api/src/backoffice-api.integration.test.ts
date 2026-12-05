@@ -171,7 +171,9 @@ describe('J6-Y2 — back-office API (/bo/v1)', () => {
       for (const name of ROUTE_NAMES) {
         const route = BACKOFFICE_API[name];
         if (route.action === null) continue;
-        const target: ActionTarget = route.target === 'PATH_ROOM' ? { kind: 'ROOM', roomId: 'main' } : route.target === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: 'demo-xof' };
+        // A reading right of an operator on a room route is checked on the user's own operator (server.ts, `routeTargets`).
+        const roomRead = route.target === 'PATH_ROOM' && BACKOFFICE_ACTIONS[route.action].target === 'OPERATOR';
+        const target: ActionTarget = route.target === 'PATH_ROOM' && !roomRead ? { kind: 'ROOM', roomId: 'main' } : route.target === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: 'demo-xof' };
         if (mayPerform(roles, route.action, target)) continue;
         const answer = await call(client, name, 'demo-xof');
         expect([name, answer.status, errorOf(answer)]).toEqual([name, 403, 'FORBIDDEN']);
@@ -344,6 +346,13 @@ describe('J6-Y2 — back-office API (/bo/v1)', () => {
       const entries = (page.body as { items: { operatorId: string | null; event: string }[] }).items;
       expect(entries.every((entry) => entry.operatorId === 'demo-xof')).toBe(true);
       expect(entries.some((entry) => entry.event === 'SUSPEND_OPERATOR')).toBe(true);
+      // The lines the database wrote for a service are listed too (defect 2 of Inès): a setting written by the bets service, as a line of the system.
+      const eurPage = await superAdmin.get('/bo/v1/audit', `operatorId=demo-eur&fromMs=0&toMs=${String(Date.now() + 60_000)}&limit=100`);
+      expect(eurPage.status).toBe(200);
+      const eurEntries = (eurPage.body as { items: { event: string; objectType: string; userId: string | null; after: string | null }[] }).items;
+      const settingLines = eurEntries.filter((entry) => entry.event === 'CHANGE_OPERATOR_SETTING' && entry.objectType === 'game_config');
+      expect(settingLines.map((entry) => (JSON.parse(entry.after ?? '{}') as { key?: string }).key)).toEqual(expect.arrayContaining(['currency', 'maxBet', 'minBet']));
+      expect(settingLines.every((entry) => entry.userId === null)).toBe(true);
       // Reading the audit log is itself written.
       expect(entries.length).toBeGreaterThan(0);
       const read = await harness.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'READ_AUDIT_LOG' AND user_id = 'u-demo-xof-admin'`);
@@ -474,6 +483,13 @@ describe('J6-Y2 — back-office API (/bo/v1)', () => {
       expect((list.body as { items: { operatorId: string }[] }).items.map((item) => item.operatorId)).toEqual(['demo-eur', 'demo-xof']);
       const xof = await connect(XOF_ADMIN);
       expect((await xof.get('/bo/v1/operators', 'limit=10')).body).toMatchObject({ items: [{ operatorId: 'demo-xof', currency: 'XOF' }] });
+      // The settings of the room: read by the platform and by the staff of an operator that plays in it (defect 1 of Inès), not of another room.
+      for (const reader of [platform, xof]) {
+        const room = await reader.get(`/bo/v1/rooms/${harness.roomId}/settings`);
+        expect(room.status, room.text).toBe(200);
+        expect(room.body).toMatchObject({ scope: { kind: 'ROOM', roomId: harness.roomId }, allowedRanges: null });
+        expect(errorOf(await reader.get('/bo/v1/rooms/another-room/settings'))).toBe('NOT_FOUND');
+      }
       const settings = await xof.get('/bo/v1/operators/demo-xof/settings');
       expect((settings.body as { values: { entry: { key: string } }[] }).values.map((value) => value.entry.key)).toContain('maxBet');
       const created = await xof.post('/bo/v1/users', {

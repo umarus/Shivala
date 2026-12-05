@@ -49,7 +49,8 @@ export const DEVELOPMENT_DEFAULTS = {
   redisUrl: 'redis://127.0.0.1:6379',
   sessionKey: `${DEVELOPMENT_SECRET_MARKER}-backoffice-session-key-0001`,
   totpKeyText: `${DEVELOPMENT_SECRET_MARKER}-backoffice-totp-key-0001`,
-  publicSalt: 'shivala-test-public-salt-v1',
+  /** The public salt `npm run play` gives the engine (`scripts/play.sh`, `PUBLIC_SALT`): a real round verifies in development. */
+  publicSalt: 'dev-public-salt-not-for-production',
   verificationPageUrl: 'https://verify.shivala.invalid/round',
   allowedOrigins: ['http://127.0.0.1:5473', 'http://localhost:5473'],
 } as const;
@@ -137,7 +138,8 @@ export function readBackofficeConfig(env: Environment = process.env): Backoffice
     totpKeyRef,
     roomId,
     betsOps,
-    publicSalt: required('BACKOFFICE_PUBLIC_SALT', DEVELOPMENT_DEFAULTS.publicSalt),
+    // `PUBLIC_SALT` is the name the engine and `npm run play` use; `BACKOFFICE_PUBLIC_SALT` wins when both are set.
+    publicSalt: text('BACKOFFICE_PUBLIC_SALT') ?? (development ? (text('PUBLIC_SALT') ?? DEVELOPMENT_DEFAULTS.publicSalt) : required('BACKOFFICE_PUBLIC_SALT', DEVELOPMENT_DEFAULTS.publicSalt)),
     verificationPageUrl,
     allowedOrigins,
     trustProxy: text('BACKOFFICE_TRUST_PROXY') === '1',

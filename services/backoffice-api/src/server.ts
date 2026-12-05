@@ -108,6 +108,11 @@ export function routeTargets(route: BackofficeRoute, actor: Actor, params: Recor
     case 'PATH_OPERATOR':
       return [{ kind: 'OPERATOR', operatorId: params['operatorId'] ?? '' }];
     case 'PATH_ROOM':
+      // A READING right of an operator on a room route (`roomSettings`: `VIEW_SETTINGS`, D-117):
+      // a room is never an operator target, so `mayPerform` would refuse everyone. The right is
+      // checked on what the user sees (its operator, or the platform); the handler then serves
+      // only a room one of its operators plays in. Contract to align (journal, request to Awa).
+      if (route.action !== null && BACKOFFICE_ACTIONS[route.action].target === 'OPERATOR') return [own];
       return [{ kind: 'ROOM', roomId: params['roomId'] ?? '' }];
     case 'PLATFORM':
       return [{ kind: 'PLATFORM' }];

@@ -225,7 +225,9 @@ interface AuditRow extends Record<string, unknown> {
   user_scope_operator_id: string | null;
   operator_id: string | null;
   action: string;
-  object_type: string;
+  actor: string;
+  payload: Record<string, unknown> | null;
+  object_type: string | null;
   object_id: string | null;
   before_value: string | null;
   after_value: string | null;
@@ -237,9 +239,47 @@ interface AuditRow extends Record<string, unknown> {
 }
 
 /**
- * The lines of the scope written by the back-office (an event of `AUDIT_EVENTS` with its object);
- * the lines of the services (configuration verdicts, before J6) are in the chain and counted by
- * its check, not listed here.
+ * Lines written by the DATABASE for a service (triggers of `db/`), shown under the event of the
+ * contract they stand for, as lines of the system (`userId: null`): the change of a setting
+ * (`game_config.inserted`, the first value of a key included, and the verdict of the bets
+ * service on its notice), the record of a payout of a refused credit. What the service wrote is
+ * in `after` (bounded JSON), never a secret: those payloads hold identifiers, keys and values.
+ */
+export const SERVICE_AUDIT_ACTIONS = ['game_config.inserted', 'game_config.notice_verdict', 'refused_credit.payout_recorded'] as const;
+
+const text = (value: unknown): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 160) : null);
+
+/** What a line of a service shows: its event of the contract, object and values; `null` for a line the contract cannot name. */
+export function serviceAuditLine(row: Pick<AuditRow, 'action' | 'actor' | 'payload' | 'operator_id'>): { event: string; objectType: string; objectId: string | null; after: string } | null {
+  const payload = row.payload ?? {};
+  const settingEvent = row.operator_id === null ? 'CHANGE_ROOM_SETTING' : 'CHANGE_OPERATOR_SETTING';
+  switch (row.action) {
+    case 'game_config.inserted':
+      return {
+        event: settingEvent,
+        objectType: 'game_config',
+        objectId: text(payload['configId']),
+        after: auditValue({ by: row.actor, key: payload['key'], value: payload['value'], announcedAtMs: payload['announcedAtMs'], effectiveAtMs: payload['effectiveAtMs'], firstOfKey: payload['firstOfKey'] }),
+      };
+    case 'game_config.notice_verdict':
+      return {
+        event: settingEvent,
+        objectType: 'game_config_notice_verdict',
+        objectId: text(payload['configId']),
+        after: auditValue({ by: row.actor, verdict: payload['verdict'], reason: payload['reason'], committedAtMs: payload['committedAtMs'] }),
+      };
+    case 'refused_credit.payout_recorded':
+      return { event: 'RECORD_REFUSED_CREDIT_PAYOUT', objectType: 'refused_credit', objectId: text(payload['txId']), after: auditValue({ by: row.actor, txId: payload['txId'], paymentReference: payload['paymentReference'] }) };
+    default:
+      return null;
+  }
+}
+
+/**
+ * E4: the lines of the scope, newest first: those the back-office wrote (an event of
+ * `AUDIT_EVENTS` with its object) and those the database wrote for a service
+ * (`SERVICE_AUDIT_ACTIONS`). Still left out, the contract having no event for them: the lines
+ * the bets service writes itself (`bets-service`, reconciliation); the chain check counts them.
  */
 export async function auditLog(input: HandlerInput) {
   const { deps, actor, query } = input;
@@ -247,37 +287,40 @@ export async function auditLog(input: HandlerInput) {
   const after = decodeCursor(query['cursor'], 1);
   const rows = await deps.db.inScope(actor.scope, (tx) =>
     tx.query<AuditRow>(
-      `SELECT sequence, ${EPOCH_MS('created_at')} AS at_ms, user_id, user_scope, user_scope_operator_id, operator_id, action, object_type, object_id,
+      `SELECT sequence, ${EPOCH_MS('created_at')} AS at_ms, user_id, user_scope, user_scope_operator_id, operator_id, action, actor, payload, object_type, object_id,
               before_value, after_value, reason, request_id, client_address, previous_hash, hash
          FROM audit_log
-        WHERE action = ANY($1::text[]) AND object_type IS NOT NULL
+        WHERE ((action = ANY($1::text[]) AND object_type IS NOT NULL) OR action = ANY($8::text[]))
           AND created_at >= to_timestamp($2::double precision / 1000) AND created_at <= to_timestamp($3::double precision / 1000)
           AND ($4::text IS NULL OR operator_id = $4) AND ($5::text IS NULL OR user_id = $5)
           AND ($6::bigint IS NULL OR sequence < $6)
         ORDER BY sequence DESC LIMIT $7`,
-      [AUDIT_EVENTS as readonly string[], query['fromMs'], query['toMs'], queryOperator(input), query['userId'] ?? null, after?.[0] ?? null, limit + 1],
+      [AUDIT_EVENTS as readonly string[], query['fromMs'], query['toMs'], queryOperator(input), query['userId'] ?? null, after?.[0] ?? null, limit + 1, SERVICE_AUDIT_ACTIONS],
     ),
   );
   return pageFrom(
     rows,
     limit,
-    (row) => ({
-      sequence: toInt(row.sequence),
-      atMs: toInt(row.at_ms),
-      userId: row.user_id,
-      userScope: row.user_scope === null ? null : row.user_scope === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: row.user_scope_operator_id },
-      operatorId: row.operator_id,
-      event: row.action,
-      objectType: row.object_type,
-      objectId: row.object_id,
-      before: row.before_value,
-      after: row.after_value,
-      reason: row.reason,
-      requestId: row.request_id,
-      clientAddress: row.client_address,
-      previousHash: row.previous_hash,
-      hash: row.hash,
-    }),
+    (row) => {
+      const service = (AUDIT_EVENTS as readonly string[]).includes(row.action) && row.object_type !== null ? null : serviceAuditLine(row);
+      return {
+        sequence: toInt(row.sequence),
+        atMs: toInt(row.at_ms),
+        userId: service === null ? row.user_id : null,
+        userScope: service !== null || row.user_scope === null ? null : row.user_scope === 'PLATFORM' ? { kind: 'PLATFORM' } : { kind: 'OPERATOR', operatorId: row.user_scope_operator_id },
+        operatorId: row.operator_id,
+        event: service?.event ?? row.action,
+        objectType: service?.objectType ?? row.object_type,
+        objectId: service === null ? row.object_id : service.objectId,
+        before: service === null ? row.before_value : null,
+        after: service?.after ?? row.after_value,
+        reason: service === null ? row.reason : null,
+        requestId: service === null ? row.request_id : null,
+        clientAddress: service === null ? row.client_address : null,
+        previousHash: row.previous_hash,
+        hash: row.hash,
+      };
+    },
     (row) => [toInt(row.sequence)],
   );
 }

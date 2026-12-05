@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { AttemptLimiter } from './auth.js';
@@ -27,6 +29,17 @@ const refusedVariable = (env: Record<string, string | undefined>): string | null
 };
 
 describe('configuration', () => {
+  it('verifies the rounds of `npm run play` in development: same public salt by default (defect 4 of Inès)', () => {
+    const play = readFileSync(new URL('../../../scripts/play.sh', import.meta.url), 'utf8');
+    const salt = /PUBLIC_SALT="\$\{PUBLIC_SALT:-([^}]+)\}"/.exec(play)?.[1];
+    expect(salt).toBeDefined();
+    expect(readBackofficeConfig({ NODE_ENV: 'development' }).publicSalt).toBe(salt);
+    expect(readBackofficeConfig({ NODE_ENV: 'development', PUBLIC_SALT: 'salt-of-play' }).publicSalt).toBe('salt-of-play');
+    expect(readBackofficeConfig({ NODE_ENV: 'development', PUBLIC_SALT: 'salt-of-play', BACKOFFICE_PUBLIC_SALT: 'own' }).publicSalt).toBe('own');
+    // Outside development the salt is always named for the API.
+    expect(refusedVariable({ ...PRODUCTION, BACKOFFICE_PUBLIC_SALT: undefined, PUBLIC_SALT: 'x' })).toBe('BACKOFFICE_PUBLIC_SALT');
+  });
+
   it('has development defaults in development only', () => {
     const config = readBackofficeConfig({ NODE_ENV: 'development' });
     expect(config.development).toBe(true);
@@ -78,7 +91,8 @@ describe('pieces of the handlers', () => {
   });
 
   it('has a handler for every route but the session, and says which ones are not available', () => {
-    expect(Object.keys(HANDLERS)).toHaveLength(41);
+    // 47 routes and 3 additions (D-120), less the 6 of the session and the 2 steps of an enrolment, answered by the server.
+    expect(Object.keys(HANDLERS)).toHaveLength(42);
     for (const name of Object.keys(UNAVAILABLE_ROUTES)) expect(Object.keys(HANDLERS)).toContain(name);
   });
 });
