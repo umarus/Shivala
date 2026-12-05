@@ -1,18 +1,10 @@
-import {
-  chainCursorSchema,
-  engineEpochSchema,
-  engineEventCursorSchema,
-  engineEventSchema,
-  gameConfigSnapshotSchema,
-  publicRoundSnapshotSchema,
-  REDIS_KEYS,
-  REDIS_STREAMS,
-  validate,
-} from '@shivala/protocol';
-import type { ChainCursor, GameConfigSnapshot } from '@shivala/protocol';
+import { chainCursorSchema, engineEpochSchema, engineEventCursorSchema, validate } from '@shivala/protocol';
+import type { ChainCursor } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
 import type { InterruptedRound } from '../interrupted-round.js';
+import { SINGLE_OPERATOR_ROOM, validateConfigSnapshot, validateEngineEvent, validatePlayState, validatePublicRoundSnapshot } from '../room.js';
+import type { ConfigSnapshotView, EngineRoom, RoomPlayState } from '../room.js';
 import { EngineStartupError } from '../seed-source.js';
 import { readLastRoundTail, resolveInterruptedRound } from './recovery.js';
 import { claimEngineEpoch, STREAM_PAYLOAD_FIELD } from './scripts.js';
@@ -24,6 +16,10 @@ import { claimEngineEpoch, STREAM_PAYLOAD_FIELD } from './scripts.js';
  *
  * "Rather stop than guess": every inconsistency is an `EngineStartupError` with a stable code,
  * and the engine does not start. The procedure for a person is J5-K1 (`RUNBOOK.md`).
+ *
+ * ROOM (J6-K1). Names and schemas are those of the engine's room (`room.ts`): the global
+ * configuration and names by default; for the engine of a room, the configuration of the room
+ * (`roomRedisKeys(roomId).roomConfig`) and its state, open or paused (`playState`).
  */
 
 /** What is read from Redis, as raw as it comes. */
@@ -39,6 +35,8 @@ export interface RawStartupState {
   readonly roundSnapshot: string | null;
   /** End of `REDIS_STREAMS.engineEvents`, most recent first: what `readLastRoundTail` returns. */
   readonly lastRoundTail: readonly string[];
+  /** Content of the state of the room (engine of a room only), or `null` / absent. */
+  readonly playState?: string | null;
 }
 
 export interface StartupPosition {
@@ -47,7 +45,7 @@ export interface StartupPosition {
   readonly lastEventSeq: number;
   /** Index of the next seed to use: the chain cursor plus one, or 0 for a chain never used. */
   readonly nextChainIndex: number;
-  readonly initialConfig: GameConfigSnapshot;
+  readonly initialConfig: ConfigSnapshotView;
   /**
    * The round the previous engine left unfinished, which this engine takes over before it
    * opens a round of its own (J3-K1, D-086 point 3); `null` when no round is in progress.
@@ -61,6 +59,12 @@ export interface StartupPosition {
    * use would break the sequence of fingerprints without anybody noticing (J3-K2).
    */
   readonly lastRoundSeedHash?: string | null;
+  /**
+   * State of the room the previous engine left (J6-K1): a room paused stays paused, a pause
+   * requested is honoured at the end of the round taken over. `null` or absent: never written
+   * (the room is open), or the single-operator contract.
+   */
+  readonly playState?: RoomPlayState | null;
 }
 
 function parseJson(raw: string): unknown {
@@ -72,7 +76,7 @@ function parseJson(raw: string): unknown {
 }
 
 /** The rule, without input/output. Throws `EngineStartupError`. */
-export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState): StartupPosition {
+export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState, room: EngineRoom = SINGLE_OPERATOR_ROOM): StartupPosition {
   if (!validate(engineEpochSchema, engineEpoch).ok) {
     throw new EngineStartupError('INVALID_ENGINE_EPOCH', 'engineEpoch must be an integer >= 1');
   }
@@ -81,7 +85,7 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
   if (raw.gameConfig === null) {
     throw new EngineStartupError('GAME_CONFIG_MISSING', 'no game configuration in Redis: the bets service publishes it');
   }
-  const config = validate(gameConfigSnapshotSchema, parseJson(raw.gameConfig));
+  const config = validateConfigSnapshot(room, parseJson(raw.gameConfig));
   if (!config.ok) {
     throw new EngineStartupError('GAME_CONFIG_INVALID', `fields: ${config.error.map((issue) => issue.path).join(', ')}`);
   }
@@ -105,7 +109,7 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
   }
   // The stream and its cursor advance together: if they disagree, Redis lost or regained data.
   if (raw.lastEventPayload !== null) {
-    const last = validate(engineEventSchema, parseJson(raw.lastEventPayload));
+    const last = validateEngineEvent(room, parseJson(raw.lastEventPayload));
     if (!last.ok || last.value.seq !== lastEventSeq) {
       throw new EngineStartupError('EVENT_CURSOR_STREAM_MISMATCH', 'the last event of the stream is not the one the cursor names');
     }
@@ -132,18 +136,29 @@ export function resolveStartupPosition(engineEpoch: number, raw: RawStartupState
 
   // The round the previous engine left unfinished (J3-K1): read from its events, and checked
   // against the public state and the chain cursor it wrote in the same batches.
-  const interruptedRound = resolveInterruptedRound(raw.lastRoundTail, raw.roundSnapshot, chainCursor);
+  const interruptedRound = resolveInterruptedRound(raw.lastRoundTail, raw.roundSnapshot, chainCursor, room);
 
   // The fingerprint of the last round opened: what the seed chain of this engine must reproduce.
   let lastRoundSeedHash: string | null = null;
   if (chainCursor !== null && raw.roundSnapshot !== null) {
-    const snapshot = validate(publicRoundSnapshotSchema, parseJson(raw.roundSnapshot));
+    const snapshot = validatePublicRoundSnapshot(room, parseJson(raw.roundSnapshot));
     if (snapshot.ok && snapshot.value.roundId === chainCursor.roundId) {
       lastRoundSeedHash = snapshot.value.seedHash;
     }
   }
 
-  return { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value, interruptedRound, lastRoundSeedHash };
+  // The state of the room (J6-K1): never guessed — unreadable, the engine does not start.
+  let playState: RoomPlayState | null = null;
+  if (room.mode === 'ROOM' && raw.playState !== undefined && raw.playState !== null) {
+    const state = validatePlayState(room, parseJson(raw.playState));
+    if (!state.ok) {
+      throw new EngineStartupError('PLAY_STATE_INVALID', 'the state of the room does not match its schema or names another room');
+    }
+    playState = state.value;
+  }
+
+  const position = { engineEpoch, lastEventSeq, nextChainIndex, initialConfig: config.value, interruptedRound, lastRoundSeedHash };
+  return room.mode === 'ROOM' ? { ...position, playState } : position;
 }
 
 function lastPayloadOf(reply: unknown): string | null {
@@ -167,21 +182,23 @@ function lastPayloadOf(reply: unknown): string | null {
  * so what is read here cannot move underneath — the round found unfinished is interrupted for
  * good, and nobody else can be playing it.
  */
-export async function readStartupPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
-  return resolveStartupPosition(engineEpoch, await readRawStartupState(redis));
+export async function readStartupPosition(redis: Redis, engineEpoch: number, room: EngineRoom = SINGLE_OPERATOR_ROOM): Promise<StartupPosition> {
+  return resolveStartupPosition(engineEpoch, await readRawStartupState(redis, room), room);
 }
 
-async function readRawStartupState(redis: Redis): Promise<RawStartupState> {
-  const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry, roundSnapshot, lastRoundTail] = await Promise.all([
-    redis.get(REDIS_KEYS.gameConfig),
-    redis.get(REDIS_KEYS.engineEventCursor),
-    redis.get(REDIS_KEYS.chainCursor),
-    redis.xlen(REDIS_STREAMS.engineEvents),
-    redis.xrevrange(REDIS_STREAMS.engineEvents, '+', '-', 'COUNT', 1),
-    redis.get(REDIS_KEYS.roundSnapshot),
-    readLastRoundTail(redis),
+async function readRawStartupState(redis: Redis, room: EngineRoom): Promise<RawStartupState> {
+  const { names } = room;
+  const [gameConfig, eventCursor, chainCursor, eventStreamLength, lastEntry, roundSnapshot, lastRoundTail, playState] = await Promise.all([
+    redis.get(names.config),
+    redis.get(names.engineEventCursor),
+    redis.get(names.chainCursor),
+    redis.xlen(names.engineEvents),
+    redis.xrevrange(names.engineEvents, '+', '-', 'COUNT', 1),
+    redis.get(names.roundSnapshot),
+    readLastRoundTail(redis, names),
+    names.playState === null ? Promise.resolve(null) : redis.get(names.playState),
   ]);
-  return { gameConfig, eventCursor, chainCursor, eventStreamLength, lastEventPayload: lastPayloadOf(lastEntry), roundSnapshot, lastRoundTail };
+  return { gameConfig, eventCursor, chainCursor, eventStreamLength, lastEventPayload: lastPayloadOf(lastEntry), roundSnapshot, lastRoundTail, playState };
 }
 
 /**
@@ -202,27 +219,28 @@ export type StartupProbe = { readonly status: 'STILL'; readonly position: Startu
  * public state and the chain cursor (`scripts.ts`), and it never goes back. Unchanged, nothing
  * moved in between. Throws `EngineStartupError` when the engine would refuse to start.
  */
-export async function probeStartupPosition(redis: Redis): Promise<StartupProbe> {
-  const [epoch, cursorBefore] = await Promise.all([redis.get(REDIS_KEYS.engineEpoch), redis.get(REDIS_KEYS.engineEventCursor)]);
-  const raw = await readRawStartupState(redis);
-  const cursorAfter = await redis.get(REDIS_KEYS.engineEventCursor);
+export async function probeStartupPosition(redis: Redis, room: EngineRoom = SINGLE_OPERATOR_ROOM): Promise<StartupProbe> {
+  const { names } = room;
+  const [epoch, cursorBefore] = await Promise.all([redis.get(names.engineEpoch), redis.get(names.engineEventCursor)]);
+  const raw = await readRawStartupState(redis, room);
+  const cursorAfter = await redis.get(names.engineEventCursor);
   if (cursorBefore !== cursorAfter || raw.eventCursor !== cursorBefore) {
     return { status: 'MOVING' };
   }
   if (epoch !== null && !/^\d{1,15}$/.test(epoch)) {
     throw new EngineStartupError('EPOCH_KEY_INVALID', 'the epoch Redis holds is not a number');
   }
-  return { status: 'STILL', position: resolveStartupPosition(Number(epoch ?? '0') + 1, raw) };
+  return { status: 'STILL', position: resolveStartupPosition(Number(epoch ?? '0') + 1, raw, room) };
 }
 
 /** Takes the supplied epoch (it must be strictly above the one Redis holds), then reads the position. */
-export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number): Promise<StartupPosition> {
+export async function takeEpochAndReadPosition(redis: Redis, engineEpoch: number, room: EngineRoom = SINGLE_OPERATOR_ROOM): Promise<StartupPosition> {
   if (!validate(engineEpochSchema, engineEpoch).ok) {
     throw new EngineStartupError('INVALID_ENGINE_EPOCH', 'engineEpoch must be an integer >= 1');
   }
-  const claim = await claimEngineEpoch(redis, engineEpoch);
+  const claim = await claimEngineEpoch(redis, engineEpoch, room.names);
   if (claim !== 'OK') {
     throw new EngineStartupError(claim, 'the epoch of an engine that starts must be above the epoch Redis holds (D-059)');
   }
-  return readStartupPosition(redis, engineEpoch);
+  return readStartupPosition(redis, engineEpoch, room);
 }

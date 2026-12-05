@@ -16,6 +16,8 @@ import { RedisInputReader } from './redis/input-reader.js';
 import type { ReadEntry } from './redis/input-reader.js';
 import { takeEpochAndReadPosition } from './redis/startup.js';
 import type { StartupPosition } from './redis/startup.js';
+import { SINGLE_OPERATOR_ROOM } from './room.js';
+import type { EngineRoom } from './room.js';
 import { createRandomRoundIdSource } from './round-ids.js';
 import type { RoundIdSource } from './round-ids.js';
 import { isSealed } from './interrupted-round.js';
@@ -65,6 +67,12 @@ export interface EngineRuntimeOptions {
   readonly tickIntervalMs?: number;
   /** Longest wait of one blocking read, in milliseconds. A constant as well. */
   readonly readBlockMs?: number;
+  /**
+   * The room this engine plays and its contract (J6-K1, `room.ts`): `engineRoom('main')` for
+   * the names and contracts of `@shivala/protocol/multi-operator`. Defaults to the
+   * single-operator contract of J3.
+   */
+  readonly room?: EngineRoom;
 }
 
 const DEFAULT_TICK_INTERVAL_MS = 10;
@@ -81,6 +89,7 @@ export class EngineRuntime {
   readonly #tickIntervalMs: number;
   readonly #readBlockMs: number;
   readonly #position: StartupPosition;
+  readonly #room: EngineRoom;
 
   #syncIntervalMs: number;
   #syncConfigVersion: number;
@@ -106,6 +115,7 @@ export class EngineRuntime {
     this.#tickIntervalMs = options.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
     this.#readBlockMs = options.readBlockMs ?? DEFAULT_READ_BLOCK_MS;
     this.#position = position;
+    this.#room = options.room ?? SINGLE_OPERATOR_ROOM;
     this.#syncIntervalMs = position.initialConfig.config.syncIntervalMs;
     this.#syncConfigVersion = position.initialConfig.configVersion;
     this.#stopped = new Promise((resolve) => {
@@ -116,6 +126,7 @@ export class EngineRuntime {
       engineEpoch: position.engineEpoch,
       logger: this.#logger,
       onFailure: (failure) => this.#halt(failure),
+      names: this.#room.names,
     });
     const interrupted = position.interruptedRound;
     const nextIndex = firstSeedIndex(options.seedChain, position);
@@ -127,8 +138,20 @@ export class EngineRuntime {
         output: this.#writer,
         logger: this.#logger,
       },
-      { engineEpoch: position.engineEpoch, lastEventSeq: position.lastEventSeq, initialConfig: position.initialConfig, interruptedRound: interrupted },
+      {
+        engineEpoch: position.engineEpoch,
+        lastEventSeq: position.lastEventSeq,
+        initialConfig: position.initialConfig,
+        interruptedRound: interrupted,
+        room: this.#room,
+        initialPlayState: position.playState ?? null,
+      },
     );
+  }
+
+  /** The room this engine plays (J6-K1). */
+  get room(): EngineRoom {
+    return this.#room;
   }
 
   /** Public view of the machine. Nothing in it depends on the sealed outcome of a round. */
@@ -167,7 +190,7 @@ export class EngineRuntime {
     this.#blockingRedis = blocking;
     // A dropped blocking connection is retried by the read loop; never an unhandled event.
     blocking.on('error', () => undefined);
-    const reader = new RedisInputReader({ redis: blocking, logger: this.#logger });
+    const reader = new RedisInputReader({ redis: blocking, logger: this.#logger, room: this.#room });
     this.#stopPolling = this.#scheduler.every(this.#tickIntervalMs, () => this.#pulse());
     this.#readLoop = this.#readForever(reader);
     await this.#writer.flush().catch(() => undefined);
@@ -179,7 +202,7 @@ export class EngineRuntime {
    */
   async startManual(): Promise<void> {
     this.#open();
-    this.#manualReader = new RedisInputReader({ redis: this.#redis, logger: this.#logger });
+    this.#manualReader = new RedisInputReader({ redis: this.#redis, logger: this.#logger, room: this.#room });
     await this.#writer.flush().catch(() => undefined);
   }
 
@@ -272,6 +295,8 @@ export class EngineRuntime {
     this.#nextHeartbeatAt = this.#clock.monotonicMs() + this.#syncIntervalMs;
     this.#guard(() => this.#machine.start());
     this.#logger.info('engine_started', {
+      roomId: this.#room.roomId,
+      playState: this.#machine.status.playState,
       engineEpoch: this.#position.engineEpoch,
       lastEventSeq: this.#position.lastEventSeq,
       nextChainIndex: this.#position.nextChainIndex,
@@ -315,7 +340,7 @@ export class EngineRuntime {
           message: { type: 'sync.heartbeat', serverTime: this.#clock.wallClockMs(), roundId, state: roundState },
         },
       };
-      assertValidOutput(output);
+      assertValidOutput(output, this.#room);
       this.#writer.write(output);
     });
   }
@@ -341,7 +366,7 @@ export class EngineRuntime {
         if (input.type === 'gateway.cashout_requested') {
           this.#cashoutStats.record(this.#clock.monotonicMs() - readAt);
         }
-        if (input.type === 'bets.config_published' && input.snapshot.configVersion > this.#syncConfigVersion) {
+        if ((input.type === 'bets.config_published' || input.type === 'bets.room_config_published') && input.snapshot.configVersion > this.#syncConfigVersion) {
           this.#syncConfigVersion = input.snapshot.configVersion;
           this.#syncIntervalMs = input.snapshot.config.syncIntervalMs;
         }
@@ -448,7 +473,7 @@ function firstSeedIndex(seedChain: SeedChain, position: StartupPosition): number
  * SECRECY. When the round left is still sealed, its seed is drawn here as it will be at the
  * real start; it stays inside the discarded machine, and nothing about it is returned.
  */
-export function checkStartup(options: Pick<EngineRuntimeOptions, 'seedChain' | 'publicSalt'>, position: StartupPosition): void {
+export function checkStartup(options: Pick<EngineRuntimeOptions, 'seedChain' | 'publicSalt' | 'room'>, position: StartupPosition): void {
   const nextIndex = firstSeedIndex(options.seedChain, position);
   new RoundMachine(
     {
@@ -457,7 +482,14 @@ export function checkStartup(options: Pick<EngineRuntimeOptions, 'seedChain' | '
       roundIds: createRandomRoundIdSource(),
       output: { write: () => undefined },
     },
-    { engineEpoch: position.engineEpoch, lastEventSeq: position.lastEventSeq, initialConfig: position.initialConfig, interruptedRound: position.interruptedRound },
+    {
+      engineEpoch: position.engineEpoch,
+      lastEventSeq: position.lastEventSeq,
+      initialConfig: position.initialConfig,
+      interruptedRound: position.interruptedRound,
+      room: options.room ?? SINGLE_OPERATOR_ROOM,
+      initialPlayState: position.playState ?? null,
+    },
   );
 }
 
@@ -478,6 +510,6 @@ export async function createEngineRuntime(options: EngineRuntimeOptions, environ
   if (!isDevelopmentEnvironment(environment)) {
     throw new EngineStartupError('SUPPLIED_EPOCH_FORBIDDEN_OUTSIDE_DEVELOPMENT', 'an engine with a supplied epoch is for tests: in operation the epoch is taken with the active lock (createEngineCandidate)');
   }
-  const position = await takeEpochAndReadPosition(options.redis, options.engineEpoch);
+  const position = await takeEpochAndReadPosition(options.redis, options.engineEpoch, options.room ?? SINGLE_OPERATOR_ROOM);
   return new EngineRuntime(options, position);
 }

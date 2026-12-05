@@ -1,20 +1,22 @@
 import { computeCrashPoint, elapsedMsToReach, seedHash as fingerprintOf } from '@shivala/fairness';
 import type { HashProvider } from '@shivala/fairness';
-import { toPublicGameConfig } from '@shivala/protocol';
-import type { GameConfig, PublicGameConfig, Result } from '@shivala/protocol';
+import type { Result } from '@shivala/protocol';
 
+import { publicConfigOf, SINGLE_OPERATOR_ROOM } from './room.js';
+import type { AnyPublicConfig, EngineRoom, RoundConfig } from './room.js';
 import { RoundSecret } from './round-secret.js';
 import type { RoundSeed } from './seed-source.js';
 
 /**
  * What a round publishes when betting opens: the fingerprint of its seed, the two parameters
- * of its draw (D-039) and the public part of its configuration (D-046).
+ * of its draw (D-039) and the public part of its configuration (D-046): the whole public game
+ * configuration in the single-operator contract, the growth rate only for a room (J6-K1).
  */
 export interface PublishedRoundParameters {
   readonly seedHash: string;
   readonly houseEdgeBps: number;
   readonly maxMultiplierCents: number;
-  readonly publicConfig: PublicGameConfig;
+  readonly publicConfig: AnyPublicConfig;
 }
 
 export interface RoundDraw {
@@ -39,10 +41,11 @@ export type RoundDrawError = 'SEED_FINGERPRINT_MISMATCH' | 'DRAW_REJECTED';
  * Errors carry a code only: neither the seed nor a message built from it (CONVENTIONS §6).
  */
 export function drawRound(
-  config: GameConfig,
+  config: RoundConfig,
   roundSeed: RoundSeed,
   publicSalt: string,
   hash: HashProvider,
+  room: EngineRoom = SINGLE_OPERATOR_ROOM,
 ): Result<RoundDraw, RoundDrawError> {
   const { houseEdgeBps, maxMultiplierCents, growthRatePerMs } = config;
   try {
@@ -61,7 +64,7 @@ export function drawRound(
           seedHash: roundSeed.seedHash,
           houseEdgeBps,
           maxMultiplierCents,
-          publicConfig: Object.freeze(toPublicGameConfig(config)),
+          publicConfig: Object.freeze(publicConfigOf(room, config)),
         }),
       },
     };

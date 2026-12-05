@@ -1,7 +1,9 @@
 import type { Redis } from 'ioredis';
 
 import type { EngineLogger } from '../logger.js';
-import type { EngineOutput, OutputSink } from '../output.js';
+import type { AnyEngineOutput, OutputSink } from '../output.js';
+import { SINGLE_OPERATOR_ROOM } from '../room.js';
+import type { EngineRedisNames } from '../room.js';
 import { runEngineWrite, writeOpOf } from './scripts.js';
 import type { InputStreamCode, WriteOp, WriteRejection } from './scripts.js';
 
@@ -30,6 +32,8 @@ export interface EngineWriterOptions {
   readonly onFailure: (failure: WriterFailure) => void;
   /** Most operations sent in one script call. A batch is atomic; a larger burst is cut. */
   readonly maxBatchOps?: number;
+  /** Redis names of the engine's room (J6-K1). Defaults to the single-operator contract. */
+  readonly names?: EngineRedisNames;
 }
 
 const DEFAULT_MAX_BATCH_OPS = 1_000;
@@ -77,6 +81,7 @@ export class RedisEngineWriter implements OutputSink {
   readonly #logger: EngineLogger;
   readonly #onFailure: (failure: WriterFailure) => void;
   readonly #maxBatchOps: number;
+  readonly #names: EngineRedisNames;
 
   #queue: WriteOp[] = [];
   #draining: Promise<void> | null = null;
@@ -89,6 +94,7 @@ export class RedisEngineWriter implements OutputSink {
     this.#logger = options.logger;
     this.#onFailure = options.onFailure;
     this.#maxBatchOps = Math.max(1, options.maxBatchOps ?? DEFAULT_MAX_BATCH_OPS);
+    this.#names = options.names ?? SINGLE_OPERATOR_ROOM.names;
   }
 
   /** The failure that stopped the writer, or `null` while it works. */
@@ -102,7 +108,7 @@ export class RedisEngineWriter implements OutputSink {
   }
 
   /** Queues an output of the state machine. Synchronous; the send follows in the same turn. */
-  write(output: EngineOutput): void {
+  write(output: AnyEngineOutput): void {
     this.#enqueue(writeOpOf(output));
   }
 
@@ -138,7 +144,7 @@ export class RedisEngineWriter implements OutputSink {
     try {
       while (this.#queue.length > 0 && this.#failure === null) {
         const batch = this.#queue.splice(0, cutOf(this.#queue, this.#maxBatchOps));
-        const result = await runEngineWrite(this.#redis, this.#engineEpoch, batch);
+        const result = await runEngineWrite(this.#redis, this.#engineEpoch, batch, this.#names);
         if (!result.ok) {
           this.#fail(result.rejection);
           return;

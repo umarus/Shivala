@@ -5,7 +5,6 @@ import {
   deriveEventId,
   engineEpochSchema,
   engineEventCursorSchema,
-  gameConfigSnapshotSchema,
   roundIdSchema,
   seedHashSchema,
   seedSchema,
@@ -14,21 +13,28 @@ import {
 import type {
   BetsBetPlaced,
   BetsCancelRequested,
-  BetsConfigPublished,
   BetsRoundClosed,
   CashoutKind,
   CashoutRejectionCode,
+  ChainCursor,
   EngineEvent,
   GameConfig,
-  GameConfigSnapshot,
   GatewayCashoutRequested,
-  PublicRoundSnapshot,
   RoundState,
   RoundVoidReason,
   ServerMessage,
 } from '@shivala/protocol';
+import type {
+  BetsBetPlaced as RoomBetsBetPlaced,
+  BetsCancelRequested as RoomBetsCancelRequested,
+  BetsEvent as RoomBetsEvent,
+  GatewayCashoutRequested as RoomGatewayCashoutRequested,
+  OpsRoomPauseRequested,
+  OpsRoomResumeRequested,
+  RoomPlayState,
+} from '@shivala/protocol/multi-operator';
 
-import { BetRegistry } from './bet-registry.js';
+import { BetRegistry, isOwnedBy } from './bet-registry.js';
 import type { RegisteredBet } from './bet-registry.js';
 import { buildCashoutSchedule } from './cashout-schedule.js';
 import type { ScheduledCashout } from './cashout-schedule.js';
@@ -38,7 +44,9 @@ import type { EngineLogger } from './logger.js';
 import { isSealed } from './interrupted-round.js';
 import type { InterruptedRound } from './interrupted-round.js';
 import { assertValidOutput, EngineInvariantError } from './output.js';
-import type { EngineInput, EngineOutput, OutputSink } from './output.js';
+import type { AnyEngineInput, AnyEngineOutput, OutputSink } from './output.js';
+import { SINGLE_OPERATOR_ROOM, toRoomEvent, validateConfigSnapshot, validatePlayState } from './room.js';
+import type { AnyBroadcastEnvelope, AnyEngineEvent, AnyPublicRoundSnapshot, ConfigSnapshotView, EngineRoom, RoomEngineServerMessage } from './room.js';
 import { drawRound } from './round-draw.js';
 import type { RoundIdSource } from './round-ids.js';
 import { Round } from './round.js';
@@ -111,6 +119,17 @@ import type { RoundSeed, SeedSource } from './seed-source.js';
  * WRITTEN before the stop stands; one that was only in memory never existed. The money follows
  * from the events, in the bets service.
  *
+ * PAUSE OF THE ROOM (J6-K1, D-107; the end-of-round rule is the recommendation of Q-27,
+ * PROVISIONAL while Q-27 is open). Engine of a room only. `ops.room_pause_requested` lets the
+ * round in progress go to `SETTLED` exactly as it would have (state `PAUSE_REQUESTED`), then the
+ * machine opens no round and draws no seed (phase and state `PAUSED`) until
+ * `ops.room_resume_requested`, which opens the next round at the next chain index (a resume
+ * received before the end of the round simply cancels the pause). A command replayed with the
+ * same `requestId` has one effect; a pause of a paused room, a resume of an open room, none.
+ * The state of the room is public (`PLAY_STATE` output): it names the state, the instant, the
+ * request and its author, nothing about a round. The engine that takes over reads it back: a
+ * room paused stays paused, a pause requested is honoured at the end of the round taken over.
+ *
  * STOP AFTER THE ROUND (Q-27, not decided: a setting of the process, off by default).
  * `requestStopAfterRound()` lets the round in progress reach `SETTLED` and opens no other: the
  * machine halts with `STOP_REQUESTED`. Nothing about the round changes, and nothing is
@@ -136,8 +155,19 @@ export interface RoundMachineOptions {
   readonly engineEpoch: number;
   /** `seq` of the last event already written to the stream (D-058); 0 for a new stream. */
   readonly lastEventSeq: number;
-  /** Game configuration known at start-up (D-030). Without a valid one the engine does not start. */
-  readonly initialConfig: GameConfigSnapshot;
+  /**
+   * Configuration known at start-up (D-030): the global `GameConfigSnapshot` in the
+   * single-operator contract, the `RoomGameConfigSnapshot` of the room otherwise. Without a
+   * valid one the engine does not start.
+   */
+  readonly initialConfig: ConfigSnapshotView;
+  /** The contract and room of this engine (J6-K1). Defaults to the single-operator contract. */
+  readonly room?: EngineRoom;
+  /**
+   * State of the room the previous engine left (`RoomPlayState`), engine of a room only; `null`
+   * or absent: the room is open and this machine publishes it so.
+   */
+  readonly initialPlayState?: RoomPlayState | null;
   /**
    * The round the previous engine left unfinished (J3-K1, D-086 point 3): `start()` takes it
    * over instead of opening a round. When it was left in `BETTING` or `RUNNING`, the seed
@@ -155,6 +185,8 @@ export type HaltCode =
   | 'ROUND_ID_INVALID'
   | 'SEED_FINGERPRINT_MISMATCH'
   | 'DRAW_REJECTED'
+  /** The room has no valid state (J6-K1): the start-up checks prevent it. */
+  | 'PLAY_STATE_INVALID'
   /** Not a fault: `requestStopAfterRound()` was called, and the round in progress is settled. */
   | 'STOP_REQUESTED';
 
@@ -163,8 +195,9 @@ export type HaltCode =
  * - `BETTING`, `RUNNING`, `CRASHED`: the state of the current round.
  * - `VOIDED`: the current round was voided and waits for `bets.round_closed`; its public state
  *   is `SETTLED` with the void marker (D-037).
+ * - `PAUSED`: the room is paused (J6-K1): no round in progress, none opens until it resumes.
  */
-export type MachinePhase = 'IDLE' | 'BETTING' | 'RUNNING' | 'CRASHED' | 'VOIDED' | 'HALTED';
+export type MachinePhase = 'IDLE' | 'BETTING' | 'RUNNING' | 'CRASHED' | 'VOIDED' | 'PAUSED' | 'HALTED';
 
 /** Public view of the machine: nothing in it depends on the sealed outcome of the round. */
 export interface MachineStatus {
@@ -176,6 +209,10 @@ export interface MachineStatus {
   readonly configVersion: number;
   readonly registeredBetCount: number;
   readonly haltCode: HaltCode | null;
+  /** The room of the engine, `null` in the single-operator contract. */
+  readonly roomId: string | null;
+  /** State of the room (J6-K1); always `OPEN` in the single-operator contract. */
+  readonly playState: RoomPlayState['state'];
 }
 
 /** What a cashout request was answered: decided, or refused with a code. */
@@ -184,6 +221,8 @@ type CashoutAnswer = 'DECIDED' | CashoutRejectionCode;
 /** Answers kept per round for replayed inputs; beyond these bounds the oldest knowledge is dropped. */
 const MAX_REMEMBERED_CASHOUT_ANSWERS = 200_000;
 const MAX_REMEMBERED_FOREIGN_REFUSALS = 10_000;
+/** `requestId` of the pause and resume commands already applied by this machine. */
+const MAX_REMEMBERED_PLAY_REQUESTS = 10_000;
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -203,9 +242,15 @@ export class RoundMachine {
   readonly #logger: EngineLogger;
   readonly #hash: HashProvider;
   readonly #engineEpoch: number;
+  readonly #room: EngineRoom;
 
   #seq: number;
-  #config: GameConfigSnapshot;
+  #config: ConfigSnapshotView;
+  /** State of the room (J6-K1); `null` in the single-operator contract, which has no pause. */
+  #playState: RoomPlayState | null = null;
+  /** Whether the state of the room still has to be published (the key was absent at start-up). */
+  #playStateUnpublished = false;
+  readonly #playRequests = new Set<string>();
   #chainWatermark: number | null;
   #phase: MachinePhase = 'IDLE';
   #haltCode: HaltCode | null = null;
@@ -245,7 +290,8 @@ export class RoundMachine {
     if (!epoch.ok || !cursor.ok) {
       throw new EngineStartupError('INVALID_ENGINE_POSITION', 'engineEpoch must be an integer >= 1 and lastEventSeq an integer >= 0');
     }
-    const config = validate(gameConfigSnapshotSchema, options.initialConfig);
+    const room = options.room ?? SINGLE_OPERATOR_ROOM;
+    const config = validateConfigSnapshot(room, options.initialConfig);
     if (!config.ok) {
       throw new EngineStartupError(
         'INVALID_GAME_CONFIG',
@@ -259,9 +305,19 @@ export class RoundMachine {
     this.#logger = deps.logger ?? silentLogger;
     this.#hash = deps.hash ?? nodeHashProvider;
     this.#engineEpoch = epoch.value;
+    this.#room = room;
     this.#seq = cursor.value.lastSeq;
     this.#config = deepFreeze(structuredClone(config.value));
     this.#chainWatermark = config.value.chainWatermark;
+    if (room.roomId !== null) {
+      const initial = options.initialPlayState ?? null;
+      if (initial !== null && !validatePlayState(room, initial).ok) {
+        throw new EngineStartupError('PLAY_STATE_INVALID', 'the state of the room does not match its schema or names another room');
+      }
+      // Until `start()` reads the clocks, a room without a state is open since an unknown instant.
+      this.#playState = initial === null ? null : deepFreeze(structuredClone(initial));
+      this.#playStateUnpublished = initial === null;
+    }
     if (options.interruptedRound !== undefined && options.interruptedRound !== null) {
       this.#takeover = this.#rebuild(options.interruptedRound);
     }
@@ -280,12 +336,22 @@ export class RoundMachine {
       return false;
     }
     this.#readClocks();
+    if (this.#room.roomId !== null && this.#playState === null) {
+      this.#playState = this.#playStateOf('OPEN', null, null);
+    }
     const takeover = this.#takeover;
     this.#takeover = null;
-    if (takeover === null) {
-      this.#openRound(this.#nowMs);
-    } else {
+    if (takeover !== null) {
+      // A pause requested or in force waits for the end of the round taken over (`#settle`).
       this.#takeOver(takeover);
+    } else if (this.#playState !== null && this.#playState.state !== 'OPEN') {
+      // The room was paused, or its pause requested, by the previous engine: no round, no seed.
+      this.#enterPaused(this.#nowMs);
+    } else {
+      this.#openRound(this.#nowMs);
+    }
+    if (this.#playStateUnpublished && this.#playState !== null) {
+      this.#publishPlayState(this.#playState);
     }
     return true;
   }
@@ -302,7 +368,7 @@ export class RoundMachine {
    * the closing instant is refused (D-035), and nothing is ever answered about a round the
    * machine has not itself seen crash.
    */
-  handle(input: EngineInput): void {
+  handle(input: AnyEngineInput): void {
     this.#readClocks();
     this.#advance();
     switch (input.type) {
@@ -316,10 +382,17 @@ export class RoundMachine {
         this.#onRoundClosed(input);
         break;
       case 'bets.config_published':
-        this.#onConfigPublished(input);
+      case 'bets.room_config_published':
+        this.#onConfigPublished(input.snapshot);
         break;
       case 'gateway.cashout_requested':
         this.#onCashoutRequested(input);
+        break;
+      case 'ops.room_pause_requested':
+        this.#onPauseRequested(input);
+        break;
+      case 'ops.room_resume_requested':
+        this.#onResumeRequested(input);
         break;
       default: {
         const unreachable: never = input;
@@ -354,7 +427,7 @@ export class RoundMachine {
    */
   requestStopAfterRound(): boolean {
     this.#stopAfterRound = true;
-    if (this.#phase === 'IDLE') {
+    if (this.#phase === 'IDLE' || this.#phase === 'PAUSED') {
       this.#halt('STOP_REQUESTED');
     }
     return this.#phase === 'HALTED';
@@ -371,7 +444,14 @@ export class RoundMachine {
       configVersion: this.#config.configVersion,
       registeredBetCount: this.#registry.activeCount,
       haltCode: this.#haltCode,
+      roomId: this.#room.roomId,
+      playState: this.#playState?.state ?? 'OPEN',
     };
+  }
+
+  /** State of the room, public (J6-K1); `null` in the single-operator contract and before `start()`. */
+  get playState(): RoomPlayState | null {
+    return this.#playState;
   }
 
   /**
@@ -379,7 +459,7 @@ export class RoundMachine {
    * `REDIS_KEYS.roundSnapshot`), or `null`. The round object itself never leaves the machine:
    * nothing reachable from outside can be asked about its outcome.
    */
-  get roundSnapshot(): PublicRoundSnapshot | null {
+  get roundSnapshot(): AnyPublicRoundSnapshot | null {
     return this.#liveRound()?.snapshot() ?? null;
   }
 
@@ -413,6 +493,7 @@ export class RoundMachine {
       const round = this.#round;
       switch (this.#phase) {
         case 'IDLE':
+        case 'PAUSED':
         case 'HALTED':
           return;
         case 'BETTING':
@@ -464,7 +545,7 @@ export class RoundMachine {
 
     // The configuration of the round is frozen BEFORE the draw (ARCHITECTURE §8.6).
     const snapshot = this.#config;
-    const config: GameConfig = snapshot.config;
+    const { config } = snapshot;
 
     const seed = this.#seedSource.next();
     if (seed === null) {
@@ -489,7 +570,7 @@ export class RoundMachine {
     if (!validate(roundIdSchema, roundId).ok) {
       return this.#halt('ROUND_ID_INVALID');
     }
-    const draw = drawRound(config, seed, this.#seedSource.publicSalt, this.#hash);
+    const draw = drawRound(config, seed, this.#seedSource.publicSalt, this.#hash, this.#room);
     if (!draw.ok) {
       return this.#halt(draw.error);
     }
@@ -504,6 +585,7 @@ export class RoundMachine {
         published: draw.value.published,
         openedAtMs,
         closesAtMs: openedAtMs + config.bettingDurationMs,
+        roomId: this.#room.roomId,
       },
       draw.value.secret,
     );
@@ -525,21 +607,26 @@ export class RoundMachine {
       openedAtMs: round.openedAtMs,
       closesAtMs: round.closesAtMs,
       configVersion: round.configVersion,
-      config: round.config,
+      // The configuration as received and checked (`validateConfigSnapshot`): the global one in
+      // the single-operator contract, the room's in a room — which `assertValidOutput` checks
+      // again, against the schema of the contract, before the event leaves.
+      config: round.config as GameConfig,
     });
     this.#write({ kind: 'SNAPSHOT', snapshot: round.snapshot() });
-    this.#broadcastAll({
-      type: 'round.betting',
+    const announced = {
+      type: 'round.betting' as const,
       roundId,
       seedHash: round.published.seedHash,
       houseEdgeBps: round.published.houseEdgeBps,
       maxMultiplierCents: round.published.maxMultiplierCents,
-      publicConfig: round.published.publicConfig,
       // Same value as `engine.round_opened.openedAtMs` and the public snapshot (PROTOCOL §5.1,
       // version 4): the wall-clock instant the round was created, taken BEFORE its draw.
       openedAtMs: round.openedAtMs,
       closesAt: round.closesAtMs,
-    });
+    };
+    const { publicConfig } = round.published;
+    // The whole public configuration (single-operator contract), or the room's only (J6-K1).
+    this.#broadcastAll('minBet' in publicConfig ? { ...announced, publicConfig } : { ...announced, publicConfig });
     this.#logger.info('round_opened', { roundId, chainIndex: round.chainIndex, configVersion: round.configVersion });
   }
 
@@ -564,7 +651,7 @@ export class RoundMachine {
       roundSeed = { chainIndex: opened.chainIndex, seedHash: opened.seedHash, seed };
     }
     // The same draw as at the opening, with the configuration frozen for that round.
-    const draw = drawRound(opened.config, roundSeed, this.#seedSource.publicSalt, this.#hash);
+    const draw = drawRound(opened.config, roundSeed, this.#seedSource.publicSalt, this.#hash, this.#room);
     if (!draw.ok) {
       throw new EngineStartupError(`INTERRUPTED_ROUND_${draw.error}`, 'the interrupted round cannot be drawn again from its seed');
     }
@@ -577,6 +664,7 @@ export class RoundMachine {
         published: draw.value.published,
         openedAtMs: opened.openedAtMs,
         closesAtMs: opened.closesAtMs,
+        roomId: this.#room.roomId,
       },
       draw.value.secret,
     );
@@ -715,7 +803,7 @@ export class RoundMachine {
       multiplierCents,
       elapsedMs,
       requestId,
-    });
+    }, bet.operatorId);
   }
 
   #crash(round: Round): void {
@@ -804,7 +892,34 @@ export class RoundMachine {
       this.#halt('STOP_REQUESTED');
       return;
     }
+    if (this.#playState !== null && this.#playState.state !== 'OPEN') {
+      // The pause asked during the round takes effect now, once the round is archived.
+      this.#enterPaused(at);
+      return;
+    }
     this.#openRound(at);
+  }
+
+  /**
+   * No round in progress and none opens (J6-K1): the seed source is not touched. The public
+   * state of the last round stays as it is (archived, its seed revealed).
+   */
+  #enterPaused(at: number): void {
+    this.#round = null;
+    this.#takenOverLeft = null;
+    this.#registry.clear();
+    this.#answeredInputs.clear();
+    this.#cashoutAnswers.clear();
+    this.#schedule = [];
+    this.#scheduleNext = 0;
+    this.#closedAt = null;
+    this.#phase = 'PAUSED';
+    const state = this.#playState;
+    if (state !== null && state.state !== 'PAUSED') {
+      // Same request and author: the pause that led here; the instant is the end of the round.
+      this.#setPlayState(this.#playStateOf('PAUSED', state.requestId, state.requestedBy, this.#wallAt(at)));
+    }
+    this.#logger.info('room_paused', { roomId: this.#room.roomId, requestId: state?.requestId ?? null });
   }
 
   #halt(code: HaltCode): void {
@@ -822,7 +937,7 @@ export class RoundMachine {
   // -------------------------------------------------------------------------
 
   /** Exactly one answer to each submission (D-035): registered if read during `BETTING`. */
-  #onBetPlaced(input: BetsBetPlaced): void {
+  #onBetPlaced(input: BetsBetPlaced | RoomBetsBetPlaced): void {
     const round = this.#liveRound();
     if (round === null || input.roundId !== round.roundId) {
       // One answer per bet (D-064, S-5): a submission of another round read again is not refused twice.
@@ -867,7 +982,7 @@ export class RoundMachine {
   }
 
   /** Exactly one answer to each cancellation request: withdrawn if read during `BETTING`. */
-  #onCancelRequested(input: BetsCancelRequested): void {
+  #onCancelRequested(input: BetsCancelRequested | RoomBetsCancelRequested): void {
     const round = this.#liveRound();
     const refuse = (code: 'BETTING_CLOSED' | 'BET_NOT_FOUND' | 'BET_NOT_ACTIVE'): void => {
       this.#emit({
@@ -886,7 +1001,7 @@ export class RoundMachine {
     if (this.#phase !== 'BETTING') {
       return refuse('BETTING_CLOSED');
     }
-    const outcome = this.#registry.unregister(input.betId, input.playerId);
+    const outcome = this.#registry.unregister(input.betId, input.playerId, operatorOf(input));
     if (outcome !== 'UNREGISTERED') {
       return refuse(outcome);
     }
@@ -898,7 +1013,7 @@ export class RoundMachine {
   }
 
   /** The bets service recorded every outcome of the round (D-025): `SETTLED` may follow. */
-  #onRoundClosed(input: BetsRoundClosed): void {
+  #onRoundClosed(input: BetsRoundClosed | Extract<RoomBetsEvent, { type: 'bets.round_closed' }>): void {
     const round = this.#liveRound();
     const expected = this.#phase === 'CRASHED' || this.#phase === 'VOIDED';
     if (round === null || input.roundId !== round.roundId || !expected || input.voided !== round.voided) {
@@ -910,8 +1025,7 @@ export class RoundMachine {
   }
 
   /** A newer configuration applies to the next round created, never to the current one (D-030). */
-  #onConfigPublished(input: BetsConfigPublished): void {
-    const { snapshot } = input;
+  #onConfigPublished(snapshot: ConfigSnapshotView): void {
     if (snapshot.chainWatermark !== null && (this.#chainWatermark === null || snapshot.chainWatermark > this.#chainWatermark)) {
       this.#chainWatermark = snapshot.chainWatermark;
     }
@@ -930,8 +1044,8 @@ export class RoundMachine {
    * One answer per request: replayed with the same `requestId`, a request gets the answer it
    * got the first time — no second decision, and the same refusal again.
    */
-  #onCashoutRequested(input: GatewayCashoutRequested): void {
-    const key = `${input.playerId}\u0000${input.betId}\u0000${input.requestId}`;
+  #onCashoutRequested(input: GatewayCashoutRequested | RoomGatewayCashoutRequested): void {
+    const key = `${operatorOf(input) ?? ''}\u0000${input.playerId}\u0000${input.betId}\u0000${input.requestId}`;
     const previous = this.#cashoutAnswers.get(key);
     if (previous !== undefined) {
       this.#logger.info('cashout_request_replayed', { betId: input.betId, requestId: input.requestId });
@@ -949,7 +1063,7 @@ export class RoundMachine {
     }
   }
 
-  #arbitrateCashout(input: GatewayCashoutRequested): CashoutAnswer {
+  #arbitrateCashout(input: GatewayCashoutRequested | RoomGatewayCashoutRequested): CashoutAnswer {
     const round = this.#liveRound();
     // A round taken over: its bets are unknown here, and its state is public. One answer for
     // every request, about the round (D-094 point 3).
@@ -958,7 +1072,7 @@ export class RoundMachine {
     }
     const bet = this.#registry.get(input.betId);
     // Unknown bet and bet of another player are not distinguished, on purpose.
-    if (round === null || bet === undefined || bet.playerId !== input.playerId) {
+    if (round === null || bet === undefined || !isOwnedBy(bet, input.playerId, operatorOf(input))) {
       return 'BET_NOT_FOUND';
     }
     if (this.#registry.statusOf(bet.betId) !== 'ACTIVE') {
@@ -983,6 +1097,7 @@ export class RoundMachine {
         return 'DECIDED';
       }
       case 'IDLE':
+      case 'PAUSED':
       case 'HALTED':
         return 'BET_NOT_FOUND';
       default: {
@@ -993,14 +1108,13 @@ export class RoundMachine {
   }
 
   /** A refusal goes to the player who asked, and to nobody else (D-053). */
-  #rejectCashout(input: GatewayCashoutRequested, code: CashoutRejectionCode): void {
-    this.#write({
-      kind: 'BROADCAST',
-      envelope: {
-        audience: { kind: 'PLAYER', playerId: input.playerId },
-        message: { type: 'bet.cashout_rejected', betId: input.betId, requestId: input.requestId, code },
-      },
-    });
+  #rejectCashout(input: GatewayCashoutRequested | RoomGatewayCashoutRequested, code: CashoutRejectionCode): void {
+    const message = { type: 'bet.cashout_rejected' as const, betId: input.betId, requestId: input.requestId, code };
+    const envelope: AnyBroadcastEnvelope =
+      'operatorId' in input
+        ? { audience: { kind: 'PLAYER', operatorId: input.operatorId, playerId: input.playerId }, message }
+        : { audience: { kind: 'PLAYER', playerId: input.playerId }, message };
+    this.#write({ kind: 'BROADCAST', envelope });
     this.#logger.info('cashout_refused', { betId: input.betId, requestId: input.requestId, code });
   }
 
@@ -1008,9 +1122,9 @@ export class RoundMachine {
   // Helpers
   // -------------------------------------------------------------------------
 
-  /** The round in progress: `null` before the start and once the machine is halted. */
+  /** The round in progress: `null` before the start, while the room is paused and once the machine is halted. */
   #liveRound(): Round | null {
-    return this.#phase === 'IDLE' || this.#phase === 'HALTED' ? null : this.#round;
+    return this.#phase === 'IDLE' || this.#phase === 'PAUSED' || this.#phase === 'HALTED' ? null : this.#round;
   }
 
   #alreadyAnswered(eventId: string, roundId: string): boolean {
@@ -1036,18 +1150,121 @@ export class RoundMachine {
     };
   }
 
-  /** Durable event: numbered without gap, in the order it is written (D-058). */
-  #emit(event: EngineEvent): void {
-    this.#write({ kind: 'EVENT', event });
+  /**
+   * Durable event: numbered without gap, in the order it is written (D-058). In a room it
+   * carries `roomId`, and a cashout decision the operator of the bet (D-101).
+   */
+  #emit(event: EngineEvent, operatorId: string | null = null): void {
+    const { roomId } = this.#room;
+    this.#write({ kind: 'EVENT', event: roomId === null ? event : toRoomEvent(event, roomId, operatorId) });
     this.#seq = event.seq;
   }
 
-  #broadcastAll(message: ServerMessage): void {
-    this.#write({ kind: 'BROADCAST', envelope: { audience: { kind: 'ALL' }, message } });
+  #broadcastAll(message: ServerMessage | RoomEngineServerMessage): void {
+    this.#write({ kind: 'BROADCAST', envelope: { audience: { kind: 'ALL' }, message } as AnyBroadcastEnvelope });
   }
 
-  #write(output: EngineOutput): void {
-    assertValidOutput(output);
-    this.#output.write(output);
+  /**
+   * Every output leaves here, checked against the schema of the contract of the room FIRST:
+   * the machine builds them for either contract, and only a valid one goes out (a mismatch is
+   * an `EngineInvariantError`, a bug).
+   */
+  #write(output: MachineOutput): void {
+    const checked = output as AnyEngineOutput;
+    assertValidOutput(checked, this.#room);
+    this.#output.write(checked);
   }
+
+  // -------------------------------------------------------------------------
+  // State of the room (J6-K1)
+  // -------------------------------------------------------------------------
+
+  /** Pause of the room (D-107): the round in progress goes to its end, then no round opens. */
+  #onPauseRequested(input: OpsRoomPauseRequested): void {
+    const state = this.#playState;
+    if (state === null || input.roomId !== this.#room.roomId) {
+      this.#logger.warn('play_command_ignored', { type: input.type, requestId: input.requestId });
+      return;
+    }
+    if (this.#isReplayedPlayRequest(input.requestId, state)) {
+      return;
+    }
+    if (state.state !== 'OPEN') {
+      this.#logger.info('room_pause_without_effect', { roomId: input.roomId, requestId: input.requestId, state: state.state });
+      return;
+    }
+    if (this.#phase === 'HALTED') {
+      // No round will be played by this machine any more: the room is paused at once.
+      this.#setPlayState(this.#playStateOf('PAUSED', input.requestId, input.requestedBy));
+    } else {
+      // A round is in progress (or, before `start()`, may be taken over): it goes to its end.
+      this.#setPlayState(this.#playStateOf('PAUSE_REQUESTED', input.requestId, input.requestedBy));
+    }
+    this.#logger.info('room_pause_requested', { roomId: input.roomId, requestId: input.requestId, requestedBy: input.requestedBy });
+  }
+
+  /** Resume of the room (D-107): a paused room opens its next round now, at the next chain index. */
+  #onResumeRequested(input: OpsRoomResumeRequested): void {
+    const state = this.#playState;
+    if (state === null || input.roomId !== this.#room.roomId) {
+      this.#logger.warn('play_command_ignored', { type: input.type, requestId: input.requestId });
+      return;
+    }
+    if (this.#isReplayedPlayRequest(input.requestId, state)) {
+      return;
+    }
+    if (state.state === 'OPEN') {
+      this.#logger.info('room_resume_without_effect', { roomId: input.roomId, requestId: input.requestId });
+      return;
+    }
+    this.#setPlayState(this.#playStateOf('OPEN', input.requestId, input.requestedBy));
+    this.#logger.info('room_resumed', { roomId: input.roomId, requestId: input.requestId, requestedBy: input.requestedBy, wasPaused: this.#phase === 'PAUSED' });
+    if (this.#phase === 'PAUSED') {
+      this.#openRound(this.#nowMs);
+    }
+  }
+
+  /** One effect per `requestId`: the last command the state names, and those this machine applied. */
+  #isReplayedPlayRequest(requestId: string, state: RoomPlayState): boolean {
+    if (state.requestId === requestId || this.#playRequests.has(requestId)) {
+      this.#logger.info('play_command_replayed', { requestId });
+      return true;
+    }
+    if (this.#playRequests.size >= MAX_REMEMBERED_PLAY_REQUESTS) {
+      this.#playRequests.clear();
+    }
+    this.#playRequests.add(requestId);
+    return false;
+  }
+
+  #playStateOf(state: RoomPlayState['state'], requestId: string | null, requestedBy: string | null, sinceMs = this.#wallNowMs): RoomPlayState {
+    const roomId = this.#room.roomId;
+    if (roomId === null) {
+      throw new EngineInvariantError('play state', ['roomId']);
+    }
+    return deepFreeze({ roomId, state, sinceMs, requestId, requestedBy });
+  }
+
+  #setPlayState(state: RoomPlayState): void {
+    this.#playState = state;
+    this.#publishPlayState(state);
+  }
+
+  #publishPlayState(state: RoomPlayState): void {
+    this.#playStateUnpublished = false;
+    this.#write({ kind: 'PLAY_STATE', playState: state });
+  }
+}
+
+/** What the machine writes, before it is checked against the contract of its room (`#write`). */
+type MachineOutput =
+  | { readonly kind: 'CHAIN_CURSOR'; readonly cursor: ChainCursor }
+  | { readonly kind: 'EVENT'; readonly event: AnyEngineEvent }
+  | { readonly kind: 'SNAPSHOT'; readonly snapshot: AnyPublicRoundSnapshot }
+  | { readonly kind: 'BROADCAST'; readonly envelope: AnyBroadcastEnvelope }
+  | { readonly kind: 'PLAY_STATE'; readonly playState: RoomPlayState };
+
+/** The operator of the player an input names; `null` in the single-operator contract (D-101). */
+function operatorOf(input: object): string | null {
+  return 'operatorId' in input && typeof input.operatorId === 'string' ? input.operatorId : null;
 }

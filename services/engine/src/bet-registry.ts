@@ -1,4 +1,5 @@
 import type { BetsBetPlaced } from '@shivala/protocol';
+import type { BetsBetPlaced as RoomBetsBetPlaced } from '@shivala/protocol/multi-operator';
 
 /**
  * In-memory registry of the bets of the current round (ARCHITECTURE §5.1), fed by the bets
@@ -14,9 +15,18 @@ import type { BetsBetPlaced } from '@shivala/protocol';
  */
 export interface RegisteredBet {
   readonly betId: string;
+  /**
+   * Operator of the player (engine of a room, D-101): a bet is owned by the couple (operator,
+   * player). `null` (or absent) in the single-operator contract, where a player is named by `playerId` alone.
+   */
+  readonly operatorId?: string | null;
   readonly playerId: string;
   readonly slot: 1 | 2;
-  /** Stake in XOF. The engine does no money arithmetic with it (ARCHITECTURE §8.4). */
+  /**
+   * Stake: an integer opaque to the engine (XOF in the single-operator contract, minor units of
+   * the operator's currency in a room, D-114). The engine does no money arithmetic with it
+   * (ARCHITECTURE §8.4).
+   */
   readonly amount: number;
   readonly autoCashoutCents: number | null;
   readonly forcedCashoutCents: number;
@@ -36,12 +46,13 @@ export class BetRegistry {
   #activeCount = 0;
 
   /** Registers a bet. Returns `false`, and changes nothing, when the `betId` is already known. */
-  register(placed: BetsBetPlaced): boolean {
+  register(placed: BetsBetPlaced | RoomBetsBetPlaced): boolean {
     if (this.#entries.has(placed.betId)) {
       return false;
     }
     const bet: RegisteredBet = Object.freeze({
       betId: placed.betId,
+      ...('operatorId' in placed ? { operatorId: placed.operatorId } : {}),
       playerId: placed.playerId,
       slot: placed.slot,
       amount: placed.amount,
@@ -53,10 +64,13 @@ export class BetRegistry {
     return true;
   }
 
-  /** Withdraws an active bet of `playerId`. A bet of another player is reported as not found. */
-  unregister(betId: string, playerId: string): UnregisterOutcome {
+  /**
+   * Withdraws an active bet of the player (`operatorId`, `playerId`). A bet of another player —
+   * or of the same identifier at another operator — is reported as not found.
+   */
+  unregister(betId: string, playerId: string, operatorId: string | null = null): UnregisterOutcome {
     const entry = this.#entries.get(betId);
-    if (entry === undefined || entry.bet.playerId !== playerId) {
+    if (entry === undefined || !isOwnedBy(entry.bet, playerId, operatorId)) {
       return 'BET_NOT_FOUND';
     }
     if (entry.status !== 'ACTIVE') {
@@ -106,4 +120,9 @@ export class BetRegistry {
     this.#entries.clear();
     this.#activeCount = 0;
   }
+}
+
+/** Whether the bet belongs to the player (`operatorId`, `playerId`): both must match (D-101). */
+export function isOwnedBy(bet: RegisteredBet, playerId: string, operatorId: string | null): boolean {
+  return bet.playerId === playerId && (bet.operatorId ?? null) === operatorId;
 }

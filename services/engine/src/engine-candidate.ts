@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { gameConfigSnapshotSchema, REDIS_KEYS, validate } from '@shivala/protocol';
 
 import { createSystemClock } from './clock.js';
 import type { Clock } from './clock.js';
@@ -10,6 +9,8 @@ import { silentLogger } from './logger.js';
 import type { EngineLogger } from './logger.js';
 import { acquireActiveLock, releaseActiveLock, renewActiveLock } from './redis/active-lock.js';
 import { probeStartupPosition, readStartupPosition } from './redis/startup.js';
+import { SINGLE_OPERATOR_ROOM, validateConfigSnapshot } from './room.js';
+import type { EngineRoom } from './room.js';
 import { createSystemScheduler } from './scheduler.js';
 import type { Scheduler } from './scheduler.js';
 import { EngineStartupError } from './seed-source.js';
@@ -103,6 +104,7 @@ export class EngineCandidate {
   readonly #lockLifeMs: number;
   readonly #renewIntervalMs: number;
   readonly #acquireIntervalMs: number;
+  readonly #room: EngineRoom;
 
   #role: CandidateRole = 'IDLE';
   #runtime: EngineRuntime | null = null;
@@ -131,6 +133,7 @@ export class EngineCandidate {
     this.#scheduler = options.scheduler ?? createSystemScheduler();
     this.#logger = options.logger ?? silentLogger;
     this.#holderId = options.holderId ?? randomUUID();
+    this.#room = options.room ?? SINGLE_OPERATOR_ROOM;
     this.#lockLifeMs = options.lockLifeMs ?? DEFAULT_LOCK_LIFE_MS;
     this.#renewIntervalMs = options.lockRenewIntervalMs ?? DEFAULT_LOCK_RENEW_INTERVAL_MS;
     this.#acquireIntervalMs = options.lockAcquireIntervalMs ?? DEFAULT_LOCK_ACQUIRE_INTERVAL_MS;
@@ -233,18 +236,18 @@ export class EngineCandidate {
       const { redis } = this.#options;
       // The configuration first: without it the engine would not start, and the lock would be
       // taken (and an epoch with it) for nothing.
-      const config = await redis.get(REDIS_KEYS.gameConfig);
-      if (config === null || !validate(gameConfigSnapshotSchema, parseJson(config)).ok) {
+      const config = await redis.get(this.#room.names.config);
+      if (config === null || !validateConfigSnapshot(this.#room, parseJson(config)).ok) {
         if (!this.#waitingForConfig) {
           this.#waitingForConfig = true;
-          this.#logger.warn('standby_without_game_config', { holderId: this.#holderId });
+          this.#logger.warn('standby_without_game_config', { holderId: this.#holderId, roomId: this.#room.roomId });
         }
         return;
       }
       this.#waitingForConfig = false;
       // Never a lock for nothing (K-2): the dry run first, as soon as the candidate starts and
       // each time the lock is found free.
-      const lockHeld = (await redis.exists(REDIS_KEYS.engineActiveLock)) === 1;
+      const lockHeld = (await redis.exists(this.#room.names.engineActiveLock)) === 1;
       if (lockHeld && this.#startupChecked) {
         return;
       }
@@ -259,7 +262,7 @@ export class EngineCandidate {
         }
       }
       this.#movingProbesWithFreeLock = 0;
-      const claim = await acquireActiveLock(redis, this.#holderId, this.#lockLifeMs);
+      const claim = await acquireActiveLock(redis, this.#holderId, this.#lockLifeMs, this.#room.names);
       if (claim.status !== 'OK') {
         if (claim.status === 'EPOCH_KEY_INVALID') {
           this.#logger.error('engine_epoch_key_invalid', { holderId: this.#holderId });
@@ -282,7 +285,7 @@ export class EngineCandidate {
 
       let runtime: EngineRuntime;
       try {
-        const position = await readStartupPosition(redis, claim.engineEpoch);
+        const position = await readStartupPosition(redis, claim.engineEpoch, this.#room);
         runtime = new EngineRuntime({ ...this.#options, engineEpoch: claim.engineEpoch }, position);
       } catch (error) {
         this.#startupErrorCode = error instanceof EngineStartupError ? error.code : 'UNKNOWN';
@@ -314,7 +317,7 @@ export class EngineCandidate {
    */
   async #dryRun(): Promise<'PASS' | 'MOVING' | 'REFUSED'> {
     try {
-      const probe = await probeStartupPosition(this.#options.redis);
+      const probe = await probeStartupPosition(this.#options.redis, this.#room);
       if (probe.status === 'MOVING') {
         return 'MOVING';
       }
@@ -341,7 +344,7 @@ export class EngineCandidate {
     }
     this.#renewing = true;
     try {
-      if (await renewActiveLock(this.#options.redis, this.#holderId, this.#lockLifeMs)) {
+      if (await renewActiveLock(this.#options.redis, this.#holderId, this.#lockLifeMs, this.#room.names)) {
         this.#lastRenewedAt = this.#clock.monotonicMs();
         return;
       }
@@ -388,7 +391,7 @@ export class EngineCandidate {
     }
     this.#holdsLock = false;
     // Best effort: a lock that is not freed here ends with its life.
-    await releaseActiveLock(this.#options.redis, this.#holderId).catch(() => undefined);
+    await releaseActiveLock(this.#options.redis, this.#holderId, this.#room.names).catch(() => undefined);
   }
 }
 

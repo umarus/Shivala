@@ -1,9 +1,10 @@
-import { betsEventSchema, engineCommandSchema, validate } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
 import type { EngineLogger } from '../logger.js';
-import type { EngineInput } from '../output.js';
-import { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, INPUT_STREAMS, STREAM_PAYLOAD_FIELD } from './scripts.js';
+import type { AnyEngineInput } from '../output.js';
+import { SINGLE_OPERATOR_ROOM, validateBetsEvent, validateEngineCommand } from '../room.js';
+import type { EngineRoom } from '../room.js';
+import { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, inputStreamsOf, STREAM_PAYLOAD_FIELD } from './scripts.js';
 import type { InputStreamCode } from './scripts.js';
 
 /**
@@ -22,21 +23,27 @@ import type { InputStreamCode } from './scripts.js';
  *   read again by the engine that replaced it (same consumer name, pending entries first).
  *
  * The reader waits with a constant blocking time: nothing in its pace depends on a round.
+ *
+ * ROOM (J6-K1). The streams and the schemas are those of the engine's room (`room.ts`): for the
+ * engine of a room, the streams `shivala:room:<roomId>:…` and the contracts of
+ * `@shivala/protocol/multi-operator` — pause and resume of the room included — and an entry that
+ * names another room is refused like any invalid entry.
  */
 
 export interface ReadEntry {
   readonly stream: InputStreamCode;
   readonly id: string;
   /** The validated input, or `null` when the entry is not a valid message of its stream. */
-  readonly input: EngineInput | null;
+  readonly input: AnyEngineInput | null;
   /** Why the entry was refused: field paths only, never a value. */
   readonly problem: string | null;
 }
 
 const STREAM_CODES: readonly InputStreamCode[] = ['BETS', 'COMMANDS'];
 
-function streamCodeOf(key: unknown): InputStreamCode | null {
-  return STREAM_CODES.find((code) => INPUT_STREAMS[code] === key) ?? null;
+function streamCodeOf(key: unknown, room: EngineRoom): InputStreamCode | null {
+  const streams = inputStreamsOf(room.names);
+  return STREAM_CODES.find((code) => streams[code] === key) ?? null;
 }
 
 function payloadOf(fields: unknown): string | null {
@@ -48,8 +55,8 @@ function payloadOf(fields: unknown): string | null {
   return null;
 }
 
-/** Decodes and validates one stream entry. Pure. */
-export function decodeEntry(stream: InputStreamCode, id: string, fields: unknown): ReadEntry {
+/** Decodes and validates one stream entry, against the contract of `room`. Pure. */
+export function decodeEntry(stream: InputStreamCode, id: string, fields: unknown, room: EngineRoom = SINGLE_OPERATOR_ROOM): ReadEntry {
   const refused = (problem: string): ReadEntry => ({ stream, id, input: null, problem });
   const payload = payloadOf(fields);
   if (payload === null) {
@@ -61,7 +68,7 @@ export function decodeEntry(stream: InputStreamCode, id: string, fields: unknown
   } catch {
     return refused('payload is not JSON');
   }
-  const result = stream === 'BETS' ? validate(betsEventSchema, json) : validate(engineCommandSchema, json);
+  const result = stream === 'BETS' ? validateBetsEvent(room, json) : validateEngineCommand(room, json);
   if (!result.ok) {
     return refused(`schema: ${result.error.map((issue) => issue.path).join(', ')}`);
   }
@@ -69,19 +76,19 @@ export function decodeEntry(stream: InputStreamCode, id: string, fields: unknown
 }
 
 /** Decodes the reply of `XREADGROUP`: entries in the order Redis returned them. Pure. */
-export function decodeReadReply(reply: unknown): ReadEntry[] {
+export function decodeReadReply(reply: unknown, room: EngineRoom = SINGLE_OPERATOR_ROOM): ReadEntry[] {
   const entries: ReadEntry[] = [];
   if (!Array.isArray(reply)) return entries;
   for (const perStream of reply) {
     if (!Array.isArray(perStream)) continue;
     const [key, items]: unknown[] = perStream;
-    const stream = streamCodeOf(key);
+    const stream = streamCodeOf(key, room);
     if (stream === null || !Array.isArray(items)) continue;
     for (const item of items) {
       if (!Array.isArray(item)) continue;
       const [id, fields]: unknown[] = item;
       if (typeof id !== 'string') continue;
-      entries.push(decodeEntry(stream, id, fields));
+      entries.push(decodeEntry(stream, id, fields, room));
     }
   }
   return entries;
@@ -93,6 +100,8 @@ export interface InputReaderOptions {
   readonly logger: EngineLogger;
   /** Most entries taken per stream in one read. */
   readonly count?: number;
+  /** The room whose streams are read (J6-K1). Defaults to the single-operator contract. */
+  readonly room?: EngineRoom;
 }
 
 const DEFAULT_COUNT = 256;
@@ -101,11 +110,13 @@ export class RedisInputReader {
   readonly #redis: Redis;
   readonly #logger: EngineLogger;
   readonly #count: number;
+  readonly #room: EngineRoom;
 
   constructor(options: InputReaderOptions) {
     this.#redis = options.redis;
     this.#logger = options.logger;
     this.#count = options.count ?? DEFAULT_COUNT;
+    this.#room = options.room ?? SINGLE_OPERATOR_ROOM;
   }
 
   /**
@@ -123,7 +134,8 @@ export class RedisInputReader {
   }
 
   async #read(from: '0' | '>', blockMs: number | null): Promise<ReadEntry[]> {
-    const streams = [INPUT_STREAMS.BETS, INPUT_STREAMS.COMMANDS, from, from] as const;
+    const input = inputStreamsOf(this.#room.names);
+    const streams = [input.BETS, input.COMMANDS, from, from] as const;
     const reply: unknown =
       blockMs === null
         ? await this.#redis.xreadgroup('GROUP', ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, 'COUNT', this.#count, 'STREAMS', ...streams)
@@ -138,7 +150,7 @@ export class RedisInputReader {
             'STREAMS',
             ...streams,
           );
-    const entries = decodeReadReply(reply);
+    const entries = decodeReadReply(reply, this.#room);
     for (const entry of entries) {
       if (entry.input === null) {
         this.#logger.warn('input_rejected', { stream: entry.stream, id: entry.id, problem: entry.problem });

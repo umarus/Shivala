@@ -1,7 +1,10 @@
 import type { EngineEvent, PublicRoundSnapshot, ServerMessage } from '@shivala/protocol';
 
 import type { EngineLogger, LogContext } from '../logger.js';
-import type { EngineOutput, OutputSink } from '../output.js';
+import type { EngineEvent as RoomEngineEvent, PublicRoundSnapshot as RoomPublicRoundSnapshot } from '@shivala/protocol/multi-operator';
+
+import type { EngineOutput, OutputSink, RoomEngineOutput } from '../output.js';
+import type { RoomEngineServerMessage, RoomPlayState } from '../room.js';
 
 /** In-memory output sink: keeps every output, in order. Stand-in for the Redis adapters. */
 export class MemoryOutput implements OutputSink {
@@ -21,6 +24,31 @@ export class MemoryOutput implements OutputSink {
 
   get snapshots(): PublicRoundSnapshot[] {
     return this.outputs.flatMap((output) => (output.kind === 'SNAPSHOT' ? [output.snapshot] : []));
+  }
+}
+
+/** In-memory output sink of the engine of a room (J6-K1): the contract of `@shivala/protocol/multi-operator`. */
+export class RoomMemoryOutput implements OutputSink {
+  readonly outputs: RoomEngineOutput[] = [];
+
+  write(output: RoomEngineOutput): void {
+    this.outputs.push(output);
+  }
+
+  get events(): RoomEngineEvent[] {
+    return this.outputs.flatMap((output) => (output.kind === 'EVENT' ? [output.event] : []));
+  }
+
+  get messages(): RoomEngineServerMessage[] {
+    return this.outputs.flatMap((output) => (output.kind === 'BROADCAST' ? [output.envelope.message] : []));
+  }
+
+  get snapshots(): RoomPublicRoundSnapshot[] {
+    return this.outputs.flatMap((output) => (output.kind === 'SNAPSHOT' ? [output.snapshot] : []));
+  }
+
+  get playStates(): RoomPlayState[] {
+    return this.outputs.flatMap((output) => (output.kind === 'PLAY_STATE' ? [output.playState] : []));
   }
 }
 

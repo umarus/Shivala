@@ -271,7 +271,8 @@ describe('RoundMachine — the public surface offers no way to question the outc
   it('exposes exactly these members: no deadline, no planned duration, no access to the round object', () => {
     const members = Object.getOwnPropertyNames(RoundMachine.prototype).sort();
     // `requestStopAfterRound` takes nothing and returns whether the machine is halted: public (Q-27 setting).
-    expect(members).toEqual(['abortRound', 'constructor', 'handle', 'requestStopAfterRound', 'roundSnapshot', 'start', 'status', 'tick', 'toJSON']);
+    // `playState` is the state of the room (J6-K1): open or paused, public, nothing of a round.
+    expect(members).toEqual(['abortRound', 'constructor', 'handle', 'playState', 'requestStopAfterRound', 'roundSnapshot', 'start', 'status', 'tick', 'toJSON']);
     const transcript = new Transcript();
     const machine = new RoundMachine(
       { clock: new ManualClock(), seedSource: scriptedSeedSource([FILLER_SEED]), roundIds: createSequentialRoundIdSource(), output: transcript.sink },
@@ -285,7 +286,9 @@ describe('RoundMachine — the public surface offers no way to question the outc
       'haltCode',
       'lastEventSeq',
       'phase',
+      'playState',
       'registeredBetCount',
+      'roomId',
       'roundId',
       'roundState',
     ]);

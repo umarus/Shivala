@@ -1,22 +1,29 @@
 import { createHash } from 'node:crypto';
 
-import { BETS_CONSUMER_GROUP, ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, REDIS_KEYS, REDIS_PUBSUB_CHANNELS, REDIS_STREAMS, STREAM_PAYLOAD_FIELD } from '@shivala/protocol';
+import { BETS_CONSUMER_GROUP, ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, STREAM_PAYLOAD_FIELD } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
-import type { EngineOutput } from '../output.js';
+import type { AnyEngineOutput } from '../output.js';
+import { SINGLE_OPERATOR_ROOM } from '../room.js';
+import type { EngineRedisNames } from '../room.js';
 
 /**
  * The two Lua scripts through which the engine writes to Redis (PLAN J2-K3; D-058, D-059).
  *
  * EVERY write of the engine goes through `ENGINE_WRITE_SCRIPT`, and through nothing else: the
  * durable events, the cursor of the events, the chain cursor, the public state of the round,
- * the broadcast messages and the acknowledgement of the inputs. A Redis script runs alone on
+ * the broadcast messages, the state of the room (J6-K1) and the acknowledgement of the inputs.
+ * A Redis script runs alone on
  * the server: nothing can happen between its check of the epoch and its writes. An engine
  * whose epoch is no longer the one held by `REDIS_KEYS.engineEpoch` therefore writes NOTHING,
  * whatever it believes about itself (D-059, E-3; EC-32).
  *
  * No key written here ever receives a time to live, and nothing written here is derived from
  * anything but what the state machine has already let out (SPEC §3).
+ *
+ * NAMES (J6-K1). Every name comes from the `EngineRedisNames` of the engine's room (`room.ts`):
+ * the global names of the single-operator contract by default, `shivala:room:<roomId>:…` for
+ * the engine of a room. The scripts are the same for both.
  */
 
 /**
@@ -26,11 +33,15 @@ import type { EngineOutput } from '../output.js';
 export { ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME, STREAM_PAYLOAD_FIELD };
 
 /** The streams the engine reads, by the code that names them in an acknowledgement. */
-export const INPUT_STREAMS = {
-  BETS: REDIS_STREAMS.betsEvents,
-  COMMANDS: REDIS_STREAMS.engineCommands,
-} as const;
-export type InputStreamCode = keyof typeof INPUT_STREAMS;
+export type InputStreamCode = 'BETS' | 'COMMANDS';
+
+/** The input streams of an engine whose Redis names are `names`. */
+export function inputStreamsOf(names: EngineRedisNames): Readonly<Record<InputStreamCode, string>> {
+  return { BETS: names.betsEvents, COMMANDS: names.engineCommands };
+}
+
+/** The input streams of the single-operator contract (the default). */
+export const INPUT_STREAMS = inputStreamsOf(SINGLE_OPERATOR_ROOM.names);
 
 /** One elementary write of the engine. A batch of them is applied entirely or not at all. */
 export type WriteOp =
@@ -38,6 +49,8 @@ export type WriteOp =
   | { readonly kind: 'CHAIN_CURSOR'; readonly chainIndex: number; readonly json: string }
   | { readonly kind: 'SNAPSHOT'; readonly json: string }
   | { readonly kind: 'BROADCAST'; readonly json: string }
+  /** The state of the room (engine of a room only). */
+  | { readonly kind: 'PLAY_STATE'; readonly json: string }
   | { readonly kind: 'ACK'; readonly stream: InputStreamCode; readonly id: string };
 
 /** Why a batch was refused. Nothing of a refused batch is written. */
@@ -52,20 +65,19 @@ export type WriteRejection =
 
 export type WriteResult = { readonly ok: true; readonly lastSeq: number } | { readonly ok: false; readonly rejection: WriteRejection };
 
-const WRITE_KEYS = [
-  REDIS_KEYS.engineEpoch,
-  REDIS_KEYS.engineEventCursor,
-  REDIS_STREAMS.engineEvents,
-  REDIS_KEYS.chainCursor,
-  REDIS_KEYS.roundSnapshot,
-  REDIS_PUBSUB_CHANNELS.broadcast,
-  REDIS_STREAMS.betsEvents,
-  REDIS_STREAMS.engineCommands,
-] as const;
+/**
+ * The keys of `ENGINE_WRITE_SCRIPT`, in its order. The ninth, the state of the room, exists for
+ * the engine of a room only: without it a `PLAY_STATE` operation is refused (`BAD_BATCH`).
+ */
+export function writeKeysOf(names: EngineRedisNames): readonly string[] {
+  const keys = [names.engineEpoch, names.engineEventCursor, names.engineEvents, names.chainCursor, names.roundSnapshot, names.broadcast, names.betsEvents, names.engineCommands];
+  return names.playState === null ? keys : [...keys, names.playState];
+}
 
 /**
- * KEYS: see `WRITE_KEYS`. ARGV: epoch, payload field, consumer group, then the operations,
- * flattened: `E seq json` | `C chainIndex json` | `S json` | `B json` | `A streamKeyIndex id`.
+ * KEYS: see `writeKeysOf`. ARGV: epoch, payload field, consumer group, then the operations,
+ * flattened: `E seq json` | `C chainIndex json` | `S json` | `B json` | `P json` |
+ * `A streamKeyIndex id`.
  *
  * First pass: the epoch, then every condition of the batch (contiguous `seq` from the cursor,
  * chain index strictly increasing). Second pass: the writes, in the order of the batch. The
@@ -111,6 +123,11 @@ while i <= n do
     i = i + 3
   elseif kind == 'S' or kind == 'B' then
     i = i + 2
+  elseif kind == 'P' then
+    if #KEYS < 9 then
+      return {'BAD_BATCH'}
+    end
+    i = i + 2
   elseif kind == 'A' then
     local key = tonumber(ARGV[i + 1])
     if key ~= 7 and key ~= 8 then
@@ -141,6 +158,9 @@ while i <= n do
     i = i + 2
   elseif kind == 'B' then
     redis.call('PUBLISH', KEYS[6], ARGV[i + 1])
+    i = i + 2
+  elseif kind == 'P' then
+    redis.call('SET', KEYS[9], ARGV[i + 1])
     i = i + 2
   else
     redis.call('XACK', KEYS[tonumber(ARGV[i + 1])], group, ARGV[i + 2])
@@ -192,7 +212,7 @@ return 'OK'
 export type EpochClaim = 'OK' | 'EPOCH_NOT_NEWER' | 'EPOCH_KEY_INVALID';
 
 /** The operation that carries an output of the state machine. */
-export function writeOpOf(output: EngineOutput): WriteOp {
+export function writeOpOf(output: AnyEngineOutput): WriteOp {
   switch (output.kind) {
     case 'EVENT':
       return { kind: 'EVENT', seq: output.event.seq, json: JSON.stringify(output.event) };
@@ -202,6 +222,8 @@ export function writeOpOf(output: EngineOutput): WriteOp {
       return { kind: 'SNAPSHOT', json: JSON.stringify(output.snapshot) };
     case 'BROADCAST':
       return { kind: 'BROADCAST', json: JSON.stringify(output.envelope) };
+    case 'PLAY_STATE':
+      return { kind: 'PLAY_STATE', json: JSON.stringify(output.playState) };
     default: {
       const unreachable: never = output;
       throw new Error(`unknown output kind: ${String(unreachable)}`);
@@ -209,11 +231,8 @@ export function writeOpOf(output: EngineOutput): WriteOp {
   }
 }
 
-/** Index, in `WRITE_KEYS` (1-based, as Lua counts), of the stream an acknowledgement names. */
-const ACK_KEY_INDEX: Record<InputStreamCode, number> = {
-  BETS: WRITE_KEYS.indexOf(REDIS_STREAMS.betsEvents) + 1,
-  COMMANDS: WRITE_KEYS.indexOf(REDIS_STREAMS.engineCommands) + 1,
-};
+/** Index, in `writeKeysOf` (1-based, as Lua counts), of the stream an acknowledgement names. */
+const ACK_KEY_INDEX: Record<InputStreamCode, number> = { BETS: 7, COMMANDS: 8 };
 
 /** Arguments of `ENGINE_WRITE_SCRIPT` for a batch written under `engineEpoch`. */
 export function encodeWriteBatch(engineEpoch: number, ops: readonly WriteOp[]): string[] {
@@ -231,6 +250,9 @@ export function encodeWriteBatch(engineEpoch: number, ops: readonly WriteOp[]): 
         break;
       case 'BROADCAST':
         argv.push('B', op.json);
+        break;
+      case 'PLAY_STATE':
+        argv.push('P', op.json);
         break;
       case 'ACK':
         argv.push('A', String(ACK_KEY_INDEX[op.stream]), op.id);
@@ -279,20 +301,20 @@ async function runScript(redis: Redis, script: string, sha: string, keys: readon
   }
 }
 
-/** Applies a batch atomically, under the condition of the epoch. */
-export async function runEngineWrite(redis: Redis, engineEpoch: number, ops: readonly WriteOp[]): Promise<WriteResult> {
-  return decodeWriteReply(await runScript(redis, ENGINE_WRITE_SCRIPT, ENGINE_WRITE_SHA, WRITE_KEYS, encodeWriteBatch(engineEpoch, ops)));
+/** Applies a batch atomically, under the condition of the epoch, on the names of the engine's room. */
+export async function runEngineWrite(redis: Redis, engineEpoch: number, ops: readonly WriteOp[], names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<WriteResult> {
+  return decodeWriteReply(await runScript(redis, ENGINE_WRITE_SCRIPT, ENGINE_WRITE_SHA, writeKeysOf(names), encodeWriteBatch(engineEpoch, ops)));
 }
 
 /** Takes `engineEpoch` if it is strictly above the epoch Redis holds; creates the consumer groups. */
-export async function claimEngineEpoch(redis: Redis, engineEpoch: number): Promise<EpochClaim> {
+export async function claimEngineEpoch(redis: Redis, engineEpoch: number, names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<EpochClaim> {
   const reply = await redis.eval(
     CLAIM_EPOCH_SCRIPT,
     4,
-    REDIS_KEYS.engineEpoch,
-    REDIS_STREAMS.betsEvents,
-    REDIS_STREAMS.engineCommands,
-    REDIS_STREAMS.engineEvents,
+    names.engineEpoch,
+    names.betsEvents,
+    names.engineCommands,
+    names.engineEvents,
     String(engineEpoch),
     ENGINE_CONSUMER_GROUP,
     BETS_CONSUMER_GROUP,
