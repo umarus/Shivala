@@ -47,4 +47,4 @@ export { RECONCILE_USAGE, RECONCILIATION_EXIT_CODES, RECONCILIATION_STATEMENT_MA
 // J6-M3: the wallet of each operator, and the error of a /internal/v2 request that must never reach a wallet.
 export type { BetsWallet, WalletTarget } from './bets-wallet.js';
 export { WalletTargetError, operatorBetsWallet, singleOperatorBetsWallet } from './bets-wallet.js';
-export { BetRequestInvalidError, LEGACY_WALLET_TARGET } from './service.js';
+export { BetRequestInvalidError, LEGACY_WALLET_TARGET, OperatorNotConfiguredError } from './service.js';

@@ -88,6 +88,10 @@ describe('J3-M2 — daily reconciliation, one operator, on the simulator', () =>
       `SELECT payload, operator_id FROM audit_log WHERE action = 'reconciliation.discrepancy'`,
     );
     expect(audited.rows).toMatchObject([{ operator_id: OPERATOR, payload: { kind: 'MISSING_AT_WALLET', txId: deriveTxId(cashed, 'CREDIT') } }]);
+    // D-128: the discrepancy is alerted, with the bet, the player, the amount and the txId.
+    expect(report.alerts).toEqual([
+      { code: 'RECONCILIATION_DISCREPANCY', context: { operatorId: OPERATOR, kind: 'MISSING_AT_WALLET', betId: cashed, playerId: TEST_PLAYER, txId: deriveTxId(cashed, 'CREDIT'), amount: 3_555, currency: 'XOF' } },
+    ]);
   });
 
   it('EC-21 — the simulator in mode "late debit applied": the watch list alone names the bet, the player and the amount, and raises LATE_DEBIT_REPORTED', async () => {

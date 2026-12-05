@@ -95,7 +95,8 @@ const PLAYER_ID_EUR = 'player-2002';
 export const WALLET_API_EXAMPLES_V1_1 = {
   sessionValidate: {
     request: { token: 'example-session-token-not-a-real-one' } satisfies SessionValidateRequest,
-    ok: { outcome: 'OK', playerId: PLAYER_ID_EUR, currency: 'EUR', limits: {} } satisfies SessionValidateResponseV11,
+    // `displayName` is optional (D-124): the nickname the operator gives its player.
+    ok: { outcome: 'OK', playerId: PLAYER_ID_EUR, currency: 'EUR', limits: {}, displayName: 'Awa K.' } satisfies SessionValidateResponseV11,
     refused: { outcome: 'REFUSED', code: 'SESSION_EXPIRED' } satisfies SessionValidateResponseV11,
   },
   balance: {

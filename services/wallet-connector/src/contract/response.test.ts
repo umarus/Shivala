@@ -4,8 +4,8 @@ import { WALLET_CALLS, WALLET_CALL_NAMES } from './api.js';
 import type { WalletCallName } from './api.js';
 import { isKnownOutcome } from './client.js';
 import { WALLET_PROTOCOL_ERROR_CODES, WALLET_PROTOCOL_ERROR_HTTP_STATUS } from './codes.js';
-import { WALLET_API_EXAMPLES, WALLET_PROTOCOL_ERROR_EXAMPLE } from './examples.js';
-import { WALLET_INVALID_RESPONSE_CAUSES, readWalletResponse } from './response.js';
+import { WALLET_API_EXAMPLES, WALLET_API_EXAMPLES_V1_1, WALLET_PROTOCOL_ERROR_EXAMPLE } from './examples.js';
+import { WALLET_INVALID_RESPONSE_CAUSES, readWalletResponse, readWalletResponseV11 } from './response.js';
 
 const MONEY_CALLS = ['debit', 'credit', 'rollback'] as const;
 const OTHER_BET_ID = 'another-bet';
@@ -130,5 +130,32 @@ describe('readWalletResponse: immediate alert (D-049, point 4)', () => {
 
   it('lists four causes of an unreadable answer', () => {
     expect(WALLET_INVALID_RESPONSE_CAUSES).toEqual(['NOT_JSON', 'SCHEMA_MISMATCH', 'ECHO_MISMATCH', 'STATUS_CODE_MISMATCH']);
+  });
+});
+
+describe('readWalletResponseV11 — session/validate: displayName, the only optional field (D-124)', () => {
+  const { request, ok } = WALLET_API_EXAMPLES_V1_1.sessionValidate;
+  const { displayName: _displayName, ...withoutName } = ok;
+  const read = (body: unknown) => readWalletResponseV11('sessionValidate', request, 200, text(body));
+
+  it('present or absent, the answer is read as given', () => {
+    expect(read(ok)).toEqual({ result: ok, invalidResponseCause: null, ignoredFields: [], immediateAlert: false });
+    expect(read(withoutName)).toEqual({ result: withoutName, invalidResponseCause: null, ignoredFields: [], immediateAlert: false });
+    expect(read({ ...ok, displayName: 'x'.repeat(32) }).result).toEqual({ ...ok, displayName: 'x'.repeat(32) });
+  });
+
+  it('malformed, it is dropped and named like an unknown field; the session is never refused for it', () => {
+    for (const displayName of ['', ' Awa', 'Awa ', 'x'.repeat(33), 'A\nB', null, 7, { first: 'Awa' }]) {
+      expect(read({ ...ok, displayName }), JSON.stringify(displayName)).toEqual({ result: withoutName, invalidResponseCause: null, ignoredFields: ['displayName'], immediateAlert: false });
+    }
+  });
+
+  it('a refusal carries no nickname: the field is ignored there as any unknown field', () => {
+    expect(read({ outcome: 'REFUSED', code: 'SESSION_EXPIRED', displayName: 'Awa K.' })).toEqual({
+      result: { outcome: 'REFUSED', code: 'SESSION_EXPIRED' },
+      invalidResponseCause: null,
+      ignoredFields: ['displayName'],
+      immediateAlert: false,
+    });
   });
 });

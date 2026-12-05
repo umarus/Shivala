@@ -838,6 +838,52 @@ export async function findOperatorLimitsAt(db: Queryable, operatorId: string, ro
   return { currency: row.currency, minBet: Number(row.min_bet), maxBet: Number(row.max_bet), maxPayoutPerBet: Number(row.max_payout_per_bet) };
 }
 
+/** The room of an operator and the limits a bet of its players placed NOW is checked against (D-122). */
+export interface OperatorLimitsNow extends OperatorLimits {
+  readonly roomId: string;
+}
+
+/** What `findOperatorLimitsNow` reads: the operator's rows of `game_config`, and the round of its room taking bets, if any. */
+export interface OperatorLimitsReading {
+  readonly roomId: string;
+  readonly currency: OperatorCurrency;
+  /** The limits of the operator's rows of `game_config` at that instant; `null` when a key has none. */
+  readonly rows: Omit<OperatorLimits, 'currency'> | null;
+  /** The configuration carried by `engine.round_opened` of the round in `BETTING` (D-030), or `null` between rounds. */
+  readonly bettingRoundConfig: GameConfig | null;
+}
+
+/**
+ * J6-A3 (D-122) — `playerState` v2: the room of `operatorId` and its public limits for a bet
+ * placed now. A round of its room in `BETTING` (not voided): the limits in force when it opened,
+ * those `findOperatorLimitsAt` judges the bet with (D-030), and the configuration of that round
+ * (the legacy operator's bets are judged with it, as in `placeBet`). Otherwise, between two
+ * rounds: the limits in force now (the database clock), those the next round will open with
+ * unless a change enters into force in the meantime. `null` when the operator is unknown.
+ */
+export async function findOperatorLimitsNow(db: Queryable, operatorId: string): Promise<OperatorLimitsReading | null> {
+  const { rows } = await db.query<{ currency: OperatorCurrency; room_id: string; round_config: GameConfig | null; min_bet: string | null; max_bet: string | null; max_payout_per_bet: string | null }>(
+    `WITH o AS (SELECT id, currency, room_id FROM operators WHERE id = $1),
+          b AS (SELECT b.opened_at, b.config FROM rounds b, o
+                 WHERE b.room_id = o.room_id AND b.state = 'BETTING' AND NOT b.voided ORDER BY b.chain_index DESC LIMIT 1),
+          r AS (SELECT coalesce((SELECT opened_at FROM b), clock_timestamp()) AS opened_at)
+     SELECT o.currency, o.room_id, (SELECT config FROM b) AS round_config,
+            ${OPERATOR_KEY_AT_SQL('minBet')} AS min_bet, ${OPERATOR_KEY_AT_SQL('maxBet')} AS max_bet,
+            ${OPERATOR_KEY_AT_SQL('maxPayoutPerBet')} AS max_payout_per_bet
+       FROM o, r`,
+    [operatorId],
+  );
+  const row = rows[0];
+  if (row === undefined) return null;
+  const complete = row.min_bet !== null && row.max_bet !== null && row.max_payout_per_bet !== null;
+  return {
+    roomId: row.room_id,
+    currency: row.currency,
+    rows: complete ? { minBet: Number(row.min_bet), maxBet: Number(row.max_bet), maxPayoutPerBet: Number(row.max_payout_per_bet) } : null,
+    bettingRoundConfig: row.round_config,
+  };
+}
+
 /** What lets a player of an operator bet at all (D-107, D-108): the operator, its currency, its suspension, the player's block. */
 export interface OperatorGate {
   readonly currency: OperatorCurrency;

@@ -138,8 +138,67 @@ describe('J3-M2 — reconcile, case by case', () => {
       ['lost', 'PAID', false],
     ]);
     expect(kinds(report)).toEqual(['MANUAL_PAYOUT_NOT_FOUND']);
-    expect(report.alerts.map((alert) => alert.code)).toEqual(['REFUSED_CREDIT_PAYOUT_OVERDUE']);
+    expect(report.alerts.map((alert) => alert.code)).toEqual(['REFUSED_CREDIT_PAYOUT_OVERDUE', 'RECONCILIATION_DISCREPANCY']);
     expect(renderReconciliationReport(report)).toContain('EN RETARD mise late joueur p-1 16,90 € (1690)');
+  });
+
+  it('D-128 — every discrepancy but a late debit or a safety rollback raises RECONCILIATION_DISCREPANCY, one per line, naming operator, kind, bet, player, txId, amount, currency', () => {
+    const report = run(
+      [
+        game('a', 'DEBIT', 'SUCCEEDED'),
+        game('c', 'DEBIT', 'SUCCEEDED'),
+        game('d', 'DEBIT', 'SUCCEEDED'),
+        game('e', 'DEBIT', 'SUCCEEDED'),
+        game('e', 'CREDIT', 'PENDING', 1_690),
+        game('f', 'DEBIT', 'SUCCEEDED'),
+        game('f', 'CREDIT', 'REFUSED', 1_690),
+        game('g', 'DEBIT', 'REFUSED', 600),
+        game('h', 'DEBIT', 'REFUSED', 700),
+        game('h', 'ROLLBACK', 'SUCCEEDED', 700),
+        game('i', 'DEBIT', 'UNRESOLVED', 800),
+      ],
+      [
+        atWallet('c', 'DEBIT'),
+        atWallet('c', 'DEBIT'),
+        atWallet('d', 'DEBIT', 1_235),
+        atWallet('e', 'DEBIT'),
+        atWallet('f', 'DEBIT'),
+        atWallet('f', 'CREDIT', 1_690),
+        atWallet('g', 'DEBIT', 600),
+        atWallet('h', 'DEBIT', 700),
+        atWallet('h', 'ROLLBACK', 700),
+        atWallet('i', 'DEBIT', 800),
+        atWallet('x', 'DEBIT', 500, { playerId: 'p-9' }),
+      ],
+    );
+    expect(kinds(report)).toEqual([
+      'LATE_DEBIT_APPLIED',
+      'REFUSED_DEBIT_APPLIED',
+      'SAFETY_ROLLBACK_REFUNDED',
+      'MISSING_AT_WALLET',
+      'MISSING_AT_GAME',
+      'MOVEMENT_MISMATCH',
+      'DUPLICATE_AT_WALLET',
+      'APPLIED_THOUGH_NOT_SUCCEEDED',
+      'CREDIT_NOT_COMPLETED',
+    ]);
+    const discrepancyAlerts = report.alerts.filter((alert) => alert.code === 'RECONCILIATION_DISCREPANCY');
+    expect(discrepancyAlerts.map((alert) => alert.context)).toEqual([
+      { operatorId: 'demo-eur', kind: 'MISSING_AT_WALLET', betId: 'a', playerId: 'p-1', txId: 'a:debit', amount: 1_234, currency: 'EUR' },
+      { operatorId: 'demo-eur', kind: 'MISSING_AT_GAME', betId: 'x', playerId: 'p-9', txId: 'x:debit', amount: 500, currency: 'EUR' },
+      { operatorId: 'demo-eur', kind: 'MOVEMENT_MISMATCH', betId: 'd', playerId: 'p-1', txId: 'd:debit', amount: 1_234, currency: 'EUR' },
+      { operatorId: 'demo-eur', kind: 'DUPLICATE_AT_WALLET', betId: 'c', playerId: 'p-1', txId: 'c:debit', amount: 1_234, currency: 'EUR' },
+      { operatorId: 'demo-eur', kind: 'APPLIED_THOUGH_NOT_SUCCEEDED', betId: 'f', playerId: 'p-1', txId: 'f:credit', amount: 1_690, currency: 'EUR' },
+      { operatorId: 'demo-eur', kind: 'CREDIT_NOT_COMPLETED', betId: 'e', playerId: 'p-1', txId: 'e:credit', amount: 1_690, currency: 'EUR' },
+    ]);
+    // The late debits keep their own alert, the safety rollback none (D-081).
+    expect(report.alerts.filter((alert) => alert.code !== 'RECONCILIATION_DISCREPANCY').map((alert) => [alert.code, alert.context['betId']])).toEqual([
+      ['LATE_DEBIT_REPORTED', 'i'],
+      ['LATE_DEBIT_REPORTED', 'g'],
+    ]);
+    expect(renderReconciliationReport(report)).toContain('ALERTE RECONCILIATION_DISCREPANCY {"operatorId":"demo-eur","kind":"MISSING_AT_WALLET"');
+    // A clean report raises nothing.
+    expect(run([game('a', 'DEBIT', 'SUCCEEDED')], [atWallet('a', 'DEBIT')]).alerts).toEqual([]);
   });
 
   it('refuses the statement of another operator or of another currency', () => {

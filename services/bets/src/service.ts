@@ -33,8 +33,8 @@ import type {
   PlayerStateRequest as MultiOperatorPlayerStateRequest,
   PlayerStateResponse as MultiOperatorPlayerStateResponse,
 } from '@shivala/protocol/multi-operator';
-import type { DrawParameterScheduleResponseV2 } from '@shivala/protocol/multi-operator';
-import { drawParameterScheduleResponseSchemaV2 } from '@shivala/protocol/multi-operator';
+import type { DrawParameterScheduleResponseV2, PlayerStateResponseV2 } from '@shivala/protocol/multi-operator';
+import { drawParameterScheduleResponseSchemaV2, playerStateResponseSchemaV2 } from '@shivala/protocol/multi-operator';
 import type { DebitResponse, OperatorWallets, WalletCallResult, WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
 import * as v from 'valibot';
@@ -73,6 +73,7 @@ import {
   findUnansweredSubmissions,
   findUnsubmittedBetIdsOfOpenRounds,
   findOperatorGate,
+  findOperatorLimitsNow,
   findOperatorLimitsAt,
   findWalletTx,
   inTransaction,
@@ -192,6 +193,15 @@ export const LEGACY_WALLET_TARGET: WalletTarget = Object.freeze({ operatorId: DB
 const balanceKey = (operatorId: string, playerId: string): string => `${operatorId}\u0000${playerId}`;
 
 const toMultiOperatorView = (view: ReturnType<typeof toBetView>, currency: OperatorCurrency): MultiOperatorBetView => ({ ...view, currency });
+
+/**
+ * J6-A3 (D-122) — the operator exists but has no limit in force (created, not yet configured:
+ * `initializeOperatorConfig` has not run). Its players cannot bet; `playerState` v2 cannot
+ * answer (HTTP 503: the gateway falls back to v1 for that call).
+ */
+export class OperatorNotConfiguredError extends Error {
+  override readonly name = 'OperatorNotConfiguredError';
+}
 
 /** Customer service recorded the payment of a gain twice, or of a gain that is not owed. */
 export class RefusedCreditPayoutError extends Error {
@@ -519,6 +529,36 @@ export class BetsService {
       bets: bets.map((bet) => toMultiOperatorView(toBetView(bet), bet.currency)),
       balance: this.#balances.get(balanceKey(request.operatorId, request.playerId)) ?? null,
     };
+  }
+
+  /**
+   * J6-A3 (D-122) — `playerStateV2` (`/internal/v2/players/state-v2`): the answer of
+   * `playerState` of `/internal/v2`, plus what the gateway needs to open a session of version 8
+   * from this durable source: the room of the operator, its public limits for a bet placed now
+   * (`findOperatorLimitsNow`) and the state of the game at its three levels — the room as its
+   * engine publishes it (the same reading that refuses a bet), the operator's suspension and the
+   * player's block as the back-office recorded them. Never a reason, never who decided.
+   */
+  async playerStateWithGame(request: MultiOperatorPlayerStateRequest): Promise<PlayerStateResponseV2> {
+    const gate = await findOperatorGate(this.#pool, request.operatorId, request.playerId);
+    if (gate === null) throw new BetRequestInvalidError(`unknown operator ${request.operatorId}`);
+    const reading = await findOperatorLimitsNow(this.#pool, request.operatorId);
+    if (reading === null) throw new BetRequestInvalidError(`unknown operator ${request.operatorId}`);
+    // As `#place`: the legacy operator plays the configuration of its round, another its own rows.
+    const legacy = request.operatorId === LEGACY_WALLET_TARGET.operatorId;
+    const limits = legacy && reading.bettingRoundConfig !== null ? reading.bettingRoundConfig : reading.rows;
+    if (limits === null) throw new OperatorNotConfiguredError(`operator ${request.operatorId} has no limit in force`);
+    const state = await this.playerStateV2(request);
+    return v.parse(playerStateResponseSchemaV2, {
+      ...state,
+      roomId: reading.roomId,
+      operatorConfig: { currency: reading.currency, minBet: limits.minBet, maxBet: limits.maxBet, maxPayoutPerBet: limits.maxPayoutPerBet },
+      gameState: {
+        room: await this.#roomPlayState(),
+        operator: gate.suspended ? 'SUSPENDED' : 'ACTIVE',
+        player: gate.playerBlocked ? 'EXCLUDED' : 'ACTIVE',
+      },
+    });
   }
 
   /** `recentRounds` of the internal API (D-047, D-071): rounds whose crash or voiding is recorded, most recent first. */

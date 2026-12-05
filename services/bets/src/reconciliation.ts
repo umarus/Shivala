@@ -1,8 +1,8 @@
 import { parseTxId } from '@shivala/protocol';
-import type { OperatorCurrency, WalletTxType } from '@shivala/protocol';
+import type { OperatorCurrency, ReservedMultiOperatorAlertCode, WalletTxType } from '@shivala/protocol';
 import type { WalletStatement, WalletStatementMovement } from '@shivala/wallet-connector';
 
-import type { BetsAlert } from './ports.js';
+import type { BetsAlert, LogContext } from './ports.js';
 
 /**
  * J3-M2 — DAILY RECONCILIATION of `wallet_tx` against the statement of the wallet (SPEC §9,
@@ -34,6 +34,12 @@ import type { BetsAlert } from './ports.js';
  * - `MANUAL_PAYOUT_NOT_FOUND` (D-066): a refused gain recorded "paid" whose payment reference
  *   is not in the statement.
  *
+ * Every discrepancy that is not a late debit (`LATE_DEBIT_APPLIED`, `REFUSED_DEBIT_APPLIED`:
+ * `LATE_DEBIT_REPORTED`) nor `SAFETY_ROLLBACK_REFUNDED` (listed, not alerted, D-081) raises
+ * `RECONCILIATION_DISCREPANCY` (D-128), one per line: operator, kind, bet, player, `txId`,
+ * amount and currency. The code is reserved in the contract until J6-A2 (D-119): the report
+ * carries it beside the live alerts, the command writes it as every other alert.
+ *
  * Any of these makes the report NOT CLEAN (the command exits non-zero). Settled from the watch
  * list: a debit the wallet never applied (`NOT_APPLICABLE`), or applied and gave back
  * (`SUCCEEDED`) — `settlements`, written by the store.
@@ -54,6 +60,12 @@ export const RECONCILIATION_DISCREPANCY_KINDS = [
   'MANUAL_PAYOUT_NOT_FOUND',
 ] as const;
 export type ReconciliationDiscrepancyKind = (typeof RECONCILIATION_DISCREPANCY_KINDS)[number];
+
+/** The kinds that do not raise `RECONCILIATION_DISCREPANCY` (D-128): late debits have their own alert, a safety rollback that gave back is listed only. */
+export const RECONCILIATION_KINDS_WITHOUT_DISCREPANCY_ALERT: readonly ReconciliationDiscrepancyKind[] = ['LATE_DEBIT_APPLIED', 'REFUSED_DEBIT_APPLIED', 'SAFETY_ROLLBACK_REFUNDED'];
+
+/** An alert of the reconciliation: a live one (`OPERATIONAL_ALERTS`), or `RECONCILIATION_DISCREPANCY`, reserved until J6-A2 (D-119, D-128). */
+export type ReconciliationAlert = BetsAlert | { readonly code: Extract<ReservedMultiOperatorAlertCode, 'RECONCILIATION_DISCREPANCY'>; readonly context: LogContext };
 
 /** One `wallet_tx` row of the operator, with its bet. Amounts in minor units of `currency`. */
 export interface GameMovement {
@@ -134,7 +146,7 @@ export interface ReconciliationReport {
   };
   readonly discrepancies: readonly ReconciliationDiscrepancy[];
   readonly refusedCredits: readonly RefusedCreditLine[];
-  readonly alerts: readonly BetsAlert[];
+  readonly alerts: readonly ReconciliationAlert[];
   /** No discrepancy: the command exits 0. */
   readonly clean: boolean;
 }
@@ -172,7 +184,7 @@ export function reconcile(input: ReconciliationInput): ReconciliationReport {
   for (const movement of input.movements) sides(movement.betId).game[movement.type] = movement;
 
   const discrepancies: ReconciliationDiscrepancy[] = [];
-  const alerts: BetsAlert[] = [];
+  const alerts: ReconciliationAlert[] = [];
   const add = (kind: ReconciliationDiscrepancyKind, of: { readonly txId: string; readonly betId: string; readonly playerId: string; readonly amount: number }, detail: string): void => {
     discrepancies.push({ kind, txId: of.txId, betId: of.betId, playerId: of.playerId, amount: of.amount, detail });
   };
@@ -312,6 +324,13 @@ export function reconcile(input: ReconciliationInput): ReconciliationReport {
 
   const order = (kind: ReconciliationDiscrepancyKind): number => RECONCILIATION_DISCREPANCY_KINDS.indexOf(kind);
   discrepancies.sort((a, b) => order(a.kind) - order(b.kind) || a.txId.localeCompare(b.txId));
+  for (const discrepancy of discrepancies) {
+    if (RECONCILIATION_KINDS_WITHOUT_DISCREPANCY_ALERT.includes(discrepancy.kind)) continue;
+    alerts.push({
+      code: 'RECONCILIATION_DISCREPANCY',
+      context: { operatorId: input.operatorId, kind: discrepancy.kind, betId: discrepancy.betId, playerId: discrepancy.playerId, txId: discrepancy.txId, amount: discrepancy.amount, currency: input.currency },
+    });
+  }
   return {
     operatorId: input.operatorId,
     currency: input.currency,
