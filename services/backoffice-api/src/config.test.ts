@@ -82,3 +82,11 @@ describe('pieces of the handlers', () => {
     for (const name of Object.keys(UNAVAILABLE_ROUTES)) expect(Object.keys(HANDLERS)).toContain(name);
   });
 });
+
+describe('names shared with the gateway', () => {
+  it('reads the presence hashes under the prefix the gateway writes', async () => {
+    const gateway = await import('@shivala/gateway');
+    const live = await import('./handlers/live.js');
+    expect(live.GATEWAY_PRESENCE_KEY_PREFIX).toBe(gateway.GATEWAY_PRESENCE_KEY_PREFIX);
+  });
+});

@@ -28,6 +28,7 @@
     "valibot": "^1.5.0"
   },
   "devDependencies": {
+    "@shivala/gateway": "*",
     "@types/pg": "^8.23.1"
   }
 }

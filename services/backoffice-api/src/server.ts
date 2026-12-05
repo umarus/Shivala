@@ -143,7 +143,7 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
     send(response, new ApiError(code).status, { error: code, requestId }, extraHeaders);
   }
 
-  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function handle(request: IncomingMessage, response: ServerResponse, known: { requestId: string | null }): Promise<void> {
     const method = request.method ?? 'GET';
     let url: URL;
     try {
@@ -183,6 +183,7 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
       }
     }
     const requestId = typeof body['requestId'] === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(body['requestId']) ? body['requestId'] : null;
+    known.requestId = requestId;
     const query = decodeQuery(route.query, url.searchParams) as Record<string, unknown> | null;
     const checks: [v.GenericSchema | null, unknown][] = [
       [route.params, found.match.params],
@@ -357,13 +358,14 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
   }
 
   const server = createServer((request, response) => {
-    handle(request, response).catch((error: unknown) => {
+    const known: { requestId: string | null } = { requestId: null };
+    handle(request, response, known).catch((error: unknown) => {
       if (error instanceof ApiError) {
-        sendError(response, error.code, null);
+        sendError(response, error.code, known.requestId);
         return;
       }
       deps.logger.error('request_failed', { error: errorName(error) });
-      sendError(response, 'INTERNAL_ERROR', null);
+      sendError(response, 'INTERNAL_ERROR', known.requestId);
     });
   });
   server.headersTimeout = 10_000;

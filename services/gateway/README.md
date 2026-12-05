@@ -9,7 +9,7 @@
 - **Deux versions du protocole** : 8 (multi-opérateurs) et 7 (le client de jeu jusqu'à J6-I7). Une session de version 7 est une session de l'**opérateur par défaut** (`GATEWAY_DEFAULT_OPERATOR_ID`, en XOF) et reçoit chaque message sous sa forme 7 (`versions.ts`).
 - **Deux générations de voisins** pendant la transition : le moteur et le service de mises mono-opérateurs (noms Redis globaux, `/internal/v1/`) et multi-opérateurs (noms de la salle `main`, `/internal/v2/`). La passerelle lit les deux instantanés (celui de la salle d'abord), écoute les deux canaux de diffusion, écrit l'encaissement dans le flux du moteur qui tourne, et parle `v1` ou `v2` au service de mises selon `BETS_INTERNAL_API_VERSION`.
 - **Suspension, exclusion, pause** (D-107) : messages `game.state` de la diffusion de la salle (audience `OPERATOR`, `PLAYER` ou `ALL`, contrôlée contre la portée du message). La passerelle refuse elle-même une mise d'un opérateur suspendu (`GAME_SUSPENDED`) ou d'un joueur exclu (`PLAYER_EXCLUDED`), sans appeler le service de mises. **Limite** : cet état est en mémoire, appris par la diffusion (demande de contrat à Awa, journal J6-Y1).
-- **Connexions comptées par opérateur** : `measures().sessionsByOperator` (et `sessionsByVersion`).
+- **Connexions comptées par opérateur** : `measures().sessionsByOperator` (et `sessionsByVersion`). Toutes les 5 s, la passerelle les publie pour le direct du back-office (J6-Y2) dans un hachage Redis à elle, `shivala:gateway:presence:<gatewayId>` (champ = opérateur, valeur = sessions ouvertes), qui vit 15 s : une passerelle arrêtée sort de la somme d'elle-même. Des nombres seulement, ni joueur ni jeton (`presence.ts` ; nom hors contrat, demande à Awa au journal J6-Y2).
 
 ## Le lanceur des opérateurs (D-111)
 
