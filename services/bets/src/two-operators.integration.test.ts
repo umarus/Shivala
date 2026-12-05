@@ -9,6 +9,7 @@ import { DEMO_OPERATORS, JANE_DOE_EUR_DEMO_ACCOUNT, createSimulatedOperators } f
 import type { SimulatedOperators } from '@shivala/wallet-connector/simulated';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createBetsHttpServer } from './http.js';
 import { BetRequestInvalidError } from './service.js';
 import type { BetsHarness } from './testing/harness.js';
 import { eventually, startBetsHarness, walletTxSettles } from './testing/harness.js';
@@ -193,5 +194,27 @@ describe('J6-M3 — bets of two operators, XOF and EUR in cents, in the same rou
     const paused = h.newService({ operatorWallets: wallets, roomPlayState: () => Promise.resolve('PAUSE_REQUESTED') });
     expect(await paused.placeBetV2(request(XOF, JON, round, 1_000, { slot: 2 }))).toMatchObject({ outcome: 'REJECTED', code: 'GAME_SUSPENDED' });
     await paused.stop();
+  });
+
+  it('/internal/v2 over HTTP: a bet in cents answers its currency; a currency that is not the operator\'s is a 400 and debits nothing', async () => {
+    await startTwoOperators();
+    const app = createBetsHttpServer(h.service);
+    try {
+      const round = await h.engine.openRound();
+      const post = async (path: string, body: unknown) => {
+        const response = await app.inject({ method: 'POST', url: path, payload: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+        return { status: response.statusCode, body: JSON.parse(response.body) as unknown };
+      };
+      expect(await post('/internal/v2/bets/place', request(EUR, JANE, round, 1_234, { currency: 'XOF' }))).toEqual({ status: 400, body: { error: 'INVALID_REQUEST' } });
+      expect(balanceOf(EUR, JANE)).toBe(500_000);
+      expect((await h.pool.query(`SELECT 1 FROM bets`)).rowCount).toBe(0);
+      const placed = await post('/internal/v2/bets/place', request(EUR, JANE, round, 1_234));
+      expect(placed).toMatchObject({ status: 200, body: { outcome: 'ACCEPTED', bet: { currency: 'EUR', amount: 1_234 } } });
+      expect(await post('/internal/v2/players/state', { operatorId: EUR, playerId: JANE })).toMatchObject({ status: 200, body: { currency: 'EUR', bets: [{ amount: 1_234 }] } });
+      expect(await post('/internal/v2/rounds/recent', { roomId: 'main', limit: 5 })).toMatchObject({ status: 200 });
+      expect(await post('/internal/v2/rounds/recent', { roomId: 'other', limit: 5 })).toMatchObject({ status: 400 });
+    } finally {
+      await app.close();
+    }
   });
 });

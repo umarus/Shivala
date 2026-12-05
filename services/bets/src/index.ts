@@ -43,3 +43,8 @@ export type { OperatorDay } from './reconciliation-store.js';
 export { RECONCILIATION_ACTOR, ReconciliationSetupError, loadReconciliationInput, readOperatorDay, recordReconciliation } from './reconciliation-store.js';
 export type { ReconcileArguments, ReconcileRun } from './reconcile-command.js';
 export { RECONCILE_USAGE, RECONCILIATION_EXIT_CODES, RECONCILIATION_STATEMENT_MARGINS_MS, parseReconcileArguments, readStatement, runReconciliation, statementPeriod } from './reconcile-command.js';
+
+// J6-M3: the wallet of each operator, and the error of a /internal/v2 request that must never reach a wallet.
+export type { BetsWallet, WalletTarget } from './bets-wallet.js';
+export { WalletTargetError, operatorBetsWallet, singleOperatorBetsWallet } from './bets-wallet.js';
+export { BetRequestInvalidError, LEGACY_WALLET_TARGET } from './service.js';

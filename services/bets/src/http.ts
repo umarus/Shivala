@@ -13,6 +13,18 @@ import {
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
 } from '@shivala/protocol';
+import { DEFAULT_ROOM_ID } from '@shivala/protocol';
+import {
+  BETS_INTERNAL_API as BETS_INTERNAL_API_V2,
+  cancelBetRequestSchema as cancelBetRequestSchemaV2,
+  cancelBetResponseSchema as cancelBetResponseSchemaV2,
+  placeBetRequestSchema as placeBetRequestSchemaV2,
+  placeBetResponseSchema as placeBetResponseSchemaV2,
+  playerStateRequestSchema as playerStateRequestSchemaV2,
+  playerStateResponseSchema as playerStateResponseSchemaV2,
+  recentRoundsRequestSchema as recentRoundsRequestSchemaV2,
+  voidedRoundsRequestSchema as voidedRoundsRequestSchemaV2,
+} from '@shivala/protocol/multi-operator';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fastify } from 'fastify';
 import * as v from 'valibot';
@@ -21,7 +33,7 @@ import type { InternalCallVerifier } from './internal-auth.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
 import type { BetsService } from './service.js';
-import { OutcomeUnknownError, RefusedCreditPayoutError } from './service.js';
+import { BetRequestInvalidError, OutcomeUnknownError, RefusedCreditPayoutError } from './service.js';
 
 /**
  * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7): `placeBet`, `cancelBet`,
@@ -116,6 +128,8 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
       return await reply.code(200).send(await respond());
     } catch (error) {
       if (error instanceof OutcomeUnknownError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
+      // J6-M3: a request of /internal/v2 the gateway should never have sent (currency, operator): nothing recorded.
+      if (error instanceof BetRequestInvalidError) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
       if (error instanceof RefusedCreditPayoutError) return reply.code(409).send(BETS_HTTP_ERRORS[409]);
       logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
       return reply.code(500).send(BETS_HTTP_ERRORS[500]);
@@ -148,6 +162,23 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API.recentRounds.path, recentRoundsRequestSchema, recentRoundsResponseSchema, (body) => service.recentRounds(body));
   route(BETS_INTERNAL_API.voidedRounds.path, voidedRoundsRequestSchema, voidedRoundsResponseSchema, (body) => service.voidedRounds(body));
   route(BETS_INTERNAL_API.drawParameterSchedule.path, drawParameterScheduleRequestSchema, drawParameterScheduleResponseSchema, () => service.drawParameterSchedule());
+
+  // J6-M3: /internal/v2 (the player is (operator, player)), served beside v1 while the gateway migrates (D-118).
+  // One room in this version: a round history asked for another room is a defect of the caller (400).
+  const inMainRoom = (roomId: string): void => {
+    if (roomId !== DEFAULT_ROOM_ID) throw new BetRequestInvalidError(`unknown room ${roomId}`);
+  };
+  route(BETS_INTERNAL_API_V2.placeBet.path, placeBetRequestSchemaV2, placeBetResponseSchemaV2, (body) => service.placeBetV2(body));
+  route(BETS_INTERNAL_API_V2.cancelBet.path, cancelBetRequestSchemaV2, cancelBetResponseSchemaV2, (body) => service.cancelBetV2(body));
+  route(BETS_INTERNAL_API_V2.playerState.path, playerStateRequestSchemaV2, playerStateResponseSchemaV2, (body) => service.playerStateV2(body));
+  route(BETS_INTERNAL_API_V2.recentRounds.path, recentRoundsRequestSchemaV2, recentRoundsResponseSchema, async ({ roomId, limit }) => {
+    inMainRoom(roomId);
+    return service.recentRounds({ limit });
+  });
+  route(BETS_INTERNAL_API_V2.voidedRounds.path, voidedRoundsRequestSchemaV2, voidedRoundsResponseSchema, async ({ roomId, ...page }) => {
+    inMainRoom(roomId);
+    return service.voidedRounds(page);
+  });
 
   // Operations.
   app.get(BETS_HEALTH_PATH, (_request, reply) => reply.code(200).send({ status: 'ok' }));

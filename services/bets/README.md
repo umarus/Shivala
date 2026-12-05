@@ -315,6 +315,15 @@ npm run reconcile -w @shivala/bets -- --operator demo-eur --watch-list --stateme
 - **Code de sortie** : 0 aucun écart, 1 au moins un écart, 2 le rapprochement n'a pas pu se faire (arguments, opérateur inconnu, relevé illisible ou d'un autre opérateur). Rapport lisible sur la sortie standard (`--json` : le rapport entier), chaque alerte en une ligne JSON sur la sortie d'erreur.
 - Essais : `src/reconciliation.test.ts` (cas par cas), `src/reconciliation.integration.test.ts` (journée saine, mouvement supprimé à la main du simulateur, EC-21 en mode « débit tardif appliqué », liste soldée, D-081, commande).
 
+## Mises de plusieurs opérateurs (J6-M3, partiel)
+
+- **`/internal/v2`** (contrats de `@shivala/protocol/multi-operator`), servie à côté de `/internal/v1` : `placeBetV2`, `cancelBetV2`, `playerStateV2`, historique des manches de la salle `main`. Un joueur est (opérateur, identifiant). La voie `v1` reste celle de l'opérateur hérité `demo-xof`, en XOF, sans changement (`npm run play`).
+- **Avant tout enregistrement** : devise de la demande différente de celle de l'opérateur, ou opérateur inconnu → `400` (`BetRequestInvalidError`, la passerelle répond `INVALID_MESSAGE`), rien n'est débité ; opérateur suspendu ou salle en pause (`roomPlayState` : `PAUSE_REQUESTED` ou `PAUSED`) → `GAME_SUSPENDED` ; joueur bloqué par le personnel de l'opérateur → `PLAYER_EXCLUDED`. Une mise déjà active d'un joueur bloqué va au bout et son gain est payé.
+- **Limites** : celles de l'opérateur en vigueur à l'ouverture de la manche (`findOperatorLimitsAt`, comme le plafond d'exposition de la base) ; l'opérateur hérité garde la configuration de sa manche. Gain, exposition, seuil d'encaissement d'office en unités mineures (`BigInt`), plafond de gain de l'opérateur de la mise. Exposition par (manche, opérateur), arbitrée par la base.
+- **Argent** : chaque débit, crédit et annulation part vers le portefeuille de l'opérateur de sa mise (`BetsWallet` : client 1.0 pour l'opérateur hérité, clients 1.1 par opérateur `operatorWallets`, avec `currency`). Soldes connus par (opérateur, joueur).
+- Essai de bout en bout : `src/two-operators.integration.test.ts` (`demo-xof` et `demo-eur` dans les mêmes manches).
+- **Pas encore fait** : le mode salle (noms `shivala:room:main:…`, `bets.room_config_published`, événements du moteur de salle avec `operatorId`, `bets.round_closed` avec `roomId`), les routes d'exploitation de `BETS_OPS_API` multi-opérateurs (appliquer un changement validé, mesures et gains à verser par opérateur), le fil public et les mesures avec la devise, `drawParameterSchedule` en v2, l'audience `PLAYER` avec `operatorId` des messages aux joueurs.
+
 ## Limites connues
 
 - **Préavis et purge des horodatages.** Un changement doit être lu par un service en marche avant que PostgreSQL purge son horodatage de validation (gel des anciennes transactions, des millions de transactions plus tard en réglage courant) ; sinon il est écarté et doit être réannoncé. Reproduit sur une instance jetable le 2026-12-01 (journal).
