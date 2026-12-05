@@ -321,7 +321,7 @@ describe('J3-M0 (4) — the demonstration account "Jon Do"', () => {
     // The debit replayed after the reset: its FIRST answer, and no second debit.
     expect(await b.client.debit(debitOf('bet-jon-1', 1_000, JON))).toEqual(first);
     expect(await b.client.getBalance({ playerId: JON })).toEqual({ outcome: 'OK', balance: 5_000_000 });
-    expect(b.sim.wallet.ledger.movements()).toEqual([{ txId: 'bet-jon-1:debit', type: 'DEBIT', playerId: JON, amount: 1_000, balanceAfter: 4_999_000, appliedAfterRollback: false }]);
+    expect(b.sim.wallet.ledger.movements()).toMatchObject([{ txId: 'bet-jon-1:debit', type: 'DEBIT', playerId: JON, amount: 1_000, balanceAfter: 4_999_000, appliedAfterRollback: false }]);
     // The same txId with another amount is still a conflict; the bet debited before the reset can still be credited.
     expect(await b.client.debit(debitOf('bet-jon-1', 2_000, JON))).toEqual({ outcome: 'ERROR', code: 'TX_ID_CONFLICT' });
     expect(await b.client.credit(creditOf('bet-jon-1', 1_500, JON))).toEqual({ outcome: 'OK', txId: 'bet-jon-1:credit', balance: 5_001_500 });
@@ -572,7 +572,7 @@ describe('J3-M0 (4, 6) — settings P-1 to P-3 come from the contract', () => {
     expect(rollback).toMatchObject({ outcome: 'OK', balance: OPENING });
     expect(late).toEqual({ outcome: 'OK', txId: 'bet-jon-late:debit', balance: OPENING - stake });
     expect(BALANCE_THE_GAME_SAYS - (b.sim.wallet.ledger.balanceOf(JON) ?? 0)).toBe(stake);
-    expect(b.sim.wallet.ledger.movements()).toEqual([{ txId: 'bet-jon-late:debit', type: 'DEBIT', playerId: JON, amount: stake, balanceAfter: 4_997_000, appliedAfterRollback: true }]);
+    expect(b.sim.wallet.ledger.movements()).toMatchObject([{ txId: 'bet-jon-late:debit', type: 'DEBIT', playerId: JON, amount: stake, balanceAfter: 4_997_000, appliedAfterRollback: true }]);
     // Nothing the game can do afterwards repairs it: the rollback replayed gets its first answer.
     expect(await b.client.rollback(rollbackOf('bet-jon-late', JON))).toEqual(rollback);
     expect(b.sim.wallet.ledger.balanceOf(JON)).toBe(4_997_000);

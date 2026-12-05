@@ -298,6 +298,23 @@ Toutes les répliques sont des consommateurs du **même groupe `bets`**, chacune
 
 Le service se connecte avec un compte membre de `shivala_bets` et de rien d'autre (`db/README.md`, « Rôles »). Tous les essais d'intégration de ce dossier tournent ainsi : le banc crée un compte jetable par essai (`testing/harness.ts`) ; la connexion d'administration ne sert qu'aux essais eux-mêmes, pour préparer et lire la base.
 
+## Rapprochement quotidien (J3-M2)
+
+Commande, **un opérateur à la fois**, dans sa devise :
+
+```bash
+npm run reconcile -w @shivala/bets -- --operator demo-xof --day 2026-12-05 --simulator http://127.0.0.1:8090
+npm run reconcile -w @shivala/bets -- --operator demo-eur --watch-list --statement releve.json [--json]
+```
+
+- **Journée** : de 00 h à 24 h dans le fuseau de l'opérateur (`operators.time_zone`, `BACKOFFICE.md` §6.5), calculée par la base. Le relevé demandé couvre la journée, 1 h avant et 2 h après (`RECONCILIATION_STATEMENT_MARGINS_MS`).
+- **Relevé du portefeuille** : un fichier JSON (`walletStatementSchema` de `@shivala/wallet-connector`, mouvements appliqués en unités mineures, paiements manuels des gains refusés) ou un opérateur simulé (`POST /sim/statement`). Le moyen d'obtenir celui d'un vrai portefeuille reste la question P-9.
+- **Ordre (D-057)** : la liste des débits à surveiller d'abord (`--watch-list` la traite seule, sans attendre la journée), puis les mouvements de la journée, puis les gains au crédit refusé (D-066 : dus, en retard, versés et retrouvés ou non au relevé).
+- **Écarts** (`RECONCILIATION_DISCREPANCY_KINDS`) : débit tardif appliqué (`LATE_DEBIT_APPLIED`, EC-21, alerte `LATE_DEBIT_REPORTED`) ; débit refusé chez nous et appliqué (`REFUSED_DEBIT_APPLIED`, D-076, même alerte) ; annulation de sûreté qui a réellement rendu de l'argent, listée à part (`SAFETY_ROLLBACK_REFUNDED`, D-081) ; mouvement absent d'un côté, en double, de montant, joueur ou devise différents ; crédit, annulation ou débit non aboutis ; versement manuel absent du relevé. Chaque écart nomme la mise, le joueur, le montant et le `txId`, et laisse une ligne `audit_log` (`reconciliation.discrepancy`, avec `operator_id`).
+- **Effet** : un débit de la liste de surveillance que le portefeuille n'a jamais appliqué (`NOT_APPLICABLE`), ou appliqué puis rendu (`SUCCEEDED`), en sort ; une ligne `reconciliation.debit_settled`. Rien d'autre n'est écrit : le jeu ne répare pas (W-6).
+- **Code de sortie** : 0 aucun écart, 1 au moins un écart, 2 le rapprochement n'a pas pu se faire (arguments, opérateur inconnu, relevé illisible ou d'un autre opérateur). Rapport lisible sur la sortie standard (`--json` : le rapport entier), chaque alerte en une ligne JSON sur la sortie d'erreur.
+- Essais : `src/reconciliation.test.ts` (cas par cas), `src/reconciliation.integration.test.ts` (journée saine, mouvement supprimé à la main du simulateur, EC-21 en mode « débit tardif appliqué », liste soldée, D-081, commande).
+
 ## Limites connues
 
 - **Préavis et purge des horodatages.** Un changement doit être lu par un service en marche avant que PostgreSQL purge son horodatage de validation (gel des anciennes transactions, des millions de transactions plus tard en réglage courant) ; sinon il est écarté et doit être réannoncé. Reproduit sur une instance jetable le 2026-12-01 (journal).

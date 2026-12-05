@@ -89,6 +89,8 @@ export interface SimulatedMovement {
   readonly balanceAfter: number;
   /** `true` for a debit applied although its rollback had been remembered (`lateDebit: 'APPLIED'`). */
   readonly appliedAfterRollback: boolean;
+  /** Wall-clock instant the movement was applied, Unix ms (the clock given to the ledger). For the reconciliation (J3-M2). */
+  readonly appliedAtMs: number;
 }
 
 /** Final answer of a money call, or `CONFLICT` when the `txId` was seen with another content. */
@@ -141,10 +143,17 @@ export class SimulatedWalletLedger {
   /** Demonstration accounts (D-098), by player: what `ensureDemoAccount` created or found. */
   readonly #demoAccounts = new Map<PlayerId, DemoAccount>();
   readonly #readSessionToken: SessionTokenReader | null;
+  readonly #nowMs: () => number;
 
-  constructor(settings: Readonly<Partial<SimulatedWalletSettings>> = DEFAULT_SIMULATED_WALLET_SETTINGS, readSessionToken: SessionTokenReader | null = null) {
+  /** `nowMs`: the wall clock that dates the movements (J3-M2); given by the HTTP layer or the test. */
+  constructor(
+    settings: Readonly<Partial<SimulatedWalletSettings>> = DEFAULT_SIMULATED_WALLET_SETTINGS,
+    readSessionToken: SessionTokenReader | null = null,
+    nowMs: () => number = () => Date.now(),
+  ) {
     this.settings = { ...DEFAULT_SIMULATED_WALLET_SETTINGS, ...settings };
     this.#readSessionToken = readSessionToken;
+    this.#nowMs = nowMs;
   }
 
   // --- Demonstration accounts (D-098) ---------------------------------------
@@ -220,6 +229,19 @@ export class SimulatedWalletLedger {
   /** Every movement applied to a balance, in order. Refusals and replays are not movements. */
   movements(): readonly SimulatedMovement[] {
     return [...this.#movements];
+  }
+
+  /**
+   * J3-M2 — a movement DELETED BY HAND from the books, as a careless operator of a real wallet
+   * could: the balance is left as it is, only the line of the statement disappears. Exists for
+   * the reconciliation tests (the discrepancy must be found and named). Returns `true` when a
+   * movement of that `txId` was removed.
+   */
+  deleteMovementByHand(txId: TxId): boolean {
+    const index = this.#movements.findIndex((movement) => movement.txId === txId);
+    if (index < 0) return false;
+    this.#movements.splice(index, 1);
+    return true;
   }
 
   // --- The five calls --------------------------------------------------------
@@ -350,6 +372,6 @@ export class SimulatedWalletLedger {
   }
 
   #record(txId: TxId, type: SimulatedMovement['type'], playerId: PlayerId, amount: number, balanceAfter: number, appliedAfterRollback: boolean): void {
-    this.#movements.push({ txId, type, playerId, amount, balanceAfter, appliedAfterRollback });
+    this.#movements.push({ txId, type, playerId, amount, balanceAfter, appliedAfterRollback, appliedAtMs: this.#nowMs() });
   }
 }

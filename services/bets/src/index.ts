@@ -35,3 +35,11 @@ export { BETS_LOCAL_ALERTS, CREDIT_ANSWER_RULES, DEBIT_ANSWER_RULES, DEBIT_UNRES
 // The engine double of the tests of this task, for the tests of the next ones (J2-M4, J2-S1).
 export type { EngineDoubleOptions, OpenRoundInput } from './testing/engine-double.js';
 export { EngineDouble } from './testing/engine-double.js';
+
+// J3-M2: daily reconciliation of wallet_tx against the statement of the wallet, one operator at a time.
+export type { GameMovement, ReconciliationDiscrepancy, ReconciliationDiscrepancyKind, ReconciliationInput, ReconciliationReport, RefusedCreditEntry, RefusedCreditLine, WatchListSettlement } from './reconciliation.js';
+export { RECONCILIATION_DISCREPANCY_KINDS, ReconciliationInputError, reconcile, renderReconciliationReport } from './reconciliation.js';
+export type { OperatorDay } from './reconciliation-store.js';
+export { RECONCILIATION_ACTOR, ReconciliationSetupError, loadReconciliationInput, readOperatorDay, recordReconciliation } from './reconciliation-store.js';
+export type { ReconcileArguments, ReconcileRun } from './reconcile-command.js';
+export { RECONCILE_USAGE, RECONCILIATION_EXIT_CODES, RECONCILIATION_STATEMENT_MARGINS_MS, parseReconcileArguments, readStatement, runReconciliation, statementPeriod } from './reconcile-command.js';

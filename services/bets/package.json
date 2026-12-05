@@ -16,7 +16,8 @@
     "start": "npm run build -w @shivala/protocol -w @shivala/db -w @shivala/wallet-connector -w @shivala/bets && node dist/main.js",
     "start:built": "node dist/main.js",
     "test": "vitest run --root ../.. services/bets/src/",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "reconcile": "npm run build -w @shivala/protocol -w @shivala/db -w @shivala/wallet-connector -w @shivala/bets && node dist/reconcile-cli.js"
   },
   "dependencies": {
     "@shivala/db": "*",
