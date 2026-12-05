@@ -414,6 +414,17 @@ describe('J6-M3 — two operators, XOF and EUR in cents, in the same rounds of t
     }, (raw) => raw !== null && raw.includes('PAUSE_REQUESTED'));
     expect(await roomService.placeBetV2({ requestId: 'req-paused', operatorId: XOF, playerId: JON, roundId, slot: 1, currency: 'XOF', amount: 1_000, autoCashoutCents: null })).toMatchObject({ outcome: 'REJECTED', code: 'GAME_SUSPENDED' });
     expect(balanceOf(XOF)).toBe(5_000_000);
+    // The round in progress goes to its end (voided here): the bets service closes it on the bets
+    // stream of the room (`bets.round_closed`, roomId, voided), and only then is the room PAUSED.
+    expect(await engine.abortRound()).toBe(true);
+    await eventually(async () => {
+      await engine.step();
+      await reader.drain();
+      return redis.get(roomRedisKeys(ROOM).playState);
+    }, (raw) => raw !== null && raw.includes('"PAUSED"'), 10_000);
+    const closures = (await redis.xrange(roomRedisStreams(ROOM).betsEvents, '-', '+')).map(([, fields]) => JSON.parse(String(fields[1])) as { type: string; roomId?: string; roundId?: string; voided?: boolean }).filter((event) => event.type === 'bets.round_closed');
+    expect(closures).toEqual([expect.objectContaining({ roomId: ROOM, roundId, voided: true })]);
+    expect(await roomService.placeBetV2({ requestId: 'req-paused-2', operatorId: XOF, playerId: JON, roundId, slot: 1, currency: 'XOF', amount: 1_000, autoCashoutCents: null })).toMatchObject({ outcome: 'REJECTED', code: 'GAME_SUSPENDED' });
 
     function balanceOf(operatorId: string): number | null {
       return simulated.operators.get(operatorId)?.balanceOf(JON) ?? null;

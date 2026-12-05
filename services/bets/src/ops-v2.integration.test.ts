@@ -133,6 +133,8 @@ describe('J6-M3 — operation routes of the back-office, per operator (/ops/v2)'
       const response = await app.inject({ method: 'POST', url: '/internal/v2/config/draw-parameters', payload: JSON.stringify({ operatorId: EUR }), headers: { 'content-type': 'application/json' } });
       expect(response.statusCode).toBe(200);
       expect(JSON.parse(response.body)).toMatchObject({ operatorId: EUR, currency: 'EUR', changes: [{ key: 'maxBet', value: 20_000 }] });
+      const scoped = await app.inject({ method: 'POST', url: '/internal/v2/config/draw-parameters-v2', payload: JSON.stringify({ operatorId: EUR }), headers: { 'content-type': 'application/json' } });
+      expect(JSON.parse(scoped.body)).toMatchObject({ operatorId: EUR, changes: [{ key: 'maxBet', scope: 'OPERATOR', value: 20_000 }] });
       const unknown = await app.inject({ method: 'POST', url: '/internal/v2/config/draw-parameters', payload: JSON.stringify({ operatorId: 'demo-nobody' }), headers: { 'content-type': 'application/json' } });
       expect(unknown.statusCode).toBe(400);
     } finally {
@@ -162,14 +164,27 @@ describe('J6-M3 — operation routes of the back-office, per operator (/ops/v2)'
         status: 200,
         body: { outcome: 'REJECTED', code: 'NOT_FOUND' },
       });
-      // The balance of a player read at ITS operator's wallet; the test of a wallet (routes of the bets service, J6-M4).
-      const withWallets = createBetsHttpServer(bench.h.service, { opsV2: { pool, wallets: { operatorWallets: bench.wallets } } });
+      // The balance of a player read at ITS operator's wallet; the test of a wallet (J6-A3, D-126, D-127).
+      const withWallets = createBetsHttpServer(bench.h.service, { opsV2: { pool, configPool: config, wallets: { operatorWallets: bench.wallets } } });
       try {
         expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: EUR, playerId: JANE })).toMatchObject({ status: 200, body: { outcome: 'OK', operatorId: EUR, playerId: JANE, currency: 'EUR', balance: 500_000 } });
-        expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: EUR, playerId: 'nobody-here' })).toMatchObject({ status: 200, body: { outcome: 'REFUSED' } });
-        expect(await post(withWallets, '/ops/v2/wallets/test', { operatorId: XOF })).toMatchObject({ status: 200, body: { operatorId: XOF, ok: true } });
-        expect(await post(without, '/ops/v2/wallets/test', { operatorId: XOF })).toMatchObject({ status: 200, body: { ok: false } });
+        expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: EUR, playerId: 'nobody-here' })).toEqual({ status: 200, body: { outcome: 'PLAYER_NOT_FOUND' } });
+        expect(await post(without, '/ops/v2/players/balance', { operatorId: EUR, playerId: JANE })).toEqual({ status: 200, body: { outcome: 'WALLET_UNAVAILABLE' } });
+        const test = { requestId: 'req-test-1', operatorId: XOF, environment: 'TEST', requestedBy: 'u-ops-1' };
+        expect(await post(withWallets, '/ops/v2/wallet/test', test)).toMatchObject({ status: 200, body: { operatorId: XOF, environment: 'TEST', ok: true, failure: null } });
+        expect(await post(withWallets, '/ops/v2/wallet/test', { ...test, environment: 'PRODUCTION' })).toMatchObject({ status: 200, body: { ok: false, failure: 'NOT_CONFIGURED', latencyMs: null } });
+        expect(await post(without, '/ops/v2/wallet/test', test)).toMatchObject({ status: 200, body: { ok: false, failure: 'NOT_CONFIGURED' } });
         expect(await post(withWallets, '/ops/v2/players/balance', { operatorId: 'demo-nobody', playerId: JANE })).toMatchObject({ status: 400 });
+        // The first configuration of a new operator (D-126): seven keys at once, once; then it is a change.
+        await bench.h.pool.query(`INSERT INTO operators (id, name, legal_entity, country, currency, time_zone, room_id, status) VALUES ('op-usd', 'USD', 'FICTITIOUS', 'US', 'USD', 'UTC', 'main', 'DRAFT')`);
+        const initialize = { requestId: 'req-init-1', changeRequestId: 'cr-init-1', operatorId: 'op-usd', config: { currency: 'USD', creditAlertAfterMs: 180_000, minBet: 10, maxBet: 10_000, maxPayoutPerBet: 500_000, maxRoundExposure: 5_000_000, requestsPerSecondLimit: 10 }, proposedBy: 'u-plat-1', approvedBy: 'u-plat-2' };
+        const applied = await post(withWallets, '/ops/v2/operators/config/initialize', initialize);
+        expect(applied).toMatchObject({ status: 200, body: { outcome: 'APPLIED' } });
+        expect(await post(withWallets, '/ops/v2/operators/config/initialize', initialize)).toEqual(applied);
+        expect(await post(withWallets, '/ops/v2/operators/config/initialize', { ...initialize, changeRequestId: 'cr-init-2' })).toEqual({ status: 200, body: { outcome: 'REJECTED', code: 'ALREADY_INITIALIZED' } });
+        expect(await post(withWallets, '/ops/v2/operators/config/initialize', { ...initialize, operatorId: EUR, changeRequestId: 'cr-init-3' })).toEqual({ status: 200, body: { outcome: 'REJECTED', code: 'CURRENCY_MISMATCH' } });
+        expect((await bench.h.pool.query(`SELECT count(*)::int AS n FROM game_config WHERE operator_id = 'op-usd'`)).rows).toEqual([{ n: 7 }]);
+        expect(await post(without, '/ops/v2/operators/config/initialize', initialize)).toMatchObject({ status: 503 });
       } finally {
         await withWallets.close();
       }

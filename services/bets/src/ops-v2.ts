@@ -2,7 +2,20 @@ import { performance } from 'node:perf_hooks';
 
 import { deriveTxId } from '@shivala/protocol';
 import type { OperatorCurrency } from '@shivala/protocol';
-import type { ApplyConfigChangeRequest, ApplyConfigChangeResponse, OperatorMeasuresResponse, RefusedCredit } from '@shivala/protocol/multi-operator';
+import type {
+  ApplyConfigChangeRequest,
+  ApplyConfigChangeResponse,
+  InitializeOperatorConfigRequest,
+  InitializeOperatorConfigResponse,
+  OperatorMeasuresResponse,
+  PlayerBalanceRequest,
+  PlayerBalanceResponse,
+  RefusedCredit,
+  TestOperatorWalletRequest,
+  TestOperatorWalletResponse,
+  WALLET_ENVIRONMENTS,
+} from '@shivala/protocol/multi-operator';
+import { WALLET_TEST_PLAYER_ID } from '@shivala/protocol/multi-operator';
 import type { OperatorWalletCallReport, OperatorWalletObserver, OperatorWallets, WalletClient } from '@shivala/wallet-connector';
 import pg from 'pg';
 
@@ -295,40 +308,40 @@ export async function recordOperatorRefusedCreditPayout(
 }
 
 // ---------------------------------------------------------------------------
-// Balance of a player, test of a wallet (routes of the bets service, NOT YET IN THE CONTRACT)
+// Balance of a player, test of a wallet, first configuration of an operator (J6-A3, D-126, D-127)
 // ---------------------------------------------------------------------------
-
-/**
- * Two operation routes the back-office needs (`…/players/{playerId}/balance` and
- * `POST …/wallet/test` of `/bo/v1`) and that only the bets service can serve: it alone holds
- * the keys of the operators' wallets. Not in `BETS_OPS_API` of the contract yet (request to Awa,
- * journal J6-M4); same signature and same keys as the other operation routes.
- */
-export const BETS_OPS_API_WALLETS = {
-  playerBalance: { method: 'POST', path: '/ops/v2/players/balance' },
-  testOperatorWallet: { method: 'POST', path: '/ops/v2/wallets/test' },
-} as const;
 
 /** The wallets the bets service holds: 1.1 per operator, and the 1.0 client of the legacy operator. */
 export interface WalletProbes {
   readonly operatorWallets?: OperatorWallets;
   readonly legacy?: { readonly operatorId: string; readonly client: WalletClient };
+  /** The environment of the wallets of this process (`TEST` in development). */
+  readonly environment?: (typeof WALLET_ENVIRONMENTS)[number];
 }
 
-type BalanceProbe = { readonly outcome: 'OK'; readonly balance: number; readonly currency: OperatorCurrency } | { readonly outcome: 'REFUSED'; readonly code: string } | { readonly outcome: 'UNAVAILABLE' };
+type BalanceProbe =
+  | { readonly outcome: 'OK'; readonly balance: number; readonly latencyMs: number }
+  | { readonly outcome: 'REFUSED'; readonly code: string; readonly latencyMs: number }
+  | { readonly outcome: 'NOT_CONFIGURED' }
+  | { readonly outcome: 'FAILED'; readonly failure: 'UNREACHABLE' | 'SIGNATURE_REFUSED' | 'ANSWER_INVALID'; readonly latencyMs: number | null };
+
+const failureOf = (answer: { readonly outcome: string; readonly reason?: string; readonly code?: string }): 'UNREACHABLE' | 'SIGNATURE_REFUSED' | 'ANSWER_INVALID' => {
+  if (answer.outcome === 'ERROR') return answer.code === 'INVALID_SIGNATURE' || answer.code === 'UNKNOWN_KEY' ? 'SIGNATURE_REFUSED' : 'ANSWER_INVALID';
+  if (answer.outcome === 'CURRENCY_MISMATCH') return 'ANSWER_INVALID';
+  return answer.reason === 'INVALID_RESPONSE' ? 'ANSWER_INVALID' : 'UNREACHABLE';
+};
 
 async function probeBalance(probes: WalletProbes, operatorId: string, currency: OperatorCurrency, playerId: string): Promise<BalanceProbe> {
-  if (probes.operatorWallets?.operatorIds.includes(operatorId) === true) {
-    const answer = await probes.operatorWallets.getBalance(operatorId, { playerId });
-    if (answer.outcome === 'OK') return answer.currency === currency ? { outcome: 'OK', balance: answer.balance, currency } : { outcome: 'UNAVAILABLE' };
-    return answer.outcome === 'REFUSED' ? { outcome: 'REFUSED', code: answer.code } : { outcome: 'UNAVAILABLE' };
-  }
-  if (probes.legacy !== undefined && probes.legacy.operatorId === operatorId && currency === 'XOF') {
-    const answer = await probes.legacy.client.getBalance({ playerId });
-    if (answer.outcome === 'OK') return { outcome: 'OK', balance: answer.balance, currency };
-    return answer.outcome === 'REFUSED' ? { outcome: 'REFUSED', code: answer.code } : { outcome: 'UNAVAILABLE' };
-  }
-  return { outcome: 'UNAVAILABLE' };
+  const started = performance.now();
+  const elapsed = (): number => Math.round(performance.now() - started);
+  let answer: { readonly outcome: string; readonly balance?: number; readonly currency?: string; readonly code?: string; readonly reason?: string };
+  if (probes.operatorWallets?.operatorIds.includes(operatorId) === true) answer = await probes.operatorWallets.getBalance(operatorId, { playerId });
+  else if (probes.legacy !== undefined && probes.legacy.operatorId === operatorId && currency === 'XOF') answer = await probes.legacy.client.getBalance({ playerId });
+  else return { outcome: 'NOT_CONFIGURED' };
+  if (answer.outcome === 'OK' && typeof answer.balance === 'number' && (answer.currency === undefined || answer.currency === currency)) return { outcome: 'OK', balance: answer.balance, latencyMs: elapsed() };
+  if (answer.outcome === 'REFUSED' && answer.code !== undefined) return { outcome: 'REFUSED', code: answer.code, latencyMs: elapsed() };
+  const failure = failureOf(answer.outcome === 'OK' ? { outcome: 'CURRENCY_MISMATCH' } : answer);
+  return { outcome: 'FAILED', failure, latencyMs: failure === 'UNREACHABLE' ? null : elapsed() };
 }
 
 async function currencyOf(db: Queryable, operatorId: string): Promise<{ readonly currency: OperatorCurrency; readonly nowMs: number }> {
@@ -339,31 +352,77 @@ async function currencyOf(db: Queryable, operatorId: string): Promise<{ readonly
 }
 
 /**
- * The balance of a player read at ITS operator's wallet (D2 "lire le solde au portefeuille"):
- * `OK` with `playerBalanceSchema` of the back-office (`balance` in minor units of the operator's
- * currency, read now), or the refusal of the wallet, or `UNAVAILABLE` (no answer, no wallet for
- * this operator in this process). The game never keeps a balance (SPEC §6): nothing is stored.
+ * `/ops/v2/players/balance` (D2, `playerBalanceResponseSchema`): the balance of a player read now
+ * at ITS operator's wallet, in minor units of its currency; `PLAYER_NOT_FOUND`, or
+ * `WALLET_UNAVAILABLE` (no client, no answer, an answer out of the contract). Nothing is stored:
+ * the game never keeps a balance (SPEC §6).
  */
-export async function readPlayerBalance(
-  db: Queryable,
-  probes: WalletProbes,
-  request: { readonly operatorId: string; readonly playerId: string },
-): Promise<{ readonly outcome: 'OK'; readonly operatorId: string; readonly playerId: string; readonly currency: OperatorCurrency; readonly balance: number; readonly readAtMs: number } | { readonly outcome: 'REFUSED'; readonly code: string } | { readonly outcome: 'UNAVAILABLE' }> {
+export async function readPlayerBalance(db: Queryable, probes: WalletProbes, request: PlayerBalanceRequest): Promise<PlayerBalanceResponse> {
   const { currency, nowMs } = await currencyOf(db, request.operatorId);
   const probe = await probeBalance(probes, request.operatorId, currency, request.playerId);
-  return probe.outcome === 'OK' ? { outcome: 'OK', operatorId: request.operatorId, playerId: request.playerId, currency, balance: probe.balance, readAtMs: nowMs } : probe;
+  if (probe.outcome === 'OK') return { outcome: 'OK', operatorId: request.operatorId, playerId: request.playerId, currency, balance: probe.balance, readAtMs: nowMs };
+  if (probe.outcome === 'REFUSED' && probe.code === 'PLAYER_NOT_FOUND') return { outcome: 'PLAYER_NOT_FOUND' };
+  return { outcome: 'WALLET_UNAVAILABLE' };
 }
 
-/** A player identifier no operator gives: the test of a wallet reads its balance and expects a signed, well-formed answer. */
-export const WALLET_TEST_PLAYER_ID = 'shivala-wallet-test';
+/**
+ * `/ops/v2/wallet/test` (E2, D-126): one signed `balance` call for `WALLET_TEST_PLAYER_ID`. A
+ * well-formed answer of the contract (`PLAYER_NOT_FOUND` expected) is a success: address, key,
+ * signature of the answer and currency are right; no money moves. The process holds the wallets
+ * of ONE environment: another one is `NOT_CONFIGURED`.
+ */
+export async function testOperatorWallet(db: Queryable, probes: WalletProbes, request: TestOperatorWalletRequest): Promise<TestOperatorWalletResponse> {
+  const { currency, nowMs } = await currencyOf(db, request.operatorId);
+  const base = { operatorId: request.operatorId, environment: request.environment, atMs: nowMs };
+  if (request.environment !== (probes.environment ?? 'TEST')) return { ...base, ok: false, failure: 'NOT_CONFIGURED', latencyMs: null };
+  const probe = await probeBalance(probes, request.operatorId, currency, WALLET_TEST_PLAYER_ID);
+  if (probe.outcome === 'NOT_CONFIGURED') return { ...base, ok: false, failure: 'NOT_CONFIGURED', latencyMs: null };
+  if (probe.outcome === 'FAILED') return { ...base, ok: false, failure: probe.failure, latencyMs: probe.latencyMs };
+  return { ...base, ok: true, failure: null, latencyMs: probe.latencyMs };
+}
 
 /**
- * Test of the connection to an operator's wallet (E2): a signed `balance` call for a player that
- * does not exist. `ok` when the wallet answered in the contract — `OK` or a refusal — and `false`
- * when it did not answer, answered out of the contract or in another currency.
+ * `/ops/v2/operators/config/initialize` (D-126): the seven keys of a new operator, written at
+ * once under `shivala_config` in one transaction, only if it has none yet; its currency must
+ * be the one it was created with (D-114). Replayed (same change request): the same answer.
  */
-export async function testOperatorWallet(db: Queryable, probes: WalletProbes, request: { readonly operatorId: string }): Promise<{ readonly operatorId: string; readonly atMs: number; readonly ok: boolean }> {
-  const { currency, nowMs } = await currencyOf(db, request.operatorId);
-  const probe = await probeBalance(probes, request.operatorId, currency, WALLET_TEST_PLAYER_ID);
-  return { operatorId: request.operatorId, atMs: nowMs, ok: probe.outcome !== 'UNAVAILABLE' };
+export async function initializeOperatorConfig(configPool: pg.Pool, request: InitializeOperatorConfigRequest): Promise<InitializeOperatorConfigResponse> {
+  const { rows: operators } = await configPool.query<{ currency: OperatorCurrency }>(`SELECT currency FROM operators WHERE id = $1`, [request.operatorId]);
+  const operator = operators[0];
+  if (operator === undefined) return { outcome: 'REJECTED', code: 'SCOPE_UNKNOWN' };
+  if (operator.currency !== request.config.currency) return { outcome: 'REJECTED', code: 'CURRENCY_MISMATCH' };
+  const appliedAt = async (): Promise<number | null> => {
+    const { rows } = await configPool.query<{ at_ms: string | null }>(`SELECT floor(extract(epoch FROM min(created_at)) * 1000)::bigint AS at_ms FROM game_config WHERE change_request_id = $1 AND operator_id = $2`, [request.changeRequestId, request.operatorId]);
+    return rows[0]?.at_ms === null || rows[0]?.at_ms === undefined ? null : Number(rows[0].at_ms);
+  };
+  const replayed = await appliedAt();
+  if (replayed !== null) return { outcome: 'APPLIED', appliedAtMs: replayed };
+  const client = await configPool.connect();
+  try {
+    await client.query('BEGIN');
+    // One initialisation at a time per operator: the check below and the inserts are one step.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('shivala.initialize_operator:' || $1, 0))`, [request.operatorId]);
+    const { rows } = await client.query<{ n: string }>(`SELECT count(*)::text AS n FROM game_config WHERE operator_id = $1`, [request.operatorId]);
+    if (Number(rows[0]?.n ?? 0) > 0) {
+      await client.query('ROLLBACK');
+      const again = await appliedAt();
+      return again === null ? { outcome: 'REJECTED', code: 'ALREADY_INITIALIZED' } : { outcome: 'APPLIED', appliedAtMs: again };
+    }
+    let appliedAtMs = 0;
+    for (const [key, value] of Object.entries(request.config)) {
+      const { rows: inserted } = await client.query<{ at_ms: string }>(
+        `INSERT INTO game_config (key, value, valid_from, changed_by, operator_id, change_request_id, proposed_by, approved_by)
+         VALUES ($1, $2, clock_timestamp(), $3, $4, $5, $6, $3) RETURNING floor(extract(epoch FROM created_at) * 1000)::bigint AS at_ms`,
+        [key, JSON.stringify(value), request.approvedBy, request.operatorId, request.changeRequestId, request.proposedBy],
+      );
+      if (appliedAtMs === 0) appliedAtMs = Number(inserted[0]?.at_ms ?? 0);
+    }
+    await client.query('COMMIT');
+    return { outcome: 'APPLIED', appliedAtMs };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }

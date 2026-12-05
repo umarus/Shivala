@@ -33,6 +33,8 @@ import type {
   PlayerStateRequest as MultiOperatorPlayerStateRequest,
   PlayerStateResponse as MultiOperatorPlayerStateResponse,
 } from '@shivala/protocol/multi-operator';
+import type { DrawParameterScheduleResponseV2 } from '@shivala/protocol/multi-operator';
+import { drawParameterScheduleResponseSchemaV2 } from '@shivala/protocol/multi-operator';
 import type { DebitResponse, OperatorWallets, WalletCallResult, WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
 import * as v from 'valibot';
@@ -439,6 +441,16 @@ export class BetsService {
   async drawParameterScheduleV2(request: MultiOperatorDrawParameterScheduleRequest): Promise<MultiOperatorDrawParameterScheduleResponse> {
     if (this.#config === undefined) throw new Error('the game configuration is not plugged into this service');
     return this.#config.scheduleOfOperator(request.operatorId);
+  }
+
+  /**
+   * J6-A3 (D-122) — `drawParameterScheduleV2` (`…/draw-parameters-v2`): the same schedule, each
+   * change with its scope (`ROOM` for the draw parameters, `OPERATOR` for the limits).
+   */
+  async drawParameterScheduleWithScopes(request: MultiOperatorDrawParameterScheduleRequest): Promise<DrawParameterScheduleResponseV2> {
+    const schedule = await this.drawParameterScheduleV2(request);
+    const roomKeys: readonly string[] = ['houseEdgeBps', 'maxMultiplierCents'];
+    return v.parse(drawParameterScheduleResponseSchemaV2, { ...schedule, changes: schedule.changes.map((change) => ({ ...change, scope: roomKeys.includes(change.key) ? 'ROOM' : 'OPERATOR' })) });
   }
 
   /** `cancelBet` of the internal API `/internal/v1` (legacy operator). The bet is the idempotency key (D-062). */

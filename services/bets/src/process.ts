@@ -258,7 +258,7 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
       opsV2: {
         pool,
         latencyP95Ms: (operatorId) => latency.p95Ms(operatorId),
-        wallets: { legacy: { operatorId: DB_LEGACY_OPERATOR_ID, client: wallet }, ...(operatorWallets === null ? {} : { operatorWallets }) },
+        wallets: { legacy: { operatorId: DB_LEGACY_OPERATOR_ID, client: wallet }, environment: config.development ? 'TEST' : 'PRODUCTION', ...(operatorWallets === null ? {} : { operatorWallets }) },
         ...(configPool === undefined ? {} : { configPool }),
       },
       ...(config.internalAuthKeys.length === 0 ? {} : { auth: new InternalCallVerifier({ keys: config.internalAuthKeys }) }),

@@ -13,7 +13,7 @@ import {
   voidedRoundsRequestSchema,
   voidedRoundsResponseSchema,
 } from '@shivala/protocol';
-import { DEFAULT_ROOM_ID, operatorIdSchema, playerIdSchema } from '@shivala/protocol';
+import { DEFAULT_ROOM_ID } from '@shivala/protocol';
 import {
   BETS_INTERNAL_API as BETS_INTERNAL_API_V2,
   cancelBetRequestSchema as cancelBetRequestSchemaV2,
@@ -35,6 +35,16 @@ import {
   recordRefusedCreditPayoutResponseSchema as recordRefusedCreditPayoutResponseSchemaV2,
   refusedCreditsRequestSchema as refusedCreditsRequestSchemaV2,
   refusedCreditsResponseSchema as refusedCreditsResponseSchemaV2,
+  BETS_INTERNAL_API_ADDITIONS,
+  BETS_OPS_API_ADDITIONS,
+  drawParameterScheduleRequestSchemaV2 as scheduleRequestSchemaV2,
+  drawParameterScheduleResponseSchemaV2 as scheduleResponseSchemaV2,
+  initializeOperatorConfigRequestSchema,
+  initializeOperatorConfigResponseSchema,
+  playerBalanceRequestSchema,
+  playerBalanceResponseSchema,
+  testOperatorWalletRequestSchema,
+  testOperatorWalletResponseSchema,
 } from '@shivala/protocol/multi-operator';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fastify } from 'fastify';
@@ -43,7 +53,7 @@ import * as v from 'valibot';
 
 import type { InternalCallVerifier } from './internal-auth.js';
 import type { WalletProbes } from './ops-v2.js';
-import { BETS_OPS_API_WALLETS, UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, readPlayerBalance, recordOperatorRefusedCreditPayout, testOperatorWallet } from './ops-v2.js';
+import { UnknownOperatorError, applyConfigChange, initializeOperatorConfig, operatorMeasures, operatorRefusedCredits, readPlayerBalance, recordOperatorRefusedCreditPayout, testOperatorWallet } from './ops-v2.js';
 import type { Queryable } from './store.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
@@ -98,10 +108,6 @@ export const BETS_OPS_API = {
   recordRefusedCreditPayout: { method: 'POST', path: '/ops/v1/refused-credits/payouts' },
 } as const;
 
-/** Bodies of `BETS_OPS_API_WALLETS` (not in the contract yet, J6-M4). */
-export const playerBalanceRequestSchema = v.strictObject({ operatorId: operatorIdSchema, playerId: playerIdSchema });
-export const testOperatorWalletRequestSchema = v.strictObject({ operatorId: operatorIdSchema });
-
 const opsText = (max: number) => v.pipe(v.string(), v.minLength(1), v.maxLength(max));
 /** Body of `recordRefusedCreditPayout`: the gain paid, who paid it, and the reference of the payment at Bet360. */
 export const recordRefusedCreditPayoutRequestSchema = v.strictObject({ txId: opsText(128), paidBy: opsText(128), paymentReference: opsText(256) });
@@ -121,15 +127,15 @@ export interface BetsHttpServerOptions {
     readonly pool: Queryable;
     readonly configPool?: pg.Pool;
     readonly latencyP95Ms?: (operatorId: string) => number | null;
-    /** The wallets of this process, for the balance of a player and the test of a wallet (`BETS_OPS_API_WALLETS`). */
+    /** The wallets of this process, for the balance of a player and the test of a wallet (`BETS_OPS_API_ADDITIONS`). */
     readonly wallets?: WalletProbes;
   };
 }
 
 /** Every path a key of operations may call (D-093): the single-operator routes and the routes of the back-office. */
-export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API), ...Object.values(BETS_OPS_API_V2), ...Object.values(BETS_OPS_API_WALLETS)].map((route) => route.path);
+export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API), ...Object.values(BETS_OPS_API_V2), ...Object.values(BETS_OPS_API_ADDITIONS)].map((route) => route.path);
 /** Every path a key of the gateway may call: `/internal/v1` and `/internal/v2` (D-118: both while the gateway migrates). */
-export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API).map((route) => route.path), ...Object.values(BETS_INTERNAL_API_V2).map((route) => route.path)];
+export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2), BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2].map((route) => route.path);
 
 /** The configuration connection is not given to this process: the change cannot be applied here (HTTP 503). */
 export class ConfigApplicationUnavailableError extends Error {
@@ -215,6 +221,7 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API_V2.cancelBet.path, cancelBetRequestSchemaV2, cancelBetResponseSchemaV2, (body) => service.cancelBetV2(body));
   route(BETS_INTERNAL_API_V2.playerState.path, playerStateRequestSchemaV2, playerStateResponseSchemaV2, (body) => service.playerStateV2(body));
   route(BETS_INTERNAL_API_V2.drawParameterSchedule.path, drawParameterScheduleRequestSchemaV2, drawParameterScheduleResponseSchemaV2, (body) => service.drawParameterScheduleV2(body));
+  route(BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2.path, scheduleRequestSchemaV2, scheduleResponseSchemaV2, (body) => service.drawParameterScheduleWithScopes(body));
   route(BETS_INTERNAL_API_V2.recentRounds.path, recentRoundsRequestSchemaV2, recentRoundsResponseSchema, async ({ roomId, limit }) => {
     inMainRoom(roomId);
     return service.recentRounds({ limit });
@@ -242,8 +249,12 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
     route(BETS_OPS_API_V2.refusedCredits.path, refusedCreditsRequestSchemaV2, refusedCreditsResponseSchemaV2, ({ operatorId }) => operatorRefusedCredits(ops.pool, operatorId));
     route(BETS_OPS_API_V2.recordRefusedCreditPayout.path, recordRefusedCreditPayoutRequestSchemaV2, recordRefusedCreditPayoutResponseSchemaV2, (body) => recordOperatorRefusedCreditPayout(ops.pool, body));
     const wallets = ops.wallets ?? {};
-    route(BETS_OPS_API_WALLETS.playerBalance.path, playerBalanceRequestSchema, null, (body) => readPlayerBalance(ops.pool, wallets, body));
-    route(BETS_OPS_API_WALLETS.testOperatorWallet.path, testOperatorWalletRequestSchema, null, (body) => testOperatorWallet(ops.pool, wallets, body));
+    route(BETS_OPS_API_ADDITIONS.playerBalance.path, playerBalanceRequestSchema, playerBalanceResponseSchema, (body) => readPlayerBalance(ops.pool, wallets, body));
+    route(BETS_OPS_API_ADDITIONS.testOperatorWallet.path, testOperatorWalletRequestSchema, testOperatorWalletResponseSchema, (body) => testOperatorWallet(ops.pool, wallets, body));
+    route(BETS_OPS_API_ADDITIONS.initializeOperatorConfig.path, initializeOperatorConfigRequestSchema, initializeOperatorConfigResponseSchema, (body) => {
+      if (ops.configPool === undefined) throw new ConfigApplicationUnavailableError('BETS_CONFIG_DATABASE_URL is not set');
+      return initializeOperatorConfig(ops.configPool, body);
+    });
   }
 
   // A body that is too large, or any other refusal of the HTTP layer: the same 400 as a body of the wrong shape.
