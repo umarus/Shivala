@@ -2,13 +2,13 @@ import { performance } from 'node:perf_hooks';
 
 import type { RefusedCredit } from '@shivala/protocol';
 import { refusedCreditSchema } from '@shivala/protocol';
-import type { WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
 import * as v from 'valibot';
 
 import type { AlertSink, BetsLogger, BetsSettings, LogContext } from './ports.js';
 import type { PendingCreditRow } from './store.js';
 import { countWalletTxAttempt, findPendingCredits, findRefusedCredits, inTransaction, recordWalletTxAnswer } from './store.js';
+import type { BetsWallet } from './bets-wallet.js';
 import { CREDIT_ANSWER_RULES, creditAnswerKey } from './wallet-outcomes.js';
 
 /**
@@ -35,7 +35,8 @@ export type CreditAttemptResult =
 
 export interface CreditWorkerDependencies {
   readonly pool: pg.Pool;
-  readonly wallet: WalletClient;
+  /** The wallet of the operator of each credit (J6-M3). */
+  readonly wallet: BetsWallet;
   readonly alerts: AlertSink;
   readonly logger: BetsLogger;
   readonly settings: Pick<BetsSettings, 'creditAlertAfterMs'>;
@@ -68,7 +69,7 @@ export class CreditWorker {
     // D-070: counted before the request leaves. `false`: settled meanwhile by another replica.
     if (!(await countWalletTxAttempt(pool, txId))) return 'SETTLED';
 
-    const answer = await wallet.credit({ txId, playerId: credit.playerId, roundId: credit.roundId, betId: credit.betId, amount: credit.amount });
+    const answer = await wallet.credit(credit, { txId, playerId: credit.playerId, roundId: credit.roundId, betId: credit.betId, amount: credit.amount });
     const rule = CREDIT_ANSWER_RULES[creditAnswerKey(answer)];
     const walletCode = answer.outcome === 'REFUSED' || answer.outcome === 'ERROR' ? answer.code : null;
     const context = { txId, betId: credit.betId, roundId: credit.roundId, call: 'credit', walletCode, attempts: credit.attempts + 1 };
