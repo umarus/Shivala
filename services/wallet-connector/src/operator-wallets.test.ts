@@ -147,6 +147,16 @@ describe('J6-M2 — one wallet per operator, chosen by operatorId (contract 1.1)
     expect(await p.wallets.validateSession(XOF, { token })).toEqual({ outcome: 'REFUSED', code: 'SESSION_INVALID' });
   });
 
+  it('D-124 — session/validate 1.1 gives the nickname of the account (optional); a malformed one is ignored, the session stays valid', async () => {
+    const token = p.eur.issueSession(JANE)?.token ?? '';
+    expect(await p.wallets.validateSession(EUR, { token })).toEqual({ outcome: 'OK', playerId: JANE, currency: 'EUR', limits: {}, displayName: 'Jane Doe' });
+    for (const displayName of ['', ' Jane', 'x'.repeat(33), 'Jane\u0007', 42]) {
+      p.eur.wallet.injectFault({ call: 'sessionValidate', fault: { kind: 'EXTRA_FIELDS', fields: { displayName } } });
+      const answer = await p.wallets.validateSession(EUR, { token });
+      expect(answer, JSON.stringify(displayName)).toEqual({ outcome: 'OK', playerId: JANE, currency: 'EUR', limits: {} });
+    }
+  });
+
   it('no call without an operator: an unknown operator, a movement in another currency, nothing is sent', async () => {
     for (const operatorId of ['', 'demo-usd', 'DEMO-XOF']) {
       await expect(p.wallets.debit(operatorId, debit('bet-x', 100, JON, 'XOF'))).rejects.toBeInstanceOf(WalletOperatorUnknownError);
@@ -370,7 +380,7 @@ describe('J6-M2 — the simulated launcher (D-111) and the guards of D-097', () 
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ outcome: 'LAUNCHED', currency: 'EUR' });
       expect(seen).toEqual([
-        { keyId: SIMULATOR_DEV_OPERATOR_LAUNCHER_KEYS[EUR].keyId, verified: true, verifiedWithOther: false, operatorId: EUR, session: { outcome: 'OK', playerId: JANE, currency: 'EUR', limits: {} } },
+        { keyId: SIMULATOR_DEV_OPERATOR_LAUNCHER_KEYS[EUR].keyId, verified: true, verifiedWithOther: false, operatorId: EUR, session: { outcome: 'OK', playerId: JANE, currency: 'EUR', limits: {}, displayName: 'Jane Doe' } },
       ]);
       expect(await simulated.operators.get(EUR)?.launch({ playerId: 'sim-nobody' })).toEqual({ kind: 'FAILED', reason: 'UNKNOWN_PLAYER', status: null });
     } finally {

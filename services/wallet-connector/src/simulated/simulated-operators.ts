@@ -291,6 +291,7 @@ export function createSimulatedOperator(options: SimulatedOperatorOptions): Simu
       // The demonstration players of an operator are not those of contract 1.0 (XOF only): opened below.
       accounts: [],
       contract: { version: '1.1', currency: spec.currency },
+      displayNames: Object.fromEntries(spec.accounts.map((account) => [account.playerId, account.displayName])),
       ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
     },

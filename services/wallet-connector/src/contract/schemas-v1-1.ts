@@ -2,6 +2,7 @@ import {
   betIdSchema,
   CURRENCIES,
   deriveTxId,
+  displayNameSchema,
   minorUnitsSchema,
   nonNegativeMinorUnitsSchema,
   operatorCurrencySchema,
@@ -35,8 +36,13 @@ import { sessionLimitsSchema, sessionValidateRequestSchema } from './schemas.js'
  * - `session/validate` and `balance` answer the currency of the account, any of `CURRENCIES`;
  *   the connector refuses a session whose currency is not the operator's.
  *
+ * - `session/validate` MAY answer `displayName` (D-124), the nickname the operator gives its
+ *   player (1 to 32 characters, no control character, no space at either end): the ONLY optional
+ *   field of the contract. Absent, the platform shows « Joueur »; malformed, it is ignored as an
+ *   unknown field is (named by `listIgnoredResponseFields`), never a reason to refuse the session.
+ *
  * Same rules as 1.0 otherwise: strict requests, responses that ignore an unknown field (D-049),
- * no optional field, `txId` derived from the bet (D-034).
+ * no other optional field, `txId` derived from the bet (D-034).
  */
 
 const refused = <const TCodes extends readonly [string, ...string[]]>(codes: TCodes) =>
@@ -48,15 +54,22 @@ export const WALLET_V1_1_CURRENCIES = CURRENCIES;
 export const sessionValidateRequestSchemaV11 = sessionValidateRequestSchema;
 export type SessionValidateRequestV11 = v.InferOutput<typeof sessionValidateRequestSchemaV11>;
 
-export const sessionValidateResponseSchemaV11 = v.variant('outcome', [
+/**
+ * `displayName` of `session/validate` 1.1 (D-124): optional; a malformed one is dropped from the
+ * answer (the key disappears, so `listIgnoredResponseFields` names it), the session stays valid.
+ */
+const sessionValidateOkV11 = v.pipe(
   v.object({
     outcome: v.literal('OK'),
     playerId: playerIdSchema,
     currency: operatorCurrencySchema,
     limits: sessionLimitsSchema,
+    displayName: v.optional(v.fallback(v.optional(displayNameSchema), undefined)),
   }),
-  refused(SESSION_VALIDATE_REFUSAL_CODES),
-]);
+  v.transform(({ displayName, ...answer }) => (displayName === undefined ? answer : { ...answer, displayName })),
+);
+
+export const sessionValidateResponseSchemaV11 = v.variant('outcome', [sessionValidateOkV11, refused(SESSION_VALIDATE_REFUSAL_CODES)]);
 export type SessionValidateResponseV11 = v.InferOutput<typeof sessionValidateResponseSchemaV11>;
 
 export const balanceRequestSchemaV11 = v.strictObject({ playerId: playerIdSchema });

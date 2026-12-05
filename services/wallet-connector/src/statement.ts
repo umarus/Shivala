@@ -56,6 +56,23 @@ export const walletStatementSchema = v.pipe(
 export type WalletStatement = v.InferOutput<typeof walletStatementSchema>;
 
 /**
+ * Example of a statement (WALLET-API.md §12.8, D-128): one day of an operator in EUR, the debit
+ * and the credit of the bet of the examples of contract 1.1, and one gain paid by hand.
+ * Fictitious values.
+ */
+export const WALLET_STATEMENT_EXAMPLE = {
+  operatorId: 'demo-eur',
+  currency: 'EUR',
+  fromMs: 1_796_425_200_000,
+  toMs: 1_796_511_600_000,
+  movements: [
+    { txId: '8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit', type: 'DEBIT', playerId: 'player-2002', amount: 1_234, currency: 'EUR', appliedAtMs: 1_796_462_102_120 },
+    { txId: '8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:credit', type: 'CREDIT', playerId: 'player-2002', amount: 1_690, currency: 'EUR', appliedAtMs: 1_796_462_111_480 },
+  ],
+  manualPayouts: [{ reference: 'PAY-2026-12-05-0001', playerId: 'player-2003', amount: 2_500, currency: 'EUR' }],
+} as const satisfies WalletStatement;
+
+/**
  * The statement of a simulated wallet over `[fromMs, toMs)`: its applied movements, as a real
  * wallet would list them. The simulated wallet records no manual payout: `manualPayouts` is
  * what the caller gives (`null` by default).
