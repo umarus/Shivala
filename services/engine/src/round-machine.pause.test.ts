@@ -124,9 +124,9 @@ describe('J6-K1 — pause of the room: the round goes to its end, then none open
     engine.machine.handle(pauseRequested('pause-1'));
     drive(engine, FAR, () => engine.machine.status.phase === 'PAUSED');
     const order = engine.output.outputs.map(describeOutput);
-    expect(order.slice(0, 5)).toEqual(['cursor', 'engine.round_opened', 'snapshot:BETTING', 'broadcast:round.betting', 'play:OPEN']);
-    expect(order[5]).toBe('play:PAUSE_REQUESTED');
-    expect(order.slice(-3)).toEqual(['engine.round_settled', 'snapshot:SETTLED', 'play:PAUSED']);
+    expect(order.slice(0, 6)).toEqual(['cursor', 'engine.round_opened', 'snapshot:BETTING', 'broadcast:round.betting', 'play:OPEN', 'broadcast:game.state']);
+    expect(order.slice(6, 8)).toEqual(['play:PAUSE_REQUESTED', 'broadcast:game.state']);
+    expect(order.slice(-4)).toEqual(['engine.round_settled', 'snapshot:SETTLED', 'play:PAUSED', 'broadcast:game.state']);
     const [, requested, paused] = engine.output.playStates;
     expect(requested).toMatchObject({ roomId: 'main', state: 'PAUSE_REQUESTED', requestId: 'pause-1', requestedBy: TEST_USER });
     // Paused: same request, same author; the instant is the settlement of the round.
@@ -189,6 +189,7 @@ describe('J6-K1 — resume of the room: the next round at the next chain index',
     engine.machine.handle(resumeRequested('resume-1'));
     expect(engine.output.outputs.slice(before).map(describeOutput)).toEqual([
       'play:OPEN',
+      'broadcast:game.state',
       'cursor',
       'engine.round_opened',
       'snapshot:BETTING',
@@ -329,7 +330,7 @@ describe('J6-K1 — pause, then the engine fails: the standby stays paused', () 
     const source = countingSource('failover-requested', 3);
     const engine = createRoomTestEngine({ seedSource: source, initialPlayState: state });
     engine.machine.start();
-    expect(engine.output.outputs.map(describeOutput)).toEqual(['play:PAUSED']);
+    expect(engine.output.outputs.map(describeOutput)).toEqual(['play:PAUSED', 'broadcast:game.state']);
     expect(engine.output.playStates[0]).toMatchObject({ requestId: 'pause-1', requestedBy: TEST_USER });
     expect(source.drawn).toEqual([]);
   });

@@ -45,7 +45,7 @@ import { isSealed } from './interrupted-round.js';
 import type { InterruptedRound } from './interrupted-round.js';
 import { assertValidOutput, EngineInvariantError } from './output.js';
 import type { AnyEngineInput, AnyEngineOutput, OutputSink } from './output.js';
-import { SINGLE_OPERATOR_ROOM, toRoomEvent, validateConfigSnapshot, validatePlayState } from './room.js';
+import { roomGameStateMessage, SINGLE_OPERATOR_ROOM, toRoomEvent, validateConfigSnapshot, validatePlayState } from './room.js';
 import type { AnyBroadcastEnvelope, AnyEngineEvent, AnyPublicRoundSnapshot, ConfigSnapshotView, EngineRoom, RoomEngineServerMessage } from './room.js';
 import { drawRound } from './round-draw.js';
 import type { RoundIdSource } from './round-ids.js';
@@ -1250,9 +1250,14 @@ export class RoundMachine {
     this.#publishPlayState(state);
   }
 
+  /**
+   * The key first (the source of truth), then `game.state` `ROOM` to the whole room (D-121):
+   * both in the same batch of the writer, so a player never learns a state the key does not hold.
+   */
   #publishPlayState(state: RoomPlayState): void {
     this.#playStateUnpublished = false;
     this.#write({ kind: 'PLAY_STATE', playState: state });
+    this.#broadcastAll(roomGameStateMessage(state));
   }
 }
 

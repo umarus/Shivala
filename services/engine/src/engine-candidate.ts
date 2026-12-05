@@ -84,6 +84,8 @@ const DEFAULT_LOCK_ACQUIRE_INTERVAL_MS = 500;
  * After that it takes the lock: the check made under the epoch decides.
  */
 const MAX_MOVING_PROBES_WITH_FREE_LOCK = 4;
+/** A standby without configuration repeats its warning this often (it waits, J6-K1). */
+export const CONFIG_WAIT_WARN_INTERVAL_MS = 30_000;
 
 export type CandidateRole = 'IDLE' | 'STANDBY' | 'ACTIVE' | 'STOPPED';
 
@@ -115,7 +117,9 @@ export class EngineCandidate {
   #lastRenewedAt = 0;
   #attempting = false;
   #renewing = false;
-  #waitingForConfig = false;
+  /** Since when this standby waits for a valid configuration, or `null`. */
+  #waitingForConfigSinceMs: number | null = null;
+  #configWarnedAtMs: number | null = null;
   /** Whether the dry run of the start-up has passed once. */
   #startupChecked = false;
   #movingProbesWithFreeLock = 0;
@@ -242,14 +246,21 @@ export class EngineCandidate {
       // The configuration first: without it the engine would not start, and the lock would be
       // taken (and an epoch with it) for nothing.
       const config = await redis.get(this.#room.names.config);
-      if (config === null || !validateConfigSnapshot(this.#room, parseJson(config)).ok) {
-        if (!this.#waitingForConfig) {
-          this.#waitingForConfig = true;
-          this.#logger.warn('standby_without_game_config', { holderId: this.#holderId, roomId: this.#room.roomId });
-        }
+      const checked = config === null ? null : validateConfigSnapshot(this.#room, parseJson(config));
+      if (checked === null || !checked.ok) {
+        this.#reportMissingConfig(checked === null ? 'MISSING' : 'INVALID', checked === null || checked.ok ? [] : checked.error.map((issue) => issue.path));
         return;
       }
-      this.#waitingForConfig = false;
+      if (this.#waitingForConfigSinceMs !== null) {
+        this.#logger.info('standby_game_config_found', {
+          holderId: this.#holderId,
+          roomId: this.#room.roomId,
+          configKey: this.#room.names.config,
+          waitedMs: Math.round(this.#clock.monotonicMs() - this.#waitingForConfigSinceMs),
+        });
+      }
+      this.#waitingForConfigSinceMs = null;
+      this.#configWarnedAtMs = null;
       // Never a lock for nothing (K-2): the dry run first, as soon as the candidate starts and
       // each time the lock is found free.
       const lockHeld = (await redis.exists(this.#room.names.engineActiveLock)) === 1;
@@ -313,6 +324,33 @@ export class EngineCandidate {
     } finally {
       this.#attempting = false;
     }
+  }
+
+  /**
+   * NO CONFIGURATION, NO ENGINE (J6-K1, seen by Inès in J6-I4): a standby whose room has no
+   * valid configuration published WAITS. It takes neither the lock nor an epoch, draws no seed,
+   * plays nothing; it says so at once, then every `CONFIG_WAIT_WARN_INTERVAL_MS`, naming the key
+   * it reads and the event that fills it. It never falls back on the configuration of the
+   * single-operator contract, and does not even look at it: the engine of a room touches the
+   * names of its room only (D-091, D-125).
+   */
+  #reportMissingConfig(reason: 'MISSING' | 'INVALID', invalidFields: readonly string[]): void {
+    const now = this.#clock.monotonicMs();
+    this.#waitingForConfigSinceMs ??= now;
+    if (this.#configWarnedAtMs !== null && now - this.#configWarnedAtMs < CONFIG_WAIT_WARN_INTERVAL_MS) {
+      return;
+    }
+    this.#configWarnedAtMs = now;
+    const inRoom = this.#room.mode === 'ROOM';
+    this.#logger.warn('standby_without_game_config', {
+      holderId: this.#holderId,
+      roomId: this.#room.roomId,
+      reason,
+      configKey: this.#room.names.config,
+      expectedEvent: inRoom ? 'bets.room_config_published' : 'bets.config_published',
+      ...(invalidFields.length === 0 ? {} : { invalidFields: invalidFields.join(', ') }),
+      waitedMs: Math.round(now - this.#waitingForConfigSinceMs),
+    });
   }
 
   /**
