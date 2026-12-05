@@ -437,7 +437,12 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
         // away would be seconds (the trip lasts 2 to 8 s). Ahead stays at 60 ms (the EC-65 side).
         if (!held.includes(entry)) expect(entry.drift, line).toBeGreaterThanOrEqual(-BEHIND_UNDER_LOAD_MS);
       }
-      expect(instantOf(maxShown) - instantOf(crash), line).toBeLessThanOrEqual(60);
+      // Beyond the crash: what the page could not know yet. J6 (EC-55): bounded by the MEASURED arrival of
+      // round.crashed at the page (seen at load 12: 70 ms of curve beyond, round.crashed late as much), and
+      // never less strict than before (60 ms). The phantom of EC-65 was 0,4 s and a multiplier 5 times too high.
+      const crashedFrame = page.sockets.flatMap((socket) => socket.received).find((frame) => frame.message['type'] === 'round.crashed' && frame.message['roundId'] === round.roundId);
+      const crashedLateMs = crashedFrame === undefined ? 0 : Math.max(0, crashedFrame.at - crashAt);
+      expect(instantOf(maxShown) - instantOf(crash), `${line}; round.crashed reached the page ${String(Math.round(crashedLateMs))} ms after the crash`).toBeLessThanOrEqual(60 + crashedLateMs);
       // Back on screen: nothing of this round but its crash point, if the round stopped while the tab was away.
       const stoppedAway = afterBack.every((entry) => entry.phase !== 'RUNNING');
       if (stoppedAway) expect(afterBack.every((entry) => entry.text === frenchMultiplier(crash)), line).toBe(true);
