@@ -24,6 +24,8 @@ export interface DialogOutcome {
   readonly error: string | null;
   /** Show the code field (the API asked for the second factor again). */
   readonly askCode?: boolean;
+  /** `info`: not an error (« bientôt disponible »): written in a neutral note. */
+  readonly tone?: 'error' | 'info';
 }
 
 export interface DialogOptions {
@@ -93,8 +95,10 @@ export function openDialog(options: DialogOptions): HTMLDialogElement {
     opener?.focus();
   });
   cancel.addEventListener('click', close);
-  const show = (message: string): void => {
+  const show = (message: string, tone: 'error' | 'info' = 'error'): void => {
     replaceChildren(error, message);
+    error.className = tone === 'info' ? 'form-info' : 'form-error';
+    error.setAttribute('role', tone === 'info' ? 'status' : 'alert');
     error.hidden = false;
   };
   form.addEventListener('submit', (event) => {
@@ -118,7 +122,7 @@ export function openDialog(options: DialogOptions): HTMLDialogElement {
         codeBlock.hidden = false;
         codeInput.focus();
       }
-      show(outcome.error);
+      show(outcome.error, outcome.tone ?? 'error');
     });
   });
   document.body.append(dialog);

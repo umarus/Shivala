@@ -6,7 +6,6 @@ import type { PagerState } from '../state/pager.js';
 import { h, replaceChildren } from '../ui/dom.js';
 import { quote } from '../ui/text.js';
 import { loadingBlock, pageHead, stateBlock } from './common.js';
-import { proposeOperatorCreation } from './admin.js';
 import { eyebrowOf, failureBlock } from './kit.js';
 import type { ScreenContext } from './kit.js';
 import { OPERATOR_COLUMNS, operatorRow } from './operators-model.js';
@@ -65,7 +64,7 @@ export function renderOperators(container: HTMLElement, context: ScreenContext):
     });
   };
   const mayCreate = mayPerform(context.me().user.roles, 'CREATE_OPERATOR', { kind: 'PLATFORM' });
-  replaceChildren(container, pageHead(eyebrowOf(context), context.screen.title, context.screen.summary, mayCreate ? h('button', { class: 'button', type: 'button', onclick: () => proposeOperatorCreation(context) }, 'Proposer un opérateur') : null), body);
+  replaceChildren(container, pageHead(eyebrowOf(context), context.screen.title, context.screen.summary, mayCreate ? h('button', { class: 'button', type: 'button', onclick: () => void import('./admin.js').then((admin) => admin.proposeOperatorCreation(context)) }, 'Proposer un opérateur') : null), body);
   load();
 }
 

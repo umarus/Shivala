@@ -61,7 +61,7 @@ echo "3/5  Comptes de démonstration du back-office…"
 node services/backoffice-api/dist/main.js demo >"$LOGS/bo-demo.log" 2>&1 || fail "comptes refusés. Voir $LOGS/bo-demo.log"
 
 echo "4/5  API du back-office (127.0.0.1:$BO_API_PORT)…"
-BACKOFFICE_HTTP_PORT="$BO_API_PORT" BACKOFFICE_ALLOWED_ORIGINS="http://127.0.0.1:$BO_PAGE_PORT,http://localhost:$BO_PAGE_PORT" \
+BACKOFFICE_PUBLIC_SALT="${PUBLIC_SALT:-dev-public-salt-not-for-production}" BACKOFFICE_HTTP_PORT="$BO_API_PORT" BACKOFFICE_ALLOWED_ORIGINS="http://127.0.0.1:$BO_PAGE_PORT,http://localhost:$BO_PAGE_PORT" \
   node services/backoffice-api/dist/main.js serve >"$LOGS/bo-api.log" 2>&1 &
 PIDS+=("$!")
 i=0; until curl -s -o /dev/null "http://127.0.0.1:$BO_API_PORT/bo/v1/me"; do i=$((i + 1)); [ "$i" -ge 30 ] && fail "l'API ne répond pas. Voir $LOGS/bo-api.log"; sleep 1; done

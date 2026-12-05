@@ -166,7 +166,7 @@ export function renderCurrentRound(container: HTMLElement, context: ScreenContex
     pageHead(
       eyebrowOf(context),
       context.screen.title,
-      `Portée : ${context.scopeLabel}. Les mises de la manche en cours, les plus grosses d’abord ; chaque montant dans la devise de son opérateur.`,
+      `Portée : ${context.scopeLabel}. Les mises de la manche en cours, les plus grosses d’abord, mises à jour toutes les 2 secondes ; chaque montant dans la devise de son opérateur.`,
       h('div', { class: 'inline-field' }, h('label', { for: 'bet-sort' }, 'Trier par'), sortSelect),
       h('button', { class: 'button', type: 'button', onclick: () => reload() }, 'Actualiser'),
     ),
@@ -181,7 +181,8 @@ export function renderCurrentRound(container: HTMLElement, context: ScreenContex
       return result.ok ? { ok: true, value: { ...result.value, items: sortBets(result.value.items, sort) } } : result;
     },
     row: (row) => roundBetCells(row, playerLink(row)),
-    empty: { title: 'Aucune mise dans cette manche', text: 'Aucune mise de votre portée dans la manche en cours (ou aucune manche en cours).' },
+    empty: { title: 'Aucune mise dans cette manche', text: 'Aucune mise de votre portée dans la manche en cours (ou aucune manche en cours). La liste se met à jour toutes les 2 secondes.' },
+    refreshEveryMs: 2_000,
   });
 }
 
@@ -207,7 +208,7 @@ export function renderRounds(container: HTMLElement, context: ScreenContext): vo
     row: (round) => {
       const outcome = roundOutcome(round);
       return [
-        h('span', {}, round.roundId, h('br', {}), h('a', { href: hashOf('verification', { manche: round.roundId }) }, 'Vérifier')),
+        h('span', { title: round.roundId }, shortHex(round.roundId), h('br', {}), h('a', { href: hashOf('verification', { manche: round.roundId }), 'aria-label': `Vérifier la manche ${round.roundId}` }, 'Vérifier')),
         finishedRoundTime(round, context.timeZone),
         { content: outcome.text, tone: outcome.tone },
         drawParameters(round),

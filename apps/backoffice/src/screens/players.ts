@@ -7,6 +7,7 @@ import { h, replaceChildren } from '../ui/dom.js';
 import { loadingBlock, pageHead, stateBlock } from './common.js';
 import { REASON_FIELD, eyebrowOf, facts, failureBlock, failureOrSoon, openAction, pagedList } from './kit.js';
 import type { ScreenContext } from './kit.js';
+import { shortHex } from './live-model.js';
 import { PLAYER_BET_COLUMNS, SEARCH_CRITERIA, VERDICT_VIEWS, blockView, playerBetCells, refusedCreditState, searchQuery, sheetFacts, verificationFacts } from './players-model.js';
 import type { PlayerSheet } from './players-model.js';
 
@@ -186,7 +187,7 @@ export function renderPlayerSheet(container: HTMLElement, context: ScreenContext
     label: 'Mises du joueur, défilant',
     columns: PLAYER_BET_COLUMNS,
     load: (cursor) => context.client.call('playerBets', { params: { operatorId, playerId }, query: { cursor, limit: PLAYERS_PAGE_SIZE } }),
-    row: (bet) => playerBetCells(bet, tz, h('a', { href: hashOf('verification', { manche: bet.roundId }) }, bet.roundId)),
+    row: (bet) => playerBetCells(bet, tz, h('a', { href: hashOf('verification', { manche: bet.roundId }), title: bet.roundId, 'aria-label': `Vérifier la manche ${bet.roundId}` }, shortHex(bet.roundId))),
     empty: { title: 'Aucune mise', text: 'Ce joueur n’a encore misé dans aucune manche.' },
   });
   loadNotes();

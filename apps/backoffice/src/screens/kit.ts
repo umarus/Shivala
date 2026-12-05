@@ -119,7 +119,7 @@ export function openAction<T>(context: ScreenContext, options: ActionOptions<T>)
       }
       context.onFailure(result.error);
       if (result.error.kind === 'API' && result.error.code === 'REAUTHENTICATION_REQUIRED') return { error: failureMessage(result.error), askCode: true };
-      if (isUnavailable(result.error) && options.unavailable !== undefined) return { error: `Bientôt disponible : ${options.unavailable}` };
+      if (isUnavailable(result.error) && options.unavailable !== undefined) return { error: `Bientôt disponible : ${options.unavailable}`, tone: 'info' };
       return { error: failureMessage(result.error) };
     },
   });
@@ -148,6 +148,8 @@ export interface PagedListOptions<T> {
   readonly soon?: { readonly title: string; readonly text: string };
   /** Seen after each page is shown (for a summary above the table). */
   readonly onPage?: (items: readonly T[]) => void;
+  /** Reload the page shown every so often, without a loading state (live lists). */
+  readonly refreshEveryMs?: number;
 }
 
 /**
@@ -156,10 +158,12 @@ export interface PagedListOptions<T> {
  */
 export function pagedList<T>(context: ScreenContext, container: HTMLElement, options: PagedListOptions<T>): () => void {
   let pager: PagerState = FIRST_PAGE;
-  const load = (): void => {
-    replaceChildren(container, loadingBlock());
+  let generation = 0;
+  const load = (quiet = false): void => {
+    const mine = ++generation;
+    if (!quiet) replaceChildren(container, loadingBlock());
     void options.load(currentCursor(pager)).then((result) => {
-      if (!context.isCurrent()) return;
+      if (!context.isCurrent() || mine !== generation) return;
       if (!result.ok) {
         const retry = (): void => load();
         return replaceChildren(container, options.soon === undefined ? failureBlock(context, result.error, retry) : failureOrSoon(context, result.error, retry, options.soon));
@@ -183,6 +187,13 @@ export function pagedList<T>(context: ScreenContext, container: HTMLElement, opt
     });
   };
   load();
+  if (options.refreshEveryMs !== undefined) {
+    const timer = setInterval(() => {
+      // Not while the person is on a link or a button of the list: the focus would be lost.
+      if (context.isCurrent() && !container.contains(document.activeElement)) load(true);
+    }, options.refreshEveryMs);
+    context.onLeave(() => clearInterval(timer));
+  }
   return () => {
     pager = FIRST_PAGE;
     load();

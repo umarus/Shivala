@@ -146,6 +146,7 @@ async function tour(browser: Browser, viewport: ViewportName): Promise<void> {
     ['#/consolide', 'consolide'],
     ['#/taux', 'taux'],
     ['#/joueurs?critere=joueur&valeur=sim-jon-do', 'joueurs'],
+    ['#/joueur?operateur=demo-xof&joueur=sim-jon-do', 'joueur'],
     ['#/gains-a-verser', 'gains-a-verser'],
     ['#/operateurs', 'operateurs'],
     ['#/operateur?operateur=demo-eur', 'operateur'],
@@ -155,7 +156,14 @@ async function tour(browser: Browser, viewport: ViewportName): Promise<void> {
     if (only !== '' && !only.split(',').includes(name)) continue;
     await open(page, hash);
     if (hash === '#/direct') await page.waitForSelector('.live-status.is-live', { timeout: 10_000 }).catch(() => problems.push(`${viewport}: the live stream did not start`));
+    if (hash === '#/manche') await page.waitForSelector('.main table', { timeout: 15_000 }).catch(() => log('  (no bet in the round shown)'));
     await shot(page, `api-${name}-${viewport}`, viewport === 'bureau');
+    if (hash === '#/manches' && (await page.locator('.main a', { hasText: 'Vérifier' }).count()) > 0) {
+      await page.locator('.main a', { hasText: 'Vérifier' }).first().click();
+      await page.waitForSelector('[data-role="verdict"]', { timeout: 15_000 });
+      log(`  verdict: ${(await page.textContent('[data-role="verdict"]')) ?? ''}`);
+      await shot(page, `api-verification-${viewport}`, viewport === 'bureau');
+    }
   }
   await page.context().close();
 }
@@ -230,6 +238,36 @@ async function fourEyes(browser: Browser): Promise<void> {
   await first.context().close();
 }
 
+/** Block of a player by one person; unblock proposed by the same, approved by ANOTHER (J6-I5). */
+async function blockAndUnblock(browser: Browser): Promise<void> {
+  const sheet = '#/joueur?operateur=demo-xof&joueur=sim-jon-do';
+  const first = await newPage(browser, 'bureau');
+  await signIn(first, SA1);
+  await open(first, sheet);
+  await first.click('button:has-text("Bloquer au jeu")');
+  await confirmDialog(first, { reason: 'Vérification J6-I5 : blocage au jeu' });
+  await first.waitForFunction(() => document.querySelector('[data-role="block-state"]')?.textContent === 'Bloqué au jeu', undefined, { timeout: 10_000 });
+  log(`  player: ${(await first.textContent('[data-role="block-state"]')) ?? ''}`);
+  await first.click('button:has-text("Demander le déblocage")');
+  await confirmDialog(first, { reason: 'Vérification J6-I5 : déblocage à deux' });
+  await first.waitForFunction(() => !document.querySelector('dialog[open]'), undefined, { timeout: 10_000 });
+  await shot(first, 'api-joueur-bloque-bureau');
+
+  const second = await newPage(browser, 'bureau');
+  await signIn(second, SA2);
+  await open(second, '#/validations');
+  await second.locator('.request', { hasText: 'Débloquer au jeu' }).first().locator('button', { hasText: 'Valider' }).click();
+  await confirmDialog(second, {}, SA2);
+  await second.waitForFunction(() => !document.querySelector('dialog[open]'), undefined, { timeout: 15_000 });
+  await second.context().close();
+
+  await open(first, '#/direct');
+  await open(first, sheet);
+  log(`  player after the approval by another person: ${(await first.textContent('[data-role="block-state"]')) ?? ''}`);
+  await shot(first, 'api-joueur-debloque-bureau');
+  await first.context().close();
+}
+
 /** An operator's administrator: one operator only, no platform screen. */
 async function operatorUser(browser: Browser, viewport: ViewportName): Promise<void> {
   const page = await newPage(browser, viewport);
@@ -245,11 +283,12 @@ async function operatorUser(browser: Browser, viewport: ViewportName): Promise<v
 async function main(): Promise<void> {
   const browser = await chromium.launch({ executablePath, headless: true });
   try {
-    const steps = (process.env['STEPS'] ?? 'tour,operator,pause,foureyes').split(',');
+    const steps = (process.env['STEPS'] ?? 'tour,operator,foureyes,player,pause').split(',');
     if (steps.includes('tour')) for (const viewport of ['bureau', 'telephone'] as const) await tour(browser, viewport);
     if (steps.includes('operator')) for (const viewport of ['bureau', 'telephone'] as const) await operatorUser(browser, viewport);
     if (steps.includes('pause')) await pauseAndResume(browser);
     if (steps.includes('foureyes')) await fourEyes(browser);
+    if (steps.includes('player')) await blockAndUnblock(browser);
   } finally {
     await browser.close();
   }

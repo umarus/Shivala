@@ -190,6 +190,14 @@ textarea {
   border-color: var(--danger);
 }
 
+.form-info {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--amber);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
 .form-error {
   margin: 0;
   padding: 10px 12px;
@@ -813,6 +821,11 @@ a.button {
   background: var(--surface);
 }
 
+.panel > *,
+.panels > * {
+  min-width: 0;
+}
+
 .panel h2,
 .panel h3,
 .card h3 {
@@ -894,6 +907,7 @@ a.button {
 
 .cell-lines {
   margin: 0;
+  font-weight: 400;
   padding-left: 18px;
   min-width: 260px;
   white-space: normal;
@@ -1199,5 +1213,22 @@ th.wrap {
 @media (prefers-reduced-motion: no-preference) {
   .meter-fill {
     transition: width 0.4s ease;
+  }
+}
+
+.operator-state > .pill,
+.operator-state > .button,
+.panel > .button {
+  justify-self: start;
+}
+
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .facts dd {
+    margin-bottom: 8px;
   }
 }

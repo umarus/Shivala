@@ -7,13 +7,8 @@ import { hashOf, parseHash } from './nav/router.js';
 import { brandBlock, loadingBlock } from './screens/common.js';
 import { renderLogin } from './screens/login.js';
 import type { DemoAccounts } from './screens/login.js';
-import { renderAuditLog, renderOperatorSheet, renderUsers } from './screens/admin.js';
 import type { ScreenContext } from './screens/kit.js';
-import { renderCurrentRound, renderDashboard, renderGameState, renderRounds } from './screens/live.js';
-import { renderPlayerSheet, renderPlayerSearch, renderRefusedCredits, renderVerification } from './screens/players.js';
-import { renderConsolidated, renderDays, renderExports, renderFxRates, renderPayments, renderRoundReport, renderSummary } from './screens/reports.js';
 import { renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
-import { renderChangeQueue, renderSettings, renderSettingsHistory } from './screens/settings.js';
 import { DEFAULT_TIME_ZONE } from './format/time.js';
 import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel, scopeTimeZone } from './state/scope.js';
 import type { OperatorOption, ScopeState } from './state/scope.js';
@@ -40,29 +35,35 @@ const SCENARIO_LINKS: readonly { readonly scenario: DoubleScenario; readonly lab
   { scenario: 'FAILURE', label: 'panne', search: '?doublure=panne' },
 ];
 
-const SCREEN_RENDERERS: Readonly<Record<string, (container: HTMLElement, context: ScreenContext) => void>> = {
-  direct: renderDashboard,
-  manche: renderCurrentRound,
-  manches: renderRounds,
-  'etat-du-jeu': renderGameState,
-  reglages: renderSettings,
-  validations: renderChangeQueue,
-  'reglages-historique': renderSettingsHistory,
-  synthese: renderSummary,
-  journees: renderDays,
-  'rapport-manche': renderRoundReport,
-  paiements: renderPayments,
-  exports: renderExports,
-  consolide: renderConsolidated,
-  taux: renderFxRates,
-  joueurs: renderPlayerSearch,
-  joueur: renderPlayerSheet,
-  'gains-a-verser': renderRefusedCredits,
-  verification: renderVerification,
-  operateurs: renderOperators,
-  operateur: renderOperatorSheet,
-  utilisateurs: renderUsers,
-  audit: renderAuditLog,
+type Renderer = (container: HTMLElement, context: ScreenContext) => void;
+
+/**
+ * The screens of each module, loaded when first opened (one chunk per module): the first load
+ * of the page stays within its budget (`scripts/size.mjs`).
+ */
+const SCREEN_RENDERERS: Readonly<Record<string, () => Promise<Renderer>>> = {
+  direct: async () => (await import('./screens/live.js')).renderDashboard,
+  manche: async () => (await import('./screens/live.js')).renderCurrentRound,
+  manches: async () => (await import('./screens/live.js')).renderRounds,
+  'etat-du-jeu': async () => (await import('./screens/live.js')).renderGameState,
+  reglages: async () => (await import('./screens/settings.js')).renderSettings,
+  validations: async () => (await import('./screens/settings.js')).renderChangeQueue,
+  'reglages-historique': async () => (await import('./screens/settings.js')).renderSettingsHistory,
+  synthese: async () => (await import('./screens/reports.js')).renderSummary,
+  journees: async () => (await import('./screens/reports.js')).renderDays,
+  'rapport-manche': async () => (await import('./screens/reports.js')).renderRoundReport,
+  paiements: async () => (await import('./screens/reports.js')).renderPayments,
+  exports: async () => (await import('./screens/reports.js')).renderExports,
+  consolide: async () => (await import('./screens/reports.js')).renderConsolidated,
+  taux: async () => (await import('./screens/reports.js')).renderFxRates,
+  joueurs: async () => (await import('./screens/players.js')).renderPlayerSearch,
+  joueur: async () => (await import('./screens/players.js')).renderPlayerSheet,
+  'gains-a-verser': async () => (await import('./screens/players.js')).renderRefusedCredits,
+  verification: async () => (await import('./screens/players.js')).renderVerification,
+  operateurs: async () => renderOperators,
+  operateur: async () => (await import('./screens/admin.js')).renderOperatorSheet,
+  utilisateurs: async () => (await import('./screens/admin.js')).renderUsers,
+  audit: async () => (await import('./screens/admin.js')).renderAuditLog,
 };
 
 export class BackofficeApp {
@@ -195,7 +196,17 @@ export class BackofficeApp {
       },
       onFailure: (failure) => this.#onFailure(failure),
     };
-    (SCREEN_RENDERERS[screen.id] ?? renderPlanned)(main, context);
+    const load = SCREEN_RENDERERS[screen.id];
+    if (load === undefined) return renderPlanned(main, context);
+    replaceChildren(main, loadingBlock());
+    void load().then(
+      (render) => {
+        if (context.isCurrent()) render(main, context);
+      },
+      () => {
+        if (context.isCurrent()) renderUnavailable(main, 'Écran indisponible', 'Cet écran n’a pas pu être chargé', 'Le fichier de cet écran n’a pas été reçu. Vérifiez la connexion, puis rechargez la page.', goHome);
+      },
+    );
   }
 
   #topBar(me: Me, scope: ScopeState): HTMLElement {

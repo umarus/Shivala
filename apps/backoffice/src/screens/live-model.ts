@@ -74,7 +74,7 @@ export const FINISHED_ROUND_COLUMNS: readonly TableColumn[] = [
   { label: 'Graine révélée' },
 ];
 
-/** `abcdef…` + the last 8 characters: enough to compare with a published chain, short on screen. */
+/** The first 10 and the last 8 characters of a long identifier or seed: enough to compare, short on screen (the full value in its title). */
 export function shortHex(hex: string): string {
   return hex.length <= 20 ? hex : `${hex.slice(0, 10)}…${hex.slice(-8)}`;
 }
