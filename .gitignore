@@ -17,3 +17,4 @@ seed-chain*.json
 seed-chain*.bin
 seed-chain*.txt
 .play/
+.play-full/

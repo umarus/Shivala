@@ -33,7 +33,10 @@
     "dev:infra:down": "docker compose down",
     "dev:infra:local": "bash scripts/dev-infra-local.sh up",
     "dev:infra:local:down": "bash scripts/dev-infra-local.sh down",
-    "play": "bash scripts/play.sh"
+    "play": "bash scripts/play.sh",
+    "play:full": "bash scripts/play-full.sh",
+    "play:full:code": "bash scripts/play-full.sh code",
+    "play:full:effacer": "bash scripts/play-full.sh effacer"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
