@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 import {
   backofficeScopeSettingValue,
+  DB_BACKOFFICE_SCOPE_SETTING,
+  DB_PLATFORM_SCOPE,
   DEMO_OPERATORS_SEED_FILE,
   DB_AUDIT_CHAIN_GENESIS,
   DB_BACKOFFICE_ROLES,
@@ -26,7 +28,11 @@ import {
 } from '@shivala/protocol';
 import {
   AUDIT_CHAIN_GENESIS,
+  BACKOFFICE_DB_SCOPE_MAX_OPERATORS,
+  BACKOFFICE_DB_SCOPE_SETTING,
+  BACKOFFICE_PLATFORM_SCOPE,
   BACKOFFICE_ROLES,
+  backofficeDbScopeValue,
   CHANGE_REQUEST_ACTIONS,
   CHANGE_REQUEST_STATES,
   EXPORT_KINDS,
@@ -79,6 +85,32 @@ describe('the multi-operator schema mirrors the contracts of J6-A1', () => {
       expect(() => backofficeScopeSettingValue({ kind: 'OPERATORS', operatorIds: [bad] }), bad).toThrow(RangeError);
     }
     expect(() => backofficeScopeSettingValue({ kind: 'OPERATORS', operatorIds: [] })).toThrow(RangeError);
+  });
+
+  it('J6-A3 (D-119) — the scope constants of @shivala/db mirror those of the contract: setting, platform value, and the same value or refusal for every scope', () => {
+    expect(DB_BACKOFFICE_SCOPE_SETTING).toBe(BACKOFFICE_DB_SCOPE_SETTING);
+    expect(DB_PLATFORM_SCOPE).toBe(BACKOFFICE_PLATFORM_SCOPE);
+    const many = (count: number): string[] => Array.from({ length: count }, (_, index) => `op-${String(index)}`);
+    const scopes: Parameters<typeof backofficeDbScopeValue>[0][] = [
+      { kind: 'PLATFORM' },
+      { kind: 'OPERATORS', operatorIds: ['demo-xof'] },
+      { kind: 'OPERATORS', operatorIds: ['demo-xof', 'demo-eur'] },
+      { kind: 'OPERATORS', operatorIds: ['a', '0', 'a-b', 'x'.repeat(32)] },
+      { kind: 'OPERATORS', operatorIds: many(BACKOFFICE_DB_SCOPE_MAX_OPERATORS) },
+      { kind: 'OPERATORS', operatorIds: many(BACKOFFICE_DB_SCOPE_MAX_OPERATORS + 1) },
+      { kind: 'OPERATORS', operatorIds: [] },
+      ...['', 'Demo', 'demo,eur', 'a b', '-a', 'a-', '*', 'x'.repeat(33), 'é'].map((bad) => ({ kind: 'OPERATORS' as const, operatorIds: [bad] })),
+    ];
+    const outcome = (compute: () => string): string => {
+      try {
+        return compute();
+      } catch (error) {
+        return error instanceof RangeError ? 'RangeError' : 'other error';
+      }
+    };
+    for (const scope of scopes) {
+      expect(outcome(() => backofficeScopeSettingValue(scope)), JSON.stringify(scope).slice(0, 80)).toBe(outcome(() => backofficeDbScopeValue(scope)));
+    }
   });
 
   it('the demonstration operator demo-eur of seed:demo has the limits of TEST_OPERATOR_GAME_CONFIGS, in euro cents', async () => {
