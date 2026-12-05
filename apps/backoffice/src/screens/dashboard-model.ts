@@ -87,7 +87,7 @@ function card(entry: LiveOperator, names: ReadonlyMap<string, string>): Operator
     exposureText: `${money(entry.exposure)} sur ${money(entry.exposureCap)}`,
     figures: [
       { label: 'Joueurs connectés', value: formatCount(entry.connectedPlayers), tone: 'neutral' },
-      { label: 'Mises de la manche', value: `${formatCount(entry.betCount)} · ${money(entry.staked)}`, tone: 'neutral' },
+      { label: 'Mises de la manche', value: money(entry.staked), tone: 'neutral', note: `${formatCount(entry.betCount)} ${entry.betCount > 1 ? 'mises' : 'mise'}` },
       { label: 'Résultat de la manche', value: money(entry.currentResult), tone: toneOfResult(entry.currentResult), note: 'si elle s’arrêtait maintenant' },
       { label: 'Pire cas de la manche', value: money(entry.worstCaseResult), tone: toneOfResult(entry.worstCaseResult), note: 'si toutes les mises actives gagnaient le maximum' },
       { label: 'GGR du jour', value: money(entry.dayGgrProvisional), tone: toneOfResult(entry.dayGgrProvisional), note: 'provisoire' },

@@ -55,6 +55,11 @@ select {
   outline-offset: 2px;
 }
 
+/* Titles receive the focus after a navigation (for screen readers): no ring on them. */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
 .visually-hidden {
   position: absolute !important;
   width: 1px;
@@ -496,6 +501,10 @@ select {
   color: var(--muted);
 }
 
+.state + .cards {
+  margin-top: 16px;
+}
+
 .state-error {
   border-style: solid;
   border-color: rgb(255 157 133 / 45%);
@@ -597,6 +606,7 @@ select {
   font-size: 17px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .figure dd.tone-ok {
@@ -723,6 +733,57 @@ td.tone-danger {
   text-decoration: none;
 }
 
+/* ---- Tableaux sur téléphone : une fiche par ligne ---- */
+
+@media (max-width: 640px) {
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  .table-wrap table,
+  .table-wrap caption,
+  .table-wrap tbody,
+  .table-wrap tr {
+    display: block;
+  }
+
+  .table-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table-wrap tr {
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .table-wrap tbody th {
+    display: block;
+    padding: 0 0 6px;
+    border: 0;
+    white-space: normal;
+  }
+
+  .table-wrap td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+  }
+
+  .table-wrap td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    text-align: left;
+  }
+}
+
 /* ---- Écrans étroits (téléphone, 390 px) ---- */
 
 @media (max-width: 900px) {
@@ -758,7 +819,8 @@ td.tone-danger {
     min-width: 0;
   }
 
-  .user {
+  .user,
+  .topbar .logout {
     display: none;
   }
 
@@ -779,8 +841,13 @@ td.tone-danger {
     display: none;
   }
 
+  .sidebar-user .button {
+    margin-top: 10px;
+  }
+
   .sidebar-user {
     display: grid;
+    justify-items: start;
     gap: 2px;
     margin: 0 10px 18px;
     padding-bottom: 14px;
@@ -801,12 +868,24 @@ td.tone-danger {
 
   .figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
+
+  .figure dd {
+    font-size: 16px;
   }
 }
 
 @media (min-width: 901px) {
   .sidebar[hidden] {
     display: block;
+  }
+
+  /* On a desk, the notice of the double stays in sight. */
+  .double-banner {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
   }
 
   .sidebar-user,

@@ -14,6 +14,7 @@ import type { OperatorOption, ScopeState } from './state/scope.js';
 import { SessionController } from './state/session.js';
 import type { Me, SessionState } from './state/session.js';
 import { h, replaceChildren } from './ui/dom.js';
+import { quote } from './ui/text.js';
 
 /**
  * The frame of the back-office (J6-I1): sign-in, then a top bar (scope, user), the menu of the
@@ -124,11 +125,11 @@ export class BackofficeApp {
     };
     if (screen === null) {
       document.title = 'Page introuvable — Back-office';
-      return renderUnavailable(main, 'Page introuvable', `L’adresse « ${unknownPath} » ne correspond à aucun écran du back-office.`, goHome);
+      return renderUnavailable(main, 'Page introuvable', 'Aucun écran à cette adresse', `L’adresse ${quote(unknownPath)} ne correspond à aucun écran du back-office.`, goHome);
     }
     if (!mayOpen(me.user.roles, screen, scope.operatorId)) {
       document.title = 'Accès refusé — Back-office';
-      return renderUnavailable(main, 'Accès refusé', `Vos rôles ne donnent pas accès à « ${screen.title} » pour la portée « ${scopeLabel(scope)} ».`, goHome);
+      return renderUnavailable(main, 'Accès refusé', 'Cet écran n’est pas dans vos droits', `Vos rôles ne donnent pas accès à ${quote(screen.title)} pour la portée ${quote(scopeLabel(scope))}. Le menu ne montre que les écrans de vos droits.`, goHome);
     }
     const module = MODULES.find((candidate) => candidate.screens.includes(screen));
     document.title = `${screen.title} — Back-office`;
@@ -156,7 +157,7 @@ export class BackofficeApp {
       h('div', { class: 'spacer' }),
       this.#scopeControl(scope),
       h('div', { class: 'user' }, h('span', { class: 'user-name' }, me.user.displayName), h('span', { class: 'user-roles' }, rolesText(me))),
-      h('button', { class: 'button button-quiet', type: 'button', onclick: () => void this.#session.logout() }, 'Se déconnecter'),
+      h('button', { class: 'button button-quiet logout', type: 'button', onclick: () => void this.#session.logout() }, 'Se déconnecter'),
     );
   }
 
@@ -183,7 +184,7 @@ export class BackofficeApp {
     const nav = h(
       'nav',
       { class: 'sidebar', id: 'menu', 'aria-label': 'Modules', hidden: true },
-      h('div', { class: 'sidebar-user' }, h('span', { class: 'user-name' }, me.user.displayName), h('span', { class: 'user-roles' }, rolesText(me))),
+      h('div', { class: 'sidebar-user' }, h('span', { class: 'user-name' }, me.user.displayName), h('span', { class: 'user-roles' }, rolesText(me)), h('button', { class: 'button', type: 'button', onclick: () => void this.#session.logout() }, 'Se déconnecter')),
       modules.map((module) =>
         h(
           'section',
@@ -193,7 +194,7 @@ export class BackofficeApp {
             'ul',
             {},
             module.screens.map((screen) =>
-              h('li', {}, h('a', { class: 'nav-link', href: hashOf(screen.id), 'aria-current': screen.id === currentId ? 'page' : null }, h('span', { class: 'nav-ref', 'aria-hidden': 'true' }, screen.ref), screen.title)),
+              h('li', {}, h('a', { class: 'nav-link', href: hashOf(screen.id), 'aria-current': screen.id === currentId ? 'page' : null }, h('span', { class: 'nav-ref', 'aria-hidden': 'true' }, screen.ref === '' ? '·' : screen.ref), screen.title)),
             ),
           ),
         ),

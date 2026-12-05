@@ -33,9 +33,9 @@ export function formatMinorAsMajor(amount: number, currency: OperatorCurrency): 
   return `${negative ? MINUS : ''}${groupDigits(whole)}${fraction === undefined ? '' : `,${fraction}`}`;
 }
 
-/** The amount with its symbol: "5 000 F CFA", "12,34 €", "\u22124,56 €", "3,00 $". */
+/** The amount with its symbol, never broken across lines: "5 000 F CFA", "12,34 €", "\u22124,56 €", "3,00 $". */
 export function formatMoney(amount: number, currency: OperatorCurrency): string {
-  return `${formatMinorAsMajor(amount, currency)}${SYMBOL_SEPARATOR}${CURRENCY_SYMBOLS[currency]}`;
+  return `${formatMinorAsMajor(amount, currency)}${SYMBOL_SEPARATOR}${CURRENCY_SYMBOLS[currency].replaceAll(' ', SYMBOL_SEPARATOR)}`;
 }
 
 /** Basis points as a percentage with two decimals, exactly (integers only): 333 -> "3,33 %", -12 -> "\u22120,12 %". */

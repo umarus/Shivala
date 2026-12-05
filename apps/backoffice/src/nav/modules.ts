@@ -15,7 +15,7 @@ export type ScreenTarget = 'SCOPE' | 'ROOM' | 'PLATFORM';
 
 export interface Screen {
   readonly id: string;
-  /** Reference of the screen in BACKOFFICE.md §5. */
+  /** Reference of the screen in BACKOFFICE.md §5 (empty for a screen without a number there). */
   readonly ref: string;
   readonly title: string;
   /** One sentence: what the screen is for. */
@@ -67,7 +67,7 @@ export const MODULES: readonly Module[] = [
       screen('journees', 'C2', 'Journées', 'Une ligne par opérateur et par journée comptable, ouverte ou close.', ['VIEW_REPORTS'], 'J6-I4'),
       screen('paiements', 'C4', 'Paiements et rapprochement', 'Crédits aboutis, en attente, refusés ; rapprochement avec le portefeuille.', ['VIEW_REPORTS'], 'J6-I4'),
       screen('exports', 'C5', 'Exports', 'Fichiers CSV génériques, avec leur empreinte.', ['EXPORT_REPORTS'], 'J6-I4'),
-      screen('consolide', 'C5', 'Consolidé (indicatif)', 'Tous les opérateurs, convertis au taux saisi et daté : indicatif seulement.', ['VIEW_CONSOLIDATED'], 'J6-I4', 'PLATFORM'),
+      screen('consolide', '', 'Consolidé (indicatif)', 'Tous les opérateurs, convertis au taux saisi et daté : indicatif seulement.', ['VIEW_CONSOLIDATED'], 'J6-I4', 'PLATFORM'),
       screen('taux', 'C6', 'Taux de consolidation', 'Un taux par couple de devises et par date, saisi à deux personnes.', ['VIEW_CONSOLIDATED'], 'J6-I4', 'PLATFORM'),
     ],
   },

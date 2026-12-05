@@ -31,6 +31,7 @@ describe('formatMoney (D-114: decimals of the currency, French grouping)', () =>
 
   it('keeps the number and its symbol together (no-break space)', () => {
     expect(formatMoney(1_234_567, 'EUR')).toBe('12\u202F345,67\u00A0€');
+    expect(formatMoney(5_000, 'XOF')).toBe('5\u202F000\u00A0F\u00A0CFA');
   });
 
   it('refuses a non-integer amount (never a float in a contract)', () => {

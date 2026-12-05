@@ -25,7 +25,7 @@ describe('dashboard model (A1, from GET /bo/v1/live only)', () => {
     const figures = Object.fromEntries((card?.figures ?? []).map((figure) => [figure.label, plain(figure.value)]));
     expect(figures).toMatchObject({
       'Joueurs connectés': '41',
-      'Mises de la manche': '12 · 482,10 €',
+      'Mises de la manche': '482,10 €',
       'Résultat de la manche': '310,00 €',
       'Pire cas de la manche': '-20 724,50 €',
       'GGR du jour': '124,00 €',
@@ -33,6 +33,7 @@ describe('dashboard model (A1, from GET /bo/v1/live only)', () => {
       'Portefeuille (p95)': '84 ms',
     });
     expect(plain(card?.exposureText ?? '')).toBe('21 034,50 € sur 75 000,00 €');
+    expect(card?.figures.find((figure) => figure.label === 'Mises de la manche')?.note).toBe('12 mises');
     expect(card?.exposureShareBps).toBe(2_804);
     expect(card?.figures.find((figure) => figure.label === 'Pire cas de la manche')?.tone).toBe('danger');
   });

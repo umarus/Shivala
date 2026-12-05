@@ -5,6 +5,7 @@ import { failureMessage } from '../state/failure.js';
 import { FIRST_PAGE, canGoBack, canGoNext, currentCursor, goBack, goNext, pageNumber, withAnswer } from '../state/pager.js';
 import type { PagerState } from '../state/pager.js';
 import { h, replaceChildren } from '../ui/dom.js';
+import { quote } from '../ui/text.js';
 import { loadingBlock, pageHead, stateBlock } from './common.js';
 import { dashboardModel } from './dashboard-model.js';
 import type { DashboardModel, OperatorCard } from './dashboard-model.js';
@@ -23,6 +24,10 @@ export interface ScreenContext {
   readonly isCurrent: () => boolean;
   /** Called on any failure, so that a 401 ends the session. */
   readonly onFailure: (failure: ApiFailure) => void;
+}
+
+function eyebrowOf(context: ScreenContext): string {
+  return context.screen.ref === '' ? context.moduleTitle : `${context.moduleTitle} · ${context.screen.ref}`;
 }
 
 function failureBlock(context: ScreenContext, failure: ApiFailure, retry: () => void): HTMLElement {
@@ -78,7 +83,7 @@ function dashboardView(model: DashboardModel, context: ScreenContext): HTMLEleme
     model.connectedTotal === null ? null : h('span', { class: 'pill' }, `${model.connectedTotal} joueurs connectés (plateforme)`),
   );
   if (model.noOperator) {
-    return [strip, stateBlock('empty', 'Aucun opérateur à suivre', `Aucun opérateur de la portée « ${context.scopeLabel} » n’est rattaché à la salle.`)];
+    return [strip, stateBlock('empty', 'Aucun opérateur à suivre', `Aucun opérateur de la portée ${quote(context.scopeLabel)} n’est rattaché à la salle.`)];
   }
   const allIdle = model.cards.every((card) => card.idle);
   return [
@@ -100,7 +105,7 @@ export function renderDashboard(container: HTMLElement, context: ScreenContext):
   };
   replaceChildren(
     container,
-    pageHead(`${context.moduleTitle} · ${context.screen.ref}`, context.screen.title, `Portée : ${context.scopeLabel}. Chaque montant est dans la devise de son opérateur ; aucun total entre devises.`, h('button', { class: 'button', type: 'button', onclick: load }, 'Actualiser')),
+    pageHead(eyebrowOf(context), context.screen.title, `Portée : ${context.scopeLabel}. Chaque montant est dans la devise de son opérateur ; aucun total entre devises.`, h('button', { class: 'button', type: 'button', onclick: load }, 'Actualiser')),
     body,
   );
   load();
@@ -124,7 +129,7 @@ export function renderOperators(container: HTMLElement, context: ScreenContext):
       const table = h(
         'table',
         {},
-        h('caption', {}, `Opérateurs de la portée « ${context.scopeLabel} » — page ${pageNumber(pager)}`),
+        h('caption', {}, `Opérateurs de la portée ${quote(context.scopeLabel)} — page ${pageNumber(pager)}`),
         h('thead', {}, h('tr', {}, OPERATOR_COLUMNS.map((column) => h('th', { scope: 'col', class: column.numeric ? 'numeric' : null }, column.label)))),
         h(
           'tbody',
@@ -137,7 +142,8 @@ export function renderOperators(container: HTMLElement, context: ScreenContext):
               OPERATOR_COLUMNS.map((column, index) => {
                 const cell = row[column.key];
                 const className = [column.numeric ? 'numeric' : '', cell?.tone === undefined ? '' : `tone-${cell.tone}`].filter((name) => name !== '').join(' ') || null;
-                return index === 0 ? h('th', { scope: 'row', class: className }, cell?.text ?? '') : h('td', { class: className }, cell?.text ?? '');
+                // `data-label`: the column name, written before the value when a narrow screen stacks the rows.
+                return index === 0 ? h('th', { scope: 'row', class: className }, cell?.text ?? '') : h('td', { class: className, 'data-label': column.label }, cell?.text ?? '');
               }),
             );
           }),
@@ -156,7 +162,7 @@ export function renderOperators(container: HTMLElement, context: ScreenContext):
       );
     });
   };
-  replaceChildren(container, pageHead(`${context.moduleTitle} · ${context.screen.ref}`, context.screen.title, context.screen.summary), body);
+  replaceChildren(container, pageHead(eyebrowOf(context), context.screen.title, context.screen.summary), body);
   load();
 }
 
@@ -165,17 +171,17 @@ export function renderOperators(container: HTMLElement, context: ScreenContext):
 export function renderPlanned(container: HTMLElement, context: ScreenContext): void {
   replaceChildren(
     container,
-    pageHead(`${context.moduleTitle} · ${context.screen.ref}`, context.screen.title, context.screen.summary),
+    pageHead(eyebrowOf(context), context.screen.title, context.screen.summary),
     h(
       'section',
       { class: 'state planned', role: 'status' },
       h('h2', {}, `Écran prévu en ${context.screen.task}`),
       h('p', {}, 'Le socle (connexion, droits, portée, navigation) est en place ; le contenu de cet écran sera branché sur l’API du back-office.'),
-      h('dl', {}, h('dt', {}, 'Référence'), h('dd', {}, `BACKOFFICE.md §5, écran ${context.screen.ref}`), h('dt', {}, 'Portée'), h('dd', {}, context.scopeLabel)),
+      h('dl', {}, h('dt', {}, 'Référence'), h('dd', {}, context.screen.ref === '' ? 'BACKOFFICE.md §5.3' : `BACKOFFICE.md §5, écran ${context.screen.ref}`), h('dt', {}, 'Portée'), h('dd', {}, context.scopeLabel)),
     ),
   );
 }
 
-export function renderUnavailable(container: HTMLElement, title: string, text: string, goHome: () => void): void {
-  replaceChildren(container, h('header', { class: 'page-head' }, h('div', {}, h('h1', { tabindex: -1, 'data-role': 'page-title' }, title))), stateBlock('empty', title, text, { label: 'Retour au tableau de bord', run: goHome }));
+export function renderUnavailable(container: HTMLElement, title: string, reason: string, text: string, goHome: () => void): void {
+  replaceChildren(container, h('header', { class: 'page-head' }, h('div', {}, h('h1', { tabindex: -1, 'data-role': 'page-title' }, title))), stateBlock('empty', reason, text, { label: 'Retour au tableau de bord', run: goHome }));
 }
