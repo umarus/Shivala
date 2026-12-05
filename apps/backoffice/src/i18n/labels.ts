@@ -1,5 +1,8 @@
 import type { BackofficeErrorCode, BackofficeRole } from '@shivala/protocol/backoffice';
-import type { OperatorCurrency } from '@shivala/protocol';
+import type { BetStatus, OperatorCurrency, RoundVoidReason, WalletTxStatus, WalletTxType } from '@shivala/protocol';
+import type { ROOM_PLAY_STATES } from '@shivala/protocol/multi-operator';
+
+type RoomPlayStateValue = (typeof ROOM_PLAY_STATES)[number];
 
 /** French labels of the back-office (V1 in French only, BACKOFFICE.md §11). Exhaustive records: a new code does not compile without its label. */
 
@@ -47,3 +50,33 @@ export const ERROR_LABELS: Readonly<Record<BackofficeErrorCode, string>> = {
 /** Error of the transport itself (no answer, unreadable answer): not an API code. */
 export const NETWORK_ERROR_LABEL = 'Le back-office ne répond pas. Vérifiez la connexion et réessayez.';
 export const UNREADABLE_ANSWER_LABEL = 'Réponse illisible du serveur : rien n’a été affiché. Prévenez l’exploitation.';
+
+export const BET_STATUS_LABELS: Readonly<Record<BetStatus, string>> = {
+  PENDING: 'En cours de débit',
+  ACTIVE: 'En jeu',
+  CASHED: 'Encaissée',
+  LOST: 'Perdue',
+  CANCELLED: 'Annulée',
+  REFUNDED: 'Remboursée',
+};
+
+export const WALLET_TX_TYPE_LABELS: Readonly<Record<WalletTxType, string>> = { DEBIT: 'Débit', CREDIT: 'Crédit', ROLLBACK: 'Annulation' };
+
+export const WALLET_TX_STATUS_LABELS: Readonly<Record<WalletTxStatus, string>> = {
+  PENDING: 'en attente',
+  SUCCEEDED: 'abouti',
+  REFUSED: 'refusé',
+  NOT_APPLICABLE: 'sans objet',
+  UNRESOLVED: 'issue inconnue',
+};
+
+export const VOID_REASON_LABELS: Readonly<Record<RoundVoidReason, string>> = {
+  ENGINE_FAILOVER: 'panne du moteur (reprise par le secours)',
+  ENGINE_ABORT: 'arrêt du moteur',
+};
+
+export const ROOM_STATE_LABELS: Readonly<Record<RoomPlayStateValue, string>> = {
+  OPEN: 'Salle ouverte',
+  PAUSE_REQUESTED: 'Pause demandée : la manche en cours va à son terme',
+  PAUSED: 'Salle en pause',
+};

@@ -87,6 +87,11 @@ export class SessionController {
     this.#set({ phase: 'CODE', email, error: failureMessage(result.error), busy: false });
   }
 
+  /** The API told who is connected again (after a second-factor check asked again). */
+  updateMe(me: Me): void {
+    if (this.#state.phase === 'IN') this.#state = { phase: 'IN', me };
+  }
+
   /** Back to the first step (another account, or the code never came). */
   restart(): void {
     const email = this.#state.phase === 'CODE' || this.#state.phase === 'PASSWORD' ? this.#state.email : '';
