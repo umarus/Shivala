@@ -66,16 +66,20 @@ export type WriteRejection =
 export type WriteResult = { readonly ok: true; readonly lastSeq: number } | { readonly ok: false; readonly rejection: WriteRejection };
 
 /**
- * The keys of `ENGINE_WRITE_SCRIPT`, in its order. The ninth, the state of the room, exists for
+ * The keys of `ENGINE_WRITE_SCRIPT`, in its order. The eighth, the state of the room, exists for
  * the engine of a room only: without it a `PLAY_STATE` operation is refused (`BAD_BATCH`).
+ *
+ * KEYS ONLY: the broadcast channel is not a key and goes in ARGV (J6-K2). Redis checks the key
+ * rights of an account on every name declared as a key of a script: declared there, the channel
+ * would demand a key right on a name that is no key, outside the rights of D-091 and D-125.
  */
 export function writeKeysOf(names: EngineRedisNames): readonly string[] {
-  const keys = [names.engineEpoch, names.engineEventCursor, names.engineEvents, names.chainCursor, names.roundSnapshot, names.broadcast, names.betsEvents, names.engineCommands];
+  const keys = [names.engineEpoch, names.engineEventCursor, names.engineEvents, names.chainCursor, names.roundSnapshot, names.betsEvents, names.engineCommands];
   return names.playState === null ? keys : [...keys, names.playState];
 }
 
 /**
- * KEYS: see `writeKeysOf`. ARGV: epoch, payload field, consumer group, then the operations,
+ * KEYS: see `writeKeysOf`. ARGV: epoch, payload field, consumer group, broadcast channel, then the operations,
  * flattened: `E seq json` | `C chainIndex json` | `S json` | `B json` | `P json` |
  * `A streamKeyIndex id`.
  *
@@ -90,6 +94,7 @@ if redis.call('GET', KEYS[1]) ~= epoch then
 end
 local field = ARGV[2]
 local group = ARGV[3]
+local channel = ARGV[4]
 local n = #ARGV
 
 local lastSeq = 0
@@ -103,7 +108,7 @@ if chainRaw then
   chainIndex = tonumber(cjson.decode(chainRaw)['chainIndex'])
 end
 
-local i = 4
+local i = 5
 local nextSeq = lastSeq
 local nextChain = chainIndex
 while i <= n do
@@ -124,13 +129,13 @@ while i <= n do
   elseif kind == 'S' or kind == 'B' then
     i = i + 2
   elseif kind == 'P' then
-    if #KEYS < 9 then
+    if #KEYS < 8 then
       return {'BAD_BATCH'}
     end
     i = i + 2
   elseif kind == 'A' then
     local key = tonumber(ARGV[i + 1])
-    if key ~= 7 and key ~= 8 then
+    if key ~= 6 and key ~= 7 then
       return {'BAD_BATCH'}
     end
     i = i + 3
@@ -142,7 +147,7 @@ if i ~= n + 1 then
   return {'BAD_BATCH'}
 end
 
-i = 4
+i = 5
 while i <= n do
   local kind = ARGV[i]
   if kind == 'E' then
@@ -157,10 +162,10 @@ while i <= n do
     redis.call('SET', KEYS[5], ARGV[i + 1])
     i = i + 2
   elseif kind == 'B' then
-    redis.call('PUBLISH', KEYS[6], ARGV[i + 1])
+    redis.call('PUBLISH', channel, ARGV[i + 1])
     i = i + 2
   elseif kind == 'P' then
-    redis.call('SET', KEYS[9], ARGV[i + 1])
+    redis.call('SET', KEYS[8], ARGV[i + 1])
     i = i + 2
   else
     redis.call('XACK', KEYS[tonumber(ARGV[i + 1])], group, ARGV[i + 2])
@@ -232,11 +237,11 @@ export function writeOpOf(output: AnyEngineOutput): WriteOp {
 }
 
 /** Index, in `writeKeysOf` (1-based, as Lua counts), of the stream an acknowledgement names. */
-const ACK_KEY_INDEX: Record<InputStreamCode, number> = { BETS: 7, COMMANDS: 8 };
+const ACK_KEY_INDEX: Record<InputStreamCode, number> = { BETS: 6, COMMANDS: 7 };
 
 /** Arguments of `ENGINE_WRITE_SCRIPT` for a batch written under `engineEpoch`. */
-export function encodeWriteBatch(engineEpoch: number, ops: readonly WriteOp[]): string[] {
-  const argv: string[] = [String(engineEpoch), STREAM_PAYLOAD_FIELD, ENGINE_CONSUMER_GROUP];
+export function encodeWriteBatch(engineEpoch: number, ops: readonly WriteOp[], broadcastChannel: string = SINGLE_OPERATOR_ROOM.names.broadcast): string[] {
+  const argv: string[] = [String(engineEpoch), STREAM_PAYLOAD_FIELD, ENGINE_CONSUMER_GROUP, broadcastChannel];
   for (const op of ops) {
     switch (op.kind) {
       case 'EVENT':
@@ -303,7 +308,7 @@ async function runScript(redis: Redis, script: string, sha: string, keys: readon
 
 /** Applies a batch atomically, under the condition of the epoch, on the names of the engine's room. */
 export async function runEngineWrite(redis: Redis, engineEpoch: number, ops: readonly WriteOp[], names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<WriteResult> {
-  return decodeWriteReply(await runScript(redis, ENGINE_WRITE_SCRIPT, ENGINE_WRITE_SHA, writeKeysOf(names), encodeWriteBatch(engineEpoch, ops)));
+  return decodeWriteReply(await runScript(redis, ENGINE_WRITE_SCRIPT, ENGINE_WRITE_SHA, writeKeysOf(names), encodeWriteBatch(engineEpoch, ops, names.broadcast)));
 }
 
 /** Takes `engineEpoch` if it is strictly above the epoch Redis holds; creates the consumer groups. */
