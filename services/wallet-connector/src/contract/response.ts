@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { WALLET_CALLS } from './api.js';
+import { WALLET_CALLS, WALLET_CALLS_V1_1 } from './api.js';
 import type { WalletCallName } from './api.js';
 import type { WalletCallResult } from './client.js';
 import { WALLET_PROTOCOL_ERROR_HTTP_STATUS } from './codes.js';
@@ -28,7 +28,7 @@ export const WALLET_INVALID_RESPONSE_CAUSES = [
   'NOT_JSON',
   /** The body is JSON and does not match the schema expected for this HTTP status. */
   'SCHEMA_MISMATCH',
-  /** An `OK` answer whose `txId` or `originalTxId` is not the one of the request. */
+  /** An `OK` answer whose `txId` or `originalTxId` (and, contract 1.1, `currency`) is not the one of the request. */
   'ECHO_MISMATCH',
   /**
    * A rejected request whose code does not go with its HTTP status (`TX_ID_CONFLICT` under a
@@ -40,6 +40,13 @@ export type WalletInvalidResponseCause = (typeof WALLET_INVALID_RESPONSE_CAUSES)
 
 /** Identifiers an `OK` answer repeats from its request, when its schema has them. */
 export const WALLET_ECHOED_FIELDS = ['txId', 'originalTxId'] as const;
+
+/**
+ * Contract 1.1 (multi-operator): the identifiers, and the currency of the movement. An answer in
+ * another currency belongs to another operator's movement, or to none. `session/validate` and
+ * `balance` carry no currency in their request: nothing to echo there.
+ */
+export const WALLET_ECHOED_FIELDS_V1_1 = ['txId', 'originalTxId', 'currency'] as const;
 
 export type WalletRequestOf<TName extends WalletCallName> = v.InferOutput<(typeof WALLET_CALLS)[TName]['requestSchema']>;
 export type WalletResponseOf<TName extends WalletCallName> = v.InferOutput<(typeof WALLET_CALLS)[TName]['responseSchema']>;
@@ -70,8 +77,18 @@ const parseJson = (text: string): { readonly ok: true; readonly value: unknown }
   }
 };
 
-const read = (name: WalletCallName, request: JsonObject, httpStatus: number, bodyText: string): WalletResponseReading<JsonObject> => {
-  const call = WALLET_CALLS[name];
+/** The calls of one version of the contract: what `read` needs of each. */
+type WalletCallsTable = Readonly<Record<WalletCallName, { readonly idempotentByTxId: boolean; readonly responseSchema: v.GenericSchema }>>;
+
+const read = (
+  calls: WalletCallsTable,
+  echoed: readonly string[],
+  name: WalletCallName,
+  request: JsonObject,
+  httpStatus: number,
+  bodyText: string,
+): WalletResponseReading<JsonObject> => {
+  const call = calls[name];
   const unreadable = (cause: WalletInvalidResponseCause): WalletResponseReading<JsonObject> => ({
     result: { outcome: 'UNKNOWN', reason: 'INVALID_RESPONSE' },
     invalidResponseCause: cause,
@@ -107,15 +124,15 @@ const read = (name: WalletCallName, request: JsonObject, httpStatus: number, bod
     };
   }
 
-  const schema: v.GenericSchema<unknown, JsonObject> = call.responseSchema;
+  const schema = call.responseSchema as v.GenericSchema<unknown, JsonObject>;
   const parsed = v.safeParse(schema, json.value);
   if (!parsed.success) {
     return unreadable('SCHEMA_MISMATCH');
   }
   const response = parsed.output;
   if (response['outcome'] === 'OK') {
-    for (const field of WALLET_ECHOED_FIELDS) {
-      if (Object.hasOwn(response, field) && response[field] !== request[field]) {
+    for (const field of echoed) {
+      if (Object.hasOwn(response, field) && Object.hasOwn(request, field) && response[field] !== request[field]) {
         return unreadable('ECHO_MISMATCH');
       }
     }
@@ -138,5 +155,18 @@ export function readWalletResponse<TName extends WalletCallName>(
   httpStatus: number,
   bodyText: string,
 ): WalletResponseReading<WalletResponseOf<TName>> {
-  return read(name, request as JsonObject, httpStatus, bodyText) as WalletResponseReading<WalletResponseOf<TName>>;
+  return read(WALLET_CALLS, WALLET_ECHOED_FIELDS, name, request as JsonObject, httpStatus, bodyText) as WalletResponseReading<WalletResponseOf<TName>>;
+}
+
+export type WalletRequestOfV11<TName extends WalletCallName> = v.InferOutput<(typeof WALLET_CALLS_V1_1)[TName]['requestSchema']>;
+export type WalletResponseOfV11<TName extends WalletCallName> = v.InferOutput<(typeof WALLET_CALLS_V1_1)[TName]['responseSchema']>;
+
+/** `readWalletResponse` for contract 1.1 (multi-operator): same rules, `currency` echoed too. */
+export function readWalletResponseV11<TName extends WalletCallName>(
+  name: TName,
+  request: WalletRequestOfV11<TName>,
+  httpStatus: number,
+  bodyText: string,
+): WalletResponseReading<WalletResponseOfV11<TName>> {
+  return read(WALLET_CALLS_V1_1, WALLET_ECHOED_FIELDS_V1_1, name, request as JsonObject, httpStatus, bodyText) as WalletResponseReading<WalletResponseOfV11<TName>>;
 }

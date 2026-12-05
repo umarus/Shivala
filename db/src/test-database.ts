@@ -164,13 +164,17 @@ export interface TestBetInput {
   readonly amount?: number;
   readonly exposure?: number;
   readonly requestId?: string;
+  /** Default: the column default (the legacy operator, migration 0012). */
+  readonly operatorId?: string;
+  /** Default: none given, the database takes the operator's (0012). */
+  readonly currency?: string;
 }
 
 /** Inserts a PENDING bet. Defaults: player `player-1`, slot 1, stake 500, exposure 1 000. */
 export const insertTestBet = (db: Queryable, input: TestBetInput) =>
   db.query(
-    `INSERT INTO bets (id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, request_id)
-     VALUES ($1, $2, $3, $4, $5, NULL, 100000, $6, $7)`,
+    `INSERT INTO bets (id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, request_id, operator_id, currency)
+     VALUES ($1, $2, $3, $4, $5, NULL, 100000, $6, $7, coalesce($8, shivala_legacy_operator_id()), $9)`,
     [
       input.id,
       input.roundId,
@@ -180,8 +184,59 @@ export const insertTestBet = (db: Queryable, input: TestBetInput) =>
       // Above any payout the tests record (multipliers up to 5.00x): `bets_payout_within_exposure` (0009).
       input.exposure ?? (input.amount ?? 500) * 5,
       input.requestId ?? `req-${input.id}`,
+      input.operatorId ?? null,
+      input.currency ?? null,
     ],
   );
+
+// ---------------------------------------------------------------------------
+// Multi-operator fixtures (J6-M1): fictitious operators, a round of the ROOM configuration
+// ---------------------------------------------------------------------------
+
+export interface TestOperatorInput {
+  readonly id: string;
+  readonly currency: 'XOF' | 'EUR' | 'USD';
+  /** Its `maxRoundExposure`, in force from now (first row of the key: no notice). */
+  readonly maxRoundExposure: number;
+  readonly timeZone?: string;
+}
+
+/** Creates an operator in the room `main`, and its first `maxRoundExposure` and `currency` rows. */
+export async function insertTestOperator(db: Queryable, input: TestOperatorInput): Promise<void> {
+  await db.query(
+    `INSERT INTO operators (id, name, legal_entity, country, currency, time_zone, room_id, status, demonstration)
+     VALUES ($1, $1, 'TEST - FICTITIOUS', 'CI', $2, $3, 'main', 'TEST', true)`,
+    [input.id, input.currency, input.timeZone ?? 'Africa/Abidjan'],
+  );
+  await db.query(
+    `INSERT INTO game_config (key, value, valid_from, changed_by, operator_id)
+     VALUES ('currency', to_jsonb($2::text), now(), 'test', $1), ('maxRoundExposure', to_jsonb($3::bigint), now(), 'test', $1)`,
+    [input.id, input.currency, input.maxRoundExposure],
+  );
+}
+
+/**
+ * Inserts a round in BETTING with the configuration of the ROOM only (J6-K1): no
+ * `maxRoundExposure`, so each operator's counter opens at its first bet. Its id is `r-<index>`.
+ */
+export async function insertTestRoomRound(db: Queryable, index: number): Promise<string> {
+  const id = `r-${String(index)}`;
+  const config = { houseEdgeBps: TEST_ROUND_CONFIG.houseEdgeBps, maxMultiplierCents: TEST_ROUND_CONFIG.maxMultiplierCents };
+  await db.query(
+    `INSERT INTO rounds (id, chain_index, seed_hash, house_edge_bps, max_multiplier_cents, config_version, config, opened_at, closes_at)
+     VALUES ($1, $2, $3, $4, $5, 1, $6, clock_timestamp(), clock_timestamp() + interval '6 seconds')`,
+    [id, index, testSeedHash(index), config.houseEdgeBps, config.maxMultiplierCents, JSON.stringify(config)],
+  );
+  return id;
+}
+
+/** Runs `work` in one transaction whose back-office scope is `scope` (`*`, or operators separated by commas, or `null`: unset). */
+export async function inScope<T>(pool: pg.Pool, scope: string | null, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  return inTransaction(pool, async (client) => {
+    if (scope !== null) await client.query(`SELECT set_config('shivala.scope_operator_ids', $1, true)`, [scope]);
+    return work(client);
+  });
+}
 
 /**
  * Hands a PENDING bet to the engine the way the bets service does (D-064, S-1): its debit is

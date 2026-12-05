@@ -8,7 +8,7 @@ export * from './contract/index.js';
 export * from './client/index.js';
 
 // J3-M1: the published development key of the wallet API (a public constant, no simulator code).
-export { SIMULATOR_DEV_WALLET_KEY } from './dev-wallet-key.js';
+export { SIMULATOR_DEV_OPERATOR_WALLET_KEYS, SIMULATOR_DEV_WALLET_KEY } from './dev-wallet-key.js';
 
 // J2-M2: simulated wallet, for tests and development only (D-097: it refuses to be created
 // outside NODE_ENV=development|test with BET360_INTEGRATION_MODE=simulated).

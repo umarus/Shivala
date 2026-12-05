@@ -22,15 +22,20 @@ export {
   SCHEMA_OWNER_ROLE,
 } from './migrator.js';
 
-// J2-M1: business schema (migrations 0002 to 0010), reference queries, development data set.
+// J2-M1: business schema (migrations 0002 to 0013), reference queries, development data set.
 export type { DevSeedOptions } from './dev-seed.js';
-export { DEMO_GAME_CONFIG_SEED_FILE, DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, demoSeedRefusal, seedDemonstrationGameConfig, seedDevelopmentGameConfig } from './dev-seed.js';
+export { DEMO_GAME_CONFIG_SEED_FILE, DEMO_OPERATORS_SEED_FILE, DEV_GAME_CONFIG_SEED_FILE, DevSeedRefusedError, demoSeedRefusal, seedDemonstrationGameConfig, seedDemonstrationOperators, seedDevelopmentGameConfig } from './dev-seed.js';
+export type { AuditLineFields, AuditLogLineRow } from './audit-chain.js';
+export { auditLineFieldsOf, auditLineHash, firstBrokenAuditLine } from './audit-chain.js';
 export {
+  AUDIT_CHAIN_CHECK_SQL,
+  AUDIT_LOG_LINES_SQL,
   BETS_OWING_SUBMISSION_SQL,
   DATABASE_SESSION_FACTS_SQL,
   DEBITS_TO_WATCH_SQL,
   GAME_CONFIG_CLOCK_SQL,
   GAME_CONFIG_ROWS_SQL,
+  OPERATOR_CONFIG_VALUE_AT_SQL,
   PENDING_WALLET_TX_SQL,
   RECENT_ROUNDS_SQL,
   RECORD_NOTICE_VERDICT_SQL,
@@ -38,11 +43,29 @@ export {
   REFUSED_CREDIT_TOTALS_SQL,
   REFUSED_CREDITS_SQL,
   ROUND_TOTALS_SQL,
+  SET_BACKOFFICE_SCOPE_SQL,
   VOIDED_ROUNDS_SQL,
 } from './queries.js';
-export type { DbBetStatus, DbBetTransitionTrigger, DbNoticeVerdict, DbNoticeVerdictReason, DbRoleName, DbTableName, WalletTxStatus } from './schema.js';
+export type { DbBetStatus, DbBetTransitionTrigger, DbCurrency, DbNoticeVerdict, DbNoticeVerdictReason, DbRoleName, DbTableName, WalletTxStatus } from './schema.js';
 export {
   APPEND_ONLY_TABLES,
+  backofficeScopeSettingValue,
+  DB_AUDIT_CHAIN_GENESIS,
+  DB_BACKOFFICE_ROLE,
+  DB_BACKOFFICE_ROLES,
+  DB_BACKOFFICE_SCOPE_SETTING,
+  DB_CHANGE_REQUEST_DECISIONS,
+  DB_CHANGE_REQUEST_KINDS,
+  DB_CURRENCIES,
+  DB_DEFAULT_ROOM_ID,
+  DB_EXPORT_KINDS,
+  DB_EXPORT_STATES,
+  DB_GAME_STATE_EVENTS,
+  DB_LEGACY_OPERATOR_ID,
+  DB_OPERATOR_CONFIG_KEYS,
+  DB_OPERATOR_STATUSES,
+  DB_PLATFORM_SCOPE,
+  DB_ROOM_CONFIG_KEYS,
   DB_BET_STATUS_TRANSITIONS,
   DB_BET_STATUSES,
   DB_BET_TRANSITION_TRIGGERS,

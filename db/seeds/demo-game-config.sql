@@ -19,6 +19,8 @@
 -- unless NODE_ENV is "development" or "test" AND BET360_INTEGRATION_MODE is "simulated".
 -- An ordinary INSERT: the triggers of game_config apply, no role and no notice is bypassed
 -- (the first row of a key is not a change). Idempotent: a key that has a row is left alone.
+-- Since J6-M1 (0012) a row without scope takes the scope of its key: the room `main` for the
+-- nine room keys, the operator `demo-xof` for the seven operator keys.
 
 INSERT INTO game_config (key, value, valid_from, changed_by)
 SELECT seed.key, seed.value::jsonb, now(), 'demo-seed: DEMONSTRATION VALUES - NOT PRODUCT DECISIONS (D-038, D-098)'
@@ -40,4 +42,5 @@ SELECT seed.key, seed.value::jsonb, now(), 'demo-seed: DEMONSTRATION VALUES - NO
     ('maxRoundExposure',       '50000000'),
     ('requestsPerSecondLimit', '10')
   ) AS seed (key, value)
- WHERE NOT EXISTS (SELECT 1 FROM game_config existing WHERE existing.key = seed.key);
+ WHERE NOT EXISTS (SELECT 1 FROM game_config existing WHERE existing.key = seed.key
+                     AND (existing.room_id = 'main' OR existing.operator_id = 'demo-xof'));

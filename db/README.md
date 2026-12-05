@@ -16,6 +16,7 @@ Schéma et migrations PostgreSQL : `rounds`, `bets`, `wallet_tx`, `game_config`,
 | J2-M3 | Index de recherche d'un événement appliqué par son `eventId` — migration `0008` | Fait |
 | J2-M4 | Garde « gain ≤ exposition » sur `bets` ; commentaire corrigé des statuts de `wallet_tx` (D-070) — migration `0009` | Fait |
 | J2-M5 | Plafond de quatre changements en attente par clé liée (EC-46 a), trace de chaque insertion dans `audit_log`, verdicts du recontrôle du préavis (D-072), quatre rôles dont un seul propriétaire (D-075) — migration `0010` | Fait |
+| J6-M1 | Schéma multi-opérateurs (opérateurs, salles, argent en unités mineures avec sa devise, exposition par (manche, opérateur), configuration par portée, joueurs) — migration `0012` ; tables du back-office, journal d'audit chaîné, rôle `shivala_backoffice` et sécurité au niveau des lignes — migration `0013` | Fait |
 
 ## Schéma (J2-M1)
 
@@ -34,9 +35,12 @@ Les fichiers SQL de `migrations/` font foi ; chaque contrainte y est commentée 
 | `0010_config-notice-cap-audit-and-roles.sql` | `game_config_notice_verdicts` ; rôles `shivala_owner`, `shivala_bets`, `shivala_config`, `shivala_readonly` | **Au plus quatre changements en attente par clé liée** (le cinquième est refusé, contrainte `game_config_pending_changes_cap`, D-071) ; `valid_from` ramené à la milliseconde avant le contrôle du préavis ; **chaque insertion dans `game_config` laisse sa ligne `audit_log`** (`game_config.inserted` : clé, valeur, les deux instants, compte de connexion), écrite par la base ; un verdict par changement, donné une fois, jamais accepté pour un changement qui laisse moins de 24 heures, tracé dans `audit_log` ; tous les objets appartiennent à `shivala_owner`, les droits des autres rôles sont donnés colonne par colonne |
 | `0011_bets-service-reads-the-migration-ledger.sql` | — | `GRANT SELECT ON migrations TO shivala_bets` : le processus du service de mises vérifie, avant de servir, que le schéma est celui de son code (J3-M1). Lecture seule : il ne peut ni écrire le registre ni appliquer une migration |
 
+| `0012_multi-operator-money-and-scopes.sql` | `rooms`, `operators`, `players` ; colonnes `operator_id` et `currency` sur `bets`, `wallet_tx`, `round_exposure`, `refused_credits`, `refused_credit_payouts` ; `rounds.room_id` ; portée de `game_config` (`room_id` ou `operator_id`) ; `audit_log.operator_id` | Devise d'un opérateur (XOF, EUR, USD), fuseau et salle fixés à sa création ; **la devise d'une ligne d'argent est celle de son opérateur** (une mise EUR d'un opérateur XOF est refusée : `bets_currency_of_operator`) ; opérateur et devise d'une ligne immuables ; un emplacement par (manche, **opérateur**, joueur, emplacement) ; **un compteur d'exposition par (manche, opérateur)**, créé à la première mise de l'opérateur avec son `maxRoundExposure` en vigueur à l'ouverture de la manche (même contrainte `round_exposure_within_cap`) ; une clé de configuration a exactement une portée (`game_config_key_scope`) ; préavis de 24 heures, « première ligne » et quatre changements en attente au plus **par (portée, clé)** ; indice de chaîne unique par salle |
+| `0013_backoffice-tables-audit-chain-and-row-security.sql` | plages autorisées, pourcentage de la plateforme, portefeuilles et références de clés des opérateurs ; état du jeu, blocages, notes ; demandes à deux personnes et leurs décisions ; utilisateurs, rôles, codes de secours, sessions ; taux, journées closes, ajustements, relevés mensuels, exports ; `audit_log_head` ; rôle `shivala_backoffice` | Voir « Multi-opérateurs et back-office » ci-dessous |
+
 Aucune ligne n'est jamais supprimée : `DELETE` et `TRUNCATE` sont refusés sur toutes les tables.
 
-**Unités.** Les colonnes nommées par SPEC §7 gardent leur nom : `crash_point`, `auto_cashout` et `cashout_multiplier` sont des **centièmes entiers** (2,37x → 237) ; `amount`, `payout`, `exposure` sont des francs CFA entiers. Les colonnes ajoutées portent leur unité (`house_edge_bps`, `max_multiplier_cents`, `forced_cashout_cents`). Le pilote `pg` rend un `BIGINT` sous forme de chaîne : l'appelant valide et convertit.
+**Unités.** Les colonnes nommées par SPEC §7 gardent leur nom : `crash_point`, `auto_cashout` et `cashout_multiplier` sont des **centièmes entiers** (2,37x → 237) ; `amount`, `payout`, `exposure` sont, depuis J6-M1, des **entiers d'unités mineures de la devise de la ligne** (`currency` : le franc pour XOF, le centime pour EUR et USD, D-114). Aucune colonne de montant n'est `NUMERIC` ni flottante. Les colonnes ajoutées portent leur unité (`house_edge_bps`, `max_multiplier_cents`, `forced_cashout_cents`). Le pilote `pg` rend un `BIGINT` sous forme de chaîne : l'appelant valide et convertit.
 
 **Statuts de `wallet_tx`** (`WALLET_TX_STATUSES`) : `PENDING` (à envoyer ou à rejouer), `SUCCEEDED` (abouti), `REFUSED` (réponse `REFUSED` du portefeuille, et elle seule ; définitif, plus rejoué : D-062, D-070 point 6 — une requête rejetée `ERROR` laisse un crédit ou une annulation `PENDING` et rend un débit `UNRESOLVED`), `NOT_APPLICABLE` (sans objet : annulation d'un débit que le portefeuille dit ne pas connaître, D-050), `UNRESOLVED` (débit annulé sans que son issue ait jamais été connue, D-057 ; liste à surveiller).
 
@@ -119,6 +123,7 @@ Depuis la racine du dépôt :
 | `npm run migrate:status -w @shivala/db` | Liste chaque migration : `applied`, `pending`, `MODIFIED`, `MISSING FILE`. Lecture seule : ne crée rien. |
 | `npm run seed:dev -w @shivala/db` | Insère le jeu de données de développement de `game_config` (valeurs de test). Refuse `NODE_ENV=production`. |
 | `npm run seed:demo -w @shivala/db` | Insère la configuration de **démonstration** de `game_config`. Refuse hors `NODE_ENV=development\|test` avec `BET360_INTEGRATION_MODE=simulated`. |
+| `npm run seed:demo-operators -w @shivala/db` | Insère le second opérateur de démonstration `demo-eur` et ses limites en centimes (J6-M1). Mêmes refus. |
 | `npm test -w @shivala/db` | Tests unitaires (sans base). |
 
 Codes de sortie : `0` réussite ; `1` échec d'exécution ou conflit (migration appliquée modifiée ou supprimée) ; `2` configuration absente ou invalide.
@@ -181,3 +186,36 @@ C'est la même règle que pour les lignes d'argent (SPEC §7) : on ajoute, on ne
 - `ROUND_TOTALS_SQL` compte les lignes de `rounds` à chaque appel : à mesurer quand la table aura grossi (J3-M1).
 - `engine_events_applied` garde une ligne par événement du moteur, sans purge : volume à mesurer, partitionnement à prévoir avant la mise en ligne.
 - Le miroir des énumérations n'est comparé à `@shivala/protocol` par aucun test de `db/` (dépendance non autorisée) : le contrôle est dans `services/bets/src/schema-mirror.test.ts` (J2-M3).
+
+## Multi-opérateurs et back-office (J6-M1, migrations `0012` et `0013`)
+
+Référence : `docs/BACKOFFICE.md` §3.5, §4, §6, §10.2 ; D-101 à D-118.
+
+### Les lignes d'avant J6, et le code mono-opérateur
+
+- **Migration des données existantes, sans perte** : toutes les mises, mouvements, compteurs d'exposition, crédits refusés et versements appartiennent à l'opérateur de démonstration **`demo-xof`** (XOF), créé par `0012` ; toutes les manches à la salle **`main`** ; les seize lignes de configuration se répartissent entre la salle `main` (neuf clés) et `demo-xof` (sept clés) selon `GAME_CONFIG_KEY_SCOPES` ; les joueurs sont tirés des mises ; les lignes d'audit sont chaînées dans leur ordre d'écriture. Essai : `multi-operator-migration.integration.test.ts` (schéma 0001–0011, données, puis 0012–0013 : chaque ligne inchangée).
+- **Transition (D-118)** : le service de mises écrit encore pour un seul opérateur. `bets.operator_id` vaut par défaut l'opérateur « hérité » (`shivala_legacy_operator_id()` = `demo-xof`) ; les autres tables d'argent prennent l'opérateur et la devise de leur mise ; une ligne de configuration insérée sans portée prend celle de sa clé ; une manche dont la configuration porte encore `maxRoundExposure` (configuration mono-opérateur de D-030) ouvre aussitôt le compteur de `demo-xof`, comme avant ; `GAME_CONFIG_ROWS_SQL` ne lit que la salle `main` et `demo-xof`. Ces défauts disparaissent quand le service nomme l'opérateur (J6-M3, J6-A2).
+- `npm run seed:demo-operators -w @shivala/db` (après `seed:demo`, mêmes refus hors développement) installe le second opérateur de démonstration **`demo-eur`** (EUR, limites en centimes : `seeds/demo-operators.sql`, valeurs de `TEST_OPERATOR_GAME_CONFIGS`). `seed:demo` reste inchangé : les seize clés de `demo-xof`.
+
+### Le mur entre opérateurs : sécurité au niveau des lignes (D-105)
+
+- Rôle **`shivala_backoffice`** (sans connexion, sans `BYPASSRLS`) : lit les tables de salle (`rooms`, `rounds` **sans** `rounds.config`) et toutes les tables d'opérateur **sous des politiques** ; n'écrit que ses tables (demandes, décisions, blocages, notes, état du jeu, utilisateurs, rôles, sessions, codes, audit, opérateurs et leurs portefeuilles et clés, taux, exports) ; **jamais** `bets`, `wallet_tx`, `rounds`, `game_config` (un changement validé s'applique par le service de mises sous `shivala_config`), ni le registre du moteur ; aucun droit de suppression ; ne peut ni désactiver ni remplacer une politique (il ne possède rien) ; `row_security = off` fait échouer la requête au lieu de la montrer.
+- **Chaque transaction du back-office fixe sa portée** : `SELECT set_config('shivala.scope_operator_ids', $1, true)` (`SET_BACKOFFICE_SCOPE_SQL`, valeur `backofficeScopeSettingValue`) — des identifiants d'opérateurs séparés par des virgules, ou `*` pour la plateforme. Sans portée, ou mal formée : **aucune ligne d'opérateur**. Une ligne sans opérateur (journal d'une action de plateforme, utilisateur de plateforme, demande de plateforme, taux) n'est visible que de la plateforme ; les lignes de salle (configuration de la salle, pause) le sont de tous.
+- Les services (`shivala_bets`, `shivala_config`, `shivala_readonly`) voient et écrivent toutes les lignes, comme avant (politique « services »).
+- L'authentification lit le haché du mot de passe et le second facteur chiffré par `backoffice_user_credentials(email)` et `backoffice_user_credentials_by_id(id)` seulement ; les colonnes ne sont pas lisibles autrement.
+- Essai : `multi-operator.integration.test.ts` — avec la portée de A, aucune ligne de B par aucune table ni vue que le rôle peut lire (la liste est tirée des droits de la base, pas écrite à la main), même par une requête écrite pour B.
+
+### Ce que la base impose encore
+
+| Règle | Où |
+| --- | --- |
+| Deux personnes : l'auteur d'une demande ne la valide ni ne la refuse ; seul l'auteur la retire ; décision unique, avant 72 heures, l'expiration seulement après | `change_request_decisions` (`change_request_decisions_four_eyes`, `…_within_ttl`) |
+| Un déblocage exige la demande `PLAYER_UNBLOCK` validée de **ce** joueur ; blocages et suspensions alternent | `player_blocks`, `game_state_events` |
+| Deux super-administrateurs actifs au moins dès qu'il y en a deux (`MIN_PLATFORM_SUPER_ADMINS`) | contrôle à la validation de la transaction |
+| Deux clés valides au plus par (opérateur, environnement, usage) ; une empreinte de clé n'est jamais partagée, entre aucun opérateur | `operator_keys` |
+| Relevé mensuel : `net`, `base`, report et part de la plateforme selon D-117, exactement ; `ggr = mises − gains` d'une journée close | `monthly_statements`, `accounting_days` |
+| Aucun secret : références au coffre et empreintes courtes seulement ; mot de passe haché (scrypt), second facteur chiffré, codes et sessions hachés | `operator_keys`, `backoffice_*` |
+
+### Journal d'audit chaîné (D-108)
+
+Chaque ligne porte `sequence`, `previous_hash` et `hash`, calculés par la base à l'insertion (l'appelant ne choisit ni sa place ni son empreinte) ; la tête de la chaîne (`audit_log_head`) sérialise les écrivains. `hash` = SHA-256 du texte : empreinte précédente puis chaque champ écrit `<longueur en caractères>:<texte>` (ou `-` si NULL), joints par `|` (`audit_log_line_hash()`, recopié en TypeScript : `auditLineHash`). **`audit_log_verify_chain(de, à)`** (`AUDIT_CHAIN_CHECK_SQL`) recalcule la plage et donne la première séquence rompue : ligne modifiée, supprimée ou réécrite avec sa propre empreinte. Genèse : 64 zéros (`AUDIT_CHAIN_GENESIS`).

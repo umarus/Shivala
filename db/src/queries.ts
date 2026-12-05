@@ -126,6 +126,10 @@ export const RECORD_REFUSED_CREDIT_PAYOUT_SQL = `
  * was COMMITTED (`pg_xact_commit_timestamp(xmin)`, D-072) — NULL when the server does not
  * track commit timestamps or no longer holds the one of that transaction —, and the verdict
  * already recorded for the row. Oldest row first. The table grows by one row per change.
+ *
+ * MONO-OPERATOR (D-118, until J6-M3): the rows of the room `main` and of the legacy operator
+ * (`shivala_legacy_operator_id()`) only — the configuration the code written for one operator
+ * runs with. The rows of another operator are not its business.
  */
 export const GAME_CONFIG_ROWS_SQL = `
   SELECT g.id, g.key, g.value,
@@ -137,6 +141,7 @@ export const GAME_CONFIG_ROWS_SQL = `
          v.verdict, v.reason
     FROM game_config g
     LEFT JOIN game_config_notice_verdicts v ON v.config_id = g.id
+   WHERE g.room_id = 'main' OR g.operator_id = shivala_legacy_operator_id()
    ORDER BY g.id`;
 
 /**
@@ -183,3 +188,47 @@ export const DATABASE_SESSION_FACTS_SQL = `
            OR has_table_privilege(current_user, 'wallet_tx', 'TRIGGER')
            OR has_schema_privilege(current_user, current_schema(), 'CREATE')
            OR has_database_privilege(current_user, current_database(), 'CREATE')) AS excessive_rights`;
+
+// ---------------------------------------------------------------------------
+// Multi-operator platform and back-office (J6-M1, migrations 0012 and 0013)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fixes the scope of the CURRENT TRANSACTION of the back-office (D-105): `$1` is the value of
+ * `backofficeScopeSettingValue` (`*`, or operators separated by commas). Lasts until the end of
+ * the transaction, like `SET LOCAL`. Run it first in every transaction under `shivala_backoffice`.
+ */
+export const SET_BACKOFFICE_SCOPE_SQL = `SELECT set_config('shivala.scope_operator_ids', $1, true) AS scope`;
+
+/**
+ * `auditChainCheckSchema` of @shivala/protocol/backoffice: `$1`, `$2` the first and last
+ * sequence of the range (clamped to what was written). Sees every line whatever the scope, and
+ * returns nothing of their content.
+ */
+export const AUDIT_CHAIN_CHECK_SQL = `
+  SELECT from_sequence, to_sequence, intact, first_broken_sequence FROM audit_log_verify_chain($1::bigint, $2::bigint)`;
+
+/**
+ * The lines of `audit_log` from `$1` to `$2` (sequences), with what their hash covers, in order
+ * (`auditLineHash`, `firstBrokenAuditLine`). Under `shivala_backoffice`, only the lines of the scope.
+ */
+export const AUDIT_LOG_LINES_SQL = `
+  SELECT sequence, previous_hash, hash, (extract(epoch FROM created_at) * 1000000)::bigint AS created_at_micros,
+         actor, action, payload::text AS payload_text, operator_id, user_id, user_scope, user_scope_operator_id,
+         object_type, object_id, before_value, after_value, reason, request_id, client_address
+    FROM audit_log
+   WHERE sequence BETWEEN $1::bigint AND $2::bigint
+   ORDER BY sequence`;
+
+/**
+ * The value of an operator key in force at an instant, for one operator (D-106): `$1` operator,
+ * `$2` key, `$3` instant in ms. Leaves out a change the bets service rejected (D-072). No row
+ * when the operator has no value for the key.
+ */
+export const OPERATOR_CONFIG_VALUE_AT_SQL = `
+  SELECT g.id, g.value, floor(extract(epoch FROM g.valid_from) * 1000)::bigint AS valid_from_ms
+    FROM game_config g
+   WHERE g.operator_id = $1 AND g.key = $2 AND g.valid_from <= to_timestamp($3::double precision / 1000)
+     AND NOT EXISTS (SELECT 1 FROM game_config_notice_verdicts v WHERE v.config_id = g.id AND v.verdict = 'REJECTED')
+   ORDER BY g.valid_from DESC
+   LIMIT 1`;

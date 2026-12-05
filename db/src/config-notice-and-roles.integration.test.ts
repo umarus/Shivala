@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -260,14 +260,29 @@ describe.skipIf(adminUrl === undefined)('roles of D-075: what each role can and 
 
   it('fixes the search path of every SECURITY DEFINER function', async () => {
     const { rows } = await db.pool.query<{ proname: string; proconfig: string[] | null }>(`SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef ORDER BY proname`);
+    // 0012 and 0013 (J6-M1) add those of the multi-operator schema and of the back-office.
     expect(rows.map((row) => row.proname)).toEqual([
+      'audit_log_guard_insert',
+      'audit_log_verify_chain',
+      'backoffice_check_super_admins',
+      'backoffice_role_assignments_guard',
+      'backoffice_user_credentials',
+      'backoffice_user_credentials_by_id',
       'bets_after_write',
+      'bets_guard_operator_insert',
+      'bets_record_player',
+      'change_request_decisions_guard_insert',
       'engine_events_applied_advance_cursor',
       'game_config_notice_verdicts_trace',
       'game_config_trace',
+      'game_state_events_guard_insert',
+      'operator_keys_guard',
+      'player_blocks_guard_insert',
       'refused_credit_payouts_trace',
       'rounds_create_exposure',
+      'shivala_fill_operator_currency',
       'wallet_tx_after_write',
+      'wallet_tx_guard_operator_insert',
       'wallet_tx_record_refused_credit',
     ]);
     for (const row of rows) expect(row.proconfig, row.proname).toEqual(['search_path=public, pg_temp']);
@@ -414,9 +429,11 @@ describe.skipIf(adminUrl === undefined)('roles of D-075: what each role can and 
       const directory = await mkdtemp(join(tmpdir(), 'shivala-migrations-'));
       try {
         await cp(MIGRATIONS_DIRECTORY, directory, { recursive: true });
-        await writeFile(join(directory, '0012_scratch-table-of-the-test.sql'), 'CREATE TABLE scratch_of_a_later_migration (id bigint PRIMARY KEY);\n');
+        // The number after the last migration of the repository.
+        const next = String(Math.max(...(await readdir(MIGRATIONS_DIRECTORY)).map((name) => Number(name.slice(0, 4)))) + 1).padStart(4, '0');
+        await writeFile(join(directory, `${next}_scratch-table-of-the-test.sql`), 'CREATE TABLE scratch_of_a_later_migration (id bigint PRIMARY KEY);\n');
         const applied = await applyMigrations({ connectionString: owner.connectionString, directory });
-        expect(applied.map((migration) => migration.fileName)).toEqual(['0012_scratch-table-of-the-test.sql']);
+        expect(applied.map((migration) => migration.fileName)).toEqual([`${next}_scratch-table-of-the-test.sql`]);
         const { rows } = await db.pool.query(`SELECT tableowner FROM pg_tables WHERE tablename = 'scratch_of_a_later_migration'`);
         expect(rows).toEqual([{ tableowner: 'shivala_owner' }]);
         // The readonly role reads it at once (granted by the adoption); the service has no right until a migration grants one.
