@@ -1,16 +1,23 @@
 import { randomBytes } from 'node:crypto';
 
-import { REDIS_KEYS, WS_CLOSE_CODES, gatewaySessionSignalSchema, judgeHolderReread, nextSessionGeneration, sessionHolderSchema, sessionMayReplaceHolder, sessionOwnerKey, validate } from '@shivala/protocol';
-import type { SessionHolder } from '@shivala/protocol';
+import { REDIS_KEYS, WS_CLOSE_CODES, judgeHolderReread, nextSessionGeneration, sessionMayReplaceHolder, validate } from '@shivala/protocol';
+import { gatewaySessionSignalSchema, sessionHolderSchema, sessionOwnerKey as roomSessionOwnerKey } from '@shivala/protocol/multi-operator';
+import type { SessionHolder } from '@shivala/protocol/multi-operator';
 import { Redis } from 'ioredis';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { Gateway } from './gateway.js';
-import { createRedisGatewayPorts } from './redis-adapters.js';
+import { legacyBetsApi } from './bets-client.js';
+import { createOperatorRegistry } from './operators.js';
+import { LAUNCH_TICKET_KEY_PREFIX, createRedisGatewayPorts, createRedisTicketStore } from './redis-adapters.js';
 import { SessionRegistry } from './session-registry.js';
-import { createSessionVerifier } from './session-verifier.js';
-import { CapturedLog, FakeBets, FakeWallet, JON, TEST_SETTINGS, TestClient, eventually, freshToken, pause } from './testing/doubles.js';
+import { CapturedLog, FakeBets, FakeWallet, JON, TEST_SETTINGS, TestClient, XOF_OPERATOR, eventually, freshToken, pause, testOperators } from './testing/doubles.js';
 import { dumpRedis, requireEnv } from './testing/stack.js';
+
+// J6-Y1: an account is (operator, player); the holder is under `sessionOwnerKey` of the
+// multi-operator entry and names its operator.
+const OPERATOR = XOF_OPERATOR;
+const sessionOwnerKey = (playerId: string, operatorId: string = OPERATOR): string => roomSessionOwnerKey({ operatorId, playerId });
 
 // "One account, one session" ON A REAL REDIS (D-092, D-095, D-096): the atomic script that
 // accepts a connection against the functions of the contract, then two real gateways on the
@@ -49,8 +56,8 @@ describe('the atomic step that accepts a connection — the Redis script against
     subscriber.on('message', (_channel: string, raw: string) => signals.push(raw));
     await subscriber.subscribe(channel);
     const registry = new SessionRegistry({ redis, gatewayId: 'gw-a', channel, holderLifeMs: 60_000 });
-    const outcome = await registry.accept({ playerId: PLAYER, connectionId: 'c1', issuedAtMs: 1_000, openedAtMs: 2_000 });
-    const expected: SessionHolder = { playerId: PLAYER, generation: 1, gatewayId: 'gw-a', connectionId: 'c1', openedAtMs: 2_000 };
+    const outcome = await registry.accept({ operatorId: OPERATOR, playerId: PLAYER, connectionId: 'c1', issuedAtMs: 1_000, openedAtMs: 2_000 });
+    const expected: SessionHolder = { operatorId: OPERATOR, playerId: PLAYER, generation: 1, gatewayId: 'gw-a', connectionId: 'c1', openedAtMs: 2_000 };
     expect(outcome).toEqual({ accepted: true, session: { holder: expected, holderJson: JSON.stringify(expected) } });
     // A player identifier may hold quotes, backslashes and glob characters (D-095 b): the key is exact, the JSON too.
     const raw = await redis.get(sessionOwnerKey(PLAYER));
@@ -64,6 +71,34 @@ describe('the atomic step that accepts a connection — the Redis script against
     expect(await redis.keys('*')).toHaveLength(2);
   });
 
+  it('J6-Y1 — two players with the same identifier at two operators have two holders and do not replace each other; the same player again does', async () => {
+    const registry = new SessionRegistry({ redis, gatewayId: 'gw-a', channel: `shivala-test:gateway-registry:${suffix}` });
+    const xof = await registry.accept({ operatorId: 'demo-xof', playerId: '12345', connectionId: 'c1', issuedAtMs: 1_000, openedAtMs: 2_000 });
+    const eur = await registry.accept({ operatorId: 'demo-eur', playerId: '12345', connectionId: 'c2', issuedAtMs: 1_000, openedAtMs: 2_000 });
+    if (!xof.accepted || !eur.accepted) throw new Error('accepted expected');
+    expect((await redis.keys('shivala:session:player:*')).sort()).toEqual([sessionOwnerKey('12345', 'demo-eur'), sessionOwnerKey('12345', 'demo-xof')]);
+    expect(await registry.reread(xof.session)).toBe('KEEP');
+    expect(await registry.reread(eur.session)).toBe('KEEP');
+    const xofAgain = await registry.accept({ operatorId: 'demo-xof', playerId: '12345', connectionId: 'c3', issuedAtMs: 3_000, openedAtMs: 4_000 });
+    if (!xofAgain.accepted) throw new Error('accepted expected');
+    expect(await registry.reread(xof.session)).toBe('EVICT');
+    expect(await registry.reread(eur.session)).toBe('KEEP');
+    expect(JSON.parse((await redis.get(sessionOwnerKey('12345', 'demo-xof'))) ?? 'null')).toMatchObject({ operatorId: 'demo-xof', playerId: '12345', connectionId: 'c3' });
+  });
+
+  it('J6-Y1 — the launch tickets: the digest as the key with a life of 60 s, GETDEL at the first use, nothing at the second', async () => {
+    const store = createRedisTicketStore(redis);
+    const digest = 'a'.repeat(64);
+    await store.put(digest, '{"operatorId":"demo-xof"}', 60_000);
+    expect(await redis.keys('*')).toEqual([`${LAUNCH_TICKET_KEY_PREFIX}${digest}`]);
+    expect(await redis.pttl(`${LAUNCH_TICKET_KEY_PREFIX}${digest}`)).toBeGreaterThan(55_000);
+    await expect(store.put(digest, '{}', 60_000)).rejects.toThrow();
+    expect(await store.take(digest)).toBe('{"operatorId":"demo-xof"}');
+    expect(await store.take(digest)).toBeNull();
+    expect(await redis.keys('*')).toEqual([]);
+    expect(() => store.take('not-a-digest')).toThrow(RangeError);
+  });
+
   it('agrees with sessionMayReplaceHolder and nextSessionGeneration on every case: counter absent, behind, level with or ahead of the holder; token issued before, at, or after the session was opened', async () => {
     const registry = new SessionRegistry({ redis, gatewayId: 'gw-a', channel: `shivala-test:gateway-registry:${suffix}` });
     const key = sessionOwnerKey(JON);
@@ -73,10 +108,10 @@ describe('the atomic step that accepts a connection — the Redis script against
         for (const issuedDelta of [-1, 0, 1]) {
           await redis.flushdb();
           if (counter !== null) await redis.set(REDIS_KEYS.sessionGeneration, String(counter));
-          const holder: SessionHolder | null = holderGeneration === null ? null : { playerId: JON, generation: holderGeneration, gatewayId: 'gw-old', connectionId: 'c-old', openedAtMs: 1_000_000 };
+          const holder: SessionHolder | null = holderGeneration === null ? null : { operatorId: OPERATOR, playerId: JON, generation: holderGeneration, gatewayId: 'gw-old', connectionId: 'c-old', openedAtMs: 1_000_000 };
           if (holder !== null) await redis.set(key, JSON.stringify(holder));
           const issuedAtMs = 1_000_000 + issuedDelta;
-          const outcome = await registry.accept({ playerId: JON, connectionId: 'c-new', issuedAtMs, openedAtMs: 1_000_500 });
+          const outcome = await registry.accept({ operatorId: OPERATOR, playerId: JON, connectionId: 'c-new', issuedAtMs, openedAtMs: 1_000_500 });
           const label = `counter ${String(counter)}, holder ${String(holderGeneration)}, token issued ${String(issuedDelta)} ms from the opening`;
           cases += 1;
           if (!sessionMayReplaceHolder({ playerId: JON, issuedAtMs }, holder)) {
@@ -101,7 +136,7 @@ describe('the atomic step that accepts a connection — the Redis script against
     const a = new SessionRegistry({ ...options, gatewayId: 'gw-a' });
     const b = new SessionRegistry({ ...options, gatewayId: 'gw-b' });
     const key = sessionOwnerKey(JON);
-    const first = await a.accept({ playerId: JON, connectionId: 'c1', issuedAtMs: 10, openedAtMs: 20 });
+    const first = await a.accept({ operatorId: OPERATOR, playerId: JON, connectionId: 'c1', issuedAtMs: 10, openedAtMs: 20 });
     if (!first.accepted) throw new Error('accepted expected');
     // RENEW: the life is extended.
     await redis.pexpire(key, 1_000);
@@ -112,7 +147,7 @@ describe('the atomic step that accepts a connection — the Redis script against
     expect(await a.reread(first.session)).toBe('KEEP');
     expect(await redis.get(key)).toBe(first.session.holderJson);
     // EVICT: another connection of the account, higher generation.
-    const second = await b.accept({ playerId: JON, connectionId: 'c2', issuedAtMs: 30, openedAtMs: 40 });
+    const second = await b.accept({ operatorId: OPERATOR, playerId: JON, connectionId: 'c2', issuedAtMs: 30, openedAtMs: 40 });
     if (!second.accepted) throw new Error('accepted expected');
     expect(await a.reread(first.session)).toBe('EVICT');
     expect(await b.reread(second.session)).toBe('KEEP');
@@ -121,7 +156,7 @@ describe('the atomic step that accepts a connection — the Redis script against
     expect(await redis.get(key)).toBe(second.session.holderJson);
     // EVICT_COUNTER_REGRESSED: Redis lost everything; a holder of a LOWER generation names another connection.
     await redis.flushdb();
-    const third = await a.accept({ playerId: JON, connectionId: 'c3', issuedAtMs: 50, openedAtMs: 60 });
+    const third = await a.accept({ operatorId: OPERATOR, playerId: JON, connectionId: 'c3', issuedAtMs: 50, openedAtMs: 60 });
     if (!third.accepted) throw new Error('accepted expected');
     expect(third.session.holder.generation).toBe(1);
     expect(judgeHolderReread(second.session.holder, third.session.holder)).toBe('EVICT_COUNTER_REGRESSED');
@@ -145,10 +180,10 @@ describe('TWO REAL GATEWAYS on one Redis', () => {
     const wallet = new FakeWallet();
     const log = new CapturedLog();
     const gateway = new Gateway({
-      ...createRedisGatewayPorts({ redis: connect(), subscriber: connect(), gatewayId, channels: { broadcast: `shivala-test:gateway-sessions:broadcast:${suffix}`, sessions: sessionsChannel } }),
-      wallet,
-      bets: new FakeBets(),
-      verifier: createSessionVerifier({ mode: 'simulated', wallet }),
+      ...createRedisGatewayPorts({ redis: connect(), subscriber: connect(), gatewayId, channels: { broadcast: `shivala-test:gateway-sessions:broadcast:${suffix}`, roomBroadcast: `shivala-test:gateway-sessions:room:${suffix}`, sessions: sessionsChannel } }),
+      bets: legacyBetsApi(new FakeBets(), { operatorId: OPERATOR, currency: 'XOF' }),
+      operators: createOperatorRegistry(testOperators(wallet, []), OPERATOR),
+      launcher: null,
       logger: log,
       settings: { ...TEST_SETTINGS, holderRecheckMs },
     });

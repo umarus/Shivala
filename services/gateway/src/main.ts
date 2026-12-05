@@ -1,12 +1,15 @@
 import { HttpWalletClient } from '@shivala/wallet-connector';
 import { Redis } from 'ioredis';
 
-import { HttpBetsClient } from './bets-client.js';
+import { HttpBetsClient, HttpLegacyBetsClient, legacyBetsApi } from './bets-client.js';
+import type { BetsApi } from './bets-client.js';
 import { GatewayConfigError, readGatewayConfig } from './config.js';
 import type { GatewayConfig } from './config.js';
 import { Gateway } from './gateway.js';
 import type { GatewayLogger } from './logger.js';
 import { createJsonLogger, errorName } from './logger.js';
+import { createOperatorRegistry } from './operators.js';
+import type { GatewayOperator } from './operators.js';
 import { createRedisGatewayPorts } from './redis-adapters.js';
 import { createSessionVerifier, listSessionVerifierStartRefusals } from './session-verifier.js';
 
@@ -48,31 +51,51 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
   };
   const redis = await connect('shivala-gateway');
   const subscriber = await connect('shivala-gateway-sub');
-  const wallet = new HttpWalletClient({
-    baseUrl: config.walletBaseUrl,
-    keyId: config.walletKeyId,
-    secret: config.walletSecret,
-    allowInsecureHttp: config.development,
-    observer: {
-      onCall(report) {
-        if (report.outcome !== 'OK') logger.warn('wallet_call', { call: report.call, outcome: report.outcome, code: report.code, reason: report.unknownReason, status: report.httpStatus });
-      },
-    },
+  // One wallet client per operator: a player is validated by the wallet of HIS operator (D-111).
+  const wallets = config.operators.map(
+    (operator) =>
+      new HttpWalletClient({
+        baseUrl: operator.walletBaseUrl,
+        keyId: operator.walletKeyId,
+        secret: operator.walletSecret,
+        allowInsecureHttp: config.development,
+        observer: {
+          onCall(report) {
+            if (report.outcome !== 'OK') logger.warn('wallet_call', { operatorId: operator.operatorId, call: report.call, outcome: report.outcome, code: report.code, reason: report.unknownReason, status: report.httpStatus });
+          },
+        },
+      }),
+  );
+  const closeWallets = (): void => {
+    for (const wallet of wallets) wallet.close();
+  };
+  const operators: GatewayOperator[] = config.operators.map((operator, index) => {
+    const wallet = wallets[index] as HttpWalletClient;
+    return {
+      operatorId: operator.operatorId,
+      currency: operator.currency,
+      live: operator.live,
+      wallet,
+      fallbackPublicConfig: operator.fallbackPublicConfig,
+      verifier: createSessionVerifier({
+        mode: config.mode,
+        wallet,
+        ...(simulatedKeys === undefined ? {} : { simulatedKeys }),
+        alerts: {
+          raise(alert) {
+            logger.error('alert', { code: alert.code, operatorId: operator.operatorId, ...alert.context });
+          },
+        },
+      }),
+    };
   });
+  const betsOptions = { baseUrl: config.betsBaseUrl, keyId: config.internalKeyId, secret: config.internalSecret, timeoutMs: config.betsTimeoutMs, logger };
+  const bets: BetsApi = config.betsApiVersion === 'v2' ? new HttpBetsClient(betsOptions) : legacyBetsApi(new HttpLegacyBetsClient(betsOptions), { operatorId: config.defaultOperatorId, currency: 'XOF' });
   const gateway = new Gateway({
     ...createRedisGatewayPorts({ redis, subscriber, ...(config.gatewayId === null ? {} : { gatewayId: config.gatewayId }) }),
-    wallet,
-    bets: new HttpBetsClient({ baseUrl: config.betsBaseUrl, keyId: config.internalKeyId, secret: config.internalSecret, timeoutMs: config.betsTimeoutMs, logger }),
-    verifier: createSessionVerifier({
-      mode: config.mode,
-      wallet,
-      ...(simulatedKeys === undefined ? {} : { simulatedKeys }),
-      alerts: {
-        raise(alert) {
-          logger.error('alert', { code: alert.code, ...alert.context });
-        },
-      },
-    }),
+    bets,
+    operators: createOperatorRegistry(operators, config.defaultOperatorId),
+    launcher: config.launchKeys.length === 0 || config.gameUrl === null ? null : { keys: config.launchKeys, gameUrl: config.gameUrl },
     logger,
     settings: config.settings,
   });
@@ -80,7 +103,7 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
   try {
     port = await gateway.listen(config.port, config.host);
   } catch (error) {
-    wallet.close();
+    closeWallets();
     redis.disconnect();
     subscriber.disconnect();
     throw error;
@@ -92,7 +115,7 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
     stop() {
       stopping ??= (async () => {
         await gateway.close();
-        wallet.close();
+        closeWallets();
         await Promise.all([redis.quit().catch(() => undefined), subscriber.quit().catch(() => undefined)]);
       })();
       return stopping;
@@ -106,7 +129,7 @@ export async function main(env: Readonly<Record<string, string | undefined>>): P
   try {
     const config = readGatewayConfig(env);
     logger = createJsonLogger({ level: config.logLevel });
-    logger.info('gateway_starting', { mode: config.mode, development: config.development });
+    logger.info('gateway_starting', { mode: config.mode, development: config.development, betsApiVersion: config.betsApiVersion, defaultOperatorId: config.defaultOperatorId });
     const running = await startGateway(config, env, logger);
     return await new Promise<number>((resolve) => {
       const stop = (signal: string): void => {

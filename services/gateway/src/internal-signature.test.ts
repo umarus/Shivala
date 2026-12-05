@@ -15,7 +15,9 @@ import {
 } from '@shivala/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { HttpBetsClient } from './bets-client.js';
+import { BETS_API_EXAMPLES as V2_EXAMPLES, BETS_INTERNAL_API as V2_ROUTES } from '@shivala/protocol/multi-operator';
+
+import { HttpBetsClient, HttpLegacyBetsClient } from './bets-client.js';
 import { generateInternalNonce, sha256Hex, signInternalCall } from './internal-signature.js';
 import { CapturedLog } from './testing/doubles.js';
 
@@ -103,9 +105,32 @@ describe('signature of an internal call (D-093)', () => {
     expect(() => signInternalCall({ ...call, secret: new TextEncoder().encode('short-secret-value') })).not.toThrow(/short-secret-value/);
     expect(() => signInternalCall({ ...call, method: 'post' })).toThrow(RangeError);
     expect(() => signInternalCall({ ...call, target: 'no-slash' })).toThrow(RangeError);
-    expect(() => new HttpBetsClient({ baseUrl: 'http://127.0.0.1:1', keyId: KEY_ID, secret: new Uint8Array(8), timeoutMs: 100 })).toThrow(RangeError);
+    expect(() => new HttpLegacyBetsClient({ baseUrl: 'http://127.0.0.1:1', keyId: KEY_ID, secret: new Uint8Array(8), timeoutMs: 100 })).toThrow(RangeError);
     expect(generateInternalNonce()).toMatch(INTERNAL_AUTH_NONCE_PATTERN);
     expect(generateInternalNonce()).not.toBe(generateInternalNonce());
+  });
+});
+
+describe('the client of the multi-operator internal API (/internal/v2/, J6-M3)', () => {
+  it('every one of the six routes leaves SIGNED, to its v2 path, with the operator of the player in the body', async () => {
+    const { server, url, received } = await startVerifyingServer({ status: 200, body: JSON.stringify(V2_EXAMPLES.placeBet.accepted) });
+    servers.push(server);
+    const client = new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000 });
+    expect(await client.placeBet(V2_EXAMPLES.placeBet.request)).toEqual({ ok: true, value: V2_EXAMPLES.placeBet.accepted });
+    await client.cancelBet(V2_EXAMPLES.cancelBet.request);
+    await client.playerState(V2_EXAMPLES.playerState.request);
+    await client.recentRounds(V2_EXAMPLES.recentRounds.request);
+    await client.voidedRounds(V2_EXAMPLES.voidedRounds.request);
+    await client.drawParameterSchedule(V2_EXAMPLES.drawParameterSchedule.request.operatorId);
+    expect(received.map((call) => [call.target, call.status, call.cause])).toEqual(Object.values(V2_ROUTES).map((route) => [route.path, 200, null]));
+    expect(received.map((call) => JSON.parse(call.body) as unknown)).toEqual([
+      V2_EXAMPLES.placeBet.request,
+      V2_EXAMPLES.cancelBet.request,
+      V2_EXAMPLES.playerState.request,
+      V2_EXAMPLES.recentRounds.request,
+      V2_EXAMPLES.voidedRounds.request,
+      V2_EXAMPLES.drawParameterSchedule.request,
+    ]);
   });
 });
 
@@ -113,7 +138,7 @@ describe('the client of the internal API of the bets service', () => {
   it('every one of the six routes leaves SIGNED and is accepted by a verifier written from the contract; an unsigned or tampered call is refused 401', async () => {
     const { server, url, received } = await startVerifyingServer({ status: 200, body: JSON.stringify(BETS_API_EXAMPLES.placeBetAccepted) });
     servers.push(server);
-    const client = new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000 });
+    const client = new HttpLegacyBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000 });
     expect(await client.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: true, value: BETS_API_EXAMPLES.placeBetAccepted });
     // The five other routes: signed and accepted too (their answer here is not theirs: INVALID_RESPONSE, never a 401).
     await client.cancelBet(BETS_API_EXAMPLES.cancelBetRequest);
@@ -128,12 +153,12 @@ describe('the client of the internal API of the bets service', () => {
     // The same server refuses what is not signed, signed with another secret, or replayed.
     const unsigned = await fetch(`${url}${BETS_INTERNAL_API.placeBet.path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(BETS_API_EXAMPLES.placeBetRequest) });
     expect(unsigned.status).toBe(401);
-    const stranger = new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: new TextEncoder().encode('dev-only-not-a-secret:not-the-secret-of-the-gateway'), timeoutMs: 2_000 });
+    const stranger = new HttpLegacyBetsClient({ baseUrl: url, keyId: KEY_ID, secret: new TextEncoder().encode('dev-only-not-a-secret:not-the-secret-of-the-gateway'), timeoutMs: 2_000 });
     expect(await stranger.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: false, reason: 'HTTP_ERROR' });
-    const replaying = new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, generateNonce: () => 'always-the-same-nonce-0' });
+    const replaying = new HttpLegacyBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, generateNonce: () => 'always-the-same-nonce-0' });
     expect((await replaying.placeBet(BETS_API_EXAMPLES.placeBetRequest)).ok).toBe(true);
     expect(await replaying.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: false, reason: 'HTTP_ERROR' });
-    const late = new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, nowMs: () => Date.now() - INTERNAL_AUTH_MAX_SKEW_MS - 5_000 });
+    const late = new HttpLegacyBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, nowMs: () => Date.now() - INTERNAL_AUTH_MAX_SKEW_MS - 5_000 });
     expect(await late.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: false, reason: 'HTTP_ERROR' });
     expect(received.slice(6).map((call) => call.cause)).toEqual(['HEADERS', 'SIGNATURE', null, 'REPLAY', 'TIMESTAMP']);
   });
@@ -141,7 +166,7 @@ describe('the client of the internal API of the bets service', () => {
   it('a path in the base URL prefixes the route and is part of what is signed', async () => {
     const { server, url, received } = await startVerifyingServer({ status: 200, body: JSON.stringify(BETS_API_EXAMPLES.placeBetAccepted) });
     servers.push(server);
-    const client = new HttpBetsClient({ baseUrl: `${url}/bets/`, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000 });
+    const client = new HttpLegacyBetsClient({ baseUrl: `${url}/bets/`, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000 });
     expect((await client.placeBet(BETS_API_EXAMPLES.placeBetRequest)).ok).toBe(true);
     expect(received.map((call) => [call.target, call.cause])).toEqual([['/bets/internal/v1/bets/place', null]]);
   });
@@ -151,7 +176,7 @@ describe('the client of the internal API of the bets service', () => {
     const outcome = async (answer: { status: number; body: string }): Promise<unknown> => {
       const { server, url } = await startVerifyingServer(answer);
       servers.push(server);
-      return new HttpBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, logger: log }).placeBet(BETS_API_EXAMPLES.placeBetRequest);
+      return new HttpLegacyBetsClient({ baseUrl: url, keyId: KEY_ID, secret: SECRET, timeoutMs: 2_000, logger: log }).placeBet(BETS_API_EXAMPLES.placeBetRequest);
     };
     expect(await outcome({ status: 503, body: '{"error":"OUTCOME_UNKNOWN"}' })).toEqual({ ok: false, reason: 'HTTP_ERROR' });
     expect(await outcome({ status: 500, body: '{"error":"INTERNAL_ERROR"}' })).toEqual({ ok: false, reason: 'HTTP_ERROR' });
@@ -160,9 +185,9 @@ describe('the client of the internal API of the bets service', () => {
     const silent = createServer(() => undefined);
     servers.push(silent);
     await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
-    const slow = new HttpBetsClient({ baseUrl: `http://127.0.0.1:${String((silent.address() as AddressInfo).port)}`, keyId: KEY_ID, secret: SECRET, timeoutMs: 80, logger: log });
+    const slow = new HttpLegacyBetsClient({ baseUrl: `http://127.0.0.1:${String((silent.address() as AddressInfo).port)}`, keyId: KEY_ID, secret: SECRET, timeoutMs: 80, logger: log });
     expect(await slow.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: false, reason: 'TIMEOUT' });
-    const nobody = new HttpBetsClient({ baseUrl: 'http://127.0.0.1:1', keyId: KEY_ID, secret: SECRET, timeoutMs: 500, logger: log });
+    const nobody = new HttpLegacyBetsClient({ baseUrl: 'http://127.0.0.1:1', keyId: KEY_ID, secret: SECRET, timeoutMs: 500, logger: log });
     expect(await nobody.placeBet(BETS_API_EXAMPLES.placeBetRequest)).toEqual({ ok: false, reason: 'NETWORK_ERROR' });
     expect(log.lines.length).toBeGreaterThanOrEqual(6);
     expect(log.text()).not.toContain('v1=');

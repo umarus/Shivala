@@ -1,18 +1,16 @@
-import {
-  REDIS_KEYS,
-  REDIS_PUBSUB_CHANNELS,
-  SESSION_HOLDER_DEFAULTS,
-  judgeHolderReread,
-  sessionHolderSchema,
-  sessionOwnerKey,
-  validate,
-} from '@shivala/protocol';
-import type { HolderRereadVerdict, SessionHolder } from '@shivala/protocol';
+import { REDIS_KEYS, REDIS_PUBSUB_CHANNELS, SESSION_HOLDER_DEFAULTS, judgeHolderReread, validate } from '@shivala/protocol';
+import type { HolderRereadVerdict, PlayerRef } from '@shivala/protocol';
+import { sessionHolderSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
+import type { SessionHolder } from '@shivala/protocol/multi-operator';
 import type { Redis } from 'ioredis';
 
 /**
  * "One account, one session" across several gateways: the Redis side of the contract
- * `gateway-sessions.ts` (D-092, amended by D-095 and completed by D-096).
+ * `gateway-sessions.ts` (D-092, amended by D-095 and completed by D-096), MULTI-OPERATOR since
+ * J6-Y1 (D-101): an account is (`operatorId`, `playerId`). The holder lives under
+ * `sessionOwnerKey(player)` of `@shivala/protocol/multi-operator`
+ * (`shivala:session:player:<operatorId>:<playerId>`) and names its operator; the signal too. Two
+ * players `12345` of two operators have two keys and never evict each other.
  *
  * NOTHING DERIVED FROM A SESSION TOKEN IS WRITTEN HERE: a holder names a player, a gateway and a
  * connection by opaque identifiers. The only fact of the token this module receives is the
@@ -29,7 +27,8 @@ import type { Redis } from 'ioredis';
  * `session-registry.integration.test.ts` runs both on the same cases and compares.
  *
  * KEYS: counter, holder. ARGV: playerId as a JSON string, gatewayId, connectionId, openedAtMs,
- * issuedAtMs of the token, life of the holder in ms, channel of the signal.
+ * issuedAtMs of the token, life of the holder in ms, channel of the signal, operatorId as a JSON
+ * string.
  * Returns `{0}` (refused) or `{1, generation as text, holder as JSON}`.
  */
 export const ACCEPT_SESSION_SCRIPT = `
@@ -52,7 +51,7 @@ if holderGeneration and not (generation > holderGeneration) then
   redis.call('SET', KEYS[1], string.format('%.0f', generation))
 end
 local text = string.format('%.0f', generation)
-local body = '"playerId":' .. ARGV[1] .. ',"generation":' .. text .. ',"gatewayId":"' .. ARGV[2] .. '","connectionId":"' .. ARGV[3] .. '","openedAtMs":' .. ARGV[4]
+local body = '"operatorId":' .. ARGV[8] .. ',"playerId":' .. ARGV[1] .. ',"generation":' .. text .. ',"gatewayId":"' .. ARGV[2] .. '","connectionId":"' .. ARGV[3] .. '","openedAtMs":' .. ARGV[4]
 local holderJson = '{' .. body .. '}'
 redis.call('SET', KEYS[2], holderJson, 'PX', ARGV[6])
 redis.call('PUBLISH', ARGV[7], '{"type":"gateway.session_opened",' .. body .. '}')
@@ -87,13 +86,21 @@ export type AcceptOutcome = { readonly accepted: true; readonly session: Accepte
 /** What a re-read concluded for one connection. `KEEP`: it is still the session. */
 export type RereadOutcome = 'KEEP' | Extract<HolderRereadVerdict, 'EVICT' | 'EVICT_COUNTER_REGRESSED'>;
 
+/** What the gateway gives to accept a connection: the player (operator and identifier), the connection, two instants. */
+export interface AcceptInput extends PlayerRef {
+  readonly connectionId: string;
+  /** Instant the credential was issued (token, or launch ticket): a credential older than the current session does not replace it (D-096). */
+  readonly issuedAtMs: number;
+  readonly openedAtMs: number;
+}
+
 /** "One account, one session", as the gateway uses it. `SessionRegistry` is the Redis implementation. */
 export interface SessionStore {
   /** Opaque identifier of the gateway process this store writes holders for. */
   readonly gatewayId: string;
   /** Life of a holder nobody renews, in milliseconds. */
   readonly holderLifeMs: number;
-  accept(input: { readonly playerId: string; readonly connectionId: string; readonly issuedAtMs: number; readonly openedAtMs: number }): Promise<AcceptOutcome>;
+  accept(input: AcceptInput): Promise<AcceptOutcome>;
   reread(session: AcceptedSession): Promise<RereadOutcome>;
   release(session: AcceptedSession): Promise<void>;
 }
@@ -107,7 +114,7 @@ export interface SessionRegistryOptions {
   /** Channel of the signal. Default: the one of the contract; tests use a private one. */
   readonly channel?: string;
   /** Prefix of the two names, for tests that share a Redis logical database. Default: none. */
-  readonly keys?: { readonly generation: string; readonly owner: (playerId: string) => string };
+  readonly keys?: { readonly generation: string; readonly owner: (player: PlayerRef) => string };
 }
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -118,7 +125,7 @@ export class SessionRegistry implements SessionStore {
   readonly #lifeMs: number;
   readonly #channel: string;
   readonly #generationKey: string;
-  readonly #ownerKey: (playerId: string) => string;
+  readonly #ownerKey: (player: PlayerRef) => string;
 
   constructor(options: SessionRegistryOptions) {
     if (!ID_PATTERN.test(options.gatewayId)) throw new RangeError('session registry: malformed gateway identifier');
@@ -146,13 +153,13 @@ export class SessionRegistry implements SessionStore {
    * Check 6 and rule 1, in one script. `issuedAtMs` is the instant the verified token was
    * issued. Rejects when Redis does not answer: the caller refuses the connection.
    */
-  async accept(input: { readonly playerId: string; readonly connectionId: string; readonly issuedAtMs: number; readonly openedAtMs: number }): Promise<AcceptOutcome> {
+  async accept(input: AcceptInput): Promise<AcceptOutcome> {
     if (!ID_PATTERN.test(input.connectionId)) throw new RangeError('session registry: malformed connection identifier');
     const reply = (await this.#redis.eval(
       ACCEPT_SESSION_SCRIPT,
       2,
       this.#generationKey,
-      this.#ownerKey(input.playerId),
+      this.#ownerKey({ operatorId: input.operatorId, playerId: input.playerId }),
       JSON.stringify(input.playerId),
       this.#gatewayId,
       input.connectionId,
@@ -160,6 +167,7 @@ export class SessionRegistry implements SessionStore {
       String(input.issuedAtMs),
       String(this.#lifeMs),
       this.#channel,
+      JSON.stringify(input.operatorId),
     )) as [number] | [number, string, string];
     if (reply[0] !== 1 || reply[2] === undefined) return { accepted: false };
     const holder = validate(sessionHolderSchema, JSON.parse(reply[2]) as unknown);
@@ -167,13 +175,13 @@ export class SessionRegistry implements SessionStore {
     return { accepted: true, session: { holder: holder.value, holderJson: reply[2] } };
   }
 
-  /** The holder of a player as Redis has it now; `null` when absent or unreadable. */
-  async readHolder(playerId: string): Promise<SessionHolder | null> {
-    const raw = await this.#redis.get(this.#ownerKey(playerId));
+  /** The holder of a player as Redis has it now; `null` when absent, unreadable, or of another player. */
+  async readHolder(player: PlayerRef): Promise<SessionHolder | null> {
+    const raw = await this.#redis.get(this.#ownerKey(player));
     if (raw === null) return null;
     try {
       const holder = validate(sessionHolderSchema, JSON.parse(raw) as unknown);
-      return holder.ok ? holder.value : null;
+      return holder.ok && holder.value.operatorId === player.operatorId && holder.value.playerId === player.playerId ? holder.value : null;
     } catch {
       return null;
     }
@@ -185,9 +193,9 @@ export class SessionRegistry implements SessionStore {
    * absent, and when somebody else wrote first, reads and judges AGAIN AT ONCE.
    */
   async reread(session: AcceptedSession): Promise<RereadOutcome> {
-    const key = this.#ownerKey(session.holder.playerId);
+    const key = this.#ownerKey(session.holder);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const verdict = judgeHolderReread(session.holder, await this.readHolder(session.holder.playerId));
+      const verdict = judgeHolderReread(session.holder, await this.readHolder(session.holder));
       if (verdict === 'EVICT' || verdict === 'EVICT_COUNTER_REGRESSED') return verdict;
       if (verdict === 'RENEW') {
         await this.#redis.eval(RENEW_HOLDER_SCRIPT, 1, key, session.holderJson, String(this.#lifeMs));
@@ -202,7 +210,7 @@ export class SessionRegistry implements SessionStore {
   /** Rule 4. Never throws: a holder left behind expires by itself. */
   async release(session: AcceptedSession): Promise<void> {
     try {
-      await this.#redis.eval(RELEASE_HOLDER_SCRIPT, 1, this.#ownerKey(session.holder.playerId), session.holderJson);
+      await this.#redis.eval(RELEASE_HOLDER_SCRIPT, 1, this.#ownerKey(session.holder), session.holderJson);
     } catch {
       // The holder expires after `lifeMs`.
     }

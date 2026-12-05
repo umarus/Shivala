@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { WS_CLOSE_TRY_AGAIN_LATER } from './gateway.js';
 import type { TestGateway } from './testing/doubles.js';
-import { JON, TestClient, claimsFor, connectPlayer, eventually, freshToken, pause, signToken, startTestGateway, unavailable } from './testing/doubles.js';
+import { JON, TestClient, XOF_OPERATOR, claimsFor, connectPlayer, eventually, freshToken, pause, signToken, startTestGateway, unavailable } from './testing/doubles.js';
 import { MemoryHub } from './testing/memory.js';
 
 // J3-Y1 — connections and admission, seen from a WebSocket client: the token travels in the
@@ -12,6 +12,8 @@ import { MemoryHub } from './testing/memory.js';
 // reason is in the journal, and the token is nowhere.
 
 const UNAUTHENTICATED = { type: 'error', code: 'UNAUTHENTICATED', requestId: null };
+/** The holder of Jon Do: a player is (operator, identifier) since J6-Y1. */
+const JON_KEY = `${XOF_OPERATOR}/${JON}`;
 const open: TestGateway[] = [];
 const clients: TestClient[] = [];
 const start = async (...args: Parameters<typeof startTestGateway>): Promise<TestGateway> => {
@@ -175,7 +177,8 @@ describe('every refusal: error / UNAUTHENTICATED, close 4002, the reason in the 
 
   it('another protocol version than the gateway speaks: close 4005 without a message, and the token is not even read', async () => {
     const g = await start();
-    for (const version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 1]) {
+    // J6-Y1: the gateway speaks 7 and 8; the versions around them are refused.
+    for (const version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 2]) {
       const c = await client(g.url);
       c.open(freshToken(), version);
       expect(await c.closed()).toBe(WS_CLOSE_CODES.protocolMismatch);
@@ -255,7 +258,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     expect(second.closeCode).toBeNull();
     expect(g.gateway.measures()).toMatchObject({ evictions: 1, counterRegressions: 0, sessionsOpen: 1 });
     // The holder is the second connection; closing the first did not delete it (rule 4).
-    expect(g.hub.holders.get(JON)?.holder.generation).toBe(2);
+    expect(g.hub.holders.get(JON_KEY)?.holder.generation).toBe(2);
   });
 
   it('TWO GATEWAYS — the second connection, on the other gateway, evicts the first; another player is not touched', async () => {
@@ -273,7 +276,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     expect(await onA.closed()).toBe(WS_CLOSE_CODES.sessionReplaced);
     await pause(250);
     expect([onB.closeCode, other.closeCode]).toEqual([null, null]);
-    expect(hub.holders.get(JON)?.holder.gatewayId).toBe('gw-b');
+    expect(hub.holders.get(JON_KEY)?.holder.gatewayId).toBe('gw-b');
   });
 
   it('TWO GATEWAYS, SIGNAL LOST (channel cut) — the first connection is evicted by the re-read of the holder, in less than 6 s', async () => {
@@ -318,7 +321,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     await pause(250);
     expect(laptop.closeCode).toBeNull();
     // Nothing was written for the refused connection: the holder and the counter are those of the laptop.
-    expect(g.hub.holders.get(JON)?.holder.generation).toBe(2);
+    expect(g.hub.holders.get(JON_KEY)?.holder.generation).toBe(2);
     expect(g.hub.generation).toBe(2);
 
     // A fresh token: an act of the player on the Bet360 page.
@@ -336,7 +339,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     const first = await client(g.url);
     first.open(freshToken({}, Date.now() - 1_000));
     await first.next('state.sync');
-    expect(g.hub.holders.get(JON)?.holder.generation).toBe(5_001);
+    expect(g.hub.holders.get(JON_KEY)?.holder.generation).toBe(5_001);
     g.hub.generation = 0; // Redis lost the counter
     const second = await client(g.url);
     const startedAt = Date.now();
@@ -345,7 +348,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     expect(await first.closed()).toBe(WS_CLOSE_CODES.sessionReplaced);
     expect(Date.now() - startedAt).toBeLessThan(6_000);
     // The counter healed itself: the new generation is above the holder's, and the counter with it.
-    expect(g.hub.holders.get(JON)?.holder.generation).toBe(5_002);
+    expect(g.hub.holders.get(JON_KEY)?.holder.generation).toBe(5_002);
     expect(g.hub.generation).toBe(5_002);
     expect(g.gateway.measures()).toMatchObject({ sessionsOpen: 1, counterRegressions: 0 });
     await pause(250);
@@ -367,7 +370,7 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     const onB = await client(b.url);
     onB.open(freshToken({}, Date.now() + 1));
     await onB.next('state.sync');
-    expect(hub.holders.get(JON)?.holder.generation).toBe(1);
+    expect(hub.holders.get(JON_KEY)?.holder.generation).toBe(1);
     // Exactly one of the two stays, whatever the pair of generations: here the one Redis names.
     expect(await onA.closed()).toBe(WS_CLOSE_CODES.sessionReplaced);
     expect(a.log.of('session_counter_regressed')).toEqual([expect.objectContaining({ generation: 5_001 })]);
@@ -381,10 +384,10 @@ describe('one account, one session (D-024, D-092, D-095, D-096)', () => {
     const c = await client(g.url);
     c.open(freshToken());
     await c.next('state.sync');
-    const before = g.hub.holders.get(JON);
-    g.hub.holders.delete(JON);
-    await eventually('the holder is written again', () => g.hub.holders.has(JON));
-    expect(g.hub.holders.get(JON)).toEqual(before);
+    const before = g.hub.holders.get(JON_KEY);
+    g.hub.holders.delete(JON_KEY);
+    await eventually('the holder is written again', () => g.hub.holders.has(JON_KEY));
+    expect(g.hub.holders.get(JON_KEY)).toEqual(before);
     expect(c.closeCode).toBeNull();
   });
 

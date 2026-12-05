@@ -1,4 +1,5 @@
-import { PROTOCOL_VERSION, openRoundIdOf, parseServerMessage, splitPlayerStateBets } from '@shivala/protocol';
+import { CURRENCY_EXPONENTS, PROTOCOL_VERSION as PROTOCOL_VERSION_V7, protocolV8, splitPlayerStateBets } from '@shivala/protocol';
+import type { OperatorPublicConfig, RecentRoundsResponse, VoidedRoundsResponse } from '@shivala/protocol';
 import type {
   BetView,
   CancelBetResponse,
@@ -6,26 +7,26 @@ import type {
   PlaceBetResponse,
   PlayerStateResponse,
   PublicRoundSnapshot,
-  RecentRoundsResponse,
-  ServerMessage,
-  VoidedRoundsResponse,
-} from '@shivala/protocol';
+} from '@shivala/protocol/multi-operator';
+
+import type { ServerMessageV8 } from './versions.js';
 
 /**
- * The messages the gateway BUILDS (D-053, PROTOCOL.md §7.1): each is a renaming of what a
- * service answered — never a computation, never a rule of the game — and each is validated
- * against its schema before it leaves (`checked`). A message the schema refuses is not sent.
+ * The messages the gateway BUILDS (D-053, PROTOCOL.md §7.1), in protocol version 8 (§9): each
+ * is a renaming of what a service answered — never a computation, never a rule of the game — and
+ * each is validated against its schema before it leaves (`checked`). A message the schema
+ * refuses is not sent. A client of version 7 receives the same message through `toVersion7`.
  */
 
-type MessageOf<TType extends ServerMessage['type']> = Extract<ServerMessage, { type: TType }>;
-export type Built<TType extends ServerMessage['type']> = MessageOf<TType> | null;
+type MessageOf<TType extends ServerMessageV8['type']> = Extract<ServerMessageV8, { type: TType }>;
+export type Built<TType extends ServerMessageV8['type']> = MessageOf<TType> | null;
 
-function checked<TType extends ServerMessage['type']>(type: TType, candidate: unknown): Built<TType> {
-  const parsed = parseServerMessage(candidate);
+function checked<TType extends ServerMessageV8['type']>(type: TType, candidate: unknown): Built<TType> {
+  const parsed = protocolV8.parseServerMessage(candidate);
   return parsed.ok && parsed.value.type === type ? (parsed.value as MessageOf<TType>) : null;
 }
 
-/** `PublicRoundSnapshot` -> `round` of `state.sync`: fields renamed, `configVersion` and internal instants dropped. */
+/** `PublicRoundSnapshot` (of a room) -> `round` of `state.sync`: fields renamed, `configVersion`, `roomId` and internal instants dropped. */
 export function toSyncRound(snapshot: PublicRoundSnapshot): unknown {
   const live = {
     roundId: snapshot.roundId,
@@ -59,32 +60,38 @@ const toPlayerBet = (bet: BetView): unknown => ({
 });
 
 /**
- * `state.sync` (PROTOCOL.md §5.12). `player` was read BEFORE `snapshot`, so that a status may
- * lag behind the round and never be ahead of it. `walletBalance` is the balance read at the
- * wallet for the FIRST `state.sync` of a connection (D-073), `undefined` otherwise: the balance
- * is then the last one the bets service knows.
+ * `state.sync` (PROTOCOL.md §5.12, §9.3). `player` was read BEFORE `snapshot`, so that a status
+ * may lag behind the round and never be ahead of it. `walletBalance` is the balance read at the
+ * wallet of the player's operator for the FIRST `state.sync` of a connection (D-073), `undefined`
+ * otherwise. `operatorConfig` is the public configuration of the player's operator: a
+ * configuration of another currency than the player's makes the message unbuildable.
  */
 export function buildStateSync(input: {
   readonly player: PlayerStateResponse;
   readonly snapshot: PublicRoundSnapshot | null;
   readonly serverTime: number;
   readonly walletBalance?: number | undefined;
+  readonly operatorConfig: OperatorPublicConfig;
+  readonly gameState: protocolV8.GameState;
 }): Built<'state.sync'> {
   const split = splitPlayerStateBets(input.player.bets, input.snapshot?.roundId ?? null);
   return checked('state.sync', {
     type: 'state.sync',
-    protocolVersion: PROTOCOL_VERSION,
+    protocolVersion: protocolV8.PROTOCOL_VERSION,
     serverTime: input.serverTime,
     round: input.snapshot === null ? null : toSyncRound(input.snapshot),
     bets: split.bets.map(toPlayerBet),
     previousRoundBets: split.previousRoundBets.map(toPlayerBet),
     balance: input.walletBalance ?? input.player.balance,
+    currency: input.player.currency,
+    currencyExponent: CURRENCY_EXPONENTS[input.player.currency],
+    operatorConfig: input.operatorConfig,
+    gameState: input.gameState,
   });
 }
 
-/** `history.rounds` (§6.8): `crashPointCents` renamed, everything else copied, in the order of the answer. */
-export function buildHistoryRounds(recent: RecentRoundsResponse, sync: MessageOf<'state.sync'>): Built<'history.rounds'> {
-  const openRoundId = openRoundIdOf(sync);
+/** `history.rounds` (§6.8): `crashPointCents` renamed, everything else copied, in the order of the answer. Same form in both versions. */
+export function buildHistoryRounds(recent: RecentRoundsResponse, openRoundId: string | null): Built<'history.rounds'> {
   return checked('history.rounds', {
     type: 'history.rounds',
     openRoundId,
@@ -92,7 +99,7 @@ export function buildHistoryRounds(recent: RecentRoundsResponse, sync: MessageOf
   });
 }
 
-/** Answer to `bet.place` (§5.9, §5.10): the HTTP answer of `placeBet` and the fields of the request. */
+/** Answer to `bet.place` (§5.9, §5.10, §9.5): the HTTP answer of `placeBet` and the fields of the request. */
 export function buildPlaceAnswer(request: { readonly requestId: string; readonly roundId: string; readonly slot: number }, response: PlaceBetResponse): Built<'bet.accepted'> | Built<'bet.rejected'> {
   if (response.outcome === 'ACCEPTED') {
     return checked('bet.accepted', {
@@ -106,15 +113,17 @@ export function buildPlaceAnswer(request: { readonly requestId: string; readonly
       balance: response.balance,
     });
   }
-  return checked('bet.rejected', {
-    type: 'bet.rejected',
-    requestId: request.requestId,
-    roundId: request.roundId,
-    slot: request.slot,
-    code: response.code,
-    betId: response.betId,
-    balance: response.balance,
-  });
+  return buildPlaceRefusal(request, response.code, response.betId, response.balance);
+}
+
+/** `bet.rejected` decided before any call (round never announced, game suspended...) or answered by the bets service. */
+export function buildPlaceRefusal(
+  request: { readonly requestId: string; readonly roundId: string; readonly slot: number },
+  code: string,
+  betId: string | null = null,
+  balance: number | null = null,
+): Built<'bet.rejected'> {
+  return checked('bet.rejected', { type: 'bet.rejected', requestId: request.requestId, roundId: request.roundId, slot: request.slot, code, betId, balance });
 }
 
 /** Answer to `bet.cancel` (§6.1, §6.2). */
@@ -125,7 +134,7 @@ export function buildCancelAnswer(betId: string, response: CancelBetResponse): B
   return checked('bet.cancel_rejected', { type: 'bet.cancel_rejected', betId, code: response.code });
 }
 
-/** `parameters.schedule` (§6.13): `changes` split by `asOfMs` into what is to come and what is in force. */
+/** `parameters.schedule` (§6.13): `changes` split by `asOfMs` into what is to come and what is in force. The limits are those of the player's operator. */
 export function buildParametersSchedule(schedule: DrawParameterScheduleResponse, noticeMs: number): Built<'parameters.schedule'> {
   return checked('parameters.schedule', {
     type: 'parameters.schedule',
@@ -148,3 +157,6 @@ export function buildVoidedRounds(page: VoidedRoundsResponse, beforeChainIndex: 
     totals: page.totals,
   });
 }
+
+/** The version a frame of `session.open` announces: the two this gateway speaks. */
+export const SPOKEN_PROTOCOL_VERSIONS = [PROTOCOL_VERSION_V7, protocolV8.PROTOCOL_VERSION] as const;

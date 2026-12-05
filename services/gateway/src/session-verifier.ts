@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { looksLikeSimulatedSessionToken, validate, verifiedSessionSchema } from '@shivala/protocol';
-import type { ErrorCode, IntegrationMode, OperationalAlertCode, SessionRefusalReason, VerifiedSession } from '@shivala/protocol';
+import type { ErrorCode, IntegrationMode, OperationalAlertCode, OperatorCurrency, SessionRefusalReason, VerifiedSession } from '@shivala/protocol';
 import {
   SIMULATED_PLATFORM_DEV_KEY,
   judgeSimulatedSessionTokenTimes,
@@ -29,6 +29,11 @@ import type { WalletClient } from '@shivala/wallet-connector';
  *
  * SECRECY. The token is handed to the wallet client and to nothing else: it is in no log line,
  * no error message, no alert, no return value of this module.
+ *
+ * MULTI-OPERATOR (J6-Y1): the gateway builds ONE verifier PER OPERATOR, each with the wallet of
+ * its operator (`main.ts`): check 5 asks the wallet of the operator the token was presented
+ * for, never another's. The launcher (`launcher.ts`) uses the same verifier for the token an
+ * operator's server sends, so both paths of D-111 check the same things.
  */
 
 /** Why the wallet, and not the token itself, closed the door. For the log only. */
@@ -39,8 +44,16 @@ export type AdmissionRefusalReason = SessionRefusalReason | WalletSessionRefusal
 /** What the player is told for a refused session: never which check failed (D-050, D-096). */
 export type AdmissionClientCode = Extract<ErrorCode, 'UNAUTHENTICATED' | 'PLAYER_BLOCKED' | 'SERVICE_UNAVAILABLE'>;
 
+/**
+ * A session read from a token, before the gateway adds the operator it was presented for: the
+ * fields of the single-operator `VerifiedSession`, with a currency of the contract (XOF, EUR,
+ * USD, D-114). The simulated tokens are in XOF only until J6-M2; a verifier of real tokens may
+ * answer any of the three, and the gateway refuses a currency that is not the operator's.
+ */
+export type TokenSession = Omit<VerifiedSession, 'currency'> & { readonly currency: OperatorCurrency };
+
 export type SessionAdmission =
-  | { readonly ok: true; readonly session: VerifiedSession }
+  | { readonly ok: true; readonly session: TokenSession }
   | {
       readonly ok: false;
       /** For the log and the measures. */
@@ -145,7 +158,7 @@ export function createSessionVerifier(options: SessionVerifierOptions): SessionV
   };
 
   /** Check 5, shared by both modes: the wallet answers for the same player and the same currency. */
-  const validateWithWallet = async (token: string, session: VerifiedSession): Promise<SessionAdmission> => {
+  const validateWithWallet = async (token: string, session: TokenSession): Promise<SessionAdmission> => {
     let answer: Awaited<ReturnType<WalletClient['validateSession']>>;
     try {
       answer = await options.wallet.validateSession({ token });
