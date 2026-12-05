@@ -39,6 +39,8 @@ import {
   BETS_OPS_API_ADDITIONS,
   drawParameterScheduleRequestSchemaV2 as scheduleRequestSchemaV2,
   drawParameterScheduleResponseSchemaV2 as scheduleResponseSchemaV2,
+  playerStateRequestSchemaV2 as playerStateWithGameRequestSchema,
+  playerStateResponseSchemaV2 as playerStateWithGameResponseSchema,
   initializeOperatorConfigRequestSchema,
   initializeOperatorConfigResponseSchema,
   playerBalanceRequestSchema,
@@ -58,7 +60,7 @@ import type { Queryable } from './store.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
 import type { BetsService } from './service.js';
-import { BetRequestInvalidError, OutcomeUnknownError, RefusedCreditPayoutError } from './service.js';
+import { BetRequestInvalidError, OperatorNotConfiguredError, OutcomeUnknownError, RefusedCreditPayoutError } from './service.js';
 
 /**
  * Internal HTTP API gateway -> bets service (ARCHITECTURE §8.7): `placeBet`, `cancelBet`,
@@ -134,8 +136,12 @@ export interface BetsHttpServerOptions {
 
 /** Every path a key of operations may call (D-093): the single-operator routes and the routes of the back-office. */
 export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API), ...Object.values(BETS_OPS_API_V2), ...Object.values(BETS_OPS_API_ADDITIONS)].map((route) => route.path);
-/** Every path a key of the gateway may call: `/internal/v1` and `/internal/v2` (D-118: both while the gateway migrates). */
-export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2), BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2].map((route) => route.path);
+/**
+ * Every path a key of the gateway may call: `/internal/v1` and `/internal/v2` (D-118: both while
+ * the gateway migrates), and every route of `BETS_INTERNAL_API_ADDITIONS` (D-119, D-122), all of
+ * which this server serves.
+ */
+export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2), ...Object.values(BETS_INTERNAL_API_ADDITIONS)].map((route) => route.path);
 
 /** The configuration connection is not given to this process: the change cannot be applied here (HTTP 503). */
 export class ConfigApplicationUnavailableError extends Error {
@@ -180,6 +186,7 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
       if (error instanceof RefusedCreditPayoutError) return reply.code(409).send(BETS_HTTP_ERRORS[409]);
       if (error instanceof UnknownOperatorError) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
       if (error instanceof ConfigApplicationUnavailableError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
+      if (error instanceof OperatorNotConfiguredError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
       logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
       return reply.code(500).send(BETS_HTTP_ERRORS[500]);
     }
@@ -222,6 +229,7 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API_V2.playerState.path, playerStateRequestSchemaV2, playerStateResponseSchemaV2, (body) => service.playerStateV2(body));
   route(BETS_INTERNAL_API_V2.drawParameterSchedule.path, drawParameterScheduleRequestSchemaV2, drawParameterScheduleResponseSchemaV2, (body) => service.drawParameterScheduleV2(body));
   route(BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2.path, scheduleRequestSchemaV2, scheduleResponseSchemaV2, (body) => service.drawParameterScheduleWithScopes(body));
+  route(BETS_INTERNAL_API_ADDITIONS.playerStateV2.path, playerStateWithGameRequestSchema, playerStateWithGameResponseSchema, (body) => service.playerStateWithGame(body));
   route(BETS_INTERNAL_API_V2.recentRounds.path, recentRoundsRequestSchemaV2, recentRoundsResponseSchema, async ({ roomId, limit }) => {
     inMainRoom(roomId);
     return service.recentRounds({ limit });
