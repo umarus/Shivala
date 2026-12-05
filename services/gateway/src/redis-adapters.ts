@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { DEFAULT_ROOM_ID, REDIS_KEYS, REDIS_PUBSUB_CHANNELS, REDIS_STREAMS, STREAM_PAYLOAD_FIELD } from '@shivala/protocol';
-import { roomPubSubChannels, roomRedisKeys, roomRedisStreams } from '@shivala/protocol/multi-operator';
+import { LAUNCH_TICKET_KEY_PREFIX, launchTicketKey, roomPubSubChannels, roomRedisKeys, roomRedisStreams } from '@shivala/protocol/multi-operator';
 import type { Redis } from 'ioredis';
 
 import type { EngineGeneration, GatewayPubSub, GatewayStore } from './gateway.js';
@@ -23,13 +23,12 @@ import { SessionRegistry } from './session-registry.js';
  * subscribe to the broadcast of the room; everything on the session names; and the launch
  * tickets (below). Nothing else.
  *
- * THE EXCEPTION: the key family of the launch tickets, `LAUNCH_TICKET_KEY_PREFIX` followed by the
- * SHA-256 of a ticket (64 hexadecimal characters). It is not in the contract yet: request to Awa
- * (journal J6-Y1) to add it to the multi-operator entry, with its rights. NEVER A TICKET: its
- * digest only, and the verified session (no token, no secret), for 60 seconds, deleted at its
- * first use (`GETDEL`).
+ * The launch tickets: `launchTicketKey` of the contract (`platform-keys.ts`, D-125), the SHA-256
+ * of a ticket (64 hexadecimal characters) after `LAUNCH_TICKET_KEY_PREFIX`; written and read by
+ * the gateways only (`PLATFORM_REDIS_RIGHTS.launchTicket`). NEVER A TICKET: its digest only, and
+ * the verified session (no token, no secret), for 60 seconds, deleted at its first use (`GETDEL`).
  */
-export const LAUNCH_TICKET_KEY_PREFIX = 'shivala:launch-ticket:';
+export { LAUNCH_TICKET_KEY_PREFIX };
 
 export interface RedisGatewayPortsOptions {
   /** Connection for the commands. */
@@ -94,7 +93,7 @@ const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 export function createRedisTicketStore(redis: Redis, prefix: string = LAUNCH_TICKET_KEY_PREFIX): TicketStore {
   const key = (digest: string): string => {
     if (!DIGEST_PATTERN.test(digest)) throw new RangeError('ticket store: a SHA-256 in lower-case hexadecimal is expected');
-    return `${prefix}${digest}`;
+    return prefix === LAUNCH_TICKET_KEY_PREFIX ? launchTicketKey(digest) : `${prefix}${digest}`;
   };
   return {
     async put(digest, recordJson, ttlMs) {

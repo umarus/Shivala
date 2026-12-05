@@ -3,6 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 import { BACKOFFICE_ACTIONS, BACKOFFICE_API, ONE_TIME_SECRET_FIELDS, mayPerform } from '@shivala/protocol/backoffice';
 import type { ActionTarget, BackofficeAction, BackofficeAnyRouteName, BackofficeErrorCode, BackofficeRoute } from '@shivala/protocol/backoffice';
+import { BACKOFFICE_REPLAY_TTL_MS, backofficeReplayKey } from '@shivala/protocol/multi-operator';
 import * as v from 'valibot';
 
 import { AttemptLimiter, SESSION_COOKIE, SESSION_MAX_MS, giveSecondFactor, isReauthenticated, login, logout, meOf, reauthenticate, resolveSession } from './auth.js';
@@ -59,7 +60,7 @@ export interface LiveStreamSource {
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
-const IDEMPOTENCY_TTL_MS = 72 * 60 * 60_000;
+const IDEMPOTENCY_TTL_MS = BACKOFFICE_REPLAY_TTL_MS;
 export const LIVE_STREAM_INTERVAL_MS = 1_000;
 
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -307,7 +308,7 @@ export function createBackofficeServer(deps: Deps, handlers: HandlerTable, live:
     }
 
     // --- Replay of a write ---
-    const replayKey = route.writes && requestId !== null ? `shivala:backoffice:request:${actor.userId}:${requestId}` : null;
+    const replayKey = route.writes && requestId !== null ? backofficeReplayKey(actor.userId, requestId) : null;
     const bodyHash = sha256Hex(`${name}\n${JSON.stringify(body)}`);
     if (replayKey !== null) {
       const existing = await deps.redis.reserveRequest(replayKey, JSON.stringify({ bodyHash, state: 'PENDING' }), IDEMPOTENCY_TTL_MS);

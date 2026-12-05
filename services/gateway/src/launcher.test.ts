@@ -1,5 +1,6 @@
-import { LAUNCH_TICKET_PATTERN, LAUNCH_TICKET_TTL_MS, launchResponseSchema } from '@shivala/protocol/multi-operator';
+import { LAUNCH_TICKET_PATTERN, LAUNCH_TICKET_TTL_MS, launchResponseSchema, launchUrlKeepsTicketInFragment } from '@shivala/protocol/multi-operator';
 import { INTERNAL_AUTH_MAX_SKEW_MS, WS_CLOSE_CODES, validate } from '@shivala/protocol';
+import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { WS_CLOSE_TRY_AGAIN_LATER } from './gateway.js';
@@ -96,10 +97,26 @@ describe('POST /operator/v1/launch — a signed call of the operator gives a lau
     const client = await present(s.g, XOF_OPERATOR, ticket);
     const sync = await client.next('state.sync');
     expect(sync).toMatchObject({ protocolVersion: 8, currency: 'XOF', currencyExponent: 0, balance: 5_000_000 });
+    // D-124: the player learns his own pseudo, the one of his session, never his identifier.
+    expect(sync).toMatchObject({ displayName: JON_DO_DEMO_ACCOUNT.displayName });
+    expect(JON_DO_DEMO_ACCOUNT.displayName).not.toBe(JON);
     expect(s.g.hub.holderOf({ operatorId: XOF_OPERATOR, playerId: JON })?.holder.connectionId).toBeDefined();
     // The session is opened without asking the wallet again: the launch did (D-111).
     expect(s.g.wallet.validated).toHaveLength(1);
     expect(s.g.log.of('session_opened')[0]).toMatchObject({ operatorId: XOF_OPERATOR, credential: 'TICKET', protocolVersion: 8 });
+  });
+
+  it('D-123: a launch request that names the page of the operator gets it back in the query of the launch URL', async () => {
+    const s = await setUp();
+    const answer = launched(await callLaunch(s.g.httpUrl, XOF_KEY, { ...launchBody(XOF_OPERATOR, freshToken()), embedOrigin: 'https://www.bet360.ci' }));
+    const url = new URL(answer.launchUrl);
+    expect([...url.searchParams.entries()]).toEqual([
+      ['operator', XOF_OPERATOR],
+      ['embedOrigin', 'https://www.bet360.ci'],
+    ]);
+    expect(launchUrlKeepsTicketInFragment(answer.launchUrl)).toBe(true);
+    // A page origin that is not one (a path, plain http elsewhere than the loopback): the request is refused as malformed.
+    expect((await callLaunch(s.g.httpUrl, XOF_KEY, { ...launchBody(XOF_OPERATOR, freshToken()), embedOrigin: 'http://www.bet360.ci' })).status).toBe(400);
   });
 
   it('a player of demo-eur, launched by demo-eur, plays in EUR with the limits of demo-eur', async () => {
@@ -251,5 +268,15 @@ describe('launch URL and ticket form', () => {
     expect(ticket).toMatch(LAUNCH_TICKET_PATTERN);
     expect(generateLaunchTicket()).not.toBe(ticket);
     expect(buildLaunchUrl('https://jeu.example/play', 'demo-eur', ticket)).toBe(`https://jeu.example/play?operator=demo-eur#ticket=${ticket}`);
+  });
+
+  it('D-123: http on the loopback only where development allows it; the origin of the operator\'s page in the query, the ticket still in the fragment', () => {
+    expect(gameUrlDefect('http://127.0.0.1:5273/')).not.toBeNull();
+    for (const url of ['http://127.0.0.1:5273/', 'http://localhost:5273/', 'http://[::1]:5273/']) expect(gameUrlDefect(url, true), url).toBeNull();
+    for (const url of ['http://jeu.example/', 'http://127.0.0.2/', 'http://localhost.example/']) expect(gameUrlDefect(url, true), url).not.toBeNull();
+    const ticket = generateLaunchTicket();
+    const url = buildLaunchUrl('http://127.0.0.1:5273/', 'demo-xof', ticket, 'https://www.bet360.ci');
+    expect(url).toBe(`http://127.0.0.1:5273/?operator=demo-xof&embedOrigin=https%3A%2F%2Fwww.bet360.ci#ticket=${ticket}`);
+    expect(launchUrlKeepsTicketInFragment(url)).toBe(true);
   });
 });

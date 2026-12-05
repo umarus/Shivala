@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { multiplierCentsAt, verifyRound } from '@shivala/fairness';
-import { gameStateBroadcastSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
+import { GATEWAY_PRESENCE_KEY_PREFIX, gameStateBroadcastSchema, opsRoomPauseRequestedSchema, opsRoomResumeRequestedSchema, roomPlayStateSchema, sessionOwnerKey } from '@shivala/protocol/multi-operator';
 import type { RoomPlayState } from '@shivala/protocol/multi-operator';
 import * as v from 'valibot';
 
@@ -19,8 +19,8 @@ import { EPOCH_MS, decodeCursor, limitOf, operatorsInScope, pageFrom, playStates
  * the PUBLIC snapshot of the room; the history reads rounds whose end is written.
  */
 
-/** Hash of the connection counts a gateway publishes (`services/gateway`, `GATEWAY_PRESENCE_KEY_PREFIX`). */
-export const GATEWAY_PRESENCE_KEY_PREFIX = 'shivala:gateway:presence:';
+/** Hash of the connection counts a gateway publishes: the name of the contract (`platform-keys.ts`, D-125). */
+export { GATEWAY_PRESENCE_KEY_PREFIX };
 
 interface PublicSnapshot {
   readonly roundId: string;

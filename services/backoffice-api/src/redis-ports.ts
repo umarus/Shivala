@@ -1,5 +1,5 @@
 import { REDIS_KEYS, STREAM_PAYLOAD_FIELD } from '@shivala/protocol';
-import { roomPubSubChannels, roomRedisKeys, roomRedisStreams } from '@shivala/protocol/multi-operator';
+import { BACKOFFICE_REDIS_PREFIX, BACKOFFICE_TOTP_USED_TTL_MS, backofficeTotpUsedKey, roomPubSubChannels, roomRedisKeys, roomRedisStreams } from '@shivala/protocol/multi-operator';
 import type { Redis } from 'ioredis';
 
 /**
@@ -12,7 +12,7 @@ import type { Redis } from 'ioredis';
  * everything under `shivala:backoffice:` (its own keys, below). Nothing else: never the lock,
  * the epoch or the chain cursor of an engine.
  *
- * Its own keys (to add to the contract, request to Awa in the journal):
+ * Its own keys, all under `BACKOFFICE_REDIS_PREFIX` of the contract (`platform-keys.ts`, D-125):
  * - `shivala:backoffice:request:<userId>:<requestId>`: the answer of a write, for its replay (72 h);
  * - `shivala:backoffice:totp:<userId>:<step>`: a one-time code used once (2 minutes);
  * - `shivala:backoffice:invitation:<SHA-256 of the token>`: the user an invitation is for and its
@@ -24,7 +24,7 @@ import type { Redis } from 'ioredis';
  * connections per operator) and the holder key of a player's session (connected or not).
  * Neither holds a secret: a stored answer is what the contract lets the user see.
  */
-export const BACKOFFICE_REDIS_PREFIX = 'shivala:backoffice:';
+export { BACKOFFICE_REDIS_PREFIX };
 
 export interface RoomReading {
   /** `PublicRoundSnapshot` of the room, or of the single-operator engine while it runs (JSON text). */
@@ -94,7 +94,7 @@ export function createBackofficeRedis(redis: Redis, options: { readonly broadcas
       await redis.publish(options.broadcastChannel ?? roomPubSubChannels(roomId).broadcast, envelopeJson);
     },
     async claimTotpStep(userId, step) {
-      return (await redis.set(`${BACKOFFICE_REDIS_PREFIX}totp:${userId}:${String(step)}`, '1', 'PX', 120_000, 'NX')) === 'OK';
+      return (await redis.set(backofficeTotpUsedKey(userId, step), '1', 'PX', BACKOFFICE_TOTP_USED_TTL_MS, 'NX')) === 'OK';
     },
     async reserveRequest(key, recordJson, ttlMs) {
       const written = await redis.set(key, recordJson, 'PX', ttlMs, 'NX');

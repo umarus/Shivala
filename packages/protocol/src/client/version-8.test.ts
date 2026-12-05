@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TEST_OPERATOR_GAME_CONFIGS, toOperatorPublicConfig } from '../shared/config-scopes.js';
 import { RESERVED_MULTI_OPERATOR_ERROR_CODES } from '../shared/error-codes.js';
+import { DISPLAY_NAME_FALLBACK } from '../internal/multi-operator/sessions.js';
 import { CLIENT_MESSAGE_TYPES as V7_CLIENT_TYPES, SERVER_MESSAGE_TYPES as V7_SERVER_TYPES } from './catalog.js';
 import { PROTOCOL_VERSION as V7 } from './common.js';
 import { protocolV8 } from './index.js';
@@ -127,6 +128,14 @@ describe('money in version 8: integers of minor units, the currency where amount
       expect(serverOk(rest), key).toBe(false);
     }
     expect(STATE_SYNC_XOF_SUSPENDED_EXAMPLE.currencyExponent).toBe(0);
+  });
+
+  it('state.sync tells the player his own pseudo (D-124): optional until J6-A2, never empty, never padded, no control character', () => {
+    expect(sync.displayName).toBe('Jane D.');
+    expect(serverOk({ ...sync, displayName: DISPLAY_NAME_FALLBACK })).toBe(true);
+    const { displayName: _removed, ...without } = sync;
+    expect(serverOk(without)).toBe(true);
+    for (const name of ['', ' Jane', 'Jane\u0007', 'x'.repeat(1_000)]) expect(serverOk({ ...sync, displayName: name }), JSON.stringify(name)).toBe(false);
   });
 
   it('the publicConfig of a round is the ROOM one: a limit in it is refused', () => {

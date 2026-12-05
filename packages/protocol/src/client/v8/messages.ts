@@ -2,6 +2,7 @@ import * as v from 'valibot';
 
 import { OPERATOR_PLAY_STATES } from '../../internal/multi-operator/game-state.js';
 import { launchTicketSchema } from '../../internal/multi-operator/launcher.js';
+import { displayNameSchema } from '../../internal/session-admission.js';
 import { ROOM_PLAY_STATES } from '../../internal/multi-operator/rooms.js';
 import { operatorPublicConfigSchema, roomPublicConfigSchema } from '../../shared/config-scopes.js';
 import { operatorCurrencySchema } from '../../shared/enums.js';
@@ -293,7 +294,11 @@ const exponentSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxV
  *   converts what is typed with `parseDecimalAmount`;
  * - `operatorConfig` is the public configuration of the player's operator, in that currency
  *   (`minBet`, `maxBet`, `maxPayoutPerBet` in minor units); it is never another operator's;
- * - `gameState` says whether the room is paused, the operator suspended, the player excluded.
+ * - `gameState` says whether the room is paused, the operator suspended, the player excluded;
+ * - `displayName` is the player's own pseudo, the one his operator gave (D-124), or
+ *   `DISPLAY_NAME_FALLBACK` ("Joueur") when it gave none; never his identifier. The gateway
+ *   always sends it; the schema keeps it OPTIONAL until J6-A2, so that a client or a double
+ *   written before it still compiles (then it becomes required).
  */
 export const stateSyncMessageSchema = v.pipe(
   v.strictObject({
@@ -303,6 +308,7 @@ export const stateSyncMessageSchema = v.pipe(
     currencyExponent: exponentSchema,
     operatorConfig: operatorPublicConfigSchema,
     gameState: gameStateSchema,
+    displayName: v.optional(displayNameSchema),
   }),
   v.check(({ currency, currencyExponent }) => CURRENCY_EXPONENTS[currency] === currencyExponent, 'state.sync: currencyExponent is the exponent of currency (D-114)'),
   v.check(({ currency, operatorConfig }) => operatorConfig.currency === currency, 'state.sync: operatorConfig is in the currency of the session'),
