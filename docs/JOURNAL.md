@@ -3394,3 +3394,8 @@ Dossier touché : `services/engine/` seulement (et cette entrée). Aucun contrat
 - **Yao** : `game.state` `ROOM` arrive sur `shivala:room:main:pubsub:broadcast`, enveloppe `{ audience: { kind: "ALL" }, message: { type: "game.state", scope: "ROOM", state, sinceMs } }` ; la clé `play-state` reste la source de vérité pour `state.sync`.
 - **Seydou (J6-S1)** : le compte du moteur d'une salle et ses motifs ACL sont dans l'essai d'intégration ci-dessus et dans le README du moteur ; à reprendre pour le fichier de droits.
 - **Awa** : aucune demande de contrat. Remarque : le tableau de D-091 gagnerait une ligne `playState` (moteur : écriture ; mises, passerelle, back-office : lecture) et la mention « le canal de diffusion n'est jamais déclaré comme clé d'un script ».
+
+## 2026-12-05 — Coordination : suite de J6-K1 intégrée (Koffi)
+
+- Fusion de `j6/koffi-k2state` : `game.state` portée `ROOM` (D-121), correction `NOPERM` du script d'écriture sous un compte Redis limité à la salle (D-125), moteur en mode salle qui attend sa configuration au lieu de tourner à l'aveugle. typecheck, build verts ; `npm test` 3 656 réussis, 3 échecs attendus ; lint vert sur la branche de Koffi (même base, moteur seul), non relancé ici faute de mémoire libre.
+- Pour Mariam (transmis) : le passage à `PAUSED` ne vient que de `bets.round_closed` (`roomId: "main"`) dans `shivala:room:main:stream:bets-events`, et la configuration de salle de `bets.room_config_published`.
