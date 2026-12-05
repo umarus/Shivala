@@ -1,5 +1,5 @@
 import { BETS_INTERNAL_API } from '@shivala/protocol';
-import { BETS_INTERNAL_API as BETS_INTERNAL_API_V2, BETS_OPS_API as BETS_OPS_API_V2 } from '@shivala/protocol/multi-operator';
+import { BETS_INTERNAL_API_ADDITIONS, BETS_INTERNAL_API as BETS_INTERNAL_API_V2, BETS_OPS_API as BETS_OPS_API_V2 } from '@shivala/protocol/multi-operator';
 import { SIMULATOR_DEV_WALLET_KEY } from '@shivala/wallet-connector';
 import { describe, expect, it } from 'vitest';
 
@@ -76,7 +76,7 @@ describe('configuration of the bets process, read from the environment (J3-M1)',
     expect(config).toMatchObject({ development: false, integrationMode: 'real', host: '10.0.0.5', port: 9001, migrations: 'verify', instanceId: 'bets-a', feed: { displayNames: {} } });
     expect(config.wallet).toMatchObject({ baseUrl: REAL.WALLET_BASE_URL, keyId: 'game-crash-1', allowInsecureHttp: false });
     expect(config.internalAuthKeys.map((key) => [key.keyId, key.caller, key.routes])).toEqual([
-      ['gateway-1', 'gateway', [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2)].map((route) => route.path)],
+      ['gateway-1', 'gateway', [...Object.values(BETS_INTERNAL_API), ...Object.values(BETS_INTERNAL_API_V2), BETS_INTERNAL_API_ADDITIONS.drawParameterScheduleV2].map((route) => route.path)],
       ['ops-1', 'operations', BETS_OPS_PATHS],
     ]);
     // A key of the gateway cannot call an operations route, and the reverse.
