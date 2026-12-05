@@ -13,6 +13,7 @@ import { createFeedNameMasker } from './feed.js';
 import { createBetsHttpServer } from './http.js';
 import { InternalCallVerifier } from './internal-auth.js';
 import { OperatorWalletLatency } from './ops-v2.js';
+import { startReportsCloser } from './reports/index.js';
 import { AlertCounter, readBetsMeasures } from './metrics.js';
 import type { BetsMeasures } from './metrics.js';
 import type { BetsLogger, BetsSettings, LogContext } from './ports.js';
@@ -258,6 +259,25 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
       ...(config.internalAuthKeys.length === 0 ? {} : { auth: new InternalCallVerifier({ keys: config.internalAuthKeys }) }),
     });
     closers.push(() => server.close());
+
+    // J6-M4: the accounting days are closed 2 hours after their end, the complete months get their statement.
+    const stopCloser = startReportsCloser({
+      db: pool,
+      onClosed: ({ operatorId, day }) => {
+        logger.info('accounting_day_closed', { operatorId, day });
+      },
+      onIssued: ({ operatorId, month }) => {
+        logger.info('monthly_statement_issued', { operatorId, month });
+      },
+      // Reserved in the contract (D-118): logged as an alert until the code enters OPERATIONAL_ALERTS.
+      onMismatch: (mismatch) => {
+        logger.error('alert', { alert: 'DAILY_CLOSE_RECOMPUTE_MISMATCH', operatorId: mismatch.operatorId, day: mismatch.day, closeFingerprint: mismatch.closeFingerprint, recomputedFingerprint: mismatch.recomputedFingerprint });
+      },
+      onError: (error) => {
+        logger.warn('reports_closer_failed', { error: describe(error) });
+      },
+    });
+    closers.push(stopCloser);
     await server.listen({ host: config.host, port: config.port });
     const address = server.server.address();
     const port = address !== null && typeof address === 'object' ? address.port : config.port;

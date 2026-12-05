@@ -8,6 +8,11 @@
       "@shivala/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./reports": {
+      "@shivala/source": "./src/reports/index.ts",
+      "types": "./dist/reports/index.d.ts",
+      "default": "./dist/reports/index.js"
     }
   },
   "scripts": {

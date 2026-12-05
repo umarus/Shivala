@@ -40,7 +40,12 @@ export interface TwoOperatorBench {
   close(): Promise<void>;
 }
 
-export async function startTwoOperatorBench(options: BetsHarnessOptions = {}): Promise<TwoOperatorBench> {
+/**
+ * `limitsValidFrom`: when given (an ISO instant in the past), demo-eur and its limits are written
+ * with that entry into force instead of the seed file (rounds dated in the past, J6-M4); its
+ * minimum stake is one cent either way.
+ */
+export async function startTwoOperatorBench(options: BetsHarnessOptions & { readonly limitsValidFrom?: string } = {}): Promise<TwoOperatorBench> {
   const simulated = createSimulatedOperators({ env: SIMULATION_ENV });
   const addresses = await simulated.listen();
   const configs = DEMO_OPERATORS.map(
@@ -57,8 +62,16 @@ export async function startTwoOperatorBench(options: BetsHarnessOptions = {}): P
   );
   const wallets = createOperatorWallets({ operators: configs, observer: createOperatorWalletCallRecorder(), env: SIMULATION_ENV });
   const h = await startBetsHarness({ ...options, service: { operatorWallets: wallets, ...options.service } });
-  await h.pool.query(await readFile(DEMO_OPERATORS_SEED_FILE, 'utf8'));
-  await h.pool.query(`INSERT INTO game_config (key, value, valid_from, changed_by, operator_id) VALUES ('minBet', '1', clock_timestamp(), 'test bench', $1)`, [EUR]);
+  if (options.limitsValidFrom === undefined) {
+    await h.pool.query(await readFile(DEMO_OPERATORS_SEED_FILE, 'utf8'));
+    await h.pool.query(`INSERT INTO game_config (key, value, valid_from, changed_by, operator_id) VALUES ('minBet', '1', clock_timestamp(), 'test bench', $1)`, [EUR]);
+  } else {
+    await h.pool.query(`INSERT INTO operators (id, name, legal_entity, country, currency, time_zone, room_id, status, demonstration) VALUES ($1, 'Démonstration EUR', 'DEMONSTRATION - FICTITIOUS', 'FR', 'EUR', 'Europe/Paris', 'main', 'TEST', true)`, [EUR]);
+    const limits = { currency: '"EUR"', creditAlertAfterMs: '180000', minBet: '1', maxBet: '15000', maxPayoutPerBet: '750000', maxRoundExposure: '7500000', requestsPerSecondLimit: '10' };
+    for (const [key, value] of Object.entries(limits)) {
+      await h.pool.query(`INSERT INTO game_config (key, value, valid_from, changed_by, operator_id) VALUES ($1, $2, $3, 'test bench', $4)`, [key, value, options.limitsValidFrom, EUR]);
+    }
+  }
 
   let count = 0;
   const configLogins: { name: string; pool: pg.Pool }[] = [];
