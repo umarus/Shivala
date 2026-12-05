@@ -181,6 +181,11 @@ export class EngineCandidate {
     return this.#stopReason;
   }
 
+  /** The room this candidate plays (J6-K1); `null` in the single-operator contract. */
+  get roomId(): string | null {
+    return this.#room.roomId;
+  }
+
   /** Code of the `EngineStartupError` behind `STARTUP_REFUSED`, or `null`. */
   get startupErrorCode(): string | null {
     return this.#startupErrorCode;

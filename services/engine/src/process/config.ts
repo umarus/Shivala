@@ -1,4 +1,4 @@
-import { isDevelopmentEnvironment, publicSaltSchema, validate } from '@shivala/protocol';
+import { isDevelopmentEnvironment, publicSaltSchema, roomIdSchema, validate } from '@shivala/protocol';
 
 /**
  * Configuration of the engine PROCESS, read from the environment and from nowhere else (PLAN
@@ -53,6 +53,13 @@ export interface EngineProcessConfig {
   readonly lockLifeMs: number | undefined;
   readonly lockRenewIntervalMs: number | undefined;
   readonly lockAcquireIntervalMs: number | undefined;
+  /**
+   * `ENGINE_ROOM_ID` (J6-K1): the room this engine plays, with the Redis names and contracts of
+   * `@shivala/protocol/multi-operator` (pause and resume included). `null` (variable absent):
+   * the single-operator contract of J3, global names — the default until the bets service and
+   * the gateway read the names of the room (J6-M3, J6-Y1); then `main`, and later the default.
+   */
+  readonly roomId: string | null;
 }
 
 export interface ConfigRefusal {
@@ -78,6 +85,7 @@ export const ENGINE_ENV_VARIABLES = [
   'ENGINE_LOCK_LIFE_MS',
   'ENGINE_LOCK_RENEW_INTERVAL_MS',
   'ENGINE_LOCK_ACQUIRE_INTERVAL_MS',
+  'ENGINE_ROOM_ID',
 ] as const;
 
 export const DEFAULT_EPHEMERAL_CHAIN_LENGTH = 10_000;
@@ -172,11 +180,17 @@ export function readEngineProcessConfig(env: Environment): ConfigResult {
   const lockRenewIntervalMs = integer('ENGINE_LOCK_RENEW_INTERVAL_MS', 1, 600_000);
   const lockAcquireIntervalMs = integer('ENGINE_LOCK_ACQUIRE_INTERVAL_MS', 1, 600_000);
 
+  const rawRoomId = env['ENGINE_ROOM_ID'];
+  const roomId = present(rawRoomId) ? rawRoomId : null;
+  if (roomId !== null && !validate(roomIdSchema, roomId).ok) {
+    refuse('ENGINE_ROOM_ID_INVALID', 'ENGINE_ROOM_ID');
+  }
+
   if (refusals.length > 0 || !present(redisUrl) || !present(publicSalt) || seedChain === null || logLevel === null || stopMode === null) {
     return { ok: false, refusals };
   }
   return {
     ok: true,
-    config: { development, redisUrl, publicSalt, seedChain, logLevel, stopMode, stopTimeoutMs, metricsIntervalMs, lockLifeMs, lockRenewIntervalMs, lockAcquireIntervalMs },
+    config: { development, redisUrl, publicSalt, seedChain, logLevel, stopMode, stopTimeoutMs, metricsIntervalMs, lockLifeMs, lockRenewIntervalMs, lockAcquireIntervalMs, roomId },
   };
 }

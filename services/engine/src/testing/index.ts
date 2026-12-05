@@ -8,6 +8,6 @@
  */
 export { ManualClock } from './manual-clock.js';
 export type { LogLine } from './memory.js';
-export { MemoryLogger, MemoryOutput } from './memory.js';
+export { MemoryLogger, MemoryOutput, RoomMemoryOutput } from './memory.js';
 export type { DriveOptions } from './round-driver.js';
 export { driveRounds, RoundCloser } from './round-driver.js';
