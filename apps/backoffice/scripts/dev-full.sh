@@ -34,7 +34,9 @@ stop_all() {
   wait 2>/dev/null
   echo "Arrêté. PostgreSQL et Redis locaux tournent encore (npm run dev:infra:local:down pour les effacer)."
 }
-trap stop_all INT TERM EXIT HUP
+# On a signal, stop and LEAVE (the watch loop below would otherwise go on and report a stop).
+trap 'stop_all; exit 0' INT TERM HUP
+trap stop_all EXIT
 fail() { echo "ERREUR : $1" >&2; echo "Journaux : $LOGS" >&2; exit 1; }
 
 for port in "$BO_API_PORT" "$BO_PAGE_PORT"; do
