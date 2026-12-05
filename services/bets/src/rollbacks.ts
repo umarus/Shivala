@@ -1,12 +1,12 @@
 import { performance } from 'node:perf_hooks';
 
 import { deriveTxId } from '@shivala/protocol';
-import type { WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
 
 import type { AlertSink, BetsLogger, BetsSettings } from './ports.js';
 import type { PendingRollbackRow } from './store.js';
 import { countWalletTxAttempt, findPendingRollbacks, recordWalletTxAnswer } from './store.js';
+import type { BetsWallet } from './bets-wallet.js';
 import { ROLLBACK_ANSWER_RULES, ROLLBACK_REPLAY_ALERT, rollbackAnswerKey } from './wallet-outcomes.js';
 
 /**
@@ -25,7 +25,8 @@ import { ROLLBACK_ANSWER_RULES, ROLLBACK_REPLAY_ALERT, rollbackAnswerKey } from 
 
 export interface RollbackWorkerDependencies {
   readonly pool: pg.Pool;
-  readonly wallet: WalletClient;
+  /** The wallet of the operator of each rollback (J6-M3). */
+  readonly wallet: BetsWallet;
   readonly alerts: AlertSink;
   readonly logger: BetsLogger;
   readonly settings: Pick<BetsSettings, 'debitAttemptBoundMs' | 'rollbackRetryInitialMs' | 'rollbackRetryMaxMs'>;
@@ -35,7 +36,7 @@ export interface RollbackWorkerDependencies {
    */
   readonly localDebitAttempts: (betId: string) => { readonly counted: number; readonly inFlight: boolean } | null;
   /** Called when the wallet applied a rollback (`OK`), with the balance of that very answer (display only). */
-  readonly onBalance?: (playerId: string, balance: number, betId: string) => void;
+  readonly onBalance?: (operatorId: string, playerId: string, balance: number, betId: string) => void;
 }
 
 export interface RollbackRunReport {
@@ -119,7 +120,7 @@ export class RollbackWorker {
     if (!(await countWalletTxAttempt(pool, rollback.txId))) {
       return true; // settled meanwhile by another replica
     }
-    const answer = await wallet.rollback({ txId: rollback.txId, originalTxId: deriveTxId(rollback.betId, 'DEBIT'), playerId: rollback.playerId });
+    const answer = await wallet.rollback(rollback, { txId: rollback.txId, originalTxId: deriveTxId(rollback.betId, 'DEBIT'), playerId: rollback.playerId });
 
     
     if (answer.outcome === 'OK' || answer.outcome === 'REFUSED') {
@@ -131,7 +132,7 @@ export class RollbackWorker {
       }
       this.#retries.delete(rollback.txId);
       // After the answer is recorded: whoever is told reads the bet with its movement settled.
-      if (answer.outcome === 'OK') this.#deps.onBalance?.(rollback.playerId, answer.balance, rollback.betId);
+      if (answer.outcome === 'OK') this.#deps.onBalance?.(rollback.operatorId, rollback.playerId, answer.balance, rollback.betId);
       logger.info('rollback_settled', { txId: rollback.txId, status: rule.rollbackStatus, attempts: rollback.attempts + 1 });
       return true;
     }

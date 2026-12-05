@@ -25,3 +25,6 @@ export type {
   SimulatedWallet,
   SimulatedWalletOptions,
 } from './simulated/simulated-wallet.js';
+
+// J3-M2: the statement of a wallet (what the daily reconciliation reads; P-9 open).
+export * from './statement.js';

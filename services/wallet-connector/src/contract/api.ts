@@ -118,8 +118,11 @@ export function buildBalancePath(playerId: PlayerId): string {
 // Contract 1.1 (multi-operator, DRAFT): same calls, amounts in minor units with `currency`
 // ---------------------------------------------------------------------------
 
-/** Version of the multi-operator contract built by J6-M2 (written in WALLET-API.md by J6-M5). */
-export const WALLET_CONTRACT_VERSION_V1_1 = '1.1.0-draft.1';
+/**
+ * Version of the multi-operator contract (J6-M2 built it, J6-M5 wrote it in WALLET-API.md §12).
+ * A proposal to each operator, like 1.0 to Bet360: 1.0 stays the version handed over.
+ */
+export const WALLET_CONTRACT_VERSION_V1_1 = '1.1.0';
 
 /** The five calls of contract 1.1: the paths, methods, timeouts and codes of 1.0; the schemas of `schemas-v1-1.ts`. */
 export const WALLET_CALLS_V1_1 = {

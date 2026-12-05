@@ -4,9 +4,17 @@ import { validate } from '@shivala/protocol';
 import type * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { WALLET_CALLS, WALLET_CALL_NAMES, WALLET_CALL_TIMEOUTS_MS, WALLET_CONTRACT_VERSION, buildBalancePath } from './api.js';
+import {
+  WALLET_CALLS,
+  WALLET_CALLS_V1_1,
+  WALLET_CALL_NAMES,
+  WALLET_CALL_TIMEOUTS_MS,
+  WALLET_CONTRACT_VERSION,
+  WALLET_CONTRACT_VERSION_V1_1,
+  buildBalancePath,
+} from './api.js';
 import { WALLET_PROTOCOL_ERROR_CODES, WALLET_PROTOCOL_ERROR_HTTP_STATUS, WALLET_REFUSAL_CODES } from './codes.js';
-import { WALLET_API_EXAMPLES, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
+import { WALLET_API_EXAMPLES, WALLET_API_EXAMPLES_V1_1, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
 import { walletProtocolErrorSchema } from './schemas.js';
 import {
   WALLET_NONCE_RETENTION_MS,
@@ -25,6 +33,8 @@ const DOC = readFileSync(new URL('../../../../docs/WALLET-API.md', import.meta.u
 
 interface DocBlock {
   readonly key: string | null;
+  /** Key of a block of contract 1.1 (`<!-- exemple-1.1: <key> -->`), fenced `json v1.1`. */
+  readonly keyV11: string | null;
   readonly language: string;
   readonly content: string;
 }
@@ -33,18 +43,19 @@ const readBlocks = (markdown: string): DocBlock[] => {
   const blocks: DocBlock[] = [];
   const lines = markdown.split('\n');
   for (let index = 0; index < lines.length; index += 1) {
-    const language = /^```([a-z]+)$/.exec(lines[index] ?? '')?.[1];
+    const language = /^```([a-z]+(?: v1\.1)?)$/.exec(lines[index] ?? '')?.[1];
     if (language === undefined) {
       continue;
     }
     const key = /^<!-- exemple: ([A-Za-z.-]+) -->$/.exec(lines[index - 1] ?? '')?.[1] ?? null;
+    const keyV11 = /^<!-- exemple-1\.1: ([A-Za-z.-]+) -->$/.exec(lines[index - 1] ?? '')?.[1] ?? null;
     const content: string[] = [];
     index += 1;
     while (index < lines.length && lines[index] !== '```') {
       content.push(lines[index] ?? '');
       index += 1;
     }
-    blocks.push({ key, language, content: content.join('\n') });
+    blocks.push({ key, keyV11, language, content: content.join('\n') });
   }
   return blocks;
 };
@@ -183,5 +194,85 @@ describe('docs/WALLET-API.md signature example', () => {
 
   it('contains no key and no computed signature', () => {
     expect(DOC).not.toMatch(/v1=[0-9a-f]{64}/);
+  });
+});
+
+describe('docs/WALLET-API.md §12: contract 1.1, written as a new version (J6-M5)', () => {
+  const V11_BLOCKS = BLOCKS.filter((block) => block.language === 'json v1.1');
+  const section12 = DOC.slice(DOC.indexOf('## 12. '));
+  const SCHEMAS_V11: Record<string, v.GenericSchema> = {
+    error: walletProtocolErrorSchema,
+    'debitXof.request': WALLET_CALLS_V1_1.debit.requestSchema,
+    'debitXof.response': WALLET_CALLS_V1_1.debit.responseSchema,
+    ...Object.fromEntries(
+      WALLET_CALL_NAMES.flatMap((name) => [
+        [`${name}.request`, WALLET_CALLS_V1_1[name].requestSchema],
+        [`${name}.response`, WALLET_CALLS_V1_1[name].responseSchema],
+      ]),
+    ),
+  };
+  const parsedV11 = (key: string): unknown[] =>
+    V11_BLOCKS.filter((block) => block.keyV11 === key).map((block) => JSON.parse(block.content) as unknown);
+
+  it('keeps 1.0 readable as handed over: every block of §1 to §11 is plain json, every block of §12 is json v1.1', () => {
+    const start12 = DOC.indexOf('## 12. ');
+    expect(start12).toBeGreaterThan(DOC.indexOf('## 11. '));
+    expect(DOC.slice(0, start12)).not.toContain('```json v1.1');
+    expect(section12).not.toMatch(/^```json$/m);
+    expect(V11_BLOCKS.length).toBeGreaterThanOrEqual(15);
+    for (const block of V11_BLOCKS) {
+      expect(block.keyV11, block.content).not.toBeNull();
+    }
+  });
+
+  it('every json v1.1 block is valid against the 1.1 schema of its call', () => {
+    for (const block of V11_BLOCKS) {
+      const schema = SCHEMAS_V11[block.keyV11 ?? ''];
+      expect(schema, block.content).toBeDefined();
+      if (schema !== undefined) {
+        expect(validate(schema, JSON.parse(block.content)), block.content).toMatchObject({ ok: true });
+      }
+    }
+  });
+
+  it('shows exactly the exported 1.1 examples (EUR in cents, and a debit in XOF)', () => {
+    for (const name of WALLET_CALL_NAMES) {
+      const examples = WALLET_API_EXAMPLES_V1_1[name];
+      if (name === 'balance') {
+        expect(section12).toContain(`GET ${buildBalancePath(WALLET_API_EXAMPLES_V1_1.balance.request.playerId)}`);
+      } else {
+        expect(parsedV11(`${name}.request`), name).toEqual([examples.request]);
+      }
+      expect(parsedV11(`${name}.response`), name).toEqual([examples.ok, examples.refused]);
+    }
+    expect(parsedV11('debitXof.request')).toEqual([WALLET_API_EXAMPLES_V1_1.debitXof.request]);
+    expect(parsedV11('debitXof.response')).toEqual([WALLET_API_EXAMPLES_V1_1.debitXof.ok]);
+    expect(parsedV11('error')).toEqual([{ outcome: 'ERROR', code: 'INVALID_REQUEST' }]);
+  });
+
+  it('the examples of 1.1 are not requests of 1.0: currency is new in a movement (strict requests)', () => {
+    for (const name of ['debit', 'credit', 'rollback'] as const) {
+      expect(validate(WALLET_CALLS[name].requestSchema, WALLET_API_EXAMPLES_V1_1[name].request).ok, name).toBe(false);
+      const { currency: _currency, ...withoutCurrency } = WALLET_API_EXAMPLES_V1_1[name].request;
+      expect(validate(WALLET_CALLS_V1_1[name].requestSchema, withoutCurrency).ok, name).toBe(false);
+      expect(validate(WALLET_CALLS_V1_1[name].requestSchema, { ...WALLET_API_EXAMPLES_V1_1[name].request, currency: 'XAF' }).ok, name).toBe(false);
+    }
+    expect(validate(WALLET_CALLS_V1_1.debit.requestSchema, { ...WALLET_API_EXAMPLES_V1_1.debit.request, amount: 12.34 }).ok).toBe(false);
+    expect(validate(WALLET_CALLS_V1_1.debit.requestSchema, { ...WALLET_API_EXAMPLES_V1_1.debit.request, amount: '1234' }).ok).toBe(false);
+    expect(validate(WALLET_CALLS_V1_1.debit.requestSchema, { ...WALLET_API_EXAMPLES_V1_1.debit.request, amount: 0 }).ok).toBe(false);
+  });
+
+  it('states the version, the history, the rounding of a gain in cents and the key per operator', () => {
+    expect(WALLET_CONTRACT_VERSION_V1_1).toBe('1.1.0');
+    expect(DOC).toContain(`| \`${WALLET_CONTRACT_VERSION_V1_1}\` | 2026-12-05 |`);
+    expect(DOC).toContain(`\`${WALLET_CONTRACT_VERSION}\``);
+    expect(section12).toContain('⌊ 1234 × 137 / 100 ⌋ = `1690`');
+    expect(Math.floor((1_234 * 137) / 100)).toBe(WALLET_API_EXAMPLES_V1_1.credit.request.amount);
+    expect(section12).toContain('**Une clé par opérateur et par environnement**');
+    expect(section12).toContain('`400`, `"outcome": "ERROR"`, `"code": "INVALID_REQUEST"`');
+    expect(section12).toContain('D-116');
+    for (const currency of ['XOF', 'EUR', 'USD']) {
+      expect(section12).toContain(`| \`${currency}\` |`);
+    }
   });
 });

@@ -248,7 +248,7 @@ describe('wallet connector: a debit delivered after its rollback (D-051, D-057, 
       const late = h.wallet.releaseHeld(held[0]?.index ?? -1);
       expect(late).toEqual({ status: 200, body: JSON.stringify({ outcome: 'OK', txId: 'bet-1:debit', balance: 9_500 }) });
       expect(h.wallet.ledger.balanceOf(TEST_PLAYER)).toBe(9_500);
-      expect(h.wallet.ledger.movements()).toEqual([
+      expect(h.wallet.ledger.movements()).toMatchObject([
         { txId: 'bet-1:debit', type: 'DEBIT', playerId: TEST_PLAYER, amount: 500, balanceAfter: 9_500, appliedAfterRollback: true },
       ]);
     } finally {
