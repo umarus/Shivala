@@ -44,7 +44,12 @@ function failure(
   return { ok: false, error: { code: 'INVALID_MESSAGE', reason, type, requestId, issues } };
 }
 
-function parseMessage<const TSchema extends v.GenericSchema>(
+/**
+ * The parser of both versions of the protocol: decodes, checks `type` against the types of one
+ * direction, then validates. Never throws. Used by `parseClientMessage`, `parseServerMessage`
+ * and their version 8 equivalents (`protocolV8`).
+ */
+export function parseProtocolMessage<const TSchema extends v.GenericSchema>(
   schema: TSchema,
   knownTypes: readonly string[],
   input: unknown,
@@ -78,7 +83,7 @@ function parseMessage<const TSchema extends v.GenericSchema>(
  * already decoded from JSON. Never throws.
  */
 export function parseClientMessage(input: unknown): Result<ClientMessage, ProtocolParseError> {
-  return parseMessage(clientMessageSchema, CLIENT_MESSAGE_TYPES, input);
+  return parseProtocolMessage(clientMessageSchema, CLIENT_MESSAGE_TYPES, input);
 }
 
 /**
@@ -86,5 +91,5 @@ export function parseClientMessage(input: unknown): Result<ClientMessage, Protoc
  * `input` is the text of the frame, or a value already decoded from JSON. Never throws.
  */
 export function parseServerMessage(input: unknown): Result<ServerMessage, ProtocolParseError> {
-  return parseMessage(serverMessageSchema, SERVER_MESSAGE_TYPES, input);
+  return parseProtocolMessage(serverMessageSchema, SERVER_MESSAGE_TYPES, input);
 }

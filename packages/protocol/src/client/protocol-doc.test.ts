@@ -13,6 +13,7 @@ import { CLIENT_MESSAGE_CATALOG, CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_CATALOG, S
 import { SESSION_OPEN_TIMEOUT_MS } from './client-messages.js';
 import { PROTOCOL_VERSION } from './common.js';
 import { CLIENT_MESSAGE_EXAMPLES, SERVER_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from './examples.js';
+import { protocolV8 } from './index.js';
 import { parseClientMessage, parseServerMessage } from './parse.js';
 import { HISTORY_MAX_ROUNDS, VOIDED_MAX_ROUNDS, WS_CLOSE_CATALOG, WS_CLOSE_CODES } from './server-messages.js';
 
@@ -29,14 +30,16 @@ const DOCUMENT = readFileSync(new URL('../../../../docs/PROTOCOL.md', import.met
 interface JsonBlock {
   readonly line: number;
   readonly text: string;
+  /** `8` for a block fenced ```json v8 (§9), `7` for a plain ```json block. */
+  readonly version: 7 | 8;
 }
 
 function extractJsonBlocks(markdown: string): JsonBlock[] {
   const blocks: JsonBlock[] = [];
-  const pattern = /^```json[^\n]*\n([\s\S]*?)^```/gm;
+  const pattern = /^```json([^\n]*)\n([\s\S]*?)^```/gm;
   for (const match of markdown.matchAll(pattern)) {
     const line = markdown.slice(0, match.index).split('\n').length;
-    blocks.push({ line, text: match[1] ?? '' });
+    blocks.push({ line, text: match[2] ?? '', version: (match[1] ?? '').trim() === 'v8' ? 8 : 7 });
   }
   return blocks;
 }
@@ -49,7 +52,10 @@ function sectionOf(markdown: string, prefix: string): string {
   return markdown.slice(start, end < 0 ? undefined : end);
 }
 
-const BLOCKS = extractJsonBlocks(DOCUMENT);
+const ALL_BLOCKS = extractJsonBlocks(DOCUMENT);
+/** The version 7 examples; the version 8 ones (§9) are checked by their own test, below. */
+const BLOCKS = ALL_BLOCKS.filter((block) => block.version === 7);
+const V8_BLOCKS = ALL_BLOCKS.filter((block) => block.version === 8);
 const CLIENT_TYPES: readonly string[] = CLIENT_MESSAGE_TYPES;
 const SERVER_TYPES: readonly string[] = SERVER_MESSAGE_TYPES;
 
@@ -79,6 +85,27 @@ describe('docs/PROTOCOL.md', () => {
       expect(parseServerMessage(value)).toEqual({ ok: true, value });
       expect(parseServerMessage(block.text)).toEqual({ ok: true, value });
     }
+  });
+
+  it.each(V8_BLOCKS)('the version 8 JSON block at line $line is a valid version 8 message, in §9 only', (block) => {
+    const value: unknown = JSON.parse(block.text);
+    const type = typeOfBlock(block);
+    expect(block.line).toBeGreaterThan(DOCUMENT.split('\n').findIndex((line) => line.startsWith('## 9. ')));
+    if ((protocolV8.CLIENT_MESSAGE_TYPES as readonly string[]).includes(type)) expect(protocolV8.parseClientMessage(value)).toEqual({ ok: true, value });
+    else expect(protocolV8.parseServerMessage(value)).toEqual({ ok: true, value });
+  });
+
+  it('§9 shows the version 8 example of every message that changed, and of each scope of game.state', () => {
+    const documented = V8_BLOCKS.map((block) => JSON.parse(block.text) as unknown);
+    const changed = [...protocolV8.CLIENT_MESSAGE_CATALOG, ...protocolV8.SERVER_MESSAGE_CATALOG].filter((descriptor) => descriptor.changedIn8).map((descriptor) => descriptor.type);
+    const examples: Record<string, unknown> = { ...protocolV8.CLIENT_MESSAGE_EXAMPLES, ...protocolV8.SERVER_MESSAGE_EXAMPLES };
+    for (const type of changed) expect(documented, type).toContainEqual(examples[type]);
+    for (const example of [...Object.values(protocolV8.GAME_STATE_EXAMPLES), protocolV8.SESSION_OPEN_WITH_TOKEN_EXAMPLE, protocolV8.STATE_SYNC_XOF_SUSPENDED_EXAMPLE]) {
+      expect(documented).toContainEqual(example);
+    }
+    // The version and the table of changes are in §3, like every version.
+    expect(DOCUMENT).toMatch(/^### 3\.7 Version 8 \(J6-Y1\)/m);
+    expect(DOCUMENT).toContain('`protocolV8`');
   });
 
   it.each([...CLIENT_TYPES, ...SERVER_TYPES])('has a heading and a JSON example for %s', (type) => {
