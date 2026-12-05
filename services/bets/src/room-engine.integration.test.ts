@@ -132,6 +132,8 @@ describe('J6-M3 — two operators, XOF and EUR in cents, in the same rounds of t
     h = await startBetsHarness({
       background: false,
       service: { operatorWallets: wallets },
+      // The engine answers at each turn of the test only: a loaded machine must not read as an unanswered submission.
+      settings: { submissionUnansweredAlertMs: 20_000 },
       events: () => ({ write: (event) => (pending === null ? Promise.reject(new Error('not yet')) : pending.write(event)) }),
     });
     await h.service.stop();
