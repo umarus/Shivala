@@ -315,14 +315,50 @@ npm run reconcile -w @shivala/bets -- --operator demo-eur --watch-list --stateme
 - **Code de sortie** : 0 aucun écart, 1 au moins un écart, 2 le rapprochement n'a pas pu se faire (arguments, opérateur inconnu, relevé illisible ou d'un autre opérateur). Rapport lisible sur la sortie standard (`--json` : le rapport entier), chaque alerte en une ligne JSON sur la sortie d'erreur.
 - Essais : `src/reconciliation.test.ts` (cas par cas), `src/reconciliation.integration.test.ts` (journée saine, mouvement supprimé à la main du simulateur, EC-21 en mode « débit tardif appliqué », liste soldée, D-081, commande).
 
-## Mises de plusieurs opérateurs (J6-M3, partiel)
+## Mises de plusieurs opérateurs (J6-M3)
 
 - **`/internal/v2`** (contrats de `@shivala/protocol/multi-operator`), servie à côté de `/internal/v1` : `placeBetV2`, `cancelBetV2`, `playerStateV2`, historique des manches de la salle `main`. Un joueur est (opérateur, identifiant). La voie `v1` reste celle de l'opérateur hérité `demo-xof`, en XOF, sans changement (`npm run play`).
 - **Avant tout enregistrement** : devise de la demande différente de celle de l'opérateur, ou opérateur inconnu → `400` (`BetRequestInvalidError`, la passerelle répond `INVALID_MESSAGE`), rien n'est débité ; opérateur suspendu ou salle en pause (`roomPlayState` : `PAUSE_REQUESTED` ou `PAUSED`) → `GAME_SUSPENDED` ; joueur bloqué par le personnel de l'opérateur → `PLAYER_EXCLUDED`. Une mise déjà active d'un joueur bloqué va au bout et son gain est payé.
 - **Limites** : celles de l'opérateur en vigueur à l'ouverture de la manche (`findOperatorLimitsAt`, comme le plafond d'exposition de la base) ; l'opérateur hérité garde la configuration de sa manche. Gain, exposition, seuil d'encaissement d'office en unités mineures (`BigInt`), plafond de gain de l'opérateur de la mise. Exposition par (manche, opérateur), arbitrée par la base.
 - **Argent** : chaque débit, crédit et annulation part vers le portefeuille de l'opérateur de sa mise (`BetsWallet` : client 1.0 pour l'opérateur hérité, clients 1.1 par opérateur `operatorWallets`, avec `currency`). Soldes connus par (opérateur, joueur).
 - Essai de bout en bout : `src/two-operators.integration.test.ts` (`demo-xof` et `demo-eur` dans les mêmes manches).
-- **Pas encore fait** : le mode salle (noms `shivala:room:main:…`, `bets.room_config_published`, événements du moteur de salle avec `operatorId`, `bets.round_closed` avec `roomId`), les routes d'exploitation de `BETS_OPS_API` multi-opérateurs (appliquer un changement validé, mesures et gains à verser par opérateur), le fil public et les mesures avec la devise, `drawParameterSchedule` en v2, l'audience `PLAYER` avec `operatorId` des messages aux joueurs.
+- Essai de bout en bout avec le **vrai moteur en mode salle** : `src/room-engine.integration.test.ts`.
+
+### Mode salle (`ENGINE_ROOM_ID=main`, `src/room-mode.ts`)
+
+La même variable que le moteur de J6-K1. Absente : contrat mono-opérateur de J3, inchangé. Présente (`main` seule, D-102) :
+- flux `shivala:room:main:stream:engine-events` lu avec les contrats `multi-operator` (un événement d'une autre salle n'est pas un message) ; `operatorId` de `engine.cashout_decided` recoupé avec l'opérateur de la mise (`OPERATOR_MISMATCH`, D-060) ; `engine.round_opened` (neuf clés de la salle) complété par les clés de l'opérateur hérité de la même version ;
+- `bets.bet_placed` avec `roomId`, `operatorId`, `currency` ; `bets.cancel_requested` avec `operatorId` ; `bets.round_closed` avec `roomId` ; configuration publiée en `bets.room_config_published` et dans `shivala:room:main:config:current` ;
+- diffusion sur `shivala:room:main:pubsub:broadcast` en protocole 8 : audience `PLAYER` avec `operatorId`, fil (`feed.*`) avec la devise, annonce d'une limite d'opérateur aux seuls joueurs de cet opérateur ; en mode mono-opérateur, un message qui concerne un autre opérateur que l'hérité n'est pas publié ;
+- pause lue dans `shivala:room:main:play-state` (illisible → `PAUSED`, aucune mise).
+- **Données** : passer d'un mode à l'autre demande une base et un Redis neufs (curseur du moteur, index de chaîne par salle ; D-118).
+
+### Routes d'exploitation du back-office (`/ops/v2`, `src/ops-v2.ts`), clés `BETS_OPS_AUTH_KEYS`
+
+| Route | Rôle |
+| --- | --- |
+| `POST /ops/v2/config/apply` | Changement validé à deux, écrit sous `shivala_config` (connexion `BETS_CONFIG_DATABASE_URL`, sinon `503`) avec `change_request_id`, `proposed_by`, `approved_by` (migration 0014). Idempotent par `changeRequestId`. Refus : `NOTICE_TOO_SHORT`, `PENDING_CHANGES_EXCEEDED`, `INCOHERENT_LIMITS` (à tout instant futur), `SCOPE_UNKNOWN` |
+| `POST /ops/v2/measures` | Mesures d'un opérateur dans sa devise ; `walletLatencyP95Ms` sur la dernière minute |
+| `POST /ops/v2/refused-credits`, `/payouts` | Gains à verser d'un opérateur ; versement inscrit une fois (rejeu identique : même réponse ; bet d'un autre opérateur : `NOT_FOUND`) |
+| `POST /ops/v2/players/balance` | **Hors contrat** (demande à Awa) : solde lu au portefeuille de l'opérateur, `OK`/`REFUSED`/`UNAVAILABLE` |
+| `POST /ops/v2/wallets/test` | **Hors contrat** : appel `balance` signé pour un joueur inexistant ; `ok` si réponse au contrat |
+
+`/ops/v1/measures` ne compte plus que l'opérateur hérité, en XOF (`operatorId`, `currency`). `/internal/v2/config/draw-parameters` : paramètres de la salle et limites de l'opérateur du joueur. Portefeuilles 1.1 du processus : `WALLET_OPERATORS` et `WALLET_<OP>_*` (`readOperatorWalletConfigs`).
+
+## Rapports, clôtures, relevés, exports (J6-M4, `@shivala/bets/reports`)
+
+Définitions : `BACKOFFICE.md` §6, appliquées exactement (`src/reports/figures.ts`) ; nombre de manches = manches de la salle de l'opérateur terminées dans la journée (non défini par §6). Fonctions sur une connexion, **sans le reste du service** : l'API du back-office les appelle dans sa transaction (`SET LOCAL ROLE shivala_backoffice` + portée) et la sécurité au niveau des lignes s'applique (un opérateur hors portée → `ReportScopeError`, à traduire en `403`).
+
+| Route du back-office | Fonction |
+| --- | --- |
+| `GET reports/summary` | `reportSummary(db, { operatorIds, from, to })` → `reportSummaryResponseSchema` (un groupe par devise) |
+| `GET reports/days` | `reportDays(db, { operatorIds, from, to, cursor, limit })` → `pageOf(accountingDaySchema)` (curseur = décalage) |
+| `GET reports/monthly` | `reportMonthly(db, { operatorIds, month })` → `{ statements }` |
+| `GET reports/consolidated` | `reportConsolidated(db, { operatorIds, from, to, referenceCurrency })` → une ligne par (jour, devise), au taux du jour |
+| `POST exports` | `createExport(db, { exportId, kind, operatorIds, from, to, referenceCurrency, requestedBy })` → `exportStatusSchema` (l'API inscrit l'empreinte au journal d'audit) |
+| `GET exports/{id}` et le fichier | `readExportStatus(db, id)`, `readExportFile(db, id)` (contenu dans `export_files`, empreinte vérifiée par la base) |
+
+Écriture, par le service de mises seulement (`startReportsCloser`, chaque minute) : `closeDueDays` (2 h après la fin de la journée, fuseau de l'opérateur, empreintes, ligne d'audit `accounting_day.closed`), recalcul des journées closes (`verifyClosedDays`, alerte réservée `DAILY_CLOSE_RECOMPUTE_MISMATCH` journalisée), `issueMonthlyStatements` (mois complet, report D-117). Ajustement daté : `recordDayAdjustment`. Validation : `src/reports/reports.integration.test.ts` (jeu de mises écrit à la main, chiffres calculés à la main).
 
 ## Limites connues
 

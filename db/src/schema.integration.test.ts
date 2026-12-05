@@ -36,6 +36,7 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
       '0011_bets-service-reads-the-migration-ledger.sql',
       '0012_multi-operator-money-and-scopes.sql',
       '0013_backoffice-tables-audit-chain-and-row-security.sql',
+      '0014_config-change-requests-and-export-files.sql',
     ]);
     expect(await applyMigrations({ connectionString: db.connectionString })).toEqual([]);
     const status = await readMigrationStatus({ connectionString: db.connectionString });

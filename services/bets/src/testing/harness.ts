@@ -94,6 +94,8 @@ export interface BetsHarnessOptions {
    * service: a real Redis stream, for the tests of the reader.
    */
   readonly engineDeliver?: (event: EngineEvent) => Promise<unknown>;
+  /** Wall clock of the engine double (`openedAtMs`, `crashedAtMs`, `voidedAtMs`…): rounds dated in the past (J6-M4). Default `Date.now`. */
+  readonly engineNowMs?: () => number;
 }
 
 export interface BetsHarness {
@@ -229,6 +231,7 @@ export async function startBetsHarness(options: BetsHarnessOptions = {}): Promis
   const services: BetsService[] = [];
   let target: BetsService | null = null;
   const engine = new EngineDouble({
+    ...(options.engineNowMs === undefined ? {} : { nowMs: options.engineNowMs }),
     deliver:
       options.engineDeliver ??
       (async (event) => {

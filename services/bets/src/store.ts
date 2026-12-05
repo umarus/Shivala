@@ -710,6 +710,12 @@ export async function appendAuditLog(db: Queryable, action: string, payload: Rea
 /** What the measures read in the database, in ONE statement (one snapshot). Amounts in XOF. */
 export interface MoneyMeasuresRow {
   readonly asOfMs: number;
+  /**
+   * J6-M3: the measures of `/ops/v1` are those of the LEGACY operator, in its currency: no sum
+   * mixes two currencies. The measures of another operator: `/ops/v2/measures` (`ops-v2.ts`).
+   */
+  readonly operatorId: string;
+  readonly currency: 'XOF';
   /** The most recent round recorded, whatever its state; `null` before the first round. */
   readonly currentRound: { readonly roundId: string; readonly state: string; readonly voided: boolean; readonly exposure: number; readonly maxExposure: number; readonly stakes: number; readonly bets: number; readonly cancelledBets: number; readonly maxCancelledBetsOfOnePlayer: number } | null;
   /** Over the last `windowRounds` rounds whose outcome is recorded (crashed or voided). */
@@ -725,14 +731,19 @@ export interface MoneyMeasuresRow {
 const MONEY_MEASURES_SQL = `
 WITH latest AS (
   SELECT r.id, r.state, r.voided, e.exposure, e.max_exposure
-    FROM rounds r JOIN round_exposure e ON e.round_id = r.id
+    FROM rounds r JOIN round_exposure e ON e.round_id = r.id AND e.operator_id = shivala_legacy_operator_id()
    ORDER BY r.chain_index DESC LIMIT 1
 ), recent AS (
   SELECT id, voided FROM rounds WHERE voided OR state IN ('CRASHED', 'SETTLED') ORDER BY chain_index DESC LIMIT $1
+), legacy_bets AS (
+  SELECT * FROM bets WHERE operator_id = shivala_legacy_operator_id()
 ), cancelled AS (
-  SELECT b.player_id, count(*) AS n FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status = 'CANCELLED' GROUP BY b.player_id
+  SELECT b.player_id, count(*) AS n FROM legacy_bets b JOIN latest l ON l.id = b.round_id WHERE b.status = 'CANCELLED' GROUP BY b.player_id
 ), due AS (
-  SELECT c.amount, c.payout_due_at FROM refused_credits c WHERE NOT EXISTS (SELECT 1 FROM refused_credit_payouts p WHERE p.tx_id = c.tx_id)
+  SELECT c.amount, c.payout_due_at FROM refused_credits c
+   WHERE c.operator_id = shivala_legacy_operator_id() AND NOT EXISTS (SELECT 1 FROM refused_credit_payouts p WHERE p.tx_id = c.tx_id)
+), legacy_tx AS (
+  SELECT * FROM wallet_tx WHERE operator_id = shivala_legacy_operator_id()
 )
 SELECT
   floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS as_of_ms,
@@ -741,22 +752,22 @@ SELECT
   (SELECT voided FROM latest) AS round_voided,
   (SELECT exposure FROM latest) AS round_exposure,
   (SELECT max_exposure FROM latest) AS round_max_exposure,
-  (SELECT coalesce(sum(b.amount), 0) FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_stakes,
-  (SELECT count(*) FROM bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_bets,
+  (SELECT coalesce(sum(b.amount), 0) FROM legacy_bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_stakes,
+  (SELECT count(*) FROM legacy_bets b JOIN latest l ON l.id = b.round_id WHERE b.status <> 'CANCELLED') AS round_bets,
   (SELECT coalesce(sum(n), 0) FROM cancelled) AS round_cancelled,
   (SELECT coalesce(max(n), 0) FROM cancelled) AS round_cancelled_max,
   (SELECT count(*) FROM recent) AS window_rounds,
   (SELECT count(*) FROM recent WHERE voided) AS window_voided,
-  (SELECT coalesce(sum(b.amount), 0) FROM bets b JOIN recent r ON r.id = b.round_id WHERE b.status IN ('CASHED', 'LOST')) AS window_stakes,
-  (SELECT coalesce(sum(b.payout), 0) FROM bets b JOIN recent r ON r.id = b.round_id WHERE b.status = 'CASHED') AS window_payouts,
+  (SELECT coalesce(sum(b.amount), 0) FROM legacy_bets b JOIN recent r ON r.id = b.round_id WHERE b.status IN ('CASHED', 'LOST')) AS window_stakes,
+  (SELECT coalesce(sum(b.payout), 0) FROM legacy_bets b JOIN recent r ON r.id = b.round_id WHERE b.status = 'CASHED') AS window_payouts,
   (SELECT count(*) FROM rounds WHERE voided) AS voided_total,
-  (SELECT count(*) FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending,
-  (SELECT coalesce(sum(amount), 0) FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending_amount,
-  (SELECT floor(extract(epoch FROM clock_timestamp() - min(created_at)) * 1000)::bigint FROM wallet_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_oldest_age_ms,
+  (SELECT count(*) FROM legacy_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending,
+  (SELECT coalesce(sum(amount), 0) FROM legacy_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_pending_amount,
+  (SELECT floor(extract(epoch FROM clock_timestamp() - min(created_at)) * 1000)::bigint FROM legacy_tx WHERE type = 'CREDIT' AND status = 'PENDING') AS credits_oldest_age_ms,
   (SELECT count(*) FROM due) AS refused_due,
   (SELECT coalesce(sum(amount), 0) FROM due) AS refused_due_amount,
   (SELECT count(*) FROM due WHERE payout_due_at < clock_timestamp()) AS refused_overdue,
-  (SELECT count(*) FROM wallet_tx WHERE type = 'DEBIT' AND status = 'UNRESOLVED') AS debits_unresolved,
+  (SELECT count(*) FROM legacy_tx WHERE type = 'DEBIT' AND status = 'UNRESOLVED') AS debits_unresolved,
   (SELECT engine_epoch FROM engine_event_cursor) AS engine_epoch,
   (SELECT last_seq FROM engine_event_cursor) AS last_seq`;
 
@@ -767,6 +778,8 @@ export async function readMoneyMeasures(db: Queryable, windowRounds: number): Pr
   const n = (name: string): number => Number(row[name] ?? 0);
   return {
     asOfMs: n('as_of_ms'),
+    operatorId: DB_LEGACY_OPERATOR_ID,
+    currency: 'XOF',
     currentRound:
       typeof row['round_id'] !== 'string'
         ? null

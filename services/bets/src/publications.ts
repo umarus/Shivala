@@ -1,9 +1,10 @@
 import type { BetView, BroadcastAudience, ServerMessage } from '@shivala/protocol';
 import { REDIS_PUBSUB_CHANNELS, parseServerMessage } from '@shivala/protocol';
+import { DB_LEGACY_OPERATOR_ID } from '@shivala/db';
 import type { Redis } from 'ioredis';
 
 import type { AppliedCashout } from './engine-events.js';
-import type { BetsBroadcaster, BetsLogger, PlayerNameMasker } from './ports.js';
+import type { BetsBroadcaster, BetsLogger, BroadcastRouting, PlayerNameMasker } from './ports.js';
 
 /**
  * The server -> client messages the bets service builds (D-053; ARCHITECTURE §8.8):
@@ -59,14 +60,15 @@ export function balanceUpdatedMessage(cause: 'CREDIT' | 'ROLLBACK', balance: num
 }
 
 /** Validates then publishes. Never throws: the broadcast is best effort (D-014). Returns whether the message left. */
-export function publishValidated(broadcaster: BetsBroadcaster, logger: BetsLogger, audience: BroadcastAudience, message: unknown): boolean {
+export function publishValidated(broadcaster: BetsBroadcaster, logger: BetsLogger, audience: BroadcastAudience, message: unknown, routing?: BroadcastRouting): boolean {
   const parsed = parseServerMessage(message);
   if (!parsed.ok) {
     logger.error('broadcast_message_invalid', { reason: parsed.error.reason, type: parsed.error.type, fields: parsed.error.issues.map((issue) => issue.path).join(',') });
     return false;
   }
   try {
-    broadcaster.publish(audience, parsed.value);
+    if (routing === undefined) broadcaster.publish(audience, parsed.value);
+    else broadcaster.publish(audience, parsed.value, routing);
     return true;
   } catch (error) {
     logger.warn('broadcast_failed', { error: error instanceof Error ? error.name : 'unknown' });
@@ -82,9 +84,10 @@ export function publishCashout(
   knownBalance: number | null,
   maskPlayerName: PlayerNameMasker | undefined,
 ): void {
-  publishValidated(broadcaster, logger, { kind: 'PLAYER', playerId: cashout.bet.playerId }, betCashedMessage(cashout, knownBalance));
+  const routing: BroadcastRouting = { operatorId: cashout.bet.operatorId, currency: cashout.bet.currency };
+  publishValidated(broadcaster, logger, { kind: 'PLAYER', playerId: cashout.bet.playerId }, betCashedMessage(cashout, knownBalance), routing);
   const maskedName = maskPlayerName?.(cashout.bet.playerId) ?? null;
-  if (maskedName !== null) publishValidated(broadcaster, logger, { kind: 'ALL' }, feedCashoutMessage(cashout, maskedName));
+  if (maskedName !== null) publishValidated(broadcaster, logger, { kind: 'ALL' }, feedCashoutMessage(cashout, maskedName), routing);
 }
 
 /** A broadcaster that publishes nothing: the default until the process plugs Redis in. */
@@ -105,7 +108,13 @@ export class RedisBetsBroadcaster implements BetsBroadcaster {
     this.#logger = options.logger;
   }
 
-  publish(audience: BroadcastAudience, message: ServerMessage): void {
+  /**
+   * J6-M3: a message about ANOTHER operator than the legacy one (its feed, the change of its
+   * limits) has no audience in the single-operator contract — a client of that contract counts
+   * in francs, for the legacy operator — and is not published (the room mode publishes it).
+   */
+  publish(audience: BroadcastAudience, message: ServerMessage, routing?: BroadcastRouting): void {
+    if (routing !== undefined && routing.operatorId !== DB_LEGACY_OPERATOR_ID) return;
     this.#redis.publish(this.#channel, JSON.stringify({ audience, message })).catch((error: unknown) => {
       this.#logger?.warn('broadcast_failed', { error: error instanceof Error ? error.name : 'unknown' });
     });

@@ -1,5 +1,7 @@
-import { applyMigrations, readMigrationStatus } from '@shivala/db';
-import { HttpWalletClient, createWalletCallRecorder } from '@shivala/wallet-connector';
+import { DB_LEGACY_OPERATOR_ID, applyMigrations, readMigrationStatus } from '@shivala/db';
+import { HttpWalletClient, createOperatorWalletCallRecorder, createOperatorWallets, createWalletCallRecorder, readOperatorWalletConfigs } from '@shivala/wallet-connector';
+import type { OperatorWallets } from '@shivala/wallet-connector';
+import { roomRedisStreams } from '@shivala/protocol/multi-operator';
 import type { FastifyInstance } from 'fastify';
 import { Redis } from 'ioredis';
 import pg from 'pg';
@@ -10,6 +12,8 @@ import { RedisEngineEventReader } from './engine-stream.js';
 import { createFeedNameMasker } from './feed.js';
 import { createBetsHttpServer } from './http.js';
 import { InternalCallVerifier } from './internal-auth.js';
+import { OperatorWalletLatency } from './ops-v2.js';
+import { startReportsCloser } from './reports/index.js';
 import { AlertCounter, readBetsMeasures } from './metrics.js';
 import type { BetsMeasures } from './metrics.js';
 import type { BetsLogger, BetsSettings, LogContext } from './ports.js';
@@ -18,6 +22,7 @@ import type { BetsProcessConfig } from './process-config.js';
 import { ProcessConfigError, readBetsProcessConfig } from './process-config.js';
 import { RedisBetsBroadcaster } from './publications.js';
 import { RedisBetsEventSink } from './redis-events.js';
+import { RoomBetsBroadcaster, RoomBetsEventSink, RoomConfigSnapshotStore, betOwnerFromDatabase, decodeRoomEngineEvent, roomPlayStateReader } from './room-mode.js';
 import { BetsService } from './service.js';
 
 /**
@@ -135,20 +140,59 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
     });
 
     const walletRecorder = createWalletCallRecorder();
-    const wallet = new HttpWalletClient({ baseUrl: config.wallet.baseUrl, keyId: config.wallet.keyId, secret: config.wallet.secret, observer: walletRecorder, allowInsecureHttp: config.wallet.allowInsecureHttp });
+    // J6-M3: the delay of the calls to each operator's wallet over the last minute (`/ops/v2/measures`).
+    const latency = new OperatorWalletLatency();
+    const wallet = new HttpWalletClient({
+      baseUrl: config.wallet.baseUrl,
+      keyId: config.wallet.keyId,
+      secret: config.wallet.secret,
+      observer: {
+        onCall: (report) => {
+          walletRecorder.onCall(report);
+          latency.onCall({ operatorId: DB_LEGACY_OPERATOR_ID, durationMs: report.durationMs });
+        },
+      },
+      allowInsecureHttp: config.wallet.allowInsecureHttp,
+    });
     closers.push(async () => {
       wallet.close();
     });
+    // J6-M3: one wallet per operator (contract 1.1) when `WALLET_OPERATORS` names them
+    // (`readOperatorWalletConfigs` of @shivala/wallet-connector); the client above keeps serving
+    // the legacy operator when it is not in that list.
+    const operatorWalletRecorder = createOperatorWalletCallRecorder();
+    let operatorWallets: OperatorWallets | null = null;
+    if (env['WALLET_OPERATORS'] !== undefined && env['WALLET_OPERATORS'] !== '') {
+      const opened = createOperatorWallets({
+        operators: readOperatorWalletConfigs(env),
+        observer: {
+          onCall: (report) => {
+            operatorWalletRecorder.onCall(report);
+            latency.onCall(report);
+          },
+        },
+        env,
+      });
+      operatorWallets = opened;
+      closers.push(async () => {
+        opened.close();
+      });
+      logger.info('operator_wallets', { operators: opened.operatorIds.join(',') });
+    }
 
     // An alert is a line of the log at level `error`, marked `alert`, and a counter of the measures.
     // Routing it to a person (pager, dashboard) is the deployment's job (J5).
     const alerts = new AlertCounter({ raise: (alert) => logger.error('alert', { ...alert.context, alert: alert.code }) });
     const settings: Required<BetsSettings> = { ...DEFAULT_BETS_SETTINGS, ...options.settings };
-    const events = new RedisBetsEventSink(redis);
-    const broadcaster = new RedisBetsBroadcaster(redis, { logger });
+    // J6-M3: the room mode (`ENGINE_ROOM_ID=main`) speaks the multi-operator contracts on the Redis names of the room.
+    const roomId = config.roomId;
+    const events = roomId === null ? new RedisBetsEventSink(redis) : new RoomBetsEventSink(redis, roomId, betOwnerFromDatabase(pool));
+    const broadcaster = roomId === null ? new RedisBetsBroadcaster(redis, { logger }) : new RoomBetsBroadcaster(redis, roomId, { logger });
+    if (roomId !== null) logger.info('room_mode', { roomId });
 
     // 3. The game configuration: start conditions, then publication to the engine.
-    const gameConfig = new GameConfigService({ pool, events, snapshots: new RedisGameConfigSnapshotStore(redis), development: config.development, alerts, logger, broadcaster });
+    const snapshots = roomId === null ? new RedisGameConfigSnapshotStore(redis) : new RoomConfigSnapshotStore(redis, roomId);
+    const gameConfig = new GameConfigService({ pool, events, snapshots, development: config.development, alerts, logger, broadcaster });
     const snapshot = await gameConfig.start();
     logger.info('game_config_published', { configVersion: snapshot.configVersion });
 
@@ -162,14 +206,29 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
       settings,
       broadcaster,
       config: gameConfig,
+      ...(operatorWallets === null ? {} : { operatorWallets }),
       maskPlayerName: createFeedNameMasker(config.feed.displayNames, config.feed.visibleChars),
       drainEngineEvents: async () => {
         await reader?.drain();
       },
+      ...(roomId === null ? {} : { roomPlayState: roomPlayStateReader(redis, roomId, logger) }),
       ...(config.creditQueue === 'bullmq' ? { creditDispatcher: (worker) => new BullCreditDispatcher({ connection: { url: config.redisUrl }, worker, settings, logger }) } : {}),
     });
     closers.push(() => service.stop());
-    reader = new RedisEngineEventReader({ redis, consumer: config.instanceId, apply: (event) => service.applyEngineEvent(event), settings, alerts, logger });
+    reader = new RedisEngineEventReader({
+      redis,
+      consumer: config.instanceId,
+      apply: (event) => service.applyEngineEvent(event),
+      settings,
+      alerts,
+      logger,
+      ...(roomId === null
+        ? {}
+        : {
+            stream: roomRedisStreams(roomId).engineEvents,
+            decode: decodeRoomEngineEvent(roomId, (version) => gameConfig.configOfVersion(version) ?? gameConfig.current?.config ?? null),
+          }),
+    });
     const startedReader = reader;
     closers.push(() => startedReader.stop());
 
@@ -183,12 +242,47 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
 
     // 7. The internal API, last.
     const measures = (): Promise<BetsMeasures> => readBetsMeasures({ pool, instanceId: config.instanceId, startedAtMs, wallet: () => walletRecorder.measures(), alerts: () => alerts.counts() });
+    // J6-M3: `/ops/v2/config/apply` writes under `shivala_config`, with a login of its own (D-033, D-075).
+    let configPool: pg.Pool | undefined;
+    if (config.configDatabaseUrl !== null) {
+      const opened = new pg.Pool({ connectionString: config.configDatabaseUrl, max: 2 });
+      opened.on('error', (error) => {
+        logger.warn('database_connection_error', { error: error.name, pool: 'config' });
+      });
+      configPool = opened;
+      closers.push(() => opened.end());
+    }
     const server: FastifyInstance = createBetsHttpServer(service, {
       logger,
       measures,
+      opsV2: {
+        pool,
+        latencyP95Ms: (operatorId) => latency.p95Ms(operatorId),
+        wallets: { legacy: { operatorId: DB_LEGACY_OPERATOR_ID, client: wallet }, environment: config.development ? 'TEST' : 'PRODUCTION', ...(operatorWallets === null ? {} : { operatorWallets }) },
+        ...(configPool === undefined ? {} : { configPool }),
+      },
       ...(config.internalAuthKeys.length === 0 ? {} : { auth: new InternalCallVerifier({ keys: config.internalAuthKeys }) }),
     });
     closers.push(() => server.close());
+
+    // J6-M4: the accounting days are closed 2 hours after their end, the complete months get their statement.
+    const stopCloser = startReportsCloser({
+      db: pool,
+      onClosed: ({ operatorId, day }) => {
+        logger.info('accounting_day_closed', { operatorId, day });
+      },
+      onIssued: ({ operatorId, month }) => {
+        logger.info('monthly_statement_issued', { operatorId, month });
+      },
+      // Reserved in the contract (D-118): logged as an alert until the code enters OPERATIONAL_ALERTS.
+      onMismatch: (mismatch) => {
+        logger.error('alert', { alert: 'DAILY_CLOSE_RECOMPUTE_MISMATCH', operatorId: mismatch.operatorId, day: mismatch.day, closeFingerprint: mismatch.closeFingerprint, recomputedFingerprint: mismatch.recomputedFingerprint });
+      },
+      onError: (error) => {
+        logger.warn('reports_closer_failed', { error: describe(error) });
+      },
+    });
+    closers.push(stopCloser);
     await server.listen({ host: config.host, port: config.port });
     const address = server.server.address();
     const port = address !== null && typeof address === 'object' ? address.port : config.port;

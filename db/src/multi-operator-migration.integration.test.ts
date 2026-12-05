@@ -100,7 +100,7 @@ describe.skipIf(adminUrl === undefined)('J6-M1 — the rows written before the m
 
     // J6-M1.
     const applied = await applyMigrations({ connectionString: db.connectionString });
-    expect(applied.map((migration) => migration.fileName)).toEqual(['0012_multi-operator-money-and-scopes.sql', '0013_backoffice-tables-audit-chain-and-row-security.sql']);
+    expect(applied.map((migration) => migration.fileName)).toEqual(['0012_multi-operator-money-and-scopes.sql', '0013_backoffice-tables-audit-chain-and-row-security.sql', '0014_config-change-requests-and-export-files.sql']);
   }, 60_000);
   afterAll(async () => {
     await (db as TestDatabase | undefined)?.drop();
