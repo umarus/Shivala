@@ -3066,3 +3066,30 @@ Branche `j6/awa-a1`. Dossiers touchés : `docs/` (hors `SPEC.md`, `TEAM.md`, `TE
 - `docs/TEAM.md` complété par le coordinateur (Q-37) : `services/backoffice-api/` à Yao, `apps/backoffice/` à Inès.
 - Q-38 tranchée par le coordinateur, question purement technique : la recette technique du portefeuille d'un opérateur tiers (signature, idempotence, débit tardif) est GARDÉE sous ce nom ; elle n'est pas une exigence réglementaire. À confirmer par le propriétaire.
 - Vague 1 lancée en parallèle : Mariam (J6-M1 puis J6-M2), Koffi (J6-K1), Yao (J6-Y1), Inès (J6-I1).
+
+## 2026-12-05 — Inès — J6-I1 : socle de l'application du back-office (`j6/ines-i1`)
+
+Dossiers touchés : `apps/backoffice/` (nouveau) ; à la racine, **seulement** `package.json` (ajout de `apps/backoffice` à `workspaces`, rien d'autre) et `package-lock.json` (le lien du nouvel espace de travail ; aucun paquet téléchargé). Les commandes de la racine (`typecheck`, `lint`, `build`, `test`) couvraient déjà tout espace de travail : l'application y entre sans autre changement.
+
+**Fait (fiche J6-I1, critère par critère).**
+- **Connexion et second facteur** : mot de passe puis code à usage unique (ou code de secours), contrôles avant envoi, messages en français, verrouillage après cinq échecs simulé ; rien de saisi n'est gardé.
+- **Navigation selon les droits** : quatre modules et administration, chaque écran lié à ses actions du contrat ; menu filtré par `mayPerform` pour la portée choisie ; un écran ouvert par son adresse sans le droit dit « Accès refusé ».
+- **Choix de l'opérateur** : liste « Tous les opérateurs » + opérateurs pour la plateforme ; portée fixée, sans choix, pour un utilisateur d'opérateur.
+- **Tableaux paginés** : pagination par curseur (pile des curseurs), premier tableau : opérateurs (E1) ; empilé en fiches sous 640 px.
+- **Montants par devise** : « 5 000 F CFA », « 12,34 € », « 3,00 $ » selon `CURRENCY_EXPONENTS` (par `formatMinorUnits`) ; saisie par `parseDecimalAmount` ; **une saisie XOF avec des centimes est refusée avant envoi**, et toute entrée hors contrat n'est jamais envoyée (le client contrôle params, requête et corps par les schémas stricts de `BACKOFFICE_API`).
+- **Aucune donnée en dur** : tout ce qui s'affiche vient de l'API ; la doublure répond aux **47 routes** depuis `BACKOFFICE_EXAMPLES` (et une copie pour `demo-xof`, avec la configuration de `TEST_OPERATOR_GAME_CONFIGS`), contrôle les droits comme le serveur (403 hors portée), trois scénarios (normal, vide, panne) ; chaque réponse de la doublure, pour chaque compte, passe le schéma de sa route.
+- **Aucun secret dans le navigateur** hors du cookie de session : la valeur anti-falsification reste en mémoire ; essai qui interdit stockage, cookies, `innerHTML`, `fetch` hors du transport HTTP, et toute ressource d'une autre origine.
+- Tableau de bord A1 (cadre : par opérateur, dans sa devise, exposition sur plafond, résultat, pire cas, GGR provisoire), états vide et d'erreur ; accessibilité (lien d'évitement, focus sur le titre, menu au clavier, contraste ≥ 4,5:1 vérifié depuis la feuille de style) ; budget de taille dans `build`.
+
+**Choix techniques.** Pas de cadre d'interface : TypeScript et un assistant DOM de 30 lignes, comme le client de jeu (aucune dépendance nouvelle ; texte jamais interprété comme du balisage ; compatible avec une politique de sécurité du contenu stricte). Dépendances : `@shivala/protocol`, `valibot` (déjà au dépôt, MIT) ; `vite` et `playwright-core` en développement (déjà au dépôt).
+
+**Vérifié.** Depuis la racine : `npm run typecheck` 0, `npm run lint` 0, `npm run build` 0 (premier chargement 112 788 o, limite 200 000 ; construction 118 524 o, limite 300 000), `npm test` 0 — **159 fichiers, 3 347 réussis (3 254 + 93 du back-office), 3 échecs attendus, 16 à faire**. Une première exécution a vu un essai du client de jeu (`renderer.test.ts`) dépasser 5 s sous la charge de la machine partagée ; il passe seul et à la seconde exécution complète. Vérification visuelle : application lancée sur 5473, Chromium sans tête, 1440×900 et 390×844, cinq comptes ; deux passes regard → correction (montant et « F CFA » sur une ligne, déconnexion dans le menu sur téléphone, tableaux en fiches, anneau de focus des titres, titre distinct pour l'accès refusé). Le script vérifie aussi : aucune page plus large que l'écran, aucune erreur de console, aucune requête vers une autre origine. Captures : `apps/backoffice/docs/`.
+
+**Non vérifié.** Rien face à l'API réelle (J6-Y2 n'existe pas) ; pas de lecteur d'écran réel (structure et attributs seulement) ; le flux SSE du direct (J6-I2).
+
+**En suspens.**
+- Avec **Yao (J6-Y2)** : le nom de l'en-tête anti-falsification (le contrat ne le nomme pas ; j'ai pris `X-CSRF-Token`) et l'encodage des requêtes `GET` (une clé par champ non nul, tableaux répétés) ; `src/api/http.ts` est écrit et testé, pas utilisé.
+- Avec **Awa** : le contrat type ses routes en `GenericSchema` ; l'application retrouve les types de ses réponses par les mêmes schémas du contrat (essai qui vérifie que chaque exemple passe les deux). Un `BACKOFFICE_API` qui garderait le type de chaque schéma éviterait ce double.
+- Les écrans des tâches J6-I2 à J6-I6 annoncent leur tâche ; aucun contenu inventé.
+
+**Demandes aux autres.** Yao : confirmer ou corriger les deux points ci-dessus avant de brancher J6-I2. Seydou (J6-S2) : `src/ui/hygiene.test.ts` liste les règles du navigateur tenues par l'application.

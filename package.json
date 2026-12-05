@@ -16,6 +16,7 @@
     "services/engine",
     "services/gateway",
     "apps/game-client",
+    "apps/backoffice",
     "tests",
     "tools/simulation"
   ],
