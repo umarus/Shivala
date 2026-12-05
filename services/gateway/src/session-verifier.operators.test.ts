@@ -52,8 +52,9 @@ describe('Jane Doe of demo-eur, validated by the wallet of demo-eur (contract 1.
     expect(issued?.token).toMatch(/^shop1\.demo-eur\./);
     const admission = await verifier.verify(issued?.token);
     expect(admission).toMatchObject({ ok: true, session: { playerId: 'sim-jane-doe', currency: 'EUR' } });
-    // D-124: the simulated wallet gives no pseudo in contract 1.1 today (Mariam): the fallback, never the identifier.
-    expect(admission.ok && admission.session.displayName).toBe(DISPLAY_NAME_FALLBACK);
+    // D-124: the pseudo is the one demo-eur's wallet gives (contract 1.1, `displayName`), never the identifier.
+    expect(admission.ok && admission.session.displayName).toBe(JANE_DOE_EUR_DEMO_ACCOUNT.displayName);
+    expect(DISPLAY_NAME_FALLBACK).not.toBe(JANE_DOE_EUR_DEMO_ACCOUNT.displayName);
     expect(simulated.operators.get('demo-eur')?.wallet.receivedRequests().map((request) => request.call)).toEqual(['sessionValidate']);
     expect(log.text()).not.toContain(issued?.token ?? 'no-token');
     // Her balance is read in EUR too.

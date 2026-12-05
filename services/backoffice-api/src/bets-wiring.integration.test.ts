@@ -45,6 +45,8 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
   let frozenNowMs: number | null = null;
   /** `false`: the bets service does not answer `initializeOperatorConfig` (to see the resumption). */
   let initializeServed = true;
+  /** What the API sent to `initializeOperatorConfig`, served or not. */
+  const initializeCalls: { changeRequestId: string; config: unknown }[] = [];
 
   const connect = async (email: string): Promise<Client> => {
     const client = new Client(harness);
@@ -64,7 +66,11 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
     bets = createBetsHttpServer({} as BetsService, { opsV2: { pool: owner, configPool, wallets: {} } });
     await bets.listen({ port: 0, host: '127.0.0.1' });
     const real = createBetsOps({ baseUrl: `http://127.0.0.1:${String((bets.server.address() as AddressInfo).port)}`, keyId: 'backoffice-test', secret: Buffer.from('dev-only-not-a-secret:backoffice-ops-test-0001') });
-    const ops: BetsOps = { ...real, initializeOperatorConfig: (request) => (initializeServed ? real.initializeOperatorConfig(request) : Promise.resolve(null)) };
+    const ops: BetsOps = { ...real, initializeOperatorConfig: (request) => {
+        initializeCalls.push({ changeRequestId: request.changeRequestId, config: request.config });
+        return initializeServed ? real.initializeOperatorConfig(request) : Promise.resolve(null);
+      },
+    };
     harness = await startHarness({ ops, nowMs: () => frozenNowMs ?? Date.now() });
     await owner.query(
       `INSERT INTO game_config (key, value, valid_from, changed_by, operator_id)
@@ -219,6 +225,13 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
     expect(Object.fromEntries(config.rows.map((row) => [row.key, row.value]))).toEqual(USD_CONFIG);
     expect((await owner.query(`SELECT 1 FROM operators WHERE id = $1`, [operatorId])).rowCount).toBe(1);
     expect(errorOf(await approver.post(`/bo/v1/change-requests/${id}/approve`, { requestId: newRequestId() }))).toBe('STATE_CONFLICT');
+    // Mariam (J6-M4): the bets service does not compare the configuration of a replay; the API
+    // sends, each time, the one stored with the request (append-only), never one of the new call.
+    expect(initializeCalls.filter((call) => call.changeRequestId === id)).toEqual([
+      { changeRequestId: id, config: USD_CONFIG },
+      { changeRequestId: id, config: USD_CONFIG },
+    ]);
+    await expect(owner.query(`UPDATE change_requests SET payload = payload WHERE id = $1`, [id])).rejects.toThrow();
   });
 
   it('balance and wallet test go to the bets service: with no wallet in its process, 503 and a failed test recorded', async () => {
