@@ -462,6 +462,7 @@ export async function findVoidedRounds(
  * `openedAtMs`, is the value of a change that was NOT in force yet at that instant. Returns,
  * per key, the changes announced for later than `openedAtMs` and the value in force then.
  * Empty when `game_config` holds no row for the keys (the table is fed by J2-M5).
+ * Mono-operator until J6-M3 (D-118): the room `main` and the legacy operator only (migration 0012).
  */
 export async function findNoticeBoundValuesAt(
   db: Queryable,
@@ -471,7 +472,7 @@ export async function findNoticeBoundValuesAt(
     `SELECT key, value, round(extract(epoch FROM valid_from) * 1000)::bigint AS effective_at_ms,
             valid_from <= to_timestamp($1::double precision / 1000) AS in_force
        FROM game_config
-      WHERE key = ANY($2::text[])
+      WHERE key = ANY($2::text[]) AND (room_id = 'main' OR operator_id = shivala_legacy_operator_id())
       ORDER BY key, valid_from`,
     [openedAtMs, [...NOTICE_BOUND_GAME_CONFIG_KEYS]],
   );

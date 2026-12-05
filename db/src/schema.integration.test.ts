@@ -34,6 +34,8 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
       '0009_payout-within-exposure.sql',
       '0010_config-notice-cap-audit-and-roles.sql',
       '0011_bets-service-reads-the-migration-ledger.sql',
+      '0012_multi-operator-money-and-scopes.sql',
+      '0013_backoffice-tables-audit-chain-and-row-security.sql',
     ]);
     expect(await applyMigrations({ connectionString: db.connectionString })).toEqual([]);
     const status = await readMigrationStatus({ connectionString: db.connectionString });
@@ -42,7 +44,7 @@ describe.skipIf(adminUrl === undefined)('migrations on an empty database (J2-M1)
 
   it('creates the tables of SPEC §7 and those the closing decisions add', async () => {
     const { rows } = await db.pool.query<{ table_name: string }>(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'migrations'`,
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'migrations'`,
     );
     expect(rows.map((row) => row.table_name).sort()).toEqual([...DB_TABLE_NAMES].sort());
   });

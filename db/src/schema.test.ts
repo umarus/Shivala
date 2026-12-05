@@ -117,7 +117,8 @@ describe('schema constants mirror the SQL of the migrations (J2-M1)', () => {
     const sql = await readMigrations();
     expect(sql).toContain(`ARRAY ARRAY[${Object.values(DB_ROLES).map((role) => `'${role}'`).join(', ')}]`);
     expect(sql).toContain('NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
-    expect(sql).not.toMatch(/PASSWORD/i);
+    // `password_hash` (0013) is a column of the back-office users; a role password is the word alone.
+    expect(sql).not.toMatch(/\bPASSWORD\b/i);
     expect(sql).not.toMatch(/CREATE ROLE [^%]/);
     expect(SCHEMA_OWNER_ROLE).toBe(DB_ROLES.owner);
     // No right that removes or rewrites a row is ever granted, to any role.
