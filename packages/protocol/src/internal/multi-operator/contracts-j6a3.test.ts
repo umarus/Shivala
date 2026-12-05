@@ -168,7 +168,11 @@ describe('J6-A3 — launch (requests of Yao, J6-Y1 point 3, and of Inès, J6-I7 
     expect(launchUrlKeepsTicketInFragment(`https://jeu.example/play?operator=demo-eur&ticket=${ticket}`)).toBe(false);
     expect(launchUrlKeepsTicketInFragment(`https://jeu.example/play?operator=demo-eur&ticket=${ticket}#ticket=${ticket}`)).toBe(false);
     expect(launchUrlKeepsTicketInFragment(`https://jeu.example/play?operator=demo-eur#other=1`)).toBe(false);
+    expect(launchUrlKeepsTicketInFragment(LAUNCH_EXAMPLES.launched.launchUrl)).toBe(true);
+    // The schema refuses a ticket in the query; a fragment without a real ticket stays possible (doubles of the launcher).
     expect(accepts(launchResponseSchema, { ...LAUNCH_EXAMPLES.launched, launchUrl: `https://jeu.example/play?operator=demo-eur&ticket=${ticket}` })).toBe(false);
+    expect(accepts(launchResponseSchema, { ...LAUNCH_EXAMPLES.launched, launchUrl: `https://jeu.example/play?ticket=${ticket}#ticket=${ticket}` })).toBe(false);
+    expect(accepts(launchResponseSchema, { ...LAUNCH_EXAMPLES.launched, launchUrl: 'https://game.example/play?operator=demo-eur#t' })).toBe(true);
   });
 
   it('http is admitted on the loopback only (development page of Vite)', () => {

@@ -89,7 +89,18 @@ export const embedOriginSchema = v.pipe(
 /** Query parameter of the launch URL that names the origin of the operator's page (D-123). */
 export const LAUNCH_URL_EMBED_ORIGIN_PARAM = 'embedOrigin';
 
-/** `true` when the ticket of a launch URL is in its fragment (`#ticket=`) and nowhere before it. */
+/** `true` when the QUERY of a URL (what a server receives) carries no `ticket` parameter. */
+export function launchUrlQueryHasNoTicket(url: string): boolean {
+  const hashAt = url.indexOf('#');
+  return !/[?&]ticket=/.test(hashAt < 0 ? url : url.slice(0, hashAt));
+}
+
+/**
+ * `true` when the ticket of a launch URL is in its fragment (`#ticket=<43 chars>`) and nowhere
+ * before it: what the gateway produces and checks in its tests. The schema enforces the second
+ * half only (`launchUrlQueryHasNoTicket`): a double of the launcher may answer a URL without a
+ * real ticket.
+ */
 export function launchUrlKeepsTicketInFragment(url: string): boolean {
   const hashAt = url.indexOf('#');
   if (hashAt < 0) return false;
@@ -140,7 +151,7 @@ export const launchResponseSchema = v.variant('outcome', [
      * The ticket is in the FRAGMENT, which a browser sends to no server (D-123); never in the
      * query. Loopback `http` admitted for development.
      */
-    launchUrl: v.pipe(launchPageUrlSchema, v.check(launchUrlKeepsTicketInFragment, 'the ticket is in the fragment of the launch URL (#ticket=), never in its query')),
+    launchUrl: v.pipe(launchPageUrlSchema, v.check(launchUrlQueryHasNoTicket, 'the ticket of a launch URL is never in its query: it is in the fragment (#ticket=)')),
     currency: operatorCurrencySchema,
     ticketExpiresAtMs: wallClockMsSchema,
   }),
