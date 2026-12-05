@@ -3059,3 +3059,10 @@ Branche `j6/awa-a1`. Dossiers touchés : `docs/` (hors `SPEC.md`, `TEAM.md`, `TE
 - **Seydou** — rien à reprendre dans `tests/src/contracts/` aujourd'hui. Pour J6-S1 : les noms Redis et constructeurs de clés de l'entrée `multi-operator` échappent à la liste figée de `secrecy.test.ts`, qui ne lit que la racine (D-118) ; à relire. À J6-M5 : `wallet-contract.test.ts` exige que `session/validate` refuse EUR ; il faudra le reprendre quand le contrat 1.1 l'acceptera.
 
 **Questions pour le décideur produit.** **Q-38** — voulait-il retirer aussi le kit de conformité technique du portefeuille d'un opérateur (essai de signature, d'idempotence, du débit tardif P-3), ou seulement le réglementaire ? *Recommandation : le garder, sous le nom « recette technique du portefeuille », dès qu'un premier opérateur tiers est en vue.*
+
+## 2026-12-05 — Coordination : J6-A1 intégré, TEAM.md complété, vague 1 lancée
+
+- `j6/awa-a1` fusionnée (D-113 à D-118) ; `typecheck`, `lint`, `build` réussis ; `npm test` 3 254 réussis, 3 échecs attendus.
+- `docs/TEAM.md` complété par le coordinateur (Q-37) : `services/backoffice-api/` à Yao, `apps/backoffice/` à Inès.
+- Q-38 tranchée par le coordinateur, question purement technique : la recette technique du portefeuille d'un opérateur tiers (signature, idempotence, débit tardif) est GARDÉE sous ce nom ; elle n'est pas une exigence réglementaire. À confirmer par le propriétaire.
+- Vague 1 lancée en parallèle : Mariam (J6-M1 puis J6-M2), Koffi (J6-K1), Yao (J6-Y1), Inès (J6-I1).

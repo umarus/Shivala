@@ -7,8 +7,8 @@ Six agents IA, chacun avec un poste et des dossiers qui lui appartiennent. Le d�
 | Awa | Architecte et cheffe technique | `docs/`, configuration du projet, types partagés | Décideur produit |
 | Koffi | Développeur moteur de jeu | `services/engine/`, `packages/fairness/` | Awa |
 | Mariam | Développeuse mises et portefeuille | `services/bets/`, `services/wallet-connector/`, `db/` | Awa |
-| Yao | Développeur temps réel | `services/gateway/`, `packages/protocol/` | Awa |
-| Inès | Développeuse client de jeu | `apps/game-client/` | Awa |
+| Yao | Développeur temps réel | `services/gateway/`, `services/backoffice-api/` (J6), `packages/protocol/` | Awa |
+| Inès | Développeuse client de jeu | `apps/game-client/`, `apps/backoffice/` (J6) | Awa |
 | Seydou | Testeur et relecteur sécurité | `tests/`, `tools/simulation/` | Décideur produit, directement |
 
 ## Circuit d'une tâche
