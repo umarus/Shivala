@@ -15,6 +15,7 @@ import {
 } from './api.js';
 import { WALLET_PROTOCOL_ERROR_CODES, WALLET_PROTOCOL_ERROR_HTTP_STATUS, WALLET_REFUSAL_CODES } from './codes.js';
 import { WALLET_API_EXAMPLES, WALLET_API_EXAMPLES_V1_1, WALLET_SIGNATURE_EXAMPLE_PARTS } from './examples.js';
+import { WALLET_STATEMENT_EXAMPLE, walletStatementSchema } from '../statement.js';
 import { walletProtocolErrorSchema } from './schemas.js';
 import {
   WALLET_NONCE_RETENTION_MS,
@@ -202,6 +203,7 @@ describe('docs/WALLET-API.md §12: contract 1.1, written as a new version (J6-M5
   const section12 = DOC.slice(DOC.indexOf('## 12. '));
   const SCHEMAS_V11: Record<string, v.GenericSchema> = {
     error: walletProtocolErrorSchema,
+    statement: walletStatementSchema,
     'debitXof.request': WALLET_CALLS_V1_1.debit.requestSchema,
     'debitXof.response': WALLET_CALLS_V1_1.debit.responseSchema,
     ...Object.fromEntries(
@@ -248,6 +250,23 @@ describe('docs/WALLET-API.md §12: contract 1.1, written as a new version (J6-M5
     expect(parsedV11('debitXof.request')).toEqual([WALLET_API_EXAMPLES_V1_1.debitXof.request]);
     expect(parsedV11('debitXof.response')).toEqual([WALLET_API_EXAMPLES_V1_1.debitXof.ok]);
     expect(parsedV11('error')).toEqual([{ outcome: 'ERROR', code: 'INVALID_REQUEST' }]);
+    expect(parsedV11('statement')).toEqual([WALLET_STATEMENT_EXAMPLE]);
+  });
+
+  it('D-124 — displayName of session/validate is described as the only optional field, with its fallback', () => {
+    expect(section12).toContain('`displayName`');
+    expect(section12).toContain('« Joueur »');
+    expect(WALLET_API_EXAMPLES_V1_1.sessionValidate.ok.displayName).toBeDefined();
+  });
+
+  it('D-128 — §12.8 describes the statement (walletStatementSchema) as the provisional shape of P-9', () => {
+    const section128 = section12.slice(section12.indexOf('### 12.8'));
+    expect(section12.indexOf('### 12.8')).toBeGreaterThan(0);
+    expect(section128).toContain('P-9');
+    expect(section128).toContain('provisoire');
+    for (const field of ['operatorId', 'currency', 'fromMs', 'toMs', 'movements', 'manualPayouts', 'txId', 'type', 'playerId', 'amount', 'appliedAtMs', 'reference']) {
+      expect(section128, field).toMatch(new RegExp('[`.]' + field + '`'));
+    }
   });
 
   it('the examples of 1.1 are not requests of 1.0: currency is new in a movement (strict requests)', () => {

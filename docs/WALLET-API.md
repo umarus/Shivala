@@ -18,7 +18,7 @@ Ce document se lit seul. Il décrit les cinq appels que le jeu fait au portefeui
 | --- | --- | --- |
 | `1.0.0-draft.1` | 2026-11-28 | Première version transmise |
 | `1.0.0-draft.2` | 2026-11-28 | Voir la liste ci-dessous |
-| `1.1.0` | 2026-12-05 | Plateforme multi-opérateurs (D-111, D-114) : **nouvelle version, au §12**. `currency` obligatoire dans `debit`, `credit`, `rollback` et répétée par la réponse `OK` ; `amount` en unités mineures de `currency` ; `session/validate` et `balance` répondent la devise du compte (`XOF`, `EUR` ou `USD`) ; une clé par opérateur et par environnement. La version `1.0.0-draft.2` (§1 à §11) reste celle transmise à Bet360 |
+| `1.1.0` | 2026-12-05 | Plateforme multi-opérateurs (D-111, D-114) : **nouvelle version, au §12**. `currency` obligatoire dans `debit`, `credit`, `rollback` et répétée par la réponse `OK` ; `amount` en unités mineures de `currency` ; `session/validate` et `balance` répondent la devise du compte (`XOF`, `EUR` ou `USD`) ; une clé par opérateur et par environnement ; `session/validate` peut donner le pseudo du joueur (`displayName`, facultatif, D-124) ; forme provisoire du relevé des mouvements (§12.8, D-128). La version `1.0.0-draft.2` (§1 à §11) reste celle transmise à Bet360 |
 
 De `1.0.0-draft.1` à `1.0.0-draft.2` :
 
@@ -604,6 +604,7 @@ La plateforme sert désormais plusieurs opérateurs. Chacun a **son** portefeuil
 | `currency` dans `debit`, `credit`, `rollback` | Absente (XOF implicite) | **Obligatoire** : la devise du compte du joueur, donc celle de l'opérateur |
 | Réponse `OK` de `debit`, `credit`, `rollback` | Reprend `txId` (et `originalTxId`) | Reprend aussi **`currency`**, à l'identique (§12.3) |
 | `session/validate` | `currency` vaut `XOF`, rien d'autre | `currency` vaut la devise du compte : `XOF`, `EUR` ou `USD` |
+| Pseudo du joueur | — | `session/validate` peut répondre **`displayName`**, **facultatif** (§12.4, D-124) |
 | `balance` | `balance` seul | `balance` **et** `currency` |
 | Mouvement dans une autre devise que le compte | — | **Rejeté** : `400`, `INVALID_REQUEST`, rien n'est fait ni mémorisé (§12.3) |
 | Clés de signature | Une clé par environnement | **Une clé par opérateur et par environnement** (§12.5) |
@@ -635,7 +636,11 @@ Un montant est un **nombre entier JSON** d'unités mineures de la devise (norme 
 
 Les tableaux des §3.1 à §3.5 restent valables ; s'y ajoutent les champs ci-dessous. Exemples pour un compte en euros.
 
-**`POST /session/validate`.** Requête inchangée. Réponse `OK` : `currency` vaut la devise du compte (`XOF`, `EUR` ou `USD`). Refus inchangés.
+**`POST /session/validate`.** Requête inchangée. Réponse `OK` : `currency` vaut la devise du compte (`XOF`, `EUR` ou `USD`), et, si l'opérateur le souhaite, `displayName`. Refus inchangés.
+
+| Champ ajouté | Type | Description |
+| --- | --- | --- |
+| `displayName` | texte, **facultatif** | Pseudo du joueur, tel que l'opérateur veut qu'il apparaisse dans le jeu (D-124) : 1 à 32 caractères, sans caractère de contrôle ni espace au début ou à la fin. **Seul champ facultatif du contrat.** Absent, le jeu affiche « Joueur ». Le jeu ne fabrique jamais de pseudo à partir de `playerId` et ne montre jamais `playerId`. Un `displayName` mal formé est ignoré comme un champ inconnu (§2.1) : la session reste valable, le joueur apparaît « Joueur » |
 
 <!-- exemple-1.1: sessionValidate.request -->
 ```json v1.1
@@ -644,7 +649,7 @@ Les tableaux des §3.1 à §3.5 restent valables ; s'y ajoutent les champs ci-de
 
 <!-- exemple-1.1: sessionValidate.response -->
 ```json v1.1
-{ "outcome": "OK", "playerId": "player-2002", "currency": "EUR", "limits": {} }
+{ "outcome": "OK", "playerId": "player-2002", "currency": "EUR", "limits": {}, "displayName": "Awa K." }
 ```
 
 <!-- exemple-1.1: sessionValidate.response -->
@@ -780,3 +785,42 @@ Le même débit pour un opérateur en francs CFA : les montants du §3.3, et `"c
 
 - Schémas `1.1.0` : `services/wallet-connector/src/contract/schemas-v1-1.ts` (`WALLET_CALLS_V1_1`, `WALLET_CONTRACT_VERSION_V1_1`), lecture des réponses `readWalletResponseV11` (`txId`, `originalTxId` et `currency` comparés à la requête), exemples `WALLET_API_EXAMPLES_V1_1`. Les blocs `json v1.1` de ce §12 sont validés contre ces schémas par `wallet-api-doc.test.ts`.
 - Client par opérateur : `createOperatorWallets` ; portefeuilles simulés `demo-xof` (Jon Do, 5 000 000 F) et `demo-eur` (Jane Doe, 5 000,00 € = `500000`), qui appliquent ce §12, refus `INVALID_REQUEST` compris.
+- Pseudo (D-124) : `displayName` de `sessionValidateResponseSchemaV11` ; un pseudo mal formé est retiré de la réponse lue (`listIgnoredResponseFields` le nomme). Les opérateurs simulés donnent celui de leurs comptes (« Jane Doe », « Jon Do »).
+- Relevé (§12.8) : `walletStatementSchema` et `WALLET_STATEMENT_EXAMPLE` (`services/wallet-connector/src/statement.ts`) ; le bloc `json v1.1` du §12.8 est validé par `wallet-api-doc.test.ts`.
+
+### 12.8 Relevé des mouvements — forme provisoire (P-9)
+
+Le rapprochement quotidien (§9) compare, opérateur par opérateur et dans sa devise, les mouvements que le jeu a enregistrés à ceux que le portefeuille a **réellement appliqués**. La façon dont un portefeuille donne cette liste est la question **P-9**, encore ouverte (§10) : fichier, export ou appel. En attendant la réponse de chaque opérateur, voici la forme que le jeu lit (D-128). Elle est **provisoire** : elle sera adaptée à la réponse de chaque opérateur, sans changer les cinq appels.
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `operatorId` | texte | Opérateur du relevé ; un relevé d'un autre opérateur est refusé avant toute comparaison |
+| `currency` | `"XOF"`, `"EUR"` ou `"USD"` | Devise de l'opérateur ; chaque mouvement est dans cette devise |
+| `fromMs`, `toMs` | entiers (ms depuis 1970, UTC) | Période couverte, `[fromMs, toMs[` ; `fromMs` < `toMs`. Un mouvement du jeu hors de cette période n'est pas déclaré absent |
+| `movements` | liste | **Chaque mouvement appliqué à un solde** pendant la période, et seulement ceux-là : ni refus, ni requête rejetée, ni rejeu sans effet |
+| `movements[].txId` | texte | Le `txId` reçu dans la requête (§2.2) |
+| `movements[].type` | `"DEBIT"`, `"CREDIT"` ou `"ROLLBACK"` | Le type du mouvement |
+| `movements[].playerId` | texte | Le joueur |
+| `movements[].amount` | entier ≥ 1 | Montant en unités mineures de `currency` (§12.2) |
+| `movements[].currency` | devise | Égale à `currency` |
+| `movements[].appliedAtMs` | entier (ms, UTC) | Instant où le portefeuille a appliqué le mouvement ; dans `[fromMs, toMs[` |
+| `manualPayouts` | liste, ou `null` | Gains versés à la main par le service client pour un crédit refusé (§3.4), par leur référence ; `null` si le relevé ne les porte pas (le jeu dit alors qu'il ne peut pas les vérifier) |
+| `manualPayouts[].reference` | texte (1 à 200 caractères) | Référence du versement, celle que le service client a saisie |
+| `manualPayouts[].playerId`, `amount`, `currency` | | Le joueur, le montant en unités mineures, la devise |
+
+<!-- exemple-1.1: statement -->
+```json v1.1
+{
+  "operatorId": "demo-eur",
+  "currency": "EUR",
+  "fromMs": 1796425200000,
+  "toMs": 1796511600000,
+  "movements": [
+    { "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:debit", "type": "DEBIT", "playerId": "player-2002", "amount": 1234, "currency": "EUR", "appliedAtMs": 1796462102120 },
+    { "txId": "8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34:credit", "type": "CREDIT", "playerId": "player-2002", "amount": 1690, "currency": "EUR", "appliedAtMs": 1796462111480 }
+  ],
+  "manualPayouts": [{ "reference": "PAY-2026-12-05-0001", "playerId": "player-2003", "amount": 2500, "currency": "EUR" }]
+}
+```
+
+Ce que le jeu en fait : chaque écart (mouvement absent d'un côté, appliqué deux fois, montant, joueur ou devise différents, mouvement non abouti, versement manuel absent du relevé) est nommé avec la mise, le joueur, le montant et le `txId`, et lève l'alerte `RECONCILIATION_DISCREPANCY` ; un débit appliqué après son annulation garde son alerte propre (`LATE_DEBIT_REPORTED`, §10.1).

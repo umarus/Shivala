@@ -134,6 +134,11 @@ export interface SimulatedWalletOptions {
    * in every `OK` answer; `session/validate` and `balance` answer `currency`.
    */
   readonly contract?: { readonly version: '1.1'; readonly currency: OperatorCurrency };
+  /**
+   * Contract 1.1 (D-124): the nickname `session/validate` gives each player, by `playerId`; a
+   * demonstration account of `accounts` gives its own. A player without one: no `displayName`.
+   */
+  readonly displayNames?: Readonly<Record<string, string>>;
 }
 
 export interface SimulatedWallet {
@@ -330,7 +335,11 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
     switch (call) {
       case 'sessionValidate': {
         const parsed = validate(WALLET_CALLS_V1_1.sessionValidate.requestSchema, body);
-        return parsed.ok ? inCurrency(ok(ledger.validateSession(parsed.value, nowMs()))) : protocolError('INVALID_REQUEST');
+        if (!parsed.ok) return protocolError('INVALID_REQUEST');
+        // D-124: the nickname of the demonstration account, as an operator gives it.
+        const answer = ledger.validateSession(parsed.value, nowMs());
+        const displayName = answer.outcome === 'OK' ? (options.displayNames?.[answer.playerId] ?? ledger.demoAccounts().find((each) => each.playerId === answer.playerId)?.displayName) : undefined;
+        return inCurrency(ok(displayName === undefined ? answer : { ...answer, displayName }));
       }
       case 'debit': {
         const parsed = validate(WALLET_CALLS_V1_1.debit.requestSchema, body);
