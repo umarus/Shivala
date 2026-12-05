@@ -1,10 +1,11 @@
-import { HttpWalletClient } from '@shivala/wallet-connector';
+import { HttpWalletClient, OperatorWalletClient } from '@shivala/wallet-connector';
+import type { WalletCallReport } from '@shivala/wallet-connector';
 import { Redis } from 'ioredis';
 
 import { HttpBetsClient, HttpLegacyBetsClient, legacyBetsApi } from './bets-client.js';
 import type { BetsApi } from './bets-client.js';
 import { GatewayConfigError, readGatewayConfig } from './config.js';
-import type { GatewayConfig } from './config.js';
+import type { GatewayConfig, OperatorConfig } from './config.js';
 import { Gateway } from './gateway.js';
 import type { GatewayLogger } from './logger.js';
 import { createJsonLogger, errorName } from './logger.js';
@@ -34,6 +35,24 @@ export class GatewayStartRefusedError extends Error {
   }
 }
 
+/**
+ * The wallet client of one operator. The default operator speaks contract 1.0 (XOF, the
+ * simulated Bet360 of Jon Do); every other one contract 1.1, which answers in the operator's
+ * currency: a 1.0 client reads an answer in EUR as unreadable, and Jane Doe of `demo-eur`
+ * could not be validated (`play:full`, J6).
+ */
+export function createGatewayWallet(operator: OperatorConfig, options: { readonly isDefault: boolean; readonly development: boolean; readonly logger: GatewayLogger }): HttpWalletClient | OperatorWalletClient {
+  const observer = {
+    onCall(report: WalletCallReport) {
+      if (report.outcome !== 'OK') options.logger.warn('wallet_call', { operatorId: operator.operatorId, call: report.call, outcome: report.outcome, code: report.code, reason: report.unknownReason, status: report.httpStatus });
+    },
+  };
+  const connection = { baseUrl: operator.walletBaseUrl, keyId: operator.walletKeyId, secret: operator.walletSecret, allowInsecureHttp: options.development };
+  return options.isDefault
+    ? new HttpWalletClient({ ...connection, observer })
+    : new OperatorWalletClient({ ...connection, operatorId: operator.operatorId, currency: operator.currency, active: operator.live }, observer);
+}
+
 /** Builds and starts a gateway from a configuration. Exported so that a test starts the very assembly the process runs. */
 export async function startGateway(config: GatewayConfig, env: Readonly<Record<string, string | undefined>>, logger: GatewayLogger): Promise<RunningGateway> {
   const simulatedKeys = config.simulatedSessionKey === null ? undefined : [config.simulatedSessionKey];
@@ -53,25 +72,12 @@ export async function startGateway(config: GatewayConfig, env: Readonly<Record<s
   const redis = await connect('shivala-gateway');
   const subscriber = await connect('shivala-gateway-sub');
   // One wallet client per operator: a player is validated by the wallet of HIS operator (D-111).
-  const wallets = config.operators.map(
-    (operator) =>
-      new HttpWalletClient({
-        baseUrl: operator.walletBaseUrl,
-        keyId: operator.walletKeyId,
-        secret: operator.walletSecret,
-        allowInsecureHttp: config.development,
-        observer: {
-          onCall(report) {
-            if (report.outcome !== 'OK') logger.warn('wallet_call', { operatorId: operator.operatorId, call: report.call, outcome: report.outcome, code: report.code, reason: report.unknownReason, status: report.httpStatus });
-          },
-        },
-      }),
-  );
+  const wallets = config.operators.map((operator) => createGatewayWallet(operator, { isDefault: operator.operatorId === config.defaultOperatorId, development: config.development, logger }));
   const closeWallets = (): void => {
     for (const wallet of wallets) wallet.close();
   };
   const operators: GatewayOperator[] = config.operators.map((operator, index) => {
-    const wallet = wallets[index] as HttpWalletClient;
+    const wallet = wallets[index] as HttpWalletClient | OperatorWalletClient;
     return {
       operatorId: operator.operatorId,
       currency: operator.currency,

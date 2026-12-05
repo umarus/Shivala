@@ -2,7 +2,9 @@ import { SESSION_REFUSAL_REASONS, verifiedSessionSchema, validate } from '@shiva
 import { SIMULATED_PLATFORM_DEV_KEY, SIMULATED_SESSION_TOKEN_CLAIMS_EXAMPLE, SIMULATED_SESSION_TOKEN_EXAMPLE } from '@shivala/protocol/simulated';
 import { describe, expect, it } from 'vitest';
 
-import { createSessionVerifier, listSessionVerifierStartRefusals } from './session-verifier.js';
+import { DISPLAY_NAME_FALLBACK, verifiedSessionSchema as multiOperatorSessionSchema } from '@shivala/protocol/multi-operator';
+
+import { OPAQUE_TOKEN_SESSION_LIFE_MS, createSessionVerifier, listSessionVerifierStartRefusals } from './session-verifier.js';
 import type { GatewayAlert, SessionAdmission } from './session-verifier.js';
 import { FakeWallet, claimsFor, signToken } from './testing/doubles.js';
 
@@ -151,6 +153,134 @@ describe('a simulated token outside simulated mode (D-097 points 5 and 7; point 
     expect(listSessionVerifierStartRefusals({ mode: 'real', env: DEV_ENV })).toEqual([{ code: 'REAL_SESSION_VERIFIER_MISSING', details: [] }]);
   });
 });
+
+describe('an operator\'s OPAQUE token in simulated mode: read by THAT operator\'s wallet, as contract 1.1 says (D-111, D-129; play:full, Jane Doe)', () => {
+  const now = 1_800_000_000_000;
+  /** A wallet of an operator that knows the tokens it issued, and nothing else (the simulated operator's ledger). */
+  function operatorWallet(currency: 'XOF' | 'EUR', issued: Record<string, string>, displayNames: Record<string, unknown> = {}): FakeWallet {
+    const wallet = new FakeWallet();
+    wallet.sessionAnswer = (token) => {
+      const playerId = issued[token];
+      if (playerId === undefined) return { outcome: 'REFUSED', code: 'SESSION_INVALID' };
+      return { outcome: 'OK', playerId, currency, limits: {}, ...(playerId in displayNames ? { displayName: displayNames[playerId] } : {}) } as never;
+    };
+    return wallet;
+  }
+  const JANE_TOKEN = `shop1.demo-eur.${'J'.repeat(43)}`;
+  const JON_TOKEN = `shop1.demo-xof.${'X'.repeat(43)}`;
+
+  it('a VALID opaque token: the wallet is asked once, and its answer makes the session (player and currency of the wallet, pseudo of the fallback, a sessionId that is not the token)', async () => {
+    const wallet = operatorWallet('EUR', { [JANE_TOKEN]: 'sim-jane-doe' });
+    const verifier = createSessionVerifier({ mode: 'simulated', wallet, nowMs: () => now });
+    const admission = await verifier.verify(JANE_TOKEN);
+    expect(admission).toMatchObject({ ok: true, session: { playerId: 'sim-jane-doe', currency: 'EUR', displayName: DISPLAY_NAME_FALLBACK, issuedAtMs: now, expiresAtMs: now + OPAQUE_TOKEN_SESSION_LIFE_MS } });
+    expect(wallet.validated).toEqual([JANE_TOKEN]);
+    if (!admission.ok) throw new Error('refused');
+    // What the gateway and the launcher build from it is a multi-operator session of the contract.
+    expect(validate(multiOperatorSessionSchema, { operatorId: 'demo-eur', ...admission.session }).ok).toBe(true);
+    expect(admission.session.sessionId).toMatch(/^op-[A-Za-z0-9_-]{40}$/);
+    // Nothing returned carries the token, nor any piece of it long enough to matter.
+    expect(JSON.stringify(admission)).not.toContain(JANE_TOKEN);
+    expect(JSON.stringify(admission)).not.toContain('J'.repeat(8));
+    // Stable for the same token in this process, different for another one.
+    const again = await verifier.verify(JANE_TOKEN);
+    expect(again.ok && again.session.sessionId).toBe(admission.session.sessionId);
+    const other = operatorWallet('EUR', { [JANE_TOKEN]: 'sim-jane-doe', [`${JANE_TOKEN}2`]: 'sim-jane-doe' });
+    const second = createSessionVerifier({ mode: 'simulated', wallet: other, nowMs: () => now });
+    const a = await second.verify(JANE_TOKEN);
+    const b = await second.verify(`${JANE_TOKEN}2`);
+    expect(a.ok && b.ok && a.session.sessionId !== b.session.sessionId).toBe(true);
+  });
+
+  it('D-124: the pseudo is the one the wallet gives when it is one; otherwise "Joueur" — never the identifier', async () => {
+    const pseudo = async (displayName: unknown): Promise<string | null> => {
+      const wallet = operatorWallet('EUR', { [JANE_TOKEN]: 'sim-jane-doe' }, { 'sim-jane-doe': displayName });
+      const admission = await createSessionVerifier({ mode: 'simulated', wallet, nowMs: () => now }).verify(JANE_TOKEN);
+      return admission.ok ? admission.session.displayName : null;
+    };
+    expect(await pseudo('Jane Doe')).toBe('Jane Doe');
+    expect(await pseudo(' Jane ')).toBe(DISPLAY_NAME_FALLBACK);
+    expect(await pseudo('Jane\u0000')).toBe(DISPLAY_NAME_FALLBACK);
+    expect(await pseudo('')).toBe(DISPLAY_NAME_FALLBACK);
+    expect(await pseudo(42)).toBe(DISPLAY_NAME_FALLBACK);
+    expect(await pseudo(undefined)).toBe(DISPLAY_NAME_FALLBACK);
+  });
+
+  it('an INVALID opaque token: refused with UNAUTHENTICATED and no detail; the refusals of the wallet are translated (D-050)', async () => {
+    const wallet = operatorWallet('EUR', {});
+    const verifier = createSessionVerifier({ mode: 'simulated', wallet, nowMs: () => now });
+    const unknown = `shop1.demo-eur.${'Z'.repeat(43)}`;
+    const admission = await verifier.verify(unknown);
+    expect(admission).toMatchObject({ ok: false, reason: 'WALLET_SESSION_INVALID', code: 'UNAUTHENTICATED' });
+    expect(Object.keys(admission).sort()).toEqual(['code', 'ok', 'reason', 'sessionId']);
+    expect(JSON.stringify(admission)).not.toContain(unknown);
+    expect(wallet.validated).toEqual([unknown]);
+    const translate = async (answer: ReturnType<NonNullable<FakeWallet['sessionAnswer']>>) => {
+      wallet.sessionAnswer = () => answer;
+      const refused = await verifier.verify(JANE_TOKEN);
+      return refused.ok ? null : [refused.reason, refused.code];
+    };
+    expect(await translate({ outcome: 'REFUSED', code: 'SESSION_EXPIRED' })).toEqual(['WALLET_SESSION_EXPIRED', 'UNAUTHENTICATED']);
+    expect(await translate({ outcome: 'REFUSED', code: 'PLAYER_BLOCKED' })).toEqual(['WALLET_PLAYER_BLOCKED', 'PLAYER_BLOCKED']);
+    expect(await translate({ outcome: 'UNKNOWN', reason: 'TIMEOUT' })).toEqual(['WALLET_UNAVAILABLE', 'SERVICE_UNAVAILABLE']);
+    // A 1.1 client that saw another currency than its operator's: not this operator's player.
+    expect(await translate({ outcome: 'CURRENCY_MISMATCH', expected: 'EUR', received: 'XOF' })).toEqual(['SESSION_ANSWER_MISMATCH', 'UNAUTHENTICATED']);
+    // A request the client refuses to send.
+    wallet.validateSession = () => Promise.reject(new RangeError('refused by the contract'));
+    expect(reasonOf(await verifier.verify(JANE_TOKEN))).toBe('WALLET_SESSION_INVALID');
+  });
+
+  it.each([
+    ['too short (15 characters)', 'shop1.demo-eur.'],
+    ['a space inside', `shop1.demo-eur ${'J'.repeat(43)}`],
+    ['a character outside printable ASCII', `shop1.demo-eur.${'J'.repeat(42)}é`],
+    ['longer than 4 096 characters', 'x'.repeat(4_097)],
+  ])('an opaque token NOT OF THE CONTRACT FORM (%s): TOKEN_MALFORMED, the wallet is not asked', async (_name, token) => {
+    const wallet = operatorWallet('EUR', { [token]: 'sim-jane-doe' });
+    const admission = await createSessionVerifier({ mode: 'simulated', wallet, nowMs: () => now }).verify(token);
+    expect(admission).toEqual({ ok: false, reason: 'TOKEN_MALFORMED', code: 'UNAUTHENTICATED', sessionId: null });
+    expect(wallet.validated).toEqual([]);
+  });
+
+  it('demo-xof NOT WEAKENED: a token that begins with shsim1. is read as a simulated one, strictly, and never reaches the wallet as an opaque one, even if the wallet would know it', async () => {
+    const forged = [`shsim1.${'a'.repeat(60)}`, `shsim1.${'a'.repeat(30)}.${'b'.repeat(64)}`, flipSignature(SIMULATED_SESSION_TOKEN_EXAMPLE)];
+    const wallet = operatorWallet('XOF', Object.fromEntries(forged.map((token) => [token, 'sim-jon-do'])));
+    const verifier = createSessionVerifier({ mode: 'simulated', wallet, nowMs: () => REFERENCE.issuedAtMs + 1_000 });
+    for (const token of forged) expect(await verifier.verify(token)).toMatchObject({ ok: false, code: 'UNAUTHENTICATED' });
+    expect(reasonOf(await verifier.verify(forged[2]))).toBe('TOKEN_SIGNATURE_INVALID');
+    expect(wallet.validated).toEqual([]);
+    // The reference token still goes the whole way, with the session the token states.
+    const genuine = createSessionVerifier({ mode: 'simulated', wallet: new FakeWallet(), nowMs: () => REFERENCE.issuedAtMs + 1_000 });
+    expect(await genuine.verify(SIMULATED_SESSION_TOKEN_EXAMPLE)).toMatchObject({ ok: true, session: { playerId: 'sim-jon-do', displayName: 'Jon Do', sessionId: 'sim-session-0001' } });
+  });
+
+  it('NO OPERATOR SPEAKS FOR ANOTHER: a token of demo-xof presented to the verifier of demo-eur is asked to demo-eur\'s wallet only, which does not know it', async () => {
+    const xofWallet = operatorWallet('XOF', { [JON_TOKEN]: 'sim-jon-do' });
+    const eurWallet = operatorWallet('EUR', { [JANE_TOKEN]: 'sim-jane-doe' });
+    const eur = createSessionVerifier({ mode: 'simulated', wallet: eurWallet, nowMs: () => now });
+    const xof = createSessionVerifier({ mode: 'simulated', wallet: xofWallet, nowMs: () => now });
+    expect(reasonOf(await eur.verify(JON_TOKEN))).toBe('WALLET_SESSION_INVALID');
+    expect(reasonOf(await xof.verify(JANE_TOKEN))).toBe('WALLET_SESSION_INVALID');
+    expect(eurWallet.validated).toEqual([JON_TOKEN]);
+    expect(xofWallet.validated).toEqual([JANE_TOKEN]);
+    // The prefix that names an operator in the token is not believed: only the wallet asked decides.
+    const disguised = `shop1.demo-eur.${'X'.repeat(43)}`;
+    const xofKnowsDisguised = operatorWallet('XOF', { [disguised]: 'sim-jon-do' });
+    const viaEur = await createSessionVerifier({ mode: 'simulated', wallet: eurWallet, nowMs: () => now }).verify(disguised);
+    expect(viaEur.ok).toBe(false);
+    expect(xofKnowsDisguised.validated).toEqual([]);
+  });
+
+  it('outside simulated mode nothing changes: an opaque token without a real verifier is refused, the wallet not asked (D-097 point 7)', async () => {
+    const wallet = operatorWallet('EUR', { [JANE_TOKEN]: 'sim-jane-doe' });
+    expect(await createSessionVerifier({ mode: 'real', wallet }).verify(JANE_TOKEN)).toMatchObject({ ok: false, reason: 'TOKEN_MALFORMED' });
+    expect(wallet.validated).toEqual([]);
+  });
+});
+
+function flipSignature(token: string): string {
+  return `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`;
+}
 
 describe('start-up of the verifier (point 2)', () => {
   it('mode simulated in development with the published key: may start', () => {

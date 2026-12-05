@@ -27,7 +27,7 @@ import {
   parseUnverifiedSimulatedSessionToken,
 } from '@shivala/protocol/simulated';
 import type { SimulatedSessionTokenClaims } from '@shivala/protocol/simulated';
-import type { BalanceResponse, SessionValidateResponse, WalletCallResult } from '@shivala/wallet-connector';
+import type { BalanceResponse, SessionValidateResponseV11, WalletCallResult, WalletSessionCurrencyMismatch } from '@shivala/wallet-connector';
 import { WebSocket } from 'ws';
 
 import { legacyBetsApi } from '../bets-client.js';
@@ -94,11 +94,11 @@ export class FakeWallet {
   readonly validated: string[] = [];
   readonly balanceReads: string[] = [];
   balance: number = JON_DO_DEMO_ACCOUNT.openingBalance;
-  /** Replaces the answer of `POST /session/validate`. Default: OK for the player and currency the token names. */
-  sessionAnswer: ((token: string) => WalletCallResult<SessionValidateResponse>) | null = null;
+  /** Replaces the answer of `POST /session/validate` (contract 1.1: any currency). Default: OK for the player and currency a simulated token names. */
+  sessionAnswer: ((token: string) => WalletCallResult<SessionValidateResponseV11> | WalletSessionCurrencyMismatch) | null = null;
   balanceAnswer: (() => WalletCallResult<BalanceResponse>) | null = null;
 
-  validateSession = (request: { readonly token: string }): Promise<WalletCallResult<SessionValidateResponse>> => {
+  validateSession = (request: { readonly token: string }): Promise<WalletCallResult<SessionValidateResponseV11> | WalletSessionCurrencyMismatch> => {
     this.validated.push(request.token);
     if (this.sessionAnswer !== null) return Promise.resolve(this.sessionAnswer(request.token));
     const parsed = parseUnverifiedSimulatedSessionToken(request.token);
