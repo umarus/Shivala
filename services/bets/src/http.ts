@@ -18,6 +18,8 @@ import {
   BETS_INTERNAL_API as BETS_INTERNAL_API_V2,
   cancelBetRequestSchema as cancelBetRequestSchemaV2,
   cancelBetResponseSchema as cancelBetResponseSchemaV2,
+  drawParameterScheduleRequestSchema as drawParameterScheduleRequestSchemaV2,
+  drawParameterScheduleResponseSchema as drawParameterScheduleResponseSchemaV2,
   placeBetRequestSchema as placeBetRequestSchemaV2,
   placeBetResponseSchema as placeBetResponseSchemaV2,
   playerStateRequestSchema as playerStateRequestSchemaV2,
@@ -205,6 +207,7 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   route(BETS_INTERNAL_API_V2.placeBet.path, placeBetRequestSchemaV2, placeBetResponseSchemaV2, (body) => service.placeBetV2(body));
   route(BETS_INTERNAL_API_V2.cancelBet.path, cancelBetRequestSchemaV2, cancelBetResponseSchemaV2, (body) => service.cancelBetV2(body));
   route(BETS_INTERNAL_API_V2.playerState.path, playerStateRequestSchemaV2, playerStateResponseSchemaV2, (body) => service.playerStateV2(body));
+  route(BETS_INTERNAL_API_V2.drawParameterSchedule.path, drawParameterScheduleRequestSchemaV2, drawParameterScheduleResponseSchemaV2, (body) => service.drawParameterScheduleV2(body));
   route(BETS_INTERNAL_API_V2.recentRounds.path, recentRoundsRequestSchemaV2, recentRoundsResponseSchema, async ({ roomId, limit }) => {
     inMainRoom(roomId);
     return service.recentRounds({ limit });

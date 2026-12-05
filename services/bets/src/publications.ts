@@ -1,5 +1,6 @@
 import type { BetView, BroadcastAudience, ServerMessage } from '@shivala/protocol';
 import { REDIS_PUBSUB_CHANNELS, parseServerMessage } from '@shivala/protocol';
+import { DB_LEGACY_OPERATOR_ID } from '@shivala/db';
 import type { Redis } from 'ioredis';
 
 import type { AppliedCashout } from './engine-events.js';
@@ -107,7 +108,13 @@ export class RedisBetsBroadcaster implements BetsBroadcaster {
     this.#logger = options.logger;
   }
 
-  publish(audience: BroadcastAudience, message: ServerMessage): void {
+  /**
+   * J6-M3: a message about ANOTHER operator than the legacy one (its feed, the change of its
+   * limits) has no audience in the single-operator contract — a client of that contract counts
+   * in francs, for the legacy operator — and is not published (the room mode publishes it).
+   */
+  publish(audience: BroadcastAudience, message: ServerMessage, routing?: BroadcastRouting): void {
+    if (routing !== undefined && routing.operatorId !== DB_LEGACY_OPERATOR_ID) return;
     this.#redis.publish(this.#channel, JSON.stringify({ audience, message })).catch((error: unknown) => {
       this.#logger?.warn('broadcast_failed', { error: error instanceof Error ? error.name : 'unknown' });
     });

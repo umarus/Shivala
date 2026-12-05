@@ -1,7 +1,9 @@
-import { DB_LEGACY_OPERATOR_ID, DATABASE_SESSION_FACTS_SQL, GAME_CONFIG_CLOCK_SQL, GAME_CONFIG_ROWS_SQL, RECORD_NOTICE_VERDICT_SQL } from '@shivala/db';
+import { DB_LEGACY_OPERATOR_ID, DATABASE_SESSION_FACTS_SQL, GAME_CONFIG_CLOCK_SQL, GAME_CONFIG_ROWS_OF_OPERATOR_SQL, GAME_CONFIG_ROWS_SQL, RECORD_NOTICE_VERDICT_SQL } from '@shivala/db';
 import type { DbNoticeVerdict, DbNoticeVerdictReason } from '@shivala/db';
-import type { DrawParameterScheduleResponse, GameConfigKey, GameConfigSnapshot } from '@shivala/protocol';
-import { GAME_CONFIG_KEY_SCOPES, REDIS_KEYS, drawParameterScheduleResponseSchema, gameConfigSnapshotSchema } from '@shivala/protocol';
+import type { DrawParameterScheduleResponse, GameConfigKey, GameConfigSnapshot, OperatorCurrency } from '@shivala/protocol';
+import type { DrawParameterScheduleResponse as MultiOperatorDrawParameterScheduleResponse } from '@shivala/protocol/multi-operator';
+import { drawParameterScheduleResponseSchema as multiOperatorDrawParameterScheduleResponseSchema } from '@shivala/protocol/multi-operator';
+import { DEFAULT_ROOM_ID, GAME_CONFIG_KEY_SCOPES, REDIS_KEYS, drawParameterScheduleResponseSchema, gameConfigSnapshotSchema } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
 import * as v from 'valibot';
@@ -10,6 +12,7 @@ import type { GameConfigRow, NoticeVerdict } from './game-config.js';
 import { announcedChange, buildDrawParameterSchedule, judgeUnjudgedChanges, nextEngineConfigChangeAtMs, resolveEngineConfig, unusableRows } from './game-config.js';
 import type { AlertSink, BetsAlert, BetsBroadcaster, BetsEventSink, BetsLogger, WallClock } from './ports.js';
 import { silentLogger, systemWallClock } from './ports.js';
+import { UnknownOperatorError } from './ops-v2.js';
 import { publishValidated, silentBroadcaster } from './publications.js';
 
 /**
@@ -159,6 +162,8 @@ interface Reading {
   readonly rows: readonly GameConfigRow[];
   readonly nowMs: number;
   readonly chainWatermark: number | null;
+  /** `null`: the room `main` and the legacy operator (the configuration of the engine). Otherwise the room and THIS operator (J6-M3). */
+  readonly operator: { readonly operatorId: string; readonly currency: OperatorCurrency } | null;
 }
 
 const describe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error');
@@ -277,8 +282,25 @@ export class GameConfigService {
     return report(snapshot, null);
   }
 
-  async #read(clockAdvanceMs: number): Promise<Reading> {
-    const found = await this.#deps.pool.query<{ id: string; key: string; value: unknown; created_at_ms: string; valid_from_ms: string; committed_at_ms: string | null; verdict: DbNoticeVerdict | null; reason: DbNoticeVerdictReason | null }>(GAME_CONFIG_ROWS_SQL);
+  /**
+   * J6-M3 — `drawParameterSchedule` of `/internal/v2` for a player of `operatorId`: the two draw
+   * parameters of the room, the three limits of ITS operator in minor units of its currency, and
+   * their announced changes. The changes of that operator without a verdict are judged first and
+   * announced to its players (the room mode routes them to that operator only).
+   * Throws `UnknownOperatorError` for an operator that does not exist.
+   */
+  async scheduleOfOperator(operatorId: string, clockAdvanceMs = 0): Promise<MultiOperatorDrawParameterScheduleResponse> {
+    const { rows } = await this.#deps.pool.query<{ currency: OperatorCurrency }>(`SELECT currency FROM operators WHERE id = $1`, [operatorId]);
+    const currency = rows[0]?.currency;
+    if (currency === undefined) throw new UnknownOperatorError(`unknown operator ${operatorId}`);
+    const reading = await this.#judge(await this.#read(clockAdvanceMs, { operatorId, currency }));
+    const single = buildDrawParameterSchedule(reading.rows, reading.nowMs, this.#deps);
+    return v.parse(multiOperatorDrawParameterScheduleResponseSchema, { ...single, roomId: DEFAULT_ROOM_ID, operatorId, currency });
+  }
+
+  async #read(clockAdvanceMs: number, operator: Reading['operator'] = null): Promise<Reading> {
+    type ConfigRowRecord = { id: string; key: string; value: unknown; created_at_ms: string; valid_from_ms: string; committed_at_ms: string | null; verdict: DbNoticeVerdict | null; reason: DbNoticeVerdictReason | null };
+    const found = operator === null || operator.operatorId === DB_LEGACY_OPERATOR_ID ? await this.#deps.pool.query<ConfigRowRecord>(GAME_CONFIG_ROWS_SQL) : await this.#deps.pool.query<ConfigRowRecord>(GAME_CONFIG_ROWS_OF_OPERATOR_SQL, [operator.operatorId]);
     const clock = await this.#deps.pool.query<{ now_ms: string; chain_watermark: string | null }>(GAME_CONFIG_CLOCK_SQL);
     const now = clock.rows[0];
     if (now === undefined) throw new Error('the database gave no clock');
@@ -297,7 +319,7 @@ export class GameConfigService {
     for (const row of unusableRows(rows)) {
       this.#reportOnce(`unusable:${String(row.id)}`, { code: 'GAME_CONFIG_NOT_PUBLISHED', context: { cause: 'ROW_UNUSABLE', configId: row.id, key: row.key } });
     }
-    return { rows, nowMs: Number(now.now_ms) + clockAdvanceMs, chainWatermark: now.chain_watermark === null ? null : Number(now.chain_watermark) };
+    return { rows, nowMs: Number(now.now_ms) + clockAdvanceMs, chainWatermark: now.chain_watermark === null ? null : Number(now.chain_watermark), operator };
   }
 
   /**
@@ -316,7 +338,7 @@ export class GameConfigService {
       const inserted = await this.#deps.pool.query(RECORD_NOTICE_VERDICT_SQL, [configId, verdict.verdict, verdict.reason, verdict.committedAtMs, this.#deps.recordedBy ?? 'bets-service']);
       if (inserted.rowCount === 1) mine.add(configId);
     }
-    const judged = await this.#read(0);
+    const judged = await this.#read(0, reading.operator);
     const after: Reading = { ...judged, nowMs: reading.nowMs };
     for (const row of after.rows) {
       if (!mine.has(row.id) || row.verdict === null) continue;
@@ -324,7 +346,7 @@ export class GameConfigService {
       if (row.verdict.verdict === 'ACCEPTED') {
         this.#logger.info('config_change_accepted', { configId: row.id, key: row.key, effectiveAtMs: row.validFromMs });
         // A change of an operator's limit concerns the players of that operator only (room mode, J6-M3).
-        const routing = (GAME_CONFIG_KEY_SCOPES as Readonly<Record<string, string>>)[row.key] === 'OPERATOR' ? { operatorId: DB_LEGACY_OPERATOR_ID, currency: 'XOF' as const } : undefined;
+        const routing = (GAME_CONFIG_KEY_SCOPES as Readonly<Record<string, string>>)[row.key] === 'OPERATOR' ? (reading.operator ?? { operatorId: DB_LEGACY_OPERATOR_ID, currency: 'XOF' as const }) : undefined;
         publishValidated(this.#broadcaster, this.#logger, { kind: 'ALL' }, { type: 'parameters.announced', change: announcedChange(row) }, routing);
       } else {
         this.#reportRejected(row);

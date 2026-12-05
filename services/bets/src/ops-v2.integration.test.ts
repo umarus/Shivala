@@ -4,7 +4,8 @@ import * as v from 'valibot';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBetsHttpServer } from './http.js';
-import { OperatorWalletLatency, applyConfigChange, operatorMeasures, operatorRefusedCredits, recordOperatorRefusedCreditPayout } from './ops-v2.js';
+import { GameConfigService } from './config-service.js';
+import { OperatorWalletLatency, UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, recordOperatorRefusedCreditPayout } from './ops-v2.js';
 import { walletTxSettles } from './testing/harness.js';
 import type { TwoOperatorBench } from './testing/two-operators.js';
 import { EUR, JANE, JON, XOF, startTwoOperatorBench } from './testing/two-operators.js';
@@ -107,6 +108,33 @@ describe('J6-M3 — operation routes of the back-office, per operator (/ops/v2)'
     expect((await operatorRefusedCredits(pool, EUR)).due).toEqual([]);
     // No second credit was ever sent.
     expect(bench.simulated.operators.get(EUR)?.wallet.ledger.movements().filter((movement) => movement.txId === creditTxId)).toEqual([]);
+  });
+
+  it('drawParameterSchedule v2: the room\'s draw parameters, the limits of THE PLAYER\'S operator in its minor units, its announced changes only', async () => {
+    bench = await startTwoOperatorBench();
+    const config = await bench.configPool();
+    const eur = { kind: 'OPERATOR', operatorId: EUR } as const;
+    const applied = await applyConfigChange(config, change({ changeRequestId: 'cr-0020', scope: eur, entries: [{ key: 'maxBet', scope: eur, value: 20_000 }] }));
+    if (applied.outcome !== 'APPLIED') throw new Error('applied expected');
+    const service = new GameConfigService({ pool: bench.h.newServicePool(), events: { write: () => Promise.resolve() }, snapshots: { put: () => Promise.resolve(true) }, development: true });
+    const eurSchedule = await service.scheduleOfOperator(EUR);
+    expect(eurSchedule).toMatchObject({ roomId: 'main', operatorId: EUR, currency: 'EUR', currentLimits: { maxBet: 15_000, maxPayoutPerBet: 750_000, maxRoundExposure: 7_500_000 } });
+    expect(eurSchedule.changes).toEqual([{ key: 'maxBet', value: 20_000, announcedAtMs: applied.announcedAtMs, effectiveAtMs: applied.effectiveAtMs }]);
+    // The change of demo-eur was judged (D-072) and is not shown to a player of demo-xof.
+    expect((await bench.h.pool.query(`SELECT v.verdict FROM game_config_notice_verdicts v JOIN game_config g ON g.id = v.config_id WHERE g.change_request_id = 'cr-0020'`)).rows).toEqual([{ verdict: 'ACCEPTED' }]);
+    expect((await service.scheduleOfOperator(XOF)).changes).toEqual([]);
+    await expect(service.scheduleOfOperator('demo-nobody')).rejects.toBeInstanceOf(UnknownOperatorError);
+    // Over HTTP, through the bets service.
+    const app = createBetsHttpServer(bench.h.newService({ config: service }));
+    try {
+      const response = await app.inject({ method: 'POST', url: '/internal/v2/config/draw-parameters', payload: JSON.stringify({ operatorId: EUR }), headers: { 'content-type': 'application/json' } });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({ operatorId: EUR, currency: 'EUR', changes: [{ key: 'maxBet', value: 20_000 }] });
+      const unknown = await app.inject({ method: 'POST', url: '/internal/v2/config/draw-parameters', payload: JSON.stringify({ operatorId: 'demo-nobody' }), headers: { 'content-type': 'application/json' } });
+      expect(unknown.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
   });
 
   it('over HTTP: the routes answer their schemas; an unknown operator is a 400; without the configuration login, config/apply is a 503', async () => {

@@ -26,6 +26,8 @@ import type {
   BetView as MultiOperatorBetView,
   CancelBetRequest as MultiOperatorCancelBetRequest,
   CancelBetResponse as MultiOperatorCancelBetResponse,
+  DrawParameterScheduleRequest as MultiOperatorDrawParameterScheduleRequest,
+  DrawParameterScheduleResponse as MultiOperatorDrawParameterScheduleResponse,
   PlaceBetRequest as MultiOperatorPlaceBetRequest,
   PlaceBetResponse as MultiOperatorPlaceBetResponse,
   PlayerStateRequest as MultiOperatorPlayerStateRequest,
@@ -431,6 +433,12 @@ export class BetsService {
   async drawParameterSchedule(): Promise<DrawParameterScheduleResponse> {
     if (this.#config === undefined) throw new Error('the game configuration is not plugged into this service');
     return this.#config.schedule();
+  }
+
+  /** J6-M3 — `drawParameterSchedule` of `/internal/v2`: the room's draw parameters and the limits of the player's operator, in its minor units. */
+  async drawParameterScheduleV2(request: MultiOperatorDrawParameterScheduleRequest): Promise<MultiOperatorDrawParameterScheduleResponse> {
+    if (this.#config === undefined) throw new Error('the game configuration is not plugged into this service');
+    return this.#config.scheduleOfOperator(request.operatorId);
   }
 
   /** `cancelBet` of the internal API `/internal/v1` (legacy operator). The bet is the idempotency key (D-062). */

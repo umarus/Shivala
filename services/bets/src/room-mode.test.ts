@@ -11,6 +11,9 @@ import {
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
+import type { Redis } from 'ioredis';
+
+import { RedisBetsBroadcaster } from './publications.js';
 import { SINGLE_OPERATOR_BETS_ROOM, betsRoom, decodeRoomEngineEvent, roomPartOf, roomPlayStateReader, toRoomBetsEvent, toRoomConfigSnapshot, toRoomEnvelope } from './room-mode.js';
 
 const EUR_OWNER = { operatorId: 'demo-eur', currency: 'EUR' } as const;
@@ -95,6 +98,17 @@ describe('room mode of the bets service: the multi-operator contracts at the bor
     expect(await reading(JSON.stringify({ ...ROOM_PLAY_STATE_EXAMPLE, state: 'OPEN' }))).toBe('OPEN');
     expect(await reading('not json')).toBe('PAUSED');
     expect(await reading(JSON.stringify({ ...ROOM_PLAY_STATE_EXAMPLE, roomId: 'vip' }))).toBe('PAUSED');
+  });
+
+  it('single-operator broadcast: a message about another operator than the legacy one has no audience there (its clients count in francs)', () => {
+    const published: string[] = [];
+    const broadcaster = new RedisBetsBroadcaster({ publish: (_channel: string, raw: string) => (published.push(raw), Promise.resolve(1)) } as unknown as Redis, { channel: 'test' });
+    const feed = { type: 'feed.bet', roundId: 'r-000042', player: 'Jan***', amount: 1_234 } as unknown as ServerMessage;
+    broadcaster.publish({ kind: 'ALL' }, feed, { operatorId: 'demo-eur', currency: 'EUR' });
+    expect(published).toEqual([]);
+    broadcaster.publish({ kind: 'ALL' }, feed, { operatorId: 'demo-xof', currency: 'XOF' });
+    broadcaster.publish({ kind: 'ALL' }, feed);
+    expect(published).toHaveLength(2);
   });
 
   it('the examples of the contract are what the engine of the room writes', () => {
