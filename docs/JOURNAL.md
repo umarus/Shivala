@@ -3596,3 +3596,10 @@ Dossiers touchés : `services/bets/`, `services/wallet-connector/`, `docs/WALLET
 - **Yao** : `playerStateV2` répond ; `503` = opérateur sans configuration (repli `playerState` pour l'appel, comme prévu). `displayName` arrive dans `validateSession` 1.1 (`createOperatorWallets`) : à porter dans la session et `state.sync.displayName`.
 - **Awa** : faut-il que le service de mises refuse une mise (et `playerStateV2`) d'un opérateur `DRAFT` ou `CLOSED`, et avec quel code (`GAME_SUSPENDED` ?) ; `RECONCILIATION_DISCREPANCY` est levée : à passer dans `OPERATIONAL_ALERTS` à J6-A2 avec les autres.
 - **Coordinateur** : `npm run play:full` ne devrait plus journaliser `bets_call_failed` pour `playerStateV2`.
+
+## 2026-12-05 — Coordination : `npm run play:full` complet ; D-130 et `playerStateV2` en service
+
+- Fusions : `j6/coord-playfull` (lanceur complet, `docs/DEMO.md`), `j6/awa-notice` (D-130), `j6/mariam-statev2` (`playerStateV2`, `RECONCILIATION_DISCREPANCY`, `displayName`), `j6/yao-simtoken` (jetons opaques d'un opérateur vérifiés par son propre portefeuille en contrat 1.1, D-130 dans l'API).
+- Vérifié de bout en bout sur `npm run play:full` (Yao) : Jane Doe lancée par ticket, mise 12,34 €, encaisse 12,83 € à 1,04x, visible dans le direct du back-office ; `maxBet` validé « au plus tôt » accepté ; `playerStateV2` utilisé sans repli.
+- typecheck, lint, build verts ; `npm test` 3 753 réussis, 3 échecs attendus.
+- `docs/DEMO.md` mis à jour (Jane Doe et « au plus tôt » fonctionnent ; capture du refus retirée). Restes : nom de Jane Doe non affiché dans le jeu (Inès) ; question de Mariam à Awa sur l'opérateur en DRAFT ; README et CHANGELOG du protocole pour les exports de D-130 ; EC-55.
