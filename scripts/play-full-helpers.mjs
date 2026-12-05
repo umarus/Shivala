@@ -14,7 +14,10 @@
 //
 // Nothing here is a secret: the password of the configuration login is a public placeholder of
 // a throw-away local database, refused anywhere else by the address guard of the launcher.
+/* global fetch, AbortSignal */
 import { createServer } from 'node:http';
+import process from 'node:process';
+import { URL } from 'node:url';
 
 import pg from 'pg';
 
