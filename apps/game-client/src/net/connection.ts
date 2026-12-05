@@ -1,11 +1,13 @@
-import { parseServerMessage, WS_CLOSE_CATALOG } from '@shivala/protocol';
-import type { ClientMessage, ProtocolParseError, ServerMessage, WsReconnectPolicy } from '@shivala/protocol';
+import { WS_CLOSE_CATALOG } from '@shivala/protocol';
 
+import { parseServerMessage } from './protocol.js';
+import type { ClientMessage, ProtocolParseError, ServerMessage, WsReconnectPolicy } from './protocol.js';
 import type { ConnectionStatus } from '../state/store.js';
-import type { SessionTicket } from './session.js';
+import { SessionError } from './session.js';
+import type { SessionGrant } from './session.js';
 
 /**
- * Life of the connection (J4-I2): a fresh token before EVERY connection, automatic
+ * Life of the connection (J4-I2, J6-I7): a fresh credential before EVERY connection, automatic
  * reconnection with a growing delay, and the conduct PROTOCOL §6.16 gives for each close code.
  * No message is handed to the game without passing through `parseServerMessage`.
  */
@@ -21,18 +23,21 @@ export interface SocketLike {
 }
 
 export interface ConnectionDeps {
-  /** Gets a fresh token; `previousSessionId` is the Bet360 session to renew, or `null`. */
-  readonly requestTicket: (previousSessionId: string | null) => Promise<SessionTicket>;
-  readonly openSocket: (ticket: SessionTicket) => SocketLike;
-  /** First frame (the token), or `null`. */
-  readonly firstFrame: (ticket: SessionTicket) => string | null;
+  /**
+   * Gets the credential of the next connection; `previousSessionId` is the operator's session to
+   * renew, or `null`. A `SessionError` `RELAUNCH` (launch ticket already used) stops the connection.
+   */
+  readonly requestTicket: (previousSessionId: string | null) => Promise<SessionGrant>;
+  readonly openSocket: (grant: SessionGrant) => SocketLike;
+  /** First frame: `session.open` with the credential. */
+  readonly firstFrame: (grant: SessionGrant) => string | null;
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
   /** In [0, 1): spreads the reconnections of many clients. Not a security use. */
   readonly jitter: () => number;
   readonly onStatus: (status: ConnectionStatus) => void;
   readonly onMessage: (message: ServerMessage) => void;
-  readonly onTicket: (ticket: SessionTicket) => void;
+  readonly onTicket: (grant: SessionGrant) => void;
   /** A frame the client cannot validate (PROTOCOL §3): logged, never shown. */
   readonly onInvalidFrame: (error: ProtocolParseError) => void;
 }
@@ -89,7 +94,7 @@ export class GameConnection {
 
   /** Drops the link and reconnects at once: used when a received list breaks the protocol. */
   reconnectNow(): void {
-    if (this.#stopped || this.#status === 'REPLACED' || this.#status === 'OUTDATED') return;
+    if (this.#stopped || this.#status === 'REPLACED' || this.#status === 'OUTDATED' || this.#status === 'RELAUNCH') return;
     this.#generation += 1;
     this.#clearTimers();
     this.#closeSocket();
@@ -170,14 +175,20 @@ export class GameConnection {
         this.#deps.onTicket(ticket);
         this.#open(ticket, generation);
       },
-      () => {
+      (error: unknown) => {
         if (generation !== this.#generation) return;
+        if (error instanceof SessionError && error.reason === 'RELAUNCH') {
+          // A launch ticket serves once (D-111): only a new launch from the operator's site helps.
+          this.#stopped = true;
+          this.#setStatus('RELAUNCH');
+          return;
+        }
         this.#scheduleRetry();
       },
     );
   }
 
-  #open(ticket: SessionTicket, generation: number): void {
+  #open(ticket: SessionGrant, generation: number): void {
     let socket: SocketLike;
     try {
       socket = this.#deps.openSocket(ticket);

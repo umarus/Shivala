@@ -1,31 +1,35 @@
 import { buildSeedChain, computeCrashPoint, elapsedMsToReach, multiplierCentsAt } from '@shivala/fairness';
 import type { SeedChain } from '@shivala/fairness';
-import {
-  DRAW_PARAMETER_NOTICE_MS,
-  parseClientMessage,
-  parseServerMessage,
-  PROTOCOL_VERSION,
-  TEST_GAME_CONFIG,
-  toPublicGameConfig,
-  WS_CLOSE_CODES,
-} from '@shivala/protocol';
+import { CURRENCY_EXPONENTS, DRAW_PARAMETER_NOTICE_MS, TEST_GAME_CONFIG, TEST_OPERATOR_GAME_CONFIGS, WS_CLOSE_CODES } from '@shivala/protocol';
+import type { GameConfig, HistoryRound, VoidedRound } from '@shivala/protocol';
+
+import { payoutAt } from '../format/units.js';
+import { GAME_STATE_OPEN, parseClientMessage, parseServerMessage, PROTOCOL_VERSION } from '../net/protocol.js';
 import type {
-  BetRejectionCode,
   CashoutKind,
   ClientMessage,
   ErrorCode,
-  GameConfig,
-  HistoryRound,
+  OperatorPublicConfig,
+  PlayState,
   PlayerBet,
   ServerMessage,
   StateSyncMessage,
-  VoidedRound,
-} from '@shivala/protocol';
+} from '../net/protocol.js';
 
-import { payoutAt } from '../format/units.js';
+type BetRejectionCode = Extract<ServerMessage, { type: 'bet.rejected' }>['code'];
+
+/** One change of the state of the game, as the back-office would make it (D-107). */
+export type PlayChange =
+  | { readonly scope: 'ROOM'; readonly state: PlayState['room'] }
+  | { readonly scope: 'OPERATOR'; readonly state: PlayState['operator'] }
+  | { readonly scope: 'PLAYER'; readonly state: PlayState['player'] };
+
+/** The two simulated operators of J6-M2 the scripted server can play for. */
+export type ScriptedOperatorId = keyof typeof TEST_OPERATOR_GAME_CONFIGS;
+export const SCRIPTED_OPERATOR_IDS = Object.keys(TEST_OPERATOR_GAME_CONFIGS) as ScriptedOperatorId[];
 
 /**
- * SCRIPTED DEVELOPMENT SERVER (J4-I1). A fake game that speaks exactly the client protocol:
+ * SCRIPTED DEVELOPMENT SERVER (J4-I1, protocol version 8 since J6-I7). A fake game that speaks exactly the client protocol:
  * every frame it receives goes through `parseClientMessage`, every message it emits is checked
  * with `parseServerMessage` before leaving. It plays rounds in a loop on a real TEST seed
  * chain (so the fairness page verifies them), keeps ONE demonstration account with play money,
@@ -47,8 +51,14 @@ export interface ScriptedDeps {
 export const SCRIPTED_ORIGIN_SEED = '4a2fcd74d477fd1b3112cf3de245eb115856d8de57d656ecc6614ef1f27b7fa3';
 export const SCRIPTED_PUBLIC_SALT = 'shivala-test-public-salt-v1';
 export const SCRIPTED_OPENING_BALANCE = 5_000_000;
+/** Opening balance of each simulated operator's demonstration account, in minor units (J6-M2). */
+export const SCRIPTED_OPENING_BALANCES: Readonly<Record<ScriptedOperatorId, number>> = { 'demo-xof': 5_000_000, 'demo-eur': 500_000 };
+/** Stake step of the fake players of the feed, in minor units: 250 F, 0,50 €. */
+const BOT_STEP: Readonly<Record<ScriptedOperatorId, number>> = { 'demo-xof': 250, 'demo-eur': 50 };
 
 export interface ScriptedOptions {
+  /** The operator the server plays for: currency and limits of `TEST_OPERATOR_GAME_CONFIGS` (default `demo-xof`, XOF). */
+  readonly operatorId?: ScriptedOperatorId;
   readonly originSeed?: string;
   readonly chainLength?: number;
   readonly publicSalt?: string;
@@ -126,6 +136,9 @@ function mulberry32(seed: number): () => number {
 export class ScriptedGame {
   readonly #deps: ScriptedDeps;
   readonly #config: GameConfig;
+  readonly #operatorId: ScriptedOperatorId;
+  /** Currency and limits of the operator (minor units): what `state.sync.operatorConfig` carries. */
+  readonly #limits: OperatorPublicConfig;
   readonly #chain: SeedChain;
   readonly #publicSalt: string;
   readonly #creditDelayMs: number;
@@ -145,17 +158,26 @@ export class ScriptedGame {
   #balance: number;
   #betCounter = 0;
   #running = false;
+  /** State of the game (D-107): pause of the room, suspension of the operator, exclusion of the player. */
+  #play: PlayState = GAME_STATE_OPEN;
 
   constructor(deps: ScriptedDeps, options: ScriptedOptions = {}) {
     this.#deps = deps;
     this.#config = options.config ?? TEST_GAME_CONFIG;
+    this.#operatorId = options.operatorId ?? 'demo-xof';
+    const operator = TEST_OPERATOR_GAME_CONFIGS[this.#operatorId];
+    // The XOF operator keeps the limits of the configuration (unchanged single-currency behaviour).
+    this.#limits =
+      operator.currency === 'XOF'
+        ? { currency: 'XOF', minBet: this.#config.minBet, maxBet: this.#config.maxBet, maxPayoutPerBet: this.#config.maxPayoutPerBet }
+        : { currency: operator.currency, minBet: operator.minBet, maxBet: operator.maxBet, maxPayoutPerBet: operator.maxPayoutPerBet };
     this.#chain = buildSeedChain(options.originSeed ?? SCRIPTED_ORIGIN_SEED, options.chainLength ?? 20_000);
     this.#publicSalt = options.publicSalt ?? SCRIPTED_PUBLIC_SALT;
     this.#creditDelayMs = options.creditDelayMs ?? 150;
     this.#voidEvery = options.voidEvery ?? 0;
     this.#bots = options.bots ?? false;
     this.#forced = [...(options.forcedCrashPoints ?? [])];
-    this.#balance = options.openingBalance ?? SCRIPTED_OPENING_BALANCE;
+    this.#balance = options.openingBalance ?? SCRIPTED_OPENING_BALANCES[this.#operatorId];
     const past = Math.min(options.pastRounds ?? 0, this.#chain.length - 1);
     const now = Math.floor(deps.now());
     for (let index = 0; index < past; index += 1) {
@@ -181,6 +203,62 @@ export class ScriptedGame {
 
   get publicSalt(): string {
     return this.#publicSalt;
+  }
+
+  get operatorId(): ScriptedOperatorId {
+    return this.#operatorId;
+  }
+
+  get play(): PlayState {
+    return this.#play;
+  }
+
+  /**
+   * What the back-office would do (D-107), for demonstrations and tests: pause or resume the room
+   * (the pause takes effect at the end of the round in progress), suspend or reactivate the
+   * operator, exclude or allow the player. Sends `game.state`; nothing else changes for bets
+   * already accepted.
+   */
+  setPlayState(change: PlayChange): void {
+    const previous = this.#play;
+    if (change.scope === 'ROOM') {
+      const wanted = change.state;
+      if (wanted === 'OPEN') {
+        this.#play = { ...this.#play, room: 'OPEN' };
+        this.#sendPlay('ROOM', 'OPEN');
+        // A paused room opens its next round at once.
+        if (previous.room === 'PAUSED' && this.#running) this.#openRound();
+        return;
+      }
+      if (previous.room !== 'OPEN') return;
+      const settled = this.#round === null || this.#round.state === 'CRASHED' || this.#round.state === 'VOIDED';
+      this.#play = { ...this.#play, room: 'PAUSE_REQUESTED' };
+      this.#sendPlay('ROOM', 'PAUSE_REQUESTED');
+      if (settled) this.#pauseNow();
+      return;
+    }
+    if (change.scope === 'OPERATOR') this.#play = { ...this.#play, operator: change.state };
+    else this.#play = { ...this.#play, player: change.state };
+    this.#broadcast({ type: 'game.state', ...change, sinceMs: this.#now() });
+  }
+
+  #sendPlay(scope: 'ROOM', state: PlayState['room']): void {
+    this.#broadcast({ type: 'game.state', scope, state, sinceMs: this.#now() });
+  }
+
+  #pauseNow(): void {
+    this.#play = { ...this.#play, room: 'PAUSED' };
+    this.#sendPlay('ROOM', 'PAUSED');
+  }
+
+  /** Called where a new round would open: in pause, none opens. */
+  #nextRound(): void {
+    if (this.#play.room === 'PAUSE_REQUESTED') {
+      this.#pauseNow();
+      return;
+    }
+    if (this.#play.room === 'PAUSED') return;
+    this.#openRound();
   }
 
   /** Identifier and state of the round in progress, for logs and tests. */
@@ -290,6 +368,10 @@ export class ScriptedGame {
       serverTime: this.#now(),
       previousRoundBets: this.#betsOf(this.#previousRoundId),
       balance: this.#balance,
+      currency: this.#limits.currency,
+      currencyExponent: CURRENCY_EXPONENTS[this.#limits.currency],
+      operatorConfig: this.#limits,
+      gameState: this.#play,
     };
     if (round === null) return { ...base, round: null, bets: [] };
     const live = {
@@ -297,7 +379,7 @@ export class ScriptedGame {
       seedHash: round.seedHash,
       houseEdgeBps: this.#config.houseEdgeBps,
       maxMultiplierCents: this.#config.maxMultiplierCents,
-      publicConfig: toPublicGameConfig(this.#config),
+      publicConfig: { growthRatePerMs: this.#config.growthRatePerMs },
       openedAtMs: round.openedAtMs,
     };
     const bets = this.#betsOf(round.roundId);
@@ -365,7 +447,7 @@ export class ScriptedGame {
       seedHash: round.seedHash,
       houseEdgeBps: this.#config.houseEdgeBps,
       maxMultiplierCents: this.#config.maxMultiplierCents,
-      publicConfig: toPublicGameConfig(this.#config),
+      publicConfig: { growthRatePerMs: this.#config.growthRatePerMs },
       openedAtMs: round.openedAtMs,
       closesAt: round.closesAt,
     });
@@ -398,7 +480,7 @@ export class ScriptedGame {
 
   /** The cashout the server will decide by itself for this bet, if the race lasts long enough. */
   #forcedCashout(bet: Bet, round: Round): { multiplier: number; kind: CashoutKind } | null {
-    const cap = this.#config.maxPayoutPerBet;
+    const cap = this.#limits.maxPayoutPerBet;
     let best: { multiplier: number; kind: CashoutKind } | null = null;
     if (bet.autoCashout !== null) best = { multiplier: bet.autoCashout, kind: 'AUTO' };
     // Smallest multiplier at which amount x multiplier reaches the maximum payout per bet.
@@ -430,7 +512,7 @@ export class ScriptedGame {
     round.state = 'CRASHED';
     this.#broadcast({ type: 'round.crashed', roundId: round.roundId, crashPoint: round.crashPoint, seed: round.seed });
     this.#archiveRound(round, false);
-    this.#later(this.#config.crashedDurationMs, () => this.#openRound());
+    this.#later(this.#config.crashedDurationMs, () => this.#nextRound());
   }
 
   #voidRound(round: Round): void {
@@ -465,7 +547,7 @@ export class ScriptedGame {
         this.#broadcast({ type: 'balance.updated', balance: this.#balance, cause: 'ROLLBACK', bet: this.#publicBet(bet) });
       });
     }
-    this.#later(this.#config.crashedDurationMs, () => this.#openRound());
+    this.#later(this.#config.crashedDurationMs, () => this.#nextRound());
   }
 
   #archiveRound(round: Round, voided: boolean): void {
@@ -484,14 +566,14 @@ export class ScriptedGame {
   }
 
   #cash(bet: Bet, multiplier: number, kind: CashoutKind, requestId: string | null): void {
-    const payout = payoutAt(bet.amount, multiplier, this.#config.maxPayoutPerBet);
+    const payout = payoutAt(bet.amount, multiplier, this.#limits.maxPayoutPerBet);
     bet.status = 'CASHED';
     bet.multiplier = multiplier;
     bet.payout = payout;
     // As on the real stack, `bet.cashed` carries the balance BEFORE the credit (PROTOCOL §5.11);
     // the credited balance follows in `balance.updated`.
     this.#broadcast({ type: 'bet.cashed', betId: bet.betId, roundId: bet.roundId, requestId, kind, multiplier, payout, balance: this.#balance });
-    this.#broadcast({ type: 'feed.cashout', roundId: bet.roundId, player: 'J***o', amount: bet.amount, multiplier, payout });
+    this.#broadcast({ type: 'feed.cashout', roundId: bet.roundId, player: 'J***o', currency: this.#limits.currency, amount: bet.amount, multiplier, payout });
     this.#later(this.#creditDelayMs, () => {
       this.#balance += payout;
       this.#broadcast({ type: 'balance.updated', balance: this.#balance, cause: 'CREDIT', bet: this.#publicBet(bet) });
@@ -504,17 +586,17 @@ export class ScriptedGame {
     const growth = this.#config.growthRatePerMs;
     for (let i = 0; i < count; i += 1) {
       const player = BOT_NAMES[Math.floor(random() * BOT_NAMES.length)] ?? 'A***a';
-      const amount = (1 + Math.floor(random() * 40)) * 250;
+      const amount = (1 + Math.floor(random() * 40)) * BOT_STEP[this.#operatorId];
       const target = 110 + Math.floor(random() * random() * 900);
       const betAt = 300 + random() * (this.#config.bettingDurationMs - 800);
       this.#later(betAt, () => {
-        if (round.state === 'BETTING') this.#broadcast({ type: 'feed.bet', roundId: round.roundId, player, amount });
+        if (round.state === 'BETTING') this.#broadcast({ type: 'feed.bet', roundId: round.roundId, player, currency: this.#limits.currency, amount });
       });
       if (target <= round.crashPoint) {
         this.#later(this.#config.bettingDurationMs + elapsedMsToReach(target, growth), () => {
           if (round.state !== 'RUNNING') return;
-          const payout = payoutAt(amount, target, this.#config.maxPayoutPerBet);
-          this.#broadcast({ type: 'feed.cashout', roundId: round.roundId, player, amount, multiplier: target, payout });
+          const payout = payoutAt(amount, target, this.#limits.maxPayoutPerBet);
+          this.#broadcast({ type: 'feed.cashout', roundId: round.roundId, player, currency: this.#limits.currency, amount, multiplier: target, payout });
         });
       }
     }
@@ -570,9 +652,9 @@ export class ScriptedGame {
       noticeMs: DRAW_PARAMETER_NOTICE_MS,
       current: { houseEdgeBps: this.#config.houseEdgeBps, maxMultiplierCents: this.#config.maxMultiplierCents },
       currentLimits: {
-        maxPayoutPerBet: this.#config.maxPayoutPerBet,
-        maxBet: this.#config.maxBet,
-        maxRoundExposure: this.#config.maxRoundExposure,
+        maxPayoutPerBet: this.#limits.maxPayoutPerBet,
+        maxBet: this.#limits.maxBet,
+        maxRoundExposure: this.#limits.currency === 'XOF' ? this.#config.maxRoundExposure : TEST_OPERATOR_GAME_CONFIGS[this.#operatorId].maxRoundExposure,
       },
       pending: [],
       applied: [],
@@ -610,8 +692,11 @@ export class ScriptedGame {
       (bet) => bet.roundId === round.roundId && bet.slot === message.slot && bet.status !== 'CANCELLED',
     );
     if (taken) return refuse('SLOT_TAKEN');
-    if (message.amount < this.#config.minBet) return refuse('AMOUNT_BELOW_MIN');
-    if (message.amount > this.#config.maxBet) return refuse('AMOUNT_ABOVE_MAX');
+    // D-107: refused before anything else of the bet, as the gateway does.
+    if (this.#play.player === 'EXCLUDED') return refuse('PLAYER_EXCLUDED');
+    if (this.#play.operator === 'SUSPENDED') return refuse('GAME_SUSPENDED');
+    if (message.amount < this.#limits.minBet) return refuse('AMOUNT_BELOW_MIN');
+    if (message.amount > this.#limits.maxBet) return refuse('AMOUNT_ABOVE_MAX');
     if (message.autoCashout !== null && message.autoCashout > this.#config.maxMultiplierCents) return refuse('AUTO_CASHOUT_OUT_OF_RANGE');
     if (message.amount > this.#balance) return refuse('INSUFFICIENT_FUNDS');
     this.#balance -= message.amount;
@@ -628,7 +713,7 @@ export class ScriptedGame {
       cancelledByPlayer: false,
     };
     this.#bets.set(bet.betId, bet);
-    this.#later(0, () => this.#broadcast({ type: 'feed.bet', roundId: round.roundId, player: 'J***o', amount: bet.amount }));
+    this.#later(0, () => this.#broadcast({ type: 'feed.bet', roundId: round.roundId, player: 'J***o', currency: this.#limits.currency, amount: bet.amount }));
     return {
       type: 'bet.accepted',
       requestId: message.requestId,

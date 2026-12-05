@@ -41,18 +41,23 @@ Le navigateur ne parle qu'à sa propre origine : le serveur de développement (V
 | `VITE_GATEWAY_PROXY_TARGET` | Où Vite fait suivre le WebSocket `/ws` (le préfixe `/ws` est retiré ; un chemin écrit dans la cible est conservé) | `ws://127.0.0.1:5274` |
 | `VITE_PLATFORM_URL` | Adresse appelée par le navigateur pour obtenir un jeton | `/sim/session` (suivie par Vite) |
 | `VITE_GATEWAY_URL` | Adresse WebSocket ouverte par le navigateur ; à donner en entier pour une connexion directe, sans passer par Vite | `ws(s)://<origine de la page>/ws` (suivie par Vite) |
-| `VITE_TOKEN_TRANSPORT` | Comment le jeton est remis à la passerelle : `first-message` (premier message), `query` (paramètre d'URL, dépannage seulement), `none` | `first-message` |
-| `VITE_AUTH_MESSAGE_TEMPLATE` | Texte JSON du premier message ; `$TOKEN` et `$VERSION` sont remplacés | `{"type":"session.open","token":"$TOKEN","protocolVersion":$VERSION}` |
-| `VITE_TOKEN_QUERY_PARAM` | Nom du paramètre si `query` | `token` |
+| `VITE_OPERATOR_ID` | Opérateur nommé dans `session.open` quand l'URL n'en donne pas (`?operator=`) | `demo-xof` (l'opérateur de Jon Do, opérateur par défaut de la passerelle de développement) |
 | `VITE_PLAYER_ID` | Compte de démonstration demandé à la plateforme | `sim-jon-do` |
 | `VITE_PUBLIC_SALT` | Sel public proposé par défaut sur la page d'équité | `shivala-test-public-salt-v1` |
 | `VITE_DEV_PORT`, `VITE_DEV_HOST`, `VITE_DEV_ALLOWED_HOSTS` | Port, interface et noms d'hôte acceptés par Vite | `5273`, `127.0.0.1`, aucun |
 
 Les variables `VITE_…_PROXY_TARGET` et `VITE_DEV_…` sont lues par le serveur de développement (`npm run dev`, `npm run preview`) ; les autres sont figées dans le lot à la construction. Un lot servi sans Vite n'a pas de relais : lui donner `VITE_PLATFORM_URL` et `VITE_GATEWAY_URL` complets.
 
-**À aligner avec Yao (protocole version 7).** La façon de remettre le jeton n'est pas encore dans `PROTOCOL.md`. Le premier message par défaut (`session.open`) est une **hypothèse** : dès que la forme est fixée, régler `VITE_AUTH_MESSAGE_TEMPLATE` (ou la constante `DEFAULT_AUTH_MESSAGE_TEMPLATE`). Si la passerelle répond au premier message par un message nouveau, il faudra le client construit sur la version 7 de `@shivala/protocol` : un message que le client ne sait pas valider l'arrête (règle de `PROTOCOL.md` §3).
+**Protocole version 8 (J6-I7, `PROTOCOL.md` §9).** Le client ne parle que la version 8 (`src/net/protocol.ts`, seule porte vers `protocolV8`). Premier message : `{ type: 'session.open', protocolVersion: 8, operatorId, credential }`, de deux façons :
 
-Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un jeton neuf est demandé avant chaque connexion** ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
+- **Lancement par ticket** (site d'un opérateur, D-111) : la page est ouverte par `https://<jeu>/?operator=<id>#ticket=<ticket>`. Le client lit l'opérateur et le ticket, **efface le fragment** de la barre d'adresse, envoie `credential: { kind: 'TICKET', ticket }` **une seule fois**. Le ticket ne sert qu'une fois : si la connexion se perd, l'écran demande de relancer le jeu depuis le site de l'opérateur (le message de page par lequel l'opérateur remettrait un nouveau ticket n'est pas encore au contrat). Le pseudo n'est pas connu avec un ticket : la case du nom reste vide.
+- **Jeton** (développement, `npm run play`, aucun ticket dans l'URL) : un jeton neuf est demandé à `POST /sim/session` avant chaque connexion et envoyé dans `credential: { kind: 'TOKEN', token }`, pour l'opérateur `demo-xof` par défaut. Jon Do voit exactement l'écran d'avant.
+
+Argent : tout montant reçu ou envoyé est un entier d'**unités mineures** de la devise de la session (`state.sync.currency`, `currencyExponent`) ; `src/format/money.ts` l'écrit en unités principales (« 1 000 F », « 5 000 000 F CFA » ; « 12,34 € ») et convertit la saisie par `parseDecimalAmount` (« 12,345 » refusé en euros, aucune décimale possible en F CFA). Les bornes de saisie et le gain maximal viennent de `state.sync.operatorConfig` ; les boutons de mise rapide sont dans la devise (500, 1 000, 5 000, 10 000 F ; 1, 2, 5, 10 €). État du jeu (`state.sync.gameState`, `game.state`) : pause demandée, pause, suspension de l'opérateur, exclusion du joueur s'affichent sur la scène sans recharger ; plus aucune mise n'est proposée, les mises en jeu vont au bout (encaissement possible).
+
+Vérifié dans un vrai navigateur (Chromium sans tête, 1440×900 et 390×844), captures `docs/v8-*.jpg` : `v8-*-1` à `-3` sur la vraie pile lancée par `scripts/play.sh` (Jon Do, `demo-xof`, jeton, sans ticket : mise, encaissement en F CFA, suspension publiée sur la diffusion de la salle puis levée, sans rechargement) ; `v8-*-4` à `-6` sur le serveur scripté `SCRIPTED_OPERATOR=demo-eur` lancé par ticket (euros et centimes, pause en fin de manche, exclusion) — la vraie pile ne sert pas encore `demo-eur` (service de mises `/internal/v2/`, J6-M3).
+
+Conduite à la fermeture (`PROTOCOL.md` §6.16) : **un identifiant neuf est demandé avant chaque connexion** (jeton neuf ; jamais deux fois le même ticket) ; 4001 : écran « session ouverte ailleurs », rien sans action du joueur ; 4002 : jeton neuf puis reconnexion ; 4003, 4004 et coupure réseau : reconnexion après 0,5 s, 1 s, 2 s… 8 s au plus ; 4005 : demande de rechargement.
 
 ## Le son
 
@@ -135,15 +140,18 @@ Pendant la course, l'image ne dépend que du temps écoulé et du rythme public 
 
 `dev-server/main.ts` (enveloppe HTTP + WebSocket) autour de `src/scripted/` (logique sans entrée/sortie, testée). Il tient lieu de plateforme simulée **et** de passerelle :
 
-- parle le protocole client version 6 ; **chaque message reçu passe par `parseClientMessage`, chaque message émis par `parseServerMessage`** ;
+- parle le protocole client version 8 ; **chaque message reçu passe par `parseClientMessage`, chaque message émis par `parseServerMessage`** ;
+- joue pour **un** opérateur simulé, `SCRIPTED_OPERATOR` : `demo-xof` (F CFA, limites de `TEST_GAME_CONFIG`) ou `demo-eur` (euros en centimes, limites de `TEST_OPERATOR_GAME_CONFIGS['demo-eur']`, 5 000,00 €) ;
+- `POST /sim/launch` remet un ticket à usage unique (60 s) et le chemin de lancement `/?operator=<id>#ticket=<ticket>` ; `POST /sim/game-state` `{ "scope": "ROOM"|"OPERATOR"|"PLAYER", "state": … }` joue le back-office (pause en fin de manche, suspension, exclusion) ;
 - joue des manches en boucle sur une **vraie chaîne de graines de test** (celle des vecteurs de `@shivala/fairness`) : la page d'équité les vérifie ;
-- un compte, Jon Do, 5 000 000 F fictifs en mémoire ; mises, annulations, encaissements manuels, automatiques et d'office ; idempotence par `requestId` ; `bet.cashed` porte le solde d'avant crédit, `balance.updated` le solde crédité, comme la vraie pile ;
+- un compte, Jon Do, 5 000 000 F fictifs en mémoire (500 000 centimes avec `demo-eur`) ; mises, annulations, encaissements manuels, automatiques et d'office ; idempotence par `requestId` ; `bet.cashed` porte le solde d'avant crédit, `balance.updated` le solde crédité, comme la vraie pile ;
 - une seconde connexion évince la première (`session.replaced`, fermeture 4001) ; jeton inconnu, expiré ou absent : `error` / `UNAUTHENTICATED`, fermeture 4002 ;
-- accepte le jeton en premier message (tout objet JSON qui a un champ `token`) ou dans l'URL (`?token=`).
+- accepte en premier message un `session.open` de version 8 pour son opérateur, avec un jeton de `/sim/session` ou un ticket de `/sim/launch`.
 
 | Variable d'environnement | Rôle | Défaut |
 | --- | --- | --- |
 | `SCRIPTED_PORT`, `SCRIPTED_HOST` | Écoute | `5274`, `127.0.0.1` |
+| `SCRIPTED_OPERATOR` | Opérateur simulé (`demo-xof`, `demo-eur`) : devise et limites | `demo-xof` |
 | `SCRIPTED_VOID_EVERY` | Invalide une manche sur N, 2,5 s après le départ (0 : jamais) | `0` |
 | `SCRIPTED_FORCED_CRASH_POINTS` | Points d'arrêt imposés, en centièmes (`100,250`) : scénarios (arrêt à 1,00x…). **Ces manches échouent à la vérification d'équité, c'est voulu** | vide |
 | `SCRIPTED_BOTS` | Fil public de faux joueurs (`0` pour couper) | `1` |
@@ -156,7 +164,9 @@ Ce n'est pas la passerelle : pas de portefeuille, pas de persistance, pas de lim
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/net/session.ts` | **Le** module du jeton et de la connexion (réglages `VITE_…`) |
+| `src/net/protocol.ts` | **La** porte du protocole : version 8 (`protocolV8`) |
+| `src/net/session.ts` | **Le** module de l'ouverture de session : ticket de lancement ou jeton, opérateur (réglages `VITE_…`) |
+| `src/format/money.ts` | **Le** module de l'argent : unités mineures ↔ texte selon la devise et l'exposant |
 | `src/net/connection.ts` | Vie de la connexion : jeton neuf, premier message, reconnexion, codes de fermeture ; rien n'entre sans `parseServerMessage` |
 | `src/net/request-id.ts` | Seule source des `requestId` (UUID version 4, générateur cryptographique) |
 | `src/state/store.ts` | État local, dérivé des seuls messages du serveur (fonction pure) |
