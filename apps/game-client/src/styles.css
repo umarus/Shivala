@@ -96,6 +96,11 @@ button:disabled {
   letter-spacing: 0.02em;
 }
 
+/* « argent fictif · 18+ » under the name: on a phone only (EC-67, EC-70); the foot says it on a computer. */
+.brand-notice {
+  display: none;
+}
+
 .brand-tag {
   color: var(--muted);
   font-size: 12px;
@@ -207,17 +212,11 @@ button:disabled {
 .history-strip {
   display: flex;
   gap: 6px;
-  overflow-x: auto;
+  /* Only whole chips are shown (src/ui/history-fit.ts, EC-70): nothing to scroll, nothing cut. */
+  overflow: hidden;
   flex: 1;
   min-width: 0;
-  scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 85%, transparent);
-  -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
   min-height: 28px;
-}
-
-.history-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .history-chip {
@@ -1209,8 +1208,6 @@ button:disabled {
     gap: 3px;
     align-items: center;
     min-height: 44px;
-    mask-image: linear-gradient(90deg, #000 92%, transparent);
-    -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
   }
 
   /* A chip looks as before (28 px high) inside a 44 px touch target: the band above and below
@@ -1369,12 +1366,28 @@ button:disabled {
     display: none;
   }
 
-  /* « argent fictif · 18+ » stays on screen at all times (EC-67): the foot is a thin bar held at
-     the bottom of the screen; at the end of the page it takes its own place, under nothing. */
+  /* « argent fictif · 18+ » on the first screen and at the end of the page (EC-67), and nothing
+     laid over a control (EC-70): under the name of the game at the top, and the foot at the end
+     of the page, in its own place. (A foot held at the bottom of the screen covered the bet
+     button of the second panel.) */
+  .brand {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .brand-notice {
+    display: block;
+    flex-basis: 100%;
+    margin-top: -2px;
+    padding-left: 26px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: #d9cfc0;
+    white-space: nowrap;
+  }
+
   .foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
     margin: 0 -8px -14px;
     padding: 5px 8px calc(5px + env(safe-area-inset-bottom, 0px));
     background: rgba(11, 10, 12, 0.94);
