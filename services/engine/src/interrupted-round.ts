@@ -1,4 +1,8 @@
-import type { EngineRoundCrashed, EngineRoundOpened, EngineRoundVoided } from '@shivala/protocol';
+import type { AnyEngineEvent } from './room.js';
+
+type EngineRoundOpened = Extract<AnyEngineEvent, { type: 'engine.round_opened' }>;
+type EngineRoundCrashed = Extract<AnyEngineEvent, { type: 'engine.round_crashed' }>;
+type EngineRoundVoided = Extract<AnyEngineEvent, { type: 'engine.round_voided' }>;
 
 /**
  * The round an engine left unfinished when it stopped, as its successor finds it in Redis
@@ -15,6 +19,8 @@ import type { EngineRoundCrashed, EngineRoundOpened, EngineRoundVoided } from '@
  *
  * Everything here is PUBLIC: it was read from the durable events. The seed of a round left in
  * `BETTING` or `RUNNING` is not in it; it comes from the seed source, inside the machine.
+ *
+ * The events are those of the engine's contract (J6-K1): single-operator, or of a room.
  */
 export type InterruptedRound =
   | { readonly left: 'BETTING'; readonly opened: EngineRoundOpened }

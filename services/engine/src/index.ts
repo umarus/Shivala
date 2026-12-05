@@ -24,7 +24,11 @@ export { createRandomRoundIdSource, createSequentialRoundIdSource } from './roun
 export type { ChainSeedSourceOptions, RoundSeed, SeedSource } from './seed-source.js';
 export { createChainSeedSource, EngineStartupError } from './seed-source.js';
 
-export type { EngineInput, EngineOutput, OutputSink } from './output.js';
+export type { AnyEngineInput, AnyEngineOutput, EngineInput, EngineOutput, OutputSink, RoomEngineInput, RoomEngineOutput } from './output.js';
+
+// The room of the engine and its contract (J6-K1).
+export type { EngineContractMode, EngineRedisNames, EngineRoom, RoomEngineServerMessage, RoomPlayState } from './room.js';
+export { engineRoom, SINGLE_OPERATOR_ROOM } from './room.js';
 export { assertValidOutput, EngineInvariantError } from './output.js';
 
 export type { HaltCode, MachinePhase, MachineStatus, RoundMachineDeps, RoundMachineOptions } from './round-machine.js';

@@ -1,8 +1,9 @@
-import { engineEventSchema, publicRoundSnapshotSchema, REDIS_STREAMS, validate } from '@shivala/protocol';
-import type { ChainCursor, EngineEvent, PublicRoundSnapshot } from '@shivala/protocol';
+import type { ChainCursor } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
 import type { InterruptedRound } from '../interrupted-round.js';
+import { SINGLE_OPERATOR_ROOM, validateEngineEvent, validatePublicRoundSnapshot } from '../room.js';
+import type { AnyEngineEvent, AnyPublicRoundSnapshot, EngineRedisNames, EngineRoom } from '../room.js';
 import { EngineStartupError } from '../seed-source.js';
 import { STREAM_PAYLOAD_FIELD } from './scripts.js';
 
@@ -17,10 +18,13 @@ import { STREAM_PAYLOAD_FIELD } from './scripts.js';
  * The reads happen AFTER the epoch is taken (`startup.ts`): no engine of a lower epoch can
  * write any more, so the round found here can no longer move. A round is "interrupted" by
  * that very fact, and by nothing else: nobody is left to play it.
+ *
+ * The streams, keys and schemas are those of the engine's room (J6-K1): single-operator by
+ * default; for the engine of a room, an event or a public state of another room is unreadable.
  */
 
 /** The transitions of a round. Every other event concerns one bet. */
-const LIFECYCLE: ReadonlySet<EngineEvent['type']> = new Set([
+const LIFECYCLE: ReadonlySet<AnyEngineEvent['type']> = new Set([
   'engine.round_opened',
   'engine.round_started',
   'engine.round_crashed',
@@ -53,11 +57,11 @@ function typeOf(payload: string): string | null {
  *
  * A round with thousands of bets has thousands of events: the stream is read by pages.
  */
-export async function readLastRoundTail(redis: Redis): Promise<string[]> {
+export async function readLastRoundTail(redis: Redis, names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<string[]> {
   const tail: string[] = [];
   let end = '+';
   for (;;) {
-    const page = await redis.xrevrange(REDIS_STREAMS.engineEvents, end, '-', 'COUNT', TAIL_PAGE_SIZE);
+    const page = await redis.xrevrange(names.engineEvents, end, '-', 'COUNT', TAIL_PAGE_SIZE);
     for (const [id, fields] of page) {
       const index = fields.indexOf(STREAM_PAYLOAD_FIELD);
       // An entry without a payload is not an engine event: the resolution refuses it.
@@ -86,11 +90,11 @@ function mismatch(detail: string): EngineStartupError {
   return new EngineStartupError('ROUND_STATE_MISMATCH', detail);
 }
 
-function parseSnapshot(raw: string | null): PublicRoundSnapshot | null {
+function parseSnapshot(raw: string | null, room: EngineRoom): AnyPublicRoundSnapshot | null {
   if (raw === null) {
     return null;
   }
-  const snapshot = validate(publicRoundSnapshotSchema, parseJson(raw));
+  const snapshot = validatePublicRoundSnapshot(room, parseJson(raw));
   if (!snapshot.ok) {
     throw new EngineStartupError('ROUND_SNAPSHOT_INVALID', 'the public state of the round does not match its schema');
   }
@@ -102,12 +106,17 @@ function parseSnapshot(raw: string | null): PublicRoundSnapshot | null {
  * round to take over, or `null` when no round is in progress. Throws `EngineStartupError`.
  * No message built here quotes a value read from Redis.
  */
-export function resolveInterruptedRound(tail: readonly string[], rawSnapshot: string | null, chainCursor: ChainCursor | null): InterruptedRound | null {
-  const snapshot = parseSnapshot(rawSnapshot);
+export function resolveInterruptedRound(
+  tail: readonly string[],
+  rawSnapshot: string | null,
+  chainCursor: ChainCursor | null,
+  room: EngineRoom = SINGLE_OPERATOR_ROOM,
+): InterruptedRound | null {
+  const snapshot = parseSnapshot(rawSnapshot, room);
 
-  const events: EngineEvent[] = [];
+  const events: AnyEngineEvent[] = [];
   for (const payload of tail) {
-    const event = validate(engineEventSchema, parseJson(payload));
+    const event = validateEngineEvent(room, parseJson(payload));
     if (!event.ok) {
       throw new EngineStartupError('EVENT_STREAM_UNREADABLE', 'an entry of the engine events does not match its schema');
     }
@@ -148,9 +157,9 @@ export function resolveInterruptedRound(tail: readonly string[], rawSnapshot: st
   }
   const opened = oldest;
   const { roundId } = opened;
-  let started: Extract<EngineEvent, { type: 'engine.round_started' }> | null = null;
-  let crashed: Extract<EngineEvent, { type: 'engine.round_crashed' }> | null = null;
-  let voided: Extract<EngineEvent, { type: 'engine.round_voided' }> | null = null;
+  let started: Extract<AnyEngineEvent, { type: 'engine.round_started' }> | null = null;
+  let crashed: Extract<AnyEngineEvent, { type: 'engine.round_crashed' }> | null = null;
+  let voided: Extract<AnyEngineEvent, { type: 'engine.round_voided' }> | null = null;
   for (const event of lifecycle.slice(0, -1)) {
     if (event.roundId !== roundId) {
       throw new EngineStartupError('EVENT_STREAM_INCONSISTENT', 'a transition of another round follows the opening of the last round');

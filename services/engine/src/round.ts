@@ -1,5 +1,6 @@
-import type { GameConfig, PublicRoundSnapshot, RoundState } from '@shivala/protocol';
+import type { RoundState } from '@shivala/protocol';
 
+import type { AnyPublicRoundSnapshot, RoundConfig } from './room.js';
 import type { PublishedRoundParameters } from './round-draw.js';
 import type { RevealedOutcome, RoundSecret } from './round-secret.js';
 
@@ -9,10 +10,12 @@ export interface RoundInit {
   readonly chainIndex: number;
   readonly configVersion: number;
   /** Configuration the round runs with from start to end, frozen (D-030). */
-  readonly config: GameConfig;
+  readonly config: RoundConfig;
   readonly published: PublishedRoundParameters;
   readonly openedAtMs: number;
   readonly closesAtMs: number;
+  /** The room of the round (J6-K1), in its public state; absent in the single-operator contract. */
+  readonly roomId?: string | null;
 }
 
 /**
@@ -29,10 +32,11 @@ export class Round {
   readonly roundId: string;
   readonly chainIndex: number;
   readonly configVersion: number;
-  readonly config: GameConfig;
+  readonly config: RoundConfig;
   readonly published: PublishedRoundParameters;
   readonly openedAtMs: number;
   readonly closesAtMs: number;
+  readonly roomId: string | null;
 
   readonly #secret: RoundSecret;
   #state: RoundState = 'BETTING';
@@ -50,6 +54,7 @@ export class Round {
     this.published = init.published;
     this.openedAtMs = init.openedAtMs;
     this.closesAtMs = init.closesAtMs;
+    this.roomId = init.roomId ?? null;
     this.#secret = secret;
   }
 
@@ -118,9 +123,19 @@ export class Round {
     this.#settledAtMs = settledAtMs;
   }
 
-  /** Public state of the round, in the shape of `REDIS_KEYS.roundSnapshot`. */
-  snapshot(): PublicRoundSnapshot {
+  /**
+   * Public state of the round, in the shape of `REDIS_KEYS.roundSnapshot` — or of
+   * `roomRedisKeys(roomId).roundSnapshot` for a round of a room, which adds `roomId` and
+   * publishes the public configuration of the room only. Checked against the schema of its
+   * contract before it leaves the machine (`assertValidOutput`).
+   */
+  snapshot(): AnyPublicRoundSnapshot {
+    return this.#snapshot() as AnyPublicRoundSnapshot;
+  }
+
+  #snapshot(): object {
     const common = {
+      ...(this.roomId === null ? {} : { roomId: this.roomId }),
       roundId: this.roundId,
       seedHash: this.published.seedHash,
       openedAtMs: this.openedAtMs,
@@ -162,7 +177,7 @@ export class Round {
     }
   }
 
-  toJSON(): PublicRoundSnapshot {
+  toJSON(): AnyPublicRoundSnapshot {
     return this.snapshot();
   }
 

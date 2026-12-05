@@ -1,6 +1,8 @@
-import { BETS_CONSUMER_GROUP, REDIS_KEYS, REDIS_STREAMS } from '@shivala/protocol';
+import { BETS_CONSUMER_GROUP, REDIS_KEYS } from '@shivala/protocol';
 import type { Redis } from 'ioredis';
 
+import { SINGLE_OPERATOR_ROOM } from '../room.js';
+import type { EngineRedisNames } from '../room.js';
 import { ENGINE_CONSUMER_GROUP } from './scripts.js';
 
 /**
@@ -19,7 +21,8 @@ import { ENGINE_CONSUMER_GROUP } from './scripts.js';
  * a round can be read in it (SPEC §3). It is the ONLY key of the engine that expires.
  *
  * The name of the key is the one of the contract: `REDIS_KEYS.engineActiveLock` (D-091). Only
- * the account of the engine may write it, and the epoch (table of rights of D-091).
+ * the account of the engine may write it, and the epoch (table of rights of D-091). The engine of
+ * a room (J6-K1) holds the lock and the epoch of ITS room (`roomRedisKeys(roomId)`): `names`.
  */
 export const ENGINE_ACTIVE_LOCK_KEY = REDIS_KEYS.engineActiveLock;
 
@@ -72,15 +75,15 @@ return 0
 export type LockClaim = { readonly status: 'OK'; readonly engineEpoch: number } | { readonly status: 'HELD' | 'EPOCH_KEY_INVALID' };
 
 /** Takes the lock if it is free; the epoch is incremented in the same atomic step and returned. */
-export async function acquireActiveLock(redis: Redis, holderId: string, lifeMs: number): Promise<LockClaim> {
+export async function acquireActiveLock(redis: Redis, holderId: string, lifeMs: number, names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<LockClaim> {
   const reply: unknown = await redis.eval(
     ACQUIRE_LOCK_SCRIPT,
     5,
-    ENGINE_ACTIVE_LOCK_KEY,
-    REDIS_KEYS.engineEpoch,
-    REDIS_STREAMS.betsEvents,
-    REDIS_STREAMS.engineCommands,
-    REDIS_STREAMS.engineEvents,
+    names.engineActiveLock,
+    names.engineEpoch,
+    names.betsEvents,
+    names.engineCommands,
+    names.engineEvents,
     holderId,
     String(lifeMs),
     ENGINE_CONSUMER_GROUP,
@@ -99,11 +102,11 @@ export async function acquireActiveLock(redis: Redis, holderId: string, lifeMs: 
 }
 
 /** `true` when this holder still holds the lock; its life starts again. */
-export async function renewActiveLock(redis: Redis, holderId: string, lifeMs: number): Promise<boolean> {
-  return (await redis.eval(RENEW_LOCK_SCRIPT, 1, ENGINE_ACTIVE_LOCK_KEY, holderId, String(lifeMs))) === 1;
+export async function renewActiveLock(redis: Redis, holderId: string, lifeMs: number, names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<boolean> {
+  return (await redis.eval(RENEW_LOCK_SCRIPT, 1, names.engineActiveLock, holderId, String(lifeMs))) === 1;
 }
 
 /** Frees the lock if this holder holds it. `true` when it was freed. */
-export async function releaseActiveLock(redis: Redis, holderId: string): Promise<boolean> {
-  return (await redis.eval(RELEASE_LOCK_SCRIPT, 1, ENGINE_ACTIVE_LOCK_KEY, holderId)) === 1;
+export async function releaseActiveLock(redis: Redis, holderId: string, names: EngineRedisNames = SINGLE_OPERATOR_ROOM.names): Promise<boolean> {
+  return (await redis.eval(RELEASE_LOCK_SCRIPT, 1, names.engineActiveLock, holderId)) === 1;
 }

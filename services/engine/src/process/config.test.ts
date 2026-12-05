@@ -28,8 +28,15 @@ describe('readEngineProcessConfig', () => {
         lockLifeMs: undefined,
         lockRenewIntervalMs: undefined,
         lockAcquireIntervalMs: undefined,
+        roomId: null,
       },
     });
+  });
+
+  it('ENGINE_ROOM_ID (J6-K1): absent, the single-operator contract; a room identifier, that room; anything else refused', () => {
+    expect(readEngineProcessConfig({ ...DEV, ENGINE_ROOM_ID: '' })).toMatchObject({ ok: true, config: { roomId: null } });
+    expect(readEngineProcessConfig({ ...DEV, ENGINE_ROOM_ID: 'main' })).toMatchObject({ ok: true, config: { roomId: 'main' } });
+    expect(readEngineProcessConfig({ ...DEV, ENGINE_ROOM_ID: 'Main:1' })).toEqual({ ok: false, refusals: [{ code: 'ENGINE_ROOM_ID_INVALID', variable: 'ENGINE_ROOM_ID' }] });
   });
 
   it('reads every optional setting', () => {

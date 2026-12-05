@@ -5,6 +5,7 @@ import type { Redis } from 'ioredis';
 import { createSystemClock } from '../clock.js';
 import type { Clock } from '../clock.js';
 import { createEngineCandidate } from '../engine-candidate.js';
+import { engineRoom } from '../room.js';
 import type { CandidateStopReason, EngineCandidate } from '../engine-candidate.js';
 import type { EngineLogger, LogContext } from '../logger.js';
 import { connectEngineRedis } from '../redis/connection.js';
@@ -152,6 +153,7 @@ export function runEngineProcess(deps: EngineProcessDeps): EngineProcess {
         clock,
         scheduler,
         logger,
+        ...(config.roomId === null ? {} : { room: engineRoom(config.roomId) }),
         ...(config.lockLifeMs === undefined ? {} : { lockLifeMs: config.lockLifeMs }),
         ...(config.lockRenewIntervalMs === undefined ? {} : { lockRenewIntervalMs: config.lockRenewIntervalMs }),
         ...(config.lockAcquireIntervalMs === undefined ? {} : { lockAcquireIntervalMs: config.lockAcquireIntervalMs }),
@@ -159,6 +161,7 @@ export function runEngineProcess(deps: EngineProcessDeps): EngineProcess {
       candidate = created;
       logger.info('engine_process_started', {
         development: config.development,
+        roomId: config.roomId,
         seedChainSource: config.seedChain.source,
         stopMode: config.stopMode,
         metricsIntervalMs: config.metricsIntervalMs,
@@ -256,10 +259,12 @@ function startMetrics(candidate: EngineCandidate, redis: Redis, intervalMs: numb
       const runtime = candidate.runtime;
       const measured = runtime?.takeMetrics() ?? null;
       logger.info('engine_metrics', {
+        roomId: candidate.roomId,
         role: candidate.role,
         holdsLock: candidate.holdsLock,
         engineEpoch: candidate.engineEpoch,
         phase: runtime?.status.phase ?? null,
+        playState: runtime?.status.playState ?? null,
         lastEventSeq: runtime?.status.lastEventSeq ?? null,
         eventLoopDelayP50Ms: round3(latenessMs(loopDelay.percentile(50))),
         eventLoopDelayP99Ms: round3(latenessMs(loopDelay.percentile(99))),

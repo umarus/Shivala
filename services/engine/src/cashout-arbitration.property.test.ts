@@ -74,7 +74,7 @@ describe(`cashout arbitration â€” property over ${String(ROUNDS)} rounds (SPEC Â
       },
     };
     const machine = new RoundMachine(
-      { clock, seedSource, roundIds: createSequentialRoundIdSource(), output: { write: (output) => collected.push(output) } },
+      { clock, seedSource, roundIds: createSequentialRoundIdSource(), output: { write: (output: EngineOutput) => collected.push(output) } },
       { engineEpoch: 1, lastEventSeq: 0, initialConfig: configSnapshot() },
     );
 
