@@ -3420,3 +3420,12 @@ Dossier touché : `services/engine/` seulement (et cette entrée). Aucun contrat
 
 - Fusion de `j6/koffi-k2state` : `game.state` portée `ROOM` (D-121), correction `NOPERM` du script d'écriture sous un compte Redis limité à la salle (D-125), moteur en mode salle qui attend sa configuration au lieu de tourner à l'aveugle. typecheck, build verts ; `npm test` 3 656 réussis, 3 échecs attendus ; lint vert sur la branche de Koffi (même base, moteur seul), non relancé ici faute de mémoire libre.
 - Pour Mariam (transmis) : le passage à `PAUSED` ne vient que de `bets.round_closed` (`roomId: "main"`) dans `shivala:room:main:stream:bets-events`, et la configuration de salle de `bets.room_config_published`.
+
+## 2026-12-05 — Coordination : fin de J6-M3 et J6-M4 intégrées (Mariam)
+
+- Fusion de `j6/mariam-m3b` : mode salle des mises (`ENGINE_ROOM_ID=main`, `bets.room_config_published`, `bets.round_closed`), routes `/ops/v2` par opérateur, fil et mesures avec devise, `drawParameterSchedule` v2 ; rapports, clôtures, relevé mensuel, consolidé indicatif et exports CSV dans `@shivala/bets/reports` (J6-M4). Essai à deux opérateurs avec le vrai moteur en mode salle : soldes égaux à `wallet_tx` (Jon Do 5 006 200 F, Jane Doe 4 999,56 €), pause jusqu'à `PAUSED`.
+- typecheck, build verts ; `npm test` 3 674 réussis, 3 échecs attendus ; lint des dossiers de Mariam vert (lint complet tué faute de mémoire pendant que deux agents tournent ; à relancer machine libre).
+- `test:integration` complet non relancé depuis le protocole 8 : attend les adaptations de Seydou.
+- Choix de Mariam à faire valider : nombre de manches d'une journée = manches de la salle terminées dans la journée (§6 ne le définit pas).
+- Activer le mode salle dans `npm run play` : notes de Mariam (variables, données neuves, opérateur `demo-eur`) ; à faire par le coordinateur une fois Yao intégré.
+- Pour Yao (suite) : brancher les fonctions `reports/*`, `createExport`, `readExportStatus`, `readExportFile` et les routes `/ops/v2` à la place des 503.
