@@ -13,6 +13,16 @@ import type {
   SessionValidateResponse,
   WalletProtocolError,
 } from './schemas.js';
+import type {
+  BalanceResponseV11,
+  CreditRequestV11,
+  CreditResponseV11,
+  DebitRequestV11,
+  DebitResponseV11,
+  RollbackRequestV11,
+  RollbackResponseV11,
+  SessionValidateResponseV11,
+} from './schemas-v1-1.js';
 import type { WalletSignedParts } from './signature.js';
 
 /**
@@ -71,6 +81,72 @@ export const WALLET_API_EXAMPLES = {
       balance: 12_500,
     } satisfies RollbackResponse,
     refused: { outcome: 'REFUSED', code: 'DEBIT_ALREADY_CREDITED' } satisfies RollbackResponse,
+  },
+} as const;
+
+/**
+ * Contract 1.1 (WALLET-API.md §12): the examples of an operator in EUR, amounts in cents —
+ * 12,34 € is `1234`, and its gain at 1.37x, rounded down to the cent, is `1690` (D-114) —, and
+ * a debit of an operator in XOF, whose amounts are francs as in 1.0. Fictitious values.
+ */
+const BET_ID_EUR = '8a41d7c2-0f3e-4b9a-b6d2-5c7e9f1a2b34';
+const PLAYER_ID_EUR = 'player-2002';
+
+export const WALLET_API_EXAMPLES_V1_1 = {
+  sessionValidate: {
+    request: { token: 'example-session-token-not-a-real-one' } satisfies SessionValidateRequest,
+    ok: { outcome: 'OK', playerId: PLAYER_ID_EUR, currency: 'EUR', limits: {} } satisfies SessionValidateResponseV11,
+    refused: { outcome: 'REFUSED', code: 'SESSION_EXPIRED' } satisfies SessionValidateResponseV11,
+  },
+  balance: {
+    request: { playerId: PLAYER_ID_EUR } satisfies BalanceRequest,
+    ok: { outcome: 'OK', balance: 500_000, currency: 'EUR' } satisfies BalanceResponseV11,
+    refused: { outcome: 'REFUSED', code: 'PLAYER_NOT_FOUND' } satisfies BalanceResponseV11,
+  },
+  debit: {
+    request: {
+      txId: deriveTxId(BET_ID_EUR, 'DEBIT'),
+      playerId: PLAYER_ID_EUR,
+      roundId: ROUND_ID,
+      betId: BET_ID_EUR,
+      amount: 1_234,
+      currency: 'EUR',
+    } satisfies DebitRequestV11,
+    ok: { outcome: 'OK', txId: deriveTxId(BET_ID_EUR, 'DEBIT'), balance: 498_766, currency: 'EUR' } satisfies DebitResponseV11,
+    refused: { outcome: 'REFUSED', code: 'INSUFFICIENT_FUNDS' } satisfies DebitResponseV11,
+  },
+  credit: {
+    request: {
+      txId: deriveTxId(BET_ID_EUR, 'CREDIT'),
+      playerId: PLAYER_ID_EUR,
+      roundId: ROUND_ID,
+      betId: BET_ID_EUR,
+      amount: 1_690,
+      currency: 'EUR',
+    } satisfies CreditRequestV11,
+    ok: { outcome: 'OK', txId: deriveTxId(BET_ID_EUR, 'CREDIT'), balance: 500_456, currency: 'EUR' } satisfies CreditResponseV11,
+    refused: { outcome: 'REFUSED', code: 'DEBIT_NOT_FOUND' } satisfies CreditResponseV11,
+  },
+  rollback: {
+    request: {
+      txId: deriveTxId(BET_ID_EUR, 'ROLLBACK'),
+      originalTxId: deriveTxId(BET_ID_EUR, 'DEBIT'),
+      playerId: PLAYER_ID_EUR,
+      currency: 'EUR',
+    } satisfies RollbackRequestV11,
+    ok: {
+      outcome: 'OK',
+      txId: deriveTxId(BET_ID_EUR, 'ROLLBACK'),
+      originalTxId: deriveTxId(BET_ID_EUR, 'DEBIT'),
+      balance: 500_000,
+      currency: 'EUR',
+    } satisfies RollbackResponseV11,
+    refused: { outcome: 'REFUSED', code: 'DEBIT_ALREADY_CREDITED' } satisfies RollbackResponseV11,
+  },
+  /** The same debit as 1.0's example, for an operator in XOF: francs, and `currency`. */
+  debitXof: {
+    request: { ...WALLET_API_EXAMPLES.debit.request, currency: 'XOF' } satisfies DebitRequestV11,
+    ok: { ...WALLET_API_EXAMPLES.debit.ok, currency: 'XOF' } satisfies DebitResponseV11,
   },
 } as const;
 

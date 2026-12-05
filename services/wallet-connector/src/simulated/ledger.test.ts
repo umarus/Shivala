@@ -147,7 +147,7 @@ describe('simulated wallet books: rollback of a debit never applied (D-051)', ()
     const ledger = newLedger({ unknownDebitRollback: 'OK_WITHOUT_MOVEMENT', lateDebit: 'APPLIED' });
     expect(answerOf(ledger.rollback(rollbackOf('bet-1')))).toMatchObject({ outcome: 'OK', balance: 10_000 });
     expect(answerOf(ledger.debit(debitOf('bet-1', 500)))).toEqual({ outcome: 'OK', txId: 'bet-1:debit', balance: 9_500 });
-    expect(ledger.movements()).toEqual([
+    expect(ledger.movements()).toMatchObject([
       { txId: 'bet-1:debit', type: 'DEBIT', playerId: TEST_PLAYER, amount: 500, balanceAfter: 9_500, appliedAfterRollback: true },
     ]);
   });

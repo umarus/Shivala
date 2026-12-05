@@ -251,7 +251,7 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
   const ledger = new SimulatedWalletLedger({ unknownDebitRollback, lateDebit, sessionLimits, stakeFunding }, (token, at) => {
     const verdict = verifySimulatedSessionToken(token, sessionKey, at);
     return verdict.ok ? { ok: true, playerId: verdict.claims.playerId } : verdict;
-  });
+  }, nowMs);
   const ensureDemoAccounts = (): readonly string[] => accounts.filter((account) => ledger.ensureDemoAccount(account)).map((account) => account.playerId);
   ensureDemoAccounts();
   const keys = new Map(Object.entries(options.keys).map(([keyId, secret]) => [keyId, Uint8Array.from(secret)]));

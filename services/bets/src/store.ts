@@ -1,6 +1,7 @@
 import type { WalletTxStatus } from '@shivala/db';
-import { RECENT_ROUNDS_SQL, RECORD_REFUSED_CREDIT_PAYOUT_SQL, REFUSED_CREDIT_TOTALS_SQL, REFUSED_CREDITS_SQL, ROUND_TOTALS_SQL, VOIDED_ROUNDS_SQL } from '@shivala/db';
+import { DB_LEGACY_OPERATOR_ID, RECENT_ROUNDS_SQL, RECORD_REFUSED_CREDIT_PAYOUT_SQL, REFUSED_CREDIT_TOTALS_SQL, REFUSED_CREDITS_SQL, ROUND_TOTALS_SQL, VOIDED_ROUNDS_SQL } from '@shivala/db';
 import type {
+  OperatorCurrency,
   ArchivedRoundView,
   BetStatus,
   BetTransitionTrigger,
@@ -43,6 +44,9 @@ export interface RoundRow {
 
 export interface BetRow {
   readonly id: string;
+  /** J6-M3: the operator of the player, and its currency (D-114): every amount below is in its minor units. */
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
   readonly roundId: string;
   readonly playerId: string;
   readonly slot: Slot;
@@ -80,6 +84,8 @@ interface RoundRecord {
 
 interface BetRecord {
   id: string;
+  operator_id: string;
+  currency: OperatorCurrency;
   round_id: string;
   player_id: string;
   slot: number;
@@ -106,7 +112,7 @@ interface WalletTxRecord {
 }
 
 const ROUND_COLUMNS = `id, chain_index, state, voided, config, round(extract(epoch FROM closes_at) * 1000)::bigint AS closes_at_ms`;
-const BET_COLUMNS = `id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, status, status_trigger,
+const BET_COLUMNS = `id, operator_id, currency, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, status, status_trigger,
   cashout_multiplier, payout, request_id, submitted_at IS NOT NULL AS submitted`;
 const WALLET_TX_COLUMNS = `tx_id, bet_id, type, amount, status, attempts, wallet_code`;
 
@@ -123,6 +129,8 @@ const toRound = (row: RoundRecord): RoundRow => ({
 
 const toBet = (row: BetRecord): BetRow => ({
   id: row.id,
+  operatorId: row.operator_id,
+  currency: row.currency,
   roundId: row.round_id,
   playerId: row.player_id,
   slot: row.slot === 2 ? 2 : 1,
@@ -210,6 +218,9 @@ export async function findBetByRequestId(db: Queryable, requestId: string): Prom
 
 export interface NewBet {
   readonly id: string;
+  /** J6-M3: named by the service, never left to the default of the database (D-118). */
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
   readonly roundId: string;
   readonly playerId: string;
   readonly slot: Slot;
@@ -227,9 +238,9 @@ export interface NewBet {
  */
 export async function insertBetWithDebit(db: Queryable, bet: NewBet): Promise<void> {
   await db.query(
-    `INSERT INTO bets (id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, request_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [bet.id, bet.roundId, bet.playerId, bet.slot, bet.amount, bet.autoCashoutCents, bet.forcedCashoutCents, bet.exposure, bet.requestId],
+    `INSERT INTO bets (id, round_id, player_id, slot, amount, auto_cashout, forced_cashout_cents, exposure, request_id, operator_id, currency)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [bet.id, bet.roundId, bet.playerId, bet.slot, bet.amount, bet.autoCashoutCents, bet.forcedCashoutCents, bet.exposure, bet.requestId, bet.operatorId, bet.currency],
   );
   await insertWalletTx(db, bet.id, 'DEBIT', bet.amount);
 }
@@ -278,14 +289,14 @@ export async function countBetsOfRound(db: Queryable, roundId: string): Promise<
  * `playerState` (D-068): the bets of the player that hold a slot (D-054: never a `CANCELLED`
  * one) in the two most recent rounds recorded, whatever their state.
  */
-export async function findPlayerBetsOfLatestRounds(db: Queryable, playerId: string, rounds: number): Promise<readonly BetRow[]> {
+export async function findPlayerBetsOfLatestRounds(db: Queryable, playerId: string, rounds: number, operatorId: string = DB_LEGACY_OPERATOR_ID): Promise<readonly BetRow[]> {
   const { rows } = await db.query<BetRecord>(
     `SELECT ${BET_COLUMNS}
        FROM bets
-      WHERE player_id = $1 AND status <> 'CANCELLED'
+      WHERE player_id = $1 AND operator_id = $3 AND status <> 'CANCELLED'
         AND round_id IN (SELECT id FROM rounds ORDER BY chain_index DESC LIMIT $2)
       ORDER BY (SELECT chain_index FROM rounds WHERE rounds.id = bets.round_id) DESC, slot`,
-    [playerId, rounds],
+    [playerId, rounds, operatorId],
   );
   return rows.map(toBet);
 }
@@ -531,6 +542,8 @@ export interface PendingRollbackRow {
   readonly txId: string;
   readonly betId: string;
   readonly playerId: string;
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
   readonly attempts: number;
   readonly debitStatus: WalletTxStatus;
   readonly debitWalletCode: string | null;
@@ -546,13 +559,15 @@ export async function findPendingRollbacks(db: Queryable): Promise<readonly Pend
     tx_id: string;
     bet_id: string;
     player_id: string;
+    operator_id: string;
+    currency: OperatorCurrency;
     attempts: number;
     debit_status: WalletTxStatus;
     debit_wallet_code: string | null;
     debit_attempts: number;
     age_ms: string;
   }>(
-    `SELECT w.tx_id, w.bet_id, b.player_id, w.attempts, d.status AS debit_status, d.wallet_code AS debit_wallet_code, d.attempts AS debit_attempts,
+    `SELECT w.tx_id, w.bet_id, b.player_id, b.operator_id, b.currency, w.attempts, d.status AS debit_status, d.wallet_code AS debit_wallet_code, d.attempts AS debit_attempts,
             round(extract(epoch FROM clock_timestamp() - w.created_at) * 1000)::bigint AS age_ms
        FROM wallet_tx w
        JOIN bets b ON b.id = w.bet_id
@@ -564,6 +579,8 @@ export async function findPendingRollbacks(db: Queryable): Promise<readonly Pend
     txId: row.tx_id,
     betId: row.bet_id,
     playerId: row.player_id,
+    operatorId: row.operator_id,
+    currency: row.currency,
     attempts: row.attempts,
     debitStatus: row.debit_status,
     debitWalletCode: row.debit_wallet_code,
@@ -576,6 +593,8 @@ export interface PendingCreditRow {
   readonly txId: string;
   readonly betId: string;
   readonly playerId: string;
+  readonly operatorId: string;
+  readonly currency: OperatorCurrency;
   readonly roundId: string;
   readonly amount: number;
   readonly attempts: number;
@@ -590,10 +609,24 @@ export interface PendingCreditRow {
  * credits (SPEC §6, D-007); whatever relaunches them is rebuilt from here.
  */
 export async function findPendingCredits(db: Queryable, txId: string | null = null): Promise<readonly PendingCreditRow[]> {
-  const { rows } = await db.query<{ tx_id: string; bet_id: string; player_id: string; round_id: string; amount: string; attempts: number; age_ms: string; alert_after_ms: string | null }>(
-    `SELECT w.tx_id, w.bet_id, b.player_id, b.round_id, w.amount, w.attempts,
+  const { rows } = await db.query<{
+    tx_id: string;
+    bet_id: string;
+    player_id: string;
+    operator_id: string;
+    currency: OperatorCurrency;
+    round_id: string;
+    amount: string;
+    attempts: number;
+    age_ms: string;
+    alert_after_ms: string | null;
+  }>(
+    `SELECT w.tx_id, w.bet_id, b.player_id, b.operator_id, b.currency, b.round_id, w.amount, w.attempts,
             round(extract(epoch FROM clock_timestamp() - w.created_at) * 1000)::bigint AS age_ms,
-            (r.config ->> 'creditAlertAfterMs') AS alert_after_ms
+            coalesce(r.config ->> 'creditAlertAfterMs', (
+              SELECT g.value::text FROM game_config g
+               WHERE g.key = 'creditAlertAfterMs' AND g.operator_id = b.operator_id AND g.valid_from <= r.opened_at
+               ORDER BY g.valid_from DESC LIMIT 1)) AS alert_after_ms
        FROM wallet_tx w
        JOIN bets b ON b.id = w.bet_id
        JOIN rounds r ON r.id = b.round_id
@@ -605,6 +638,8 @@ export async function findPendingCredits(db: Queryable, txId: string | null = nu
     txId: row.tx_id,
     betId: row.bet_id,
     playerId: row.player_id,
+    operatorId: row.operator_id,
+    currency: row.currency,
     roundId: row.round_id,
     amount: Number(row.amount),
     attempts: row.attempts,
@@ -753,4 +788,58 @@ export async function readMoneyMeasures(db: Queryable, windowRounds: number): Pr
     unresolvedDebits: n('debits_unresolved'),
     engineCursor: { engineEpoch: n('engine_epoch'), lastSeq: n('last_seq') },
   };
+}
+
+// --- operators (J6-M3) ---------------------------------------------------------
+
+/** The limits of an operator a bet is judged with, in minor units of its currency (D-114). */
+export interface OperatorLimits {
+  readonly currency: OperatorCurrency;
+  readonly minBet: number;
+  readonly maxBet: number;
+  readonly maxPayoutPerBet: number;
+}
+
+const OPERATOR_KEY_AT_SQL = (key: string): string => `(
+  SELECT g.value::text FROM game_config g
+   WHERE g.key = '${key}' AND g.operator_id = o.id AND g.valid_from <= r.opened_at
+     AND NOT EXISTS (SELECT 1 FROM game_config_notice_verdicts v WHERE v.config_id = g.id AND v.verdict = 'REJECTED')
+   ORDER BY g.valid_from DESC LIMIT 1)`;
+
+/**
+ * The limits of `operatorId` IN FORCE WHEN THE ROUND OPENED (D-030 for the operator's keys, as
+ * `operator_round_exposure_cap_at` does for its cap): a change that enters into force during
+ * the round applies from the next one. `null` when the operator or the round is unknown, or a
+ * key has no row in force (the bet is then refused: no limit, no bet).
+ */
+export async function findOperatorLimitsAt(db: Queryable, operatorId: string, roundId: string): Promise<OperatorLimits | null> {
+  const { rows } = await db.query<{ currency: OperatorCurrency; min_bet: string | null; max_bet: string | null; max_payout_per_bet: string | null }>(
+    `SELECT o.currency, ${OPERATOR_KEY_AT_SQL('minBet')} AS min_bet, ${OPERATOR_KEY_AT_SQL('maxBet')} AS max_bet,
+            ${OPERATOR_KEY_AT_SQL('maxPayoutPerBet')} AS max_payout_per_bet
+       FROM operators o, rounds r
+      WHERE o.id = $1 AND r.id = $2`,
+    [operatorId, roundId],
+  );
+  const row = rows[0];
+  if (row === undefined || row.min_bet === null || row.max_bet === null || row.max_payout_per_bet === null) return null;
+  return { currency: row.currency, minBet: Number(row.min_bet), maxBet: Number(row.max_bet), maxPayoutPerBet: Number(row.max_payout_per_bet) };
+}
+
+/** What lets a player of an operator bet at all (D-107, D-108): the operator, its currency, its suspension, the player's block. */
+export interface OperatorGate {
+  readonly currency: OperatorCurrency;
+  readonly suspended: boolean;
+  readonly playerBlocked: boolean;
+}
+
+export async function findOperatorGate(db: Queryable, operatorId: string, playerId: string): Promise<OperatorGate | null> {
+  const { rows } = await db.query<{ currency: OperatorCurrency; suspended: boolean; blocked: boolean }>(
+    `SELECT o.currency,
+            coalesce((SELECT s.state = 'SUSPENDED' FROM operator_play_states s WHERE s.operator_id = o.id), false) AS suspended,
+            coalesce((SELECT b.blocked FROM player_block_states b WHERE b.operator_id = o.id AND b.player_id = $2), false) AS blocked
+       FROM operators o WHERE o.id = $1`,
+    [operatorId, playerId],
+  );
+  const row = rows[0];
+  return row === undefined ? null : { currency: row.currency, suspended: row.suspended, playerBlocked: row.blocked };
 }

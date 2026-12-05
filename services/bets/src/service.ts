@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
-import { DB_CONSTRAINTS } from '@shivala/db';
+import { DB_CONSTRAINTS, DB_LEGACY_OPERATOR_ID } from '@shivala/db';
 import type {
   BetRejectionCode,
   BetsBetPlaced,
@@ -21,10 +21,22 @@ import type {
   VoidedRoundsResponse,
 } from '@shivala/protocol';
 import { CANCEL_REJECTION_CODES, PLAYER_STATE_ROUNDS, deriveEventId, deriveTxId, owesBetPlacedEvent, refusedCreditsReportSchema } from '@shivala/protocol';
-import type { DebitResponse, WalletCallResult, WalletClient } from '@shivala/wallet-connector';
+import type { OperatorCurrency } from '@shivala/protocol';
+import type {
+  BetView as MultiOperatorBetView,
+  CancelBetRequest as MultiOperatorCancelBetRequest,
+  CancelBetResponse as MultiOperatorCancelBetResponse,
+  PlaceBetRequest as MultiOperatorPlaceBetRequest,
+  PlaceBetResponse as MultiOperatorPlaceBetResponse,
+  PlayerStateRequest as MultiOperatorPlayerStateRequest,
+  PlayerStateResponse as MultiOperatorPlayerStateResponse,
+} from '@shivala/protocol/multi-operator';
+import type { DebitResponse, OperatorWallets, WalletCallResult, WalletClient } from '@shivala/wallet-connector';
 import type pg from 'pg';
 import * as v from 'valibot';
 
+import type { BetsWallet, WalletTarget } from './bets-wallet.js';
+import { operatorBetsWallet, singleOperatorBetsWallet } from './bets-wallet.js';
 import type { GameConfigService } from './config-service.js';
 import type { CreditDispatcher } from './credits.js';
 import { CreditWorker, LocalCreditDispatcher } from './credits.js';
@@ -56,6 +68,8 @@ import {
   insertRefusedCreditPayout,
   findUnansweredSubmissions,
   findUnsubmittedBetIdsOfOpenRounds,
+  findOperatorGate,
+  findOperatorLimitsAt,
   findWalletTx,
   inTransaction,
   insertBetWithDebit,
@@ -114,7 +128,19 @@ export class OutcomeUnknownError extends Error {
 
 export interface BetsServiceDependencies {
   readonly pool: pg.Pool;
-  readonly wallet: WalletClient;
+  /**
+   * The wallet of contract 1.0 (one operator, XOF): the legacy operator only (D-118). Give it,
+   * or `operatorWallets`, or both: then it serves the legacy operator only when
+   * `operatorWallets` has no client for it.
+   */
+  readonly wallet?: WalletClient;
+  /** J6-M3: one wallet per operator (contract 1.1), chosen by the operator of each bet. */
+  readonly operatorWallets?: OperatorWallets;
+  /**
+   * J6-M3: the state of the room the service plays in (`roomRedisKeys(room).playState`, J6-K1):
+   * no new bet while a pause is requested or in force. Default: always `OPEN` (mono-operator).
+   */
+  readonly roomPlayState?: () => Promise<'OPEN' | 'PAUSE_REQUESTED' | 'PAUSED'>;
   /** Durable stream bets service -> engine. */
   readonly events: BetsEventSink;
   readonly alerts?: AlertSink;
@@ -146,6 +172,22 @@ export interface BetsServiceDependencies {
   /** Test hook: simulates a stop inside the transaction that applies an engine event. Never set in production. */
   readonly beforeEngineEventStep?: (step: ApplicationStep, event: EngineEvent) => Promise<void> | void;
 }
+
+/**
+ * J6-M3: a request of `/internal/v2` the gateway should never have sent (a currency that is not
+ * the operator's, an unknown operator). HTTP 400: the gateway answers `INVALID_MESSAGE`; nothing
+ * is recorded nor debited.
+ */
+export class BetRequestInvalidError extends Error {
+  override readonly name = 'BetRequestInvalidError';
+}
+
+/** The operator of the code written for one operator (D-118), in its currency. */
+export const LEGACY_WALLET_TARGET: WalletTarget = Object.freeze({ operatorId: DB_LEGACY_OPERATOR_ID, currency: 'XOF' });
+
+const balanceKey = (operatorId: string, playerId: string): string => `${operatorId}\u0000${playerId}`;
+
+const toMultiOperatorView = (view: ReturnType<typeof toBetView>, currency: OperatorCurrency): MultiOperatorBetView => ({ ...view, currency });
 
 /** Customer service recorded the payment of a gain twice, or of a gain that is not owed. */
 export class RefusedCreditPayoutError extends Error {
@@ -181,7 +223,8 @@ const describe = (error: unknown): string => (error instanceof Error ? `${error.
 
 export class BetsService {
   readonly #pool: pg.Pool;
-  readonly #wallet: WalletClient;
+  readonly #wallet: BetsWallet;
+  readonly #roomPlayState: () => Promise<'OPEN' | 'PAUSE_REQUESTED' | 'PAUSED'>;
   readonly #events: BetsEventSink;
   readonly #alerts: AlertSink;
   readonly #logger: BetsLogger;
@@ -224,7 +267,8 @@ export class BetsService {
 
   constructor(deps: BetsServiceDependencies) {
     this.#pool = deps.pool;
-    this.#wallet = deps.wallet;
+    this.#wallet = composeBetsWallet(deps.wallet, deps.operatorWallets);
+    this.#roomPlayState = deps.roomPlayState ?? (() => Promise.resolve('OPEN'));
     this.#events = deps.events;
     this.#alerts = deps.alerts ?? { raise: (): void => undefined };
     this.#logger = deps.logger ?? silentLogger;
@@ -242,7 +286,7 @@ export class BetsService {
       logger: this.#logger,
       settings: this.#settings,
       onDelivered: (credit, balance) => {
-        this.#onWalletMovementApplied('CREDIT', credit.playerId, credit.betId, balance);
+        this.#onWalletMovementApplied('CREDIT', credit.operatorId, credit.playerId, credit.betId, balance);
       },
     });
     this.#creditDispatcher = deps.creditDispatcher?.(this.#credits) ?? new LocalCreditDispatcher(this.#credits, this.#settings, this.#logger);
@@ -253,8 +297,8 @@ export class BetsService {
       logger: this.#logger,
       settings: this.#settings,
       localDebitAttempts: (betId) => this.#localAttempts.get(betId) ?? null,
-      onBalance: (playerId, balance, betId) => {
-        this.#onWalletMovementApplied('ROLLBACK', playerId, betId, balance);
+      onBalance: (operatorId, playerId, balance, betId) => {
+        this.#onWalletMovementApplied('ROLLBACK', operatorId, playerId, betId, balance);
       },
     });
     this.#applier = new EngineEventApplier({
@@ -289,24 +333,59 @@ export class BetsService {
   // Public API: the three routes of J2-M3, the engine events, the life cycle
   // ---------------------------------------------------------------------------
 
-  /** `placeBet` of the internal API. Idempotent by `requestId`. */
-  async placeBet(request: PlaceBetRequest): Promise<PlaceBetResponse> {
+  /** `placeBet` of the internal API `/internal/v1` (one operator: the legacy one, in XOF). Idempotent by `requestId`. */
+  placeBet(request: PlaceBetRequest): Promise<PlaceBetResponse> {
+    return this.#place(request, LEGACY_WALLET_TARGET);
+  }
+
+  /**
+   * J6-M3 — `placeBet` of `/internal/v2`: the bet of a player OF AN OPERATOR, in its currency.
+   * Refused before anything is recorded: a currency that is not the operator's
+   * (`BetRequestInvalidError`, nothing debited), a suspended operator or a paused room
+   * (`GAME_SUSPENDED`), a player blocked by the operator's staff (`PLAYER_EXCLUDED`). Judged
+   * with the limits of the operator in force when the round opened (`findOperatorLimitsAt`).
+   */
+  async placeBetV2(request: MultiOperatorPlaceBetRequest): Promise<MultiOperatorPlaceBetResponse> {
+    const gate = await findOperatorGate(this.#pool, request.operatorId, request.playerId);
+    if (gate === null) throw new BetRequestInvalidError(`unknown operator ${request.operatorId}`);
+    if (gate.currency !== request.currency) throw new BetRequestInvalidError(`the currency of operator ${request.operatorId} is ${gate.currency}, not ${request.currency}`);
+    const target: WalletTarget = { operatorId: request.operatorId, currency: gate.currency };
     const existing = await findBetByRequestId(this.#pool, request.requestId);
-    if (existing !== null) return this.#replayPlacement(existing, request);
+    if (existing === null) {
+      const balance = this.#balances.get(balanceKey(target.operatorId, request.playerId)) ?? null;
+      if (gate.suspended || (await this.#roomPlayState()) !== 'OPEN') return { outcome: 'REJECTED', code: 'GAME_SUSPENDED', betId: null, balance };
+      if (gate.playerBlocked) return { outcome: 'REJECTED', code: 'PLAYER_EXCLUDED', betId: null, balance };
+    }
+    const { operatorId: _operatorId, currency: _currency, ...single } = request;
+    const answer = await this.#place(single, target);
+    return answer.outcome === 'ACCEPTED' ? { ...answer, bet: toMultiOperatorView(answer.bet, target.currency) } : answer;
+  }
+
+  async #place(request: PlaceBetRequest, target: WalletTarget): Promise<PlaceBetResponse> {
+    const existing = await findBetByRequestId(this.#pool, request.requestId);
+    if (existing !== null) return this.#replayPlacement(existing, request, target);
 
     const round = await this.#findRoundJustOpened(request.roundId);
-    const refusal = validatePlacement(request, round, this.#clock.nowMs());
-    if (refusal !== null || round === null) return this.#rejected(refusal ?? 'ROUND_NOT_FOUND', null, request.playerId);
+    // D-030 for the operator's keys: the legacy operator plays the configuration of its round
+    // (mono-operator, as before); another one the limits it had when the round opened.
+    const legacy = target.operatorId === LEGACY_WALLET_TARGET.operatorId;
+    const limits = round === null || legacy ? null : await findOperatorLimitsAt(this.#pool, target.operatorId, round.id);
+    if (round !== null && !legacy && (limits === null || limits.currency !== target.currency)) return this.#rejected('INTERNAL_ERROR', null, target, request.playerId);
+    const config = round === null ? null : limits === null ? round.config : { ...round.config, minBet: limits.minBet, maxBet: limits.maxBet, maxPayoutPerBet: limits.maxPayoutPerBet };
+    const refusal = validatePlacement(request, round === null || config === null ? null : { ...round, config }, this.#clock.nowMs());
+    if (refusal !== null || round === null || config === null) return this.#rejected(refusal ?? 'ROUND_NOT_FOUND', null, target, request.playerId);
 
     const bet: NewBet = {
       id: this.#generateBetId(),
+      operatorId: target.operatorId,
+      currency: target.currency,
       roundId: round.id,
       playerId: request.playerId,
       slot: request.slot,
       amount: request.amount,
       autoCashoutCents: request.autoCashoutCents,
-      forcedCashoutCents: forcedCashoutCents(request.amount, round.config.maxPayoutPerBet),
-      exposure: betExposure(request.amount, request.autoCashoutCents, round.config),
+      forcedCashoutCents: forcedCashoutCents(request.amount, config.maxPayoutPerBet),
+      exposure: betExposure(request.amount, request.autoCashoutCents, config),
       requestId: request.requestId,
     };
     const recorded = await this.#record(bet);
@@ -314,9 +393,9 @@ export class BetsService {
       // Double click: the other copy of the request recorded the bet first. Same answer.
       const winner = await findBetByRequestId(this.#pool, request.requestId);
       if (winner === null) throw new OutcomeUnknownError('the requestId is taken by a bet that cannot be read yet');
-      return this.#replayPlacement(winner, request);
+      return this.#replayPlacement(winner, request, target);
     }
-    if (recorded.kind === 'REJECTED') return this.#rejected(recorded.code, null, request.playerId);
+    if (recorded.kind === 'REJECTED') return this.#rejected(recorded.code, null, target, request.playerId);
 
     this.#drive(bet.id);
     return this.#awaitPlacement(bet.id);
@@ -353,9 +432,22 @@ export class BetsService {
     return this.#config.schedule();
   }
 
-  /** `cancelBet` of the internal API. The bet is the idempotency key (D-062). */
-  async cancelBet(request: CancelBetRequest): Promise<CancelBetResponse> {
-    const first = await this.#cancelAnswer(request, false);
+  /** `cancelBet` of the internal API `/internal/v1` (legacy operator). The bet is the idempotency key (D-062). */
+  cancelBet(request: CancelBetRequest): Promise<CancelBetResponse> {
+    return this.#cancel(request, LEGACY_WALLET_TARGET.operatorId);
+  }
+
+  /** J6-M3 — `cancelBet` of `/internal/v2`: the bet of another operator is not found, like that of another player. */
+  async cancelBetV2(request: MultiOperatorCancelBetRequest): Promise<MultiOperatorCancelBetResponse> {
+    const { operatorId, ...single } = request;
+    const answer = await this.#cancel(single, operatorId);
+    if (answer.outcome !== 'ACCEPTED') return answer;
+    const bet = await findBet(this.#pool, request.betId);
+    return { ...answer, bet: toMultiOperatorView(answer.bet, bet?.currency ?? 'XOF') };
+  }
+
+  async #cancel(request: CancelBetRequest, operatorId: string): Promise<CancelBetResponse> {
+    const first = await this.#cancelAnswer(request, false, operatorId);
     if (first !== null) return first;
 
     const bet = await findBet(this.#pool, request.betId);
@@ -376,7 +468,7 @@ export class BetsService {
 
     const deadline = performance.now() + this.#settings.answerTimeoutMs;
     for (;;) {
-      const answer = await this.#cancelAnswer(request, true);
+      const answer = await this.#cancelAnswer(request, true, operatorId);
       if (answer !== null) return answer;
       const remaining = deadline - performance.now();
       if (remaining <= 0) throw new OutcomeUnknownError('the engine has not answered the cancellation yet');
@@ -391,7 +483,21 @@ export class BetsService {
    */
   async playerState(request: PlayerStateRequest): Promise<PlayerStateResponse> {
     const bets = await findPlayerBetsOfLatestRounds(this.#pool, request.playerId, PLAYER_STATE_ROUNDS);
-    return { playerId: request.playerId, bets: bets.map(toBetView), balance: this.#balances.get(request.playerId) ?? null };
+    return { playerId: request.playerId, bets: bets.map(toBetView), balance: this.#balances.get(balanceKey(LEGACY_WALLET_TARGET.operatorId, request.playerId)) ?? null };
+  }
+
+  /** J6-M3 — `playerState` of `/internal/v2`: the bets of the player OF THIS OPERATOR only, in its currency. */
+  async playerStateV2(request: MultiOperatorPlayerStateRequest): Promise<MultiOperatorPlayerStateResponse> {
+    const gate = await findOperatorGate(this.#pool, request.operatorId, request.playerId);
+    if (gate === null) throw new BetRequestInvalidError(`unknown operator ${request.operatorId}`);
+    const bets = await findPlayerBetsOfLatestRounds(this.#pool, request.playerId, PLAYER_STATE_ROUNDS, request.operatorId);
+    return {
+      operatorId: request.operatorId,
+      playerId: request.playerId,
+      currency: gate.currency,
+      bets: bets.map((bet) => toMultiOperatorView(toBetView(bet), bet.currency)),
+      balance: this.#balances.get(balanceKey(request.operatorId, request.playerId)) ?? null,
+    };
   }
 
   /** `recentRounds` of the internal API (D-047, D-071): rounds whose crash or voiding is recorded, most recent first. */
@@ -597,15 +703,16 @@ export class BetsService {
   }
 
   /** The `requestId` already designates a bet: same answer, nothing new (SPEC §1, D-062). */
-  async #replayPlacement(existing: BetRow, request: PlaceBetRequest): Promise<PlaceBetResponse> {
+  async #replayPlacement(existing: BetRow, request: PlaceBetRequest, target: WalletTarget): Promise<PlaceBetResponse> {
     const sameRequest =
+      existing.operatorId === target.operatorId &&
       existing.playerId === request.playerId &&
       existing.roundId === request.roundId &&
       existing.slot === request.slot &&
       existing.amount === request.amount &&
       existing.autoCashoutCents === request.autoCashoutCents;
     // Says nothing about the other request, not even whether it belongs to this player.
-    if (!sameRequest) return this.#rejected('REQUEST_ID_CONFLICT', null, request.playerId);
+    if (!sameRequest) return this.#rejected('REQUEST_ID_CONFLICT', null, target, request.playerId);
     return this.#awaitPlacement(existing.id);
   }
 
@@ -633,23 +740,23 @@ export class BetsService {
         return this.#accepted(bet);
       case 'REFUNDED':
         // Accepted then refunded with its round, or never registered by the engine.
-        return (await betWasActive(this.#pool, bet.id)) ? this.#accepted(bet) : this.#rejected('BETTING_CLOSED', bet.id, bet.playerId);
+        return (await betWasActive(this.#pool, bet.id)) ? this.#accepted(bet) : this.#rejected('BETTING_CLOSED', bet.id, bet, bet.playerId);
       case 'CANCELLED': {
         // Accepted, then cancelled by the player: the placement itself was accepted.
         if (bet.statusTrigger === 'PLAYER_CANCELLED') return this.#accepted(bet);
         const debit = await findWalletTx(this.#pool, bet.id, 'DEBIT');
         const code = rejectionCodeOfCancelledBet(bet.statusTrigger ?? 'DEBIT_UNRESOLVED_AT_CLOSE', debit ?? { status: 'UNRESOLVED', walletCode: null });
-        return this.#rejected(code, bet.id, bet.playerId);
+        return this.#rejected(code, bet.id, bet, bet.playerId);
       }
     }
   }
 
   #accepted(bet: BetRow): PlaceBetResponse {
-    return { outcome: 'ACCEPTED', bet: toBetView(bet), balance: this.#balances.get(bet.playerId) ?? null };
+    return { outcome: 'ACCEPTED', bet: toBetView(bet), balance: this.#balances.get(balanceKey(bet.operatorId, bet.playerId)) ?? null };
   }
 
-  #rejected(code: BetRejectionCode, betId: string | null, playerId: string): PlaceBetResponse {
-    return { outcome: 'REJECTED', code, betId, balance: this.#balances.get(playerId) ?? null };
+  #rejected(code: BetRejectionCode, betId: string | null, of: { readonly operatorId: string }, playerId: string): PlaceBetResponse {
+    return { outcome: 'REJECTED', code, betId, balance: this.#balances.get(balanceKey(of.operatorId, playerId)) ?? null };
   }
 
   // ---------------------------------------------------------------------------
@@ -682,7 +789,7 @@ export class BetsService {
       const { bet } = start;
       let answer: WalletCallResult<DebitResponse>;
       try {
-        answer = await this.#wallet.debit({ txId: deriveTxId(bet.id, 'DEBIT'), playerId: bet.playerId, roundId: bet.roundId, betId: bet.id, amount: bet.amount });
+        answer = await this.#wallet.debit(bet, { txId: deriveTxId(bet.id, 'DEBIT'), playerId: bet.playerId, roundId: bet.roundId, betId: bet.id, amount: bet.amount });
       } finally {
         // W-2: from here this process has no debit request in flight for the bet.
         const local = this.#localAttempts.get(betId);
@@ -749,7 +856,7 @@ export class BetsService {
       }
       return 'RETRY';
     }
-    if (answer.outcome === 'OK') this.#rememberBalance(bet.playerId, answer.balance);
+    if (answer.outcome === 'OK') this.#rememberBalance(bet.operatorId, bet.playerId, answer.balance);
 
     const rule: DebitAnswerRule = DEBIT_ANSWER_RULES[debitAnswerKey(answer)];
     const walletCode = answer.outcome === 'OK' ? null : answer.code;
@@ -847,13 +954,13 @@ export class BetsService {
    * (`asked` false) or has not answered yet (`asked` true). A refusal is never remembered by
    * this service: it is the state of the bet, or the refusal the engine recorded for it.
    */
-  async #cancelAnswer(request: CancelBetRequest, asked: boolean): Promise<CancelBetResponse | null> {
+  async #cancelAnswer(request: CancelBetRequest, asked: boolean, operatorId: string): Promise<CancelBetResponse | null> {
     const bet = await findBet(this.#pool, request.betId);
-    // Unknown bet and bet of another player are not told apart, on purpose.
-    if (bet === null || bet.playerId !== request.playerId) return { outcome: 'REJECTED', code: 'BET_NOT_FOUND' };
+    // Unknown bet and bet of another player (or of another operator) are not told apart, on purpose.
+    if (bet === null || bet.playerId !== request.playerId || bet.operatorId !== operatorId) return { outcome: 'REJECTED', code: 'BET_NOT_FOUND' };
     if (bet.status === 'CANCELLED' && bet.statusTrigger === 'PLAYER_CANCELLED') {
       // D-062: every replay of a successful cancellation answers ACCEPTED; no second rollback.
-      return { outcome: 'ACCEPTED', bet: toBetView(bet), balance: this.#balances.get(bet.playerId) ?? null };
+      return { outcome: 'ACCEPTED', bet: toBetView(bet), balance: this.#balances.get(balanceKey(bet.operatorId, bet.playerId)) ?? null };
     }
     if (bet.status !== 'ACTIVE') return { outcome: 'REJECTED', code: 'BET_NOT_ACTIVE' };
     const refusal = await findCancelRefusalCode(this.#pool, deriveEventId('engine.cancel_refused', bet.roundId, bet.id));
@@ -908,7 +1015,7 @@ export class BetsService {
 
   /** After the commit of a cashout: the personal result to the player, then the credit on its way. */
   #onBetCashed(cashout: AppliedCashout): void {
-    publishCashout(this.#broadcaster, this.#logger, cashout, this.#balances.get(cashout.bet.playerId) ?? null, this.#maskPlayerName);
+    publishCashout(this.#broadcaster, this.#logger, cashout, this.#balances.get(balanceKey(cashout.bet.operatorId, cashout.bet.playerId)) ?? null, this.#maskPlayerName);
     this.#creditDispatcher.schedule(deriveTxId(cashout.bet.id, 'CREDIT'));
   }
 
@@ -916,8 +1023,8 @@ export class BetsService {
    * The wallet applied a credit or a rollback: its balance is the last one known for the
    * player, and the player is told (`balance.updated`, protocol 4) with the bet as recorded.
    */
-  #onWalletMovementApplied(cause: 'CREDIT' | 'ROLLBACK', playerId: string, betId: string, balance: number): void {
-    this.#rememberBalance(playerId, balance);
+  #onWalletMovementApplied(cause: 'CREDIT' | 'ROLLBACK', operatorId: string, playerId: string, betId: string, balance: number): void {
+    this.#rememberBalance(operatorId, playerId, balance);
     findBet(this.#pool, betId)
       .then((bet) => {
         if (bet !== null) publishValidated(this.#broadcaster, this.#logger, { kind: 'PLAYER', playerId }, balanceUpdatedMessage(cause, balance, toBetView(bet)));
@@ -932,12 +1039,32 @@ export class BetsService {
     this.#alerts.raise(alert);
   }
 
-  #rememberBalance(playerId: string, balance: number): void {
-    this.#balances.delete(playerId);
-    this.#balances.set(playerId, balance);
+  #rememberBalance(operatorId: string, playerId: string, balance: number): void {
+    const key = balanceKey(operatorId, playerId);
+    this.#balances.delete(key);
+    this.#balances.set(key, balance);
     if (this.#balances.size > KNOWN_BALANCES_KEPT) {
       const oldest = this.#balances.keys().next();
       if (oldest.done !== true) this.#balances.delete(oldest.value);
     }
   }
+}
+
+/** The wallet of each operator: 1.1 clients per operator, the 1.0 client for the legacy operator when given. */
+function composeBetsWallet(single: WalletClient | undefined, perOperator: OperatorWallets | undefined): BetsWallet {
+  if (single === undefined && perOperator === undefined) throw new Error('the bets service needs a wallet: `wallet`, `operatorWallets`, or both');
+  const legacy = single === undefined ? null : singleOperatorBetsWallet(single, LEGACY_WALLET_TARGET.operatorId);
+  const routed = perOperator === undefined ? null : operatorBetsWallet(perOperator);
+  // An operator the per-operator wallets serve goes there, the legacy one included; the 1.0
+  // client serves the legacy operator when the per-operator wallets do not.
+  const pick = (target: WalletTarget): BetsWallet => {
+    if (routed !== null && (legacy === null || perOperator?.operatorIds.includes(target.operatorId) === true)) return routed;
+    if (legacy !== null) return legacy;
+    throw new Error('unreachable: no wallet');
+  };
+  return {
+    debit: (target, request) => pick(target).debit(target, request),
+    credit: (target, request) => pick(target).credit(target, request),
+    rollback: (target, request) => pick(target).rollback(target, request),
+  };
 }

@@ -1,5 +1,6 @@
 import type { AppliedEngineEvent, BetOrderingState, EngineEvent, EngineEventCursor, EngineEventDisposition } from '@shivala/protocol';
 import { ENGINE_EVENT_BET_EFFECTS, mayRoundUseNoticeBoundChange, resolveEngineEvent } from '@shivala/protocol';
+import { DB_LEGACY_OPERATOR_ID } from '@shivala/db';
 import type pg from 'pg';
 
 import type { BetNotifier } from './notifier.js';
@@ -8,6 +9,7 @@ import type { DecisionRejectionReason } from './payout.js';
 import { cashoutPayout, crossCheckCashoutDecision } from './payout.js';
 import type { BetRow } from './store.js';
 import {
+  findOperatorLimitsAt,
   appendAuditLog,
   cashBet,
   countBetsOfRound,
@@ -427,7 +429,11 @@ export class EngineEventApplier {
 
     // The only place a payout is computed (D-021, D-032). Bet `CASHED` and credit recorded
     // together, in the transaction that advances the cursor (D-070).
-    const payout = cashoutPayout(bet.amount, event.multiplierCents, round.config.maxPayoutPerBet);
+    // J6-M3: the cap of the bet's OPERATOR, in force when the round opened, in its minor units
+    // (the legacy operator plays the configuration of its round, as before).
+    const cap = bet.operatorId === DB_LEGACY_OPERATOR_ID ? round.config.maxPayoutPerBet : (await findOperatorLimitsAt(client, bet.operatorId, round.id))?.maxPayoutPerBet;
+    if (cap === undefined) return ANOMALY;
+    const payout = cashoutPayout(bet.amount, event.multiplierCents, cap);
     await cashBet(client, bet.id, event.multiplierCents, payout);
     await this.#deps.beforeStep?.('BET_CASHED_BEFORE_CREDIT_RECORD', event);
     await insertWalletTx(client, bet.id, 'CREDIT', payout);

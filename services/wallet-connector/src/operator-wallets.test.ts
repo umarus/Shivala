@@ -164,10 +164,10 @@ describe('J6-M2 — one wallet per operator, chosen by operatorId (contract 1.1)
 
   it('the simulated wallet refuses a movement in another currency than its own, and moves nothing (contract 1.1)', async () => {
     const config = p.configs.find((each) => each.operatorId === EUR);
-    const { method, path } = WALLET_CALLS_V1_1.debit;
     const url = new URL(config?.baseUrl ?? '');
-    const target = `${url.pathname}${path}`;
-    const send = async (body: unknown) => {
+    const send = async (body: unknown, call: 'debit' | 'credit' | 'rollback' = 'debit') => {
+      const { method, path } = WALLET_CALLS_V1_1[call];
+      const target = `${url.pathname}${path}`;
       const bytes = new TextEncoder().encode(JSON.stringify(body));
       const headers = signWalletRequest({ keyId: config?.keyId ?? '', secret: config?.secret ?? new Uint8Array(), timestampMs: Date.now(), nonce: generateWalletNonce(), method, requestTarget: target, body: bytes });
       const response = await fetch(new URL(target, url.origin), { method, headers: { ...headers, 'content-type': WALLET_CONTENT_TYPE }, body: bytes });
@@ -178,6 +178,19 @@ describe('J6-M2 — one wallet per operator, chosen by operatorId (contract 1.1)
     expect(await send(withoutCurrency)).toEqual({ status: 400, body: { outcome: 'ERROR', code: 'INVALID_REQUEST' } });
     expect(await send({ ...debit('raw-3', 100, JANE, 'EUR'), amount: 1.5 })).toEqual({ status: 400, body: { outcome: 'ERROR', code: 'INVALID_REQUEST' } });
     expect(p.eur.balanceOf(JANE)).toBe(500_000);
+    // J6-M5: credit and rollback alike — a real debit of 12,34 €, then a credit and a rollback in XOF or without currency.
+    expect(await send(debit('raw-4', 1_234, JANE, 'EUR'))).toMatchObject({ status: 200, body: { outcome: 'OK', balance: 498_766, currency: 'EUR' } });
+    const rejected = { status: 400, body: { outcome: 'ERROR', code: 'INVALID_REQUEST' } };
+    expect(await send(credit('raw-4', 1_690, JANE, 'XOF'), 'credit')).toEqual(rejected);
+    const { currency: _creditCurrency, ...creditWithoutCurrency } = credit('raw-4', 1_690, JANE, 'EUR');
+    expect(await send(creditWithoutCurrency, 'credit')).toEqual(rejected);
+    expect(await send({ ...credit('raw-4', 1_690, JANE, 'EUR'), amount: 16.9 }, 'credit')).toEqual(rejected);
+    const rollback = { txId: 'raw-4:rollback', originalTxId: 'raw-4:debit', playerId: JANE };
+    expect(await send({ ...rollback, currency: 'USD' }, 'rollback')).toEqual(rejected);
+    expect(await send(rollback, 'rollback')).toEqual(rejected);
+    expect(p.eur.balanceOf(JANE)).toBe(498_766);
+    // Nothing was remembered: the same txIds, in the right currency, still apply.
+    expect(await send(credit('raw-4', 1_690, JANE, 'EUR'), 'credit')).toMatchObject({ status: 200, body: { outcome: 'OK', balance: 500_456, currency: 'EUR' } });
   });
 
   it('measures are kept per operator', async () => {

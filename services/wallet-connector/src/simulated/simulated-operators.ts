@@ -16,6 +16,7 @@ import type { SimulatedIntegrationSettings } from '@shivala/protocol/simulated';
 import { SIMULATOR_DEV_OPERATOR_WALLET_KEYS } from '../dev-wallet-key.js';
 import { SimulatedWalletForbiddenError } from './guards.js';
 import { buildSimulatedWallet } from './simulated-wallet.js';
+import { statementOfSimulatedMovements } from '../statement.js';
 import type { SimulatedAnswer, SimulatedWallet } from './simulated-wallet.js';
 
 /**
@@ -101,6 +102,8 @@ export const DEMO_OPERATORS: readonly SimulatedOperatorSpec[] = Object.freeze([
 export const SIMULATED_OPERATOR_ROUTES = {
   session: '/sim/session',
   launch: '/sim/launch',
+  /** J3-M2: `{ fromMs, toMs }` -> the statement of the wallet over `[fromMs, toMs)` (what P-9 asks of a real one). */
+  statement: '/sim/statement',
 } as const;
 
 /** Base path of the wallet of a simulated operator, on its own server. */
@@ -313,6 +316,19 @@ export function createSimulatedOperator(options: SimulatedOperatorOptions): Simu
           const outcome = await launch({ playerId, language, returnUrl });
           if (outcome.kind === 'ANSWERED') return json(outcome.status, outcome.response);
           return json(outcome.reason === 'UNKNOWN_PLAYER' ? 404 : 502, { code: outcome.reason });
+        },
+      },
+      {
+        method: 'POST',
+        path: SIMULATED_OPERATOR_ROUTES.statement,
+        handle: (body) => {
+          const parsed = parseBody(body);
+          const fromMs = parsed?.['fromMs'];
+          const toMs = parsed?.['toMs'];
+          if (typeof fromMs !== 'number' || typeof toMs !== 'number' || !Number.isSafeInteger(fromMs) || !Number.isSafeInteger(toMs) || fromMs < 0 || fromMs >= toMs) {
+            return json(400, { code: 'INVALID_REQUEST' });
+          }
+          return json(200, statementOfSimulatedMovements(wallet.ledger.movements(), { operatorId: spec.operatorId, currency: spec.currency, fromMs, toMs }));
         },
       },
     ],
