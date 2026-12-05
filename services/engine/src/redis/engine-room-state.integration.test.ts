@@ -16,10 +16,13 @@ import type { EngineEvent } from '@shivala/protocol/multi-operator';
 import type { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { createEngineCandidate } from '../engine-candidate.js';
+import type { EngineCandidate } from '../engine-candidate.js';
 import { createEngineRuntime } from '../engine-runtime.js';
 import type { EngineRuntime } from '../engine-runtime.js';
 import { engineRoom } from '../room.js';
 import { createSequentialRoundIdSource } from '../round-ids.js';
+import { createSystemScheduler } from '../scheduler.js';
 import { pauseRequested, resumeRequested, roomConfigSnapshot, TEST_PUBLIC_SALT, testChain } from '../testing/fixtures.js';
 import { ManualClock } from '../testing/manual-clock.js';
 import { MemoryLogger } from '../testing/memory.js';
@@ -274,4 +277,45 @@ describe('J6-K2 — PAUSE_REQUESTED -> PAUSED: what triggers it (seen by Inès i
     expect((await events()).at(-1)).toMatchObject({ type: 'engine.round_settled', roundId, roomId: ROOM_ID });
     await engine.runtime.stop();
   }, 60_000);
+});
+
+describe('J6-K2 — an engine of a room without the configuration of its room (seen by Inès in J6-I4)', () => {
+  let candidate: EngineCandidate | null = null;
+
+  afterEach(async () => {
+    await candidate?.stop();
+    candidate = null;
+  });
+
+  it('waits: no lock, no epoch, no round, a clear warning; plays as soon as the bets service publishes it', async () => {
+    const logger = new MemoryLogger();
+    candidate = createEngineCandidate({
+      redis: await connectRoomEngine(),
+      seedChain: chain,
+      publicSalt: TEST_PUBLIC_SALT,
+      scheduler: createSystemScheduler(),
+      logger,
+      room: ROOM,
+      lockLifeMs: 1_000,
+      lockRenewIntervalMs: 200,
+      lockAcquireIntervalMs: 100,
+    });
+    candidate.start();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect([candidate.role, candidate.engineEpoch, candidate.runtime, candidate.holdsLock]).toEqual(['STANDBY', null, null, false]);
+    expect(await admin.exists(N.engineActiveLock, N.engineEpoch, N.engineEvents, N.playState ?? '')).toBe(0);
+    expect(logger.lines.filter((line) => line.event === 'standby_without_game_config')).toEqual([
+      {
+        level: 'warn',
+        event: 'standby_without_game_config',
+        context: expect.objectContaining({ roomId: ROOM_ID, reason: 'MISSING', configKey: N.config, expectedEvent: 'bets.room_config_published' }) as unknown,
+      },
+    ]);
+
+    await admin.set(N.config, JSON.stringify(roomConfigSnapshot({}, 1, ROOM_ID)));
+    expect(await candidate.active).not.toBeNull();
+    expect([candidate.role, candidate.engineEpoch]).toEqual(['ACTIVE', 1]);
+    expect(logger.lines.find((line) => line.event === 'standby_game_config_found')?.context).toMatchObject({ roomId: ROOM_ID, configKey: N.config });
+    expect(logger.lines.filter((line) => line.level === 'error')).toEqual([]);
+  }, 30_000);
 });
