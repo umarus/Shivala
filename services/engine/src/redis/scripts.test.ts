@@ -18,12 +18,13 @@ describe('engine write batch (PLAN J2-K3, D-058, D-059)', () => {
       '4',
       'payload',
       'engine',
+      'shivala:pubsub:broadcast',
       ...['C', '12', '{"c":1}'],
       ...['E', String(event.seq), JSON.stringify(event)],
       ...['S', '{"s":1}'],
       ...['B', '{"b":1}'],
-      ...['A', '7', '5-1'],
-      ...['A', '8', '6-2'],
+      ...['A', '6', '5-1'],
+      ...['A', '7', '6-2'],
     ]);
   });
 

@@ -2,6 +2,20 @@
 
 Tenu par Awa. Une entrée par version, la plus récente en haut. Tout changement de contrat (`packages/protocol`, API portefeuille, schéma de base) y figure explicitement, sous « Contrats ».
 
+## Jalon 6 — lot des demandes de contrat (J6-A3), 2026-12-05
+
+Les demandes de contrat notées au journal depuis J6-A1 par Inès, Koffi, Mariam et Yao, traitées en un lot (D-119 à D-129 ; liste numérotée dans l'entrée « Awa — J6-A3 » du journal). **Rien ne casse** : ajouts, ou versions nouvelles à côté des anciennes ; les catalogues que les services comptent déjà ne changent pas.
+
+### Contrats — `@shivala/protocol` (Awa, J6-A3)
+
+- **Racine.** `ERROR_CODES` reçoit **`GAME_SUSPENDED` et `PLAYER_EXCLUDED`** (`MULTI_OPERATOR_ERROR_CODES`, `multiOperatorErrorCodeSchema`) ; `BET_REJECTION_CODES` (version 7) ne change pas. `RESERVED_MULTI_OPERATOR_ERROR_CODES` devient vide (déprécié), `reservedMultiOperatorErrorCodeSchema` garde les deux codes (déprécié). `RESERVED_MULTI_OPERATOR_ALERTS` reçoit `RECONCILIATION_DISCREPANCY` (huit). Nouveau `operator-page.ts` : messages de la page de l'opérateur pour un nouveau ticket, `readLaunchLocation`.
+- **Entrée `multi-operator`.** `BETS_INTERNAL_API_ADDITIONS` : `playerStateV2` (`/internal/v2/players/state-v2` : + `roomId`, `operatorConfig`, `gameState`) et `drawParameterScheduleV2` (`/internal/v2/config/draw-parameters-v2` : changements avec portée, limites en unités mineures). `roomEngineMessageSchema`, `roomEngineBroadcastSchema`, `GAME_STATE_PUBLICATION`, `gameStateBroadcastSchema`. Noms Redis `launchTicketKey`, `gatewayPresenceKey`, `backofficeReplayKey`, `backofficeTotpUsedKey`, `PLATFORM_REDIS_RIGHTS`. `BETS_OPS_API_ADDITIONS` : `initializeOperatorConfig`, `playerBalance`, `testOperatorWallet`. Lanceur : `launchUrl` et `returnUrl` admettent `http` sur la boucle locale ; ◆ plus strict : un `launchUrl` dont la requête porte `ticket=` est refusé (la passerelle n’en produit pas ; `launchUrlKeepsTicketInFragment` vérifie la forme complète) ; `embedOrigin` facultatif ; `OPERATOR_AUTH_SIGNATURE_PREFIX` (`v1=`). Exemple `LAUNCH_EXAMPLES.launched` corrigé (ticket dans le fragment). `DISPLAY_NAME_FALLBACK`.
+- **Entrée `backoffice`.** `BACKOFFICE_API_TYPED` (mêmes objets que `BACKOFFICE_API`, dont le type ne change pas) et les types `BackofficeResponse`, `BackofficeBody`, `BackofficeQuery`, `BackofficeParams` (et `BackofficeAny…`). `BACKOFFICE_API_ADDITIONS` : `issueInvitation`, `startEnrollment`, `confirmEnrollment` (`enrollment.ts`, exemples `BACKOFFICE_ADDITION_EXAMPLES`) ; aucun code d'erreur nouveau. `scope.ts` : `BACKOFFICE_DB_SCOPE_SETTING`, `BACKOFFICE_PLATFORM_SCOPE`, `backofficeDbScopeValue`.
+
+### Documents
+
+- `DECISIONS.md` : D-119 à D-129. `BACKOFFICE.md` : enrôlement (§7.2, §7.4), nouveau ticket et pseudo (§8.3), §10.7. `PLAN.md` §8 bis : J6-A3, état de J6, suites par personne.
+
 ## Jalon 6 — contrats du multi-opérateurs et du back-office (J6-A1), 2026-12-04
 
 Le propriétaire du produit a validé `docs/BACKOFFICE.md` et lancé la construction (D-113). Devises : XOF, EUR, USD (D-114) ; consolidation indicative (D-115) ; aucune fonctionnalité réglementaire (D-116) ; recommandations validées en bloc (D-117). Forme du contrat : D-118.

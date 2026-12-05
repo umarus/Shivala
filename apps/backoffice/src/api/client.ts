@@ -1,6 +1,38 @@
 import * as v from 'valibot';
 
-import { BACKOFFICE_API, backofficeErrorSchema, liveDashboardSchema, loginResponseSchema, meSchema, operatorSheetSchema, pageOf, emptyResponseSchema } from '@shivala/protocol/backoffice';
+import { operatorCurrencySchema } from '@shivala/protocol';
+import {
+  BACKOFFICE_API,
+  accountingDaySchema,
+  auditChainCheckSchema,
+  auditEntrySchema,
+  backofficeErrorSchema,
+  backofficeUserSchema,
+  changeRequestSchema,
+  consolidatedAmountSchema,
+  createUserResponseSchema,
+  emptyResponseSchema,
+  exportStatusSchema,
+  finishedRoundRowSchema,
+  fxRateSchema,
+  liveDashboardSchema,
+  loginResponseSchema,
+  meSchema,
+  monthlyStatementSchema,
+  operatorSheetSchema,
+  operatorWalletSchema,
+  pageOf,
+  playerBalanceSchema,
+  playerBetRowSchema,
+  playerNoteSchema,
+  playerSheetSchema,
+  playerSummarySchema,
+  reportSummaryResponseSchema,
+  roundBetRowSchema,
+  roundVerificationSchema,
+  settingsViewSchema,
+} from '@shivala/protocol/backoffice';
+import { operatorPlayStateSchema, playerBlockStateSchema, refusedCreditSchema, roomPlayStateSchema } from '@shivala/protocol/multi-operator';
 import type { BackofficeErrorCode, BackofficeRoute, BackofficeRouteName } from '@shivala/protocol/backoffice';
 
 /**
@@ -35,7 +67,17 @@ export interface TransportResponse {
 
 export interface Transport {
   send(request: TransportRequest): Promise<TransportResponse>;
+  /**
+   * Opens a stream of server events (`GET /bo/v1/live/stream`, SSE): `onData` receives the body of
+   * each event (unchecked), `onError` once the stream is lost for good. Returns the closer. A
+   * transport without streams (none today) leaves the caller to poll.
+   */
+  stream?(request: TransportRequest, onData: (body: unknown) => void, onError: () => void): () => void;
 }
+
+/** Routes that answer as a stream of events rather than one answer. */
+export const STREAM_ROUTES = ['liveStream'] as const satisfies readonly BackofficeRouteName[];
+export type StreamRouteName = (typeof STREAM_ROUTES)[number];
 
 export type ApiFailure =
   /** The API answered with an error of the contract. */
@@ -68,7 +110,47 @@ const TYPED_RESPONSES = {
   logout: emptyResponseSchema,
   me: meSchema,
   live: liveDashboardSchema,
+  liveStream: liveDashboardSchema,
+  currentRoundBets: pageOf(roundBetRowSchema),
+  rounds: pageOf(finishedRoundRowSchema),
+  pauseRoom: roomPlayStateSchema,
+  resumeRoom: roomPlayStateSchema,
+  suspendOperator: operatorPlayStateSchema,
+  resumeOperator: operatorPlayStateSchema,
+  roomSettings: settingsViewSchema,
+  operatorSettings: settingsViewSchema,
+  changeRequests: pageOf(changeRequestSchema),
+  proposeChangeRequest: changeRequestSchema,
+  approveChangeRequest: changeRequestSchema,
+  rejectChangeRequest: changeRequestSchema,
+  withdrawChangeRequest: changeRequestSchema,
+  reportSummary: reportSummaryResponseSchema,
+  reportDays: pageOf(accountingDaySchema),
+  reportRound: finishedRoundRowSchema,
+  reportMonthly: v.strictObject({ statements: v.array(monthlyStatementSchema) }),
+  reportConsolidated: v.strictObject({ referenceCurrency: operatorCurrencySchema, ggr: v.array(consolidatedAmountSchema) }),
+  createExport: exportStatusSchema,
+  exportStatus: exportStatusSchema,
+  fxRates: pageOf(fxRateSchema),
+  searchPlayers: pageOf(playerSummarySchema),
+  playerSheet: playerSheetSchema,
+  playerBets: pageOf(playerBetRowSchema),
+  playerBalance: playerBalanceSchema,
+  blockPlayer: playerBlockStateSchema,
+  playerNotes: pageOf(playerNoteSchema),
+  addPlayerNote: playerNoteSchema,
+  refusedCredits: pageOf(refusedCreditSchema),
+  recordRefusedCreditPayout: refusedCreditSchema,
+  verifyRound: roundVerificationSchema,
   operators: pageOf(operatorSheetSchema),
+  operator: operatorSheetSchema,
+  operatorWallet: v.strictObject({ environments: v.array(operatorWalletSchema) }),
+  testOperatorWallet: operatorWalletSchema,
+  users: pageOf(backofficeUserSchema),
+  createUser: createUserResponseSchema,
+  disableUser: backofficeUserSchema,
+  auditLog: pageOf(auditEntrySchema),
+  auditChainCheck: auditChainCheckSchema,
 } as const satisfies Partial<Record<BackofficeRouteName, v.GenericSchema>>;
 
 export type TypedRouteName = keyof typeof TYPED_RESPONSES;
@@ -80,6 +162,23 @@ export function typedResponseSchema(name: TypedRouteName): v.GenericSchema {
 
 function issuesOf(result: v.SafeParseResult<v.GenericSchema>): string[] {
   return result.success ? [] : result.issues.map((issue) => `${v.getDotPath(issue) ?? '(racine)'} : ${issue.message}`);
+}
+
+/** Every way `input` does not match the strict schemas of `route` (empty when it may be sent). */
+export function inputIssues(route: BackofficeRoute, input: RouteInput): string[] {
+  const issues: string[] = [];
+  for (const [part, schema, value] of [
+    ['params', route.params, input.params],
+    ['query', route.query, input.query],
+    ['body', route.body, input.body],
+  ] as const) {
+    if (schema === null) {
+      if (value !== undefined) issues.push(`${part} : non prévu par le contrat`);
+      continue;
+    }
+    issues.push(...issuesOf(v.safeParse(schema, value)).map((issue) => `${part}.${issue}`));
+  }
+  return issues;
 }
 
 /** `/bo/v1/operators/{operatorId}` + `{ operatorId: 'demo-eur' }` -> `/bo/v1/operators/demo-eur`. */
@@ -113,21 +212,42 @@ export class ApiClient {
     return (await this.callRoute(name, input)) as ApiResult<ResponseOf<TName>>;
   }
 
+  /**
+   * Opens the stream of a streaming route: every event is checked against the contract before
+   * `onValue` sees it; an unreadable event or a lost stream calls `onFailure`. Returns the closer,
+   * or `null` when the transport has no streams (the caller polls instead).
+   */
+  stream<TName extends StreamRouteName & TypedRouteName>(name: TName, input: RouteInput, onValue: (value: ResponseOf<TName>) => void, onFailure: (failure: ApiFailure) => void): (() => void) | null {
+    const route: BackofficeRoute = BACKOFFICE_API[name];
+    const issues = inputIssues(route, input);
+    if (issues.length > 0) {
+      onFailure({ kind: 'INVALID_INPUT', issues });
+      return () => undefined;
+    }
+    if (this.#transport.stream === undefined) return null;
+    let open = true;
+    const close = this.#transport.stream(
+      { name, method: route.method, path: fillPath(route.path, input.params), params: input.params ?? null, query: input.query ?? null, body: null, csrf: null },
+      (body) => {
+        if (!open) return;
+        const parsed = v.safeParse(route.response, body);
+        if (parsed.success) onValue(parsed.output as ResponseOf<TName>);
+        else onFailure({ kind: 'UNREADABLE' });
+      },
+      () => {
+        if (open) onFailure({ kind: 'NETWORK' });
+      },
+    );
+    return () => {
+      open = false;
+      close();
+    };
+  }
+
   /** Calls any route of the contract; the answer is checked, its type left to the caller. */
   async callRoute(name: BackofficeRouteName, input: RouteInput = {}): Promise<ApiResult<unknown>> {
     const route: BackofficeRoute = BACKOFFICE_API[name];
-    const issues: string[] = [];
-    for (const [part, schema, value] of [
-      ['params', route.params, input.params],
-      ['query', route.query, input.query],
-      ['body', route.body, input.body],
-    ] as const) {
-      if (schema === null) {
-        if (value !== undefined) issues.push(`${part} : non prévu par le contrat`);
-        continue;
-      }
-      issues.push(...issuesOf(v.safeParse(schema, value)).map((issue) => `${part}.${issue}`));
-    }
+    const issues = inputIssues(route, input);
     if (issues.length > 0) return { ok: false, error: { kind: 'INVALID_INPUT', issues } };
 
     let response: TransportResponse;

@@ -45,7 +45,8 @@ a {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -170,6 +171,7 @@ select {
 }
 
 .field input,
+.field textarea,
 .select {
   min-height: 44px;
   width: 100%;
@@ -179,8 +181,21 @@ select {
   background: var(--bg);
 }
 
+.field textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
 .field input[aria-invalid='true'] {
   border-color: var(--danger);
+}
+
+.form-info {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--amber);
+  border-radius: 6px;
+  background: var(--surface-2);
 }
 
 .form-error {
@@ -426,6 +441,14 @@ select {
 .page-head p {
   margin: 4px 0 0;
   color: var(--muted);
+}
+
+.page-head > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
 }
 
 .eyebrow {
@@ -735,6 +758,299 @@ td.tone-danger {
 
 /* ---- Tableaux sur téléphone : une fiche par ligne ---- */
 
+/* ---- Écrans des modules (J6-I2 à J6-I6) ---- */
+
+.button-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--amber-ink);
+}
+
+.button-danger:hover {
+  border-color: var(--text);
+}
+
+a.button {
+  text-decoration: none;
+  color: inherit;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--warn);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.live-status {
+  margin: -8px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-status.is-live::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.panel > *,
+.panels > * {
+  min-width: 0;
+}
+
+.panel h2,
+.panel h3,
+.card h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(150px, max-content) 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.facts > div {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.panel .actions-row {
+  margin: 0;
+}
+
+.inline-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.inline-field label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.inline-field .select {
+  width: auto;
+  max-width: 100%;
+  min-height: 40px;
+}
+
+.search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.search-form .field {
+  min-width: 200px;
+}
+
+.search-form .form-error {
+  flex-basis: 100%;
+}
+
+.cell-lines {
+  margin: 0;
+  font-weight: 400;
+  padding-left: 18px;
+  min-width: 260px;
+  white-space: normal;
+}
+
+td.wrap,
+th.wrap {
+  min-width: 220px;
+  max-width: 420px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.table-wrap + .table-wrap,
+.table-wrap + .state,
+.state + .table-wrap,
+.table-wrap + .panel {
+  margin-top: 16px;
+}
+
+.cell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cell-actions .button {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.operator-states {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operator-state {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.requests {
+  display: grid;
+  gap: 14px;
+}
+
+.request {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.request p {
+  margin: 0;
+}
+
+.request-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.request-lines {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.request .actions-row {
+  margin: 0;
+}
+
+.state-soon {
+  border-style: solid;
+  border-color: var(--line);
+}
+
+.soon-tag {
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  color: var(--amber);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.notes {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes li {
+  padding: 10px 12px;
+  border-left: 3px solid var(--line);
+}
+
+.dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.dialog-form {
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.dialog-form h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dialog-lines p {
+  margin: 0 0 6px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 @media (max-width: 640px) {
   .table-wrap {
     overflow-x: visible;
@@ -897,5 +1213,22 @@ td.tone-danger {
 @media (prefers-reduced-motion: no-preference) {
   .meter-fill {
     transition: width 0.4s ease;
+  }
+}
+
+.operator-state > .pill,
+.operator-state > .button,
+.panel > .button {
+  justify-self: start;
+}
+
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .facts dd {
+    margin-bottom: 8px;
   }
 }

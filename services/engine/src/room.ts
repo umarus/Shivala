@@ -11,10 +11,7 @@ import {
   REDIS_STREAMS,
   roomGameConfigSnapshotSchema,
   roomIdSchema,
-  roomPublicConfigSchema,
-  roundBettingMessageSchema,
   serverMessageSchema,
-  TEST_GAME_CONFIG,
   toPublicGameConfig,
   toRoomPublicConfig,
   validate,
@@ -30,16 +27,15 @@ import type {
   RoomGameConfig,
   RoomId,
   RoomPublicConfig,
-  RoundBettingMessage,
   ServerMessage,
   ValidationIssue,
 } from '@shivala/protocol';
 import {
   betsEventSchema as roomBetsEventSchema,
-  broadcastAudienceSchema as roomBroadcastAudienceSchema,
   engineCommandSchema as roomEngineCommandSchema,
   engineEventSchema as roomEngineEventSchema,
   publicRoundSnapshotSchema as roomPublicRoundSnapshotSchema,
+  roomEngineBroadcastSchema,
   roomPlayStateSchema,
   roomPubSubChannels,
   roomRedisKeys,
@@ -47,10 +43,12 @@ import {
 } from '@shivala/protocol/multi-operator';
 import type {
   BetsEvent as RoomBetsEvent,
-  BroadcastAudience as RoomBroadcastAudience,
   EngineCommand as RoomEngineCommand,
   EngineEvent as RoomEngineEvent,
   PublicRoundSnapshot as RoomPublicRoundSnapshot,
+  RoomEngineBroadcast,
+  RoomEngineMessage,
+  RoomGameStateMessage,
   RoomPlayState,
 } from '@shivala/protocol/multi-operator';
 
@@ -172,57 +170,16 @@ export type AnyPublicRoundSnapshot = SinglePublicRoundSnapshot | RoomPublicRound
 export type AnyPublicConfig = PublicGameConfig | RoomPublicConfig;
 
 /**
- * The messages the engine of a room publishes on the broadcast channel of its room: those of
- * the single-operator engine, with `round.betting` carrying the public configuration of the
- * ROOM (`roomPublicConfigSchema`, D-111). PROPOSED to Awa and Yao for protocol version 8, which
- * does not exist yet (J6-Y1): the gateway of the room reads these. Checked here field by field
- * (`validateRoomEngineMessage`) until the contract holds the schema.
+ * The messages the engine of a room publishes on the broadcast channel of its room: protocol
+ * version 8, held by the contract (`roomEngineMessageSchema`, `roomEngineBroadcastSchema`,
+ * D-121). `round.betting` carries the public configuration of the ROOM; `game.state` of scope
+ * `ROOM` announces each change of the state of the room (written with the key `playState`).
  */
-export type RoomRoundBettingMessage = Omit<RoundBettingMessage, 'publicConfig'> & { readonly publicConfig: RoomPublicConfig };
-export type RoomEngineServerMessage =
-  | RoomRoundBettingMessage
-  | Extract<ServerMessage, { type: 'round.started' | 'round.crashed' | 'round.voided' | 'bet.cashout_rejected' | 'sync.heartbeat' }>;
-export type RoomBroadcastEnvelope = { readonly audience: RoomBroadcastAudience; readonly message: RoomEngineServerMessage };
+export type RoomEngineServerMessage = RoomEngineMessage;
+export type RoomBroadcastEnvelope = RoomEngineBroadcast;
 export type AnyBroadcastEnvelope = SingleBroadcastEnvelope<ServerMessage> | RoomBroadcastEnvelope;
 
-/** Stands for the public configuration of the single-operator contract while the other fields of a `round.betting` of a room are checked. */
-const PLACEHOLDER_PUBLIC_GAME_CONFIG = toPublicGameConfig(TEST_GAME_CONFIG);
 const singleBroadcastSchema = singleBroadcastEnvelopeSchema(serverMessageSchema);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** A message the engine of a room may publish (see `RoomEngineServerMessage`). */
-export function validateRoomEngineMessage(input: unknown): Checked<RoomEngineServerMessage> {
-  if (!isRecord(input)) {
-    return { ok: false, error: [{ path: '', message: 'not a message' }] };
-  }
-  if (input['type'] !== 'round.betting') {
-    const message = validate(serverMessageSchema, input);
-    if (!message.ok) return message;
-    const { value } = message;
-    switch (value.type) {
-      case 'round.started':
-      case 'round.crashed':
-      case 'round.voided':
-      case 'bet.cashout_rejected':
-      case 'sync.heartbeat':
-        return { ok: true, value };
-      default:
-        return { ok: false, error: [{ path: 'type', message: 'not a message of the engine of a room' }] };
-    }
-  }
-  const publicConfig = validate(roomPublicConfigSchema, input['publicConfig']);
-  if (!publicConfig.ok) {
-    return { ok: false, error: publicConfig.error.map((issue) => ({ ...issue, path: issue.path === '' ? 'publicConfig' : `publicConfig.${issue.path}` })) };
-  }
-  const rest = validate(roundBettingMessageSchema, { ...input, publicConfig: PLACEHOLDER_PUBLIC_GAME_CONFIG });
-  if (!rest.ok) {
-    return rest;
-  }
-  return { ok: true, value: { ...rest.value, publicConfig: publicConfig.value } };
-}
 
 export type { RoomPlayState };
 
@@ -271,18 +228,7 @@ export function validateEngineCommand(room: EngineRoom, input: unknown): Checked
 /** A broadcast envelope of the contract of `room`. */
 export function validateBroadcast(room: EngineRoom, input: unknown): Checked<AnyBroadcastEnvelope> {
   if (room.mode === 'SINGLE_OPERATOR') return validate(singleBroadcastSchema, input);
-  if (!isRecord(input) || Object.keys(input).some((key) => key !== 'audience' && key !== 'message')) {
-    return { ok: false, error: [{ path: '', message: 'an envelope holds an audience and a message' }] };
-  }
-  const audience = validate(roomBroadcastAudienceSchema, input['audience']);
-  if (!audience.ok) {
-    return { ok: false, error: audience.error.map((issue) => ({ ...issue, path: issue.path === '' ? 'audience' : `audience.${issue.path}` })) };
-  }
-  const message = validateRoomEngineMessage(input['message']);
-  if (!message.ok) {
-    return { ok: false, error: message.error.map((issue) => ({ ...issue, path: issue.path === '' ? 'message' : `message.${issue.path}` })) };
-  }
-  return { ok: true, value: { audience: audience.value, message: message.value } };
+  return validate(roomEngineBroadcastSchema, input);
 }
 
 /** The state of the room; only in the contract of a room. */
@@ -291,6 +237,15 @@ export function validatePlayState(room: EngineRoom, input: unknown): Checked<Roo
     return { ok: false, error: [{ path: '', message: 'no play state in the single-operator contract' }] };
   }
   return sameRoom(room, validate(roomPlayStateSchema, input), (state) => state.roomId);
+}
+
+/**
+ * `game.state` of scope `ROOM` (D-121): what the players of the room learn of a change of its
+ * state, published with each write of the key `playState`, same `sinceMs`. Never the request
+ * nor its author (the key keeps them for the back-office).
+ */
+export function roomGameStateMessage(state: RoomPlayState): RoomGameStateMessage {
+  return { type: 'game.state', scope: 'ROOM', state: state.state, sinceMs: state.sinceMs };
 }
 
 /**

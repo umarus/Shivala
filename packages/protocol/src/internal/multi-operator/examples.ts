@@ -1,5 +1,6 @@
 import { TEST_OPERATOR_GAME_CONFIGS, TEST_ROOM_GAME_CONFIG, toRoomPublicConfig } from '../../shared/config-scopes.js';
 import type { RoomGameConfigSnapshot } from '../../shared/config-scopes.js';
+import { SERVER_MESSAGE_EXAMPLES as V8_SERVER_EXAMPLES } from '../../client/v8/examples.js';
 import { DEFAULT_ROOM_ID } from '../../shared/operators.js';
 import {
   BETS_EVENT_EXAMPLES as SINGLE_BETS_EVENTS,
@@ -20,11 +21,23 @@ import type {
   RecentRoundsRequest,
   VoidedRoundsRequest,
 } from './bets-api.js';
+import type { DrawParameterScheduleRequestV2, DrawParameterScheduleResponseV2, PlayerStateRequestV2, PlayerStateResponseV2 } from './bets-api-v2.js';
 import type { BroadcastAudience } from './broadcast.js';
+import type { GameStateBroadcast, RoomEngineBroadcast } from './engine-broadcast.js';
 import type { BetsEvent, EngineCommand, EngineEvent } from './events.js';
 import type { OperatorPlayState, PlayerBlockState } from './game-state.js';
 import type { LaunchRequest, LaunchResponse } from './launcher.js';
-import type { ApplyConfigChangeRequest, ApplyConfigChangeResponse, OperatorMeasuresResponse } from './ops-api.js';
+import type {
+  ApplyConfigChangeRequest,
+  ApplyConfigChangeResponse,
+  InitializeOperatorConfigRequest,
+  InitializeOperatorConfigResponse,
+  OperatorMeasuresResponse,
+  PlayerBalanceRequest,
+  PlayerBalanceResponse,
+  TestOperatorWalletRequest,
+  TestOperatorWalletResponse,
+} from './ops-api.js';
 import type { RefusedCredit } from './refused-credit.js';
 import type { RoomPlayState } from './rooms.js';
 import type { PublicRoundSnapshot } from './round-snapshot.js';
@@ -247,7 +260,7 @@ export const LAUNCH_EXAMPLES = {
   } satisfies LaunchRequest,
   launched: {
     outcome: 'LAUNCHED',
-    launchUrl: 'https://jeu.example/play?operator=demo-eur&ticket=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FyYnk',
+    launchUrl: 'https://jeu.example/play?operator=demo-eur#ticket=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FyYnk',
     currency: 'EUR',
     ticketExpiresAtMs: T0 + 60_000,
   } satisfies LaunchResponse,
@@ -280,4 +293,101 @@ export const OPS_API_EXAMPLES = {
       walletLatencyP95Ms: 84,
     } satisfies OperatorMeasuresResponse,
   },
+} as const;
+
+// ---------------------------------------------------------------------------
+// J6-A3 (D-119 to D-126): examples of the contracts added in one batch
+// ---------------------------------------------------------------------------
+
+export const BETS_API_ADDITION_EXAMPLES = {
+  playerStateV2: {
+    request: { operatorId: EUR, playerId: PLAYER_ID } satisfies PlayerStateRequestV2,
+    response: {
+      ...BETS_API_EXAMPLES.playerState.response,
+      roomId: ROOM,
+      operatorConfig: {
+        currency: 'EUR',
+        minBet: TEST_OPERATOR_GAME_CONFIGS[EUR].minBet,
+        maxBet: TEST_OPERATOR_GAME_CONFIGS[EUR].maxBet,
+        maxPayoutPerBet: TEST_OPERATOR_GAME_CONFIGS[EUR].maxPayoutPerBet,
+      },
+      gameState: { room: 'OPEN', operator: 'ACTIVE', player: 'EXCLUDED' },
+    } satisfies PlayerStateResponseV2,
+  },
+  drawParameterScheduleV2: {
+    request: { operatorId: EUR } satisfies DrawParameterScheduleRequestV2,
+    response: {
+      asOfMs: T0,
+      roomId: ROOM,
+      operatorId: EUR,
+      currency: 'EUR',
+      current: { houseEdgeBps: TEST_ROOM_GAME_CONFIG.houseEdgeBps, maxMultiplierCents: TEST_ROOM_GAME_CONFIG.maxMultiplierCents },
+      currentLimits: {
+        maxPayoutPerBet: TEST_OPERATOR_GAME_CONFIGS[EUR].maxPayoutPerBet,
+        maxBet: TEST_OPERATOR_GAME_CONFIGS[EUR].maxBet,
+        maxRoundExposure: TEST_OPERATOR_GAME_CONFIGS[EUR].maxRoundExposure,
+      },
+      changes: [
+        { key: 'maxMultiplierCents', scope: 'ROOM', value: 50_000, announcedAtMs: T0 - 3_600_000, effectiveAtMs: T0 + 30 * 86_400_000 },
+        /** 200.00 EUR from tomorrow. */
+        { key: 'maxBet', scope: 'OPERATOR', value: 20_000, announcedAtMs: T0 - 3_600_000, effectiveAtMs: T0 + 82_800_000 },
+      ],
+    } satisfies DrawParameterScheduleResponseV2,
+  },
+} as const;
+
+export const OPS_API_ADDITION_EXAMPLES = {
+  initializeOperatorConfig: {
+    request: {
+      requestId: 'b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e',
+      changeRequestId: 'cr-000003',
+      operatorId: EUR,
+      config: TEST_OPERATOR_GAME_CONFIGS[EUR],
+      proposedBy: 'u-super-0001',
+      approvedBy: 'u-super-0002',
+    } satisfies InitializeOperatorConfigRequest,
+    applied: { outcome: 'APPLIED', appliedAtMs: T0 } satisfies InitializeOperatorConfigResponse,
+    refused: { outcome: 'REJECTED', code: 'CURRENCY_MISMATCH' } satisfies InitializeOperatorConfigResponse,
+  },
+  playerBalance: {
+    request: { operatorId: EUR, playerId: PLAYER_ID } satisfies PlayerBalanceRequest,
+    ok: { outcome: 'OK', operatorId: EUR, playerId: PLAYER_ID, currency: 'EUR', balance: 500_456, readAtMs: T0 } satisfies PlayerBalanceResponse,
+    unavailable: { outcome: 'WALLET_UNAVAILABLE' } satisfies PlayerBalanceResponse,
+  },
+  testOperatorWallet: {
+    request: { requestId: 'c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f', operatorId: EUR, environment: 'TEST', requestedBy: USER_ID } satisfies TestOperatorWalletRequest,
+    ok: { operatorId: EUR, environment: 'TEST', atMs: T0, ok: true, failure: null, latencyMs: 112 } satisfies TestOperatorWalletResponse,
+    failed: { operatorId: EUR, environment: 'TEST', atMs: T0, ok: false, failure: 'SIGNATURE_REFUSED', latencyMs: 95 } satisfies TestOperatorWalletResponse,
+  },
+} as const;
+
+/** The engine of `main` publishes these (D-121). */
+export const ROOM_ENGINE_BROADCAST_EXAMPLES = {
+  roundBetting: { audience: { kind: 'ALL' }, message: V8_SERVER_EXAMPLES['round.betting'] } satisfies RoomEngineBroadcast,
+  roomPauseRequested: { audience: { kind: 'ALL' }, message: { type: 'game.state', scope: 'ROOM', state: 'PAUSE_REQUESTED', sinceMs: T0 } } satisfies RoomEngineBroadcast,
+  roomPaused: { audience: { kind: 'ALL' }, message: { type: 'game.state', scope: 'ROOM', state: 'PAUSED', sinceMs: T0 + 9_000 } } satisfies RoomEngineBroadcast,
+} as const;
+
+/** `game.state` of the back-office API (D-121). */
+export const GAME_STATE_BROADCAST_EXAMPLES = {
+  operatorSuspended: { audience: { kind: 'OPERATOR', operatorId: XOF }, message: { type: 'game.state', scope: 'OPERATOR', state: 'SUSPENDED', sinceMs: T0 } } satisfies GameStateBroadcast,
+  playerExcluded: { audience: { kind: 'PLAYER', operatorId: EUR, playerId: PLAYER_ID }, message: { type: 'game.state', scope: 'PLAYER', state: 'EXCLUDED', sinceMs: T0 } } satisfies GameStateBroadcast,
+} as const;
+
+/** A launch whose operator's page can hand a new ticket (D-123). */
+export const LAUNCH_WITH_EMBED_ORIGIN_EXAMPLES = {
+  request: { ...LAUNCH_EXAMPLES.request, embedOrigin: 'https://operateur.example' } satisfies LaunchRequest,
+  launched: {
+    outcome: 'LAUNCHED',
+    launchUrl: 'https://jeu.example/play?operator=demo-eur&embedOrigin=https%3A%2F%2Foperateur.example#ticket=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FyYnk',
+    currency: 'EUR',
+    ticketExpiresAtMs: T0 + 60_000,
+  } satisfies LaunchResponse,
+  /** Development: the page of Vite on the loopback. */
+  development: {
+    outcome: 'LAUNCHED',
+    launchUrl: 'http://127.0.0.1:5273/?operator=demo-xof#ticket=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FyYnk',
+    currency: 'XOF',
+    ticketExpiresAtMs: T0 + 60_000,
+  } satisfies LaunchResponse,
 } as const;

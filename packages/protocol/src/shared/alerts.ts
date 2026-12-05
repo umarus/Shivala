@@ -118,6 +118,15 @@ export const RESERVED_MULTI_OPERATOR_ALERTS = {
   BACKOFFICE_ACCOUNT_LOCKED: 'THRESHOLD',
   /** A launch ticket was presented again, expired, or for another operator (D-111). Raised by the gateway (J6-Y1). */
   LAUNCH_TICKET_REJECTED: 'THRESHOLD',
+  /**
+   * The daily reconciliation of an operator (`npm run reconcile`, J3-M2) found a discrepancy
+   * that is not a late debit (D-057, D-128): a movement missing on one side, twice, with another
+   * amount, player or currency, a movement that did not complete, a manual payout missing from
+   * the statement. Names the bet, the player, the amount and the `txId`. `LATE_DEBIT_REPORTED`
+   * keeps the late debits (EC-21, D-076); `SAFETY_ROLLBACK_REFUNDED` lines are listed, not
+   * alerted (D-081). Raised by the bets service (Mariam, J3-M2 continued).
+   */
+  RECONCILIATION_DISCREPANCY: 'IMMEDIATE',
 } as const satisfies Record<string, 'IMMEDIATE' | 'THRESHOLD'>;
 
 export type ReservedMultiOperatorAlertCode = keyof typeof RESERVED_MULTI_OPERATOR_ALERTS;
