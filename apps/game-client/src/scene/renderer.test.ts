@@ -257,7 +257,9 @@ describe('scene pictures (J4-I3, SPEC §10)', () => {
     expect(picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 6_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground'))).toEqual(
       picture({ phase: 'CRASHED', elapsedMs: 18_000, tierProgress: 1, growthRatePerMs: GROWTH, idleMs: 0, stoppedForMs: 5_000, quality: 'light' }).filter((entry) => entry.startsWith('drawImage(<ground')),
     );
-  });
+    // Draws many full frames for both qualities: about 4 s alone, more than the 5 s default on a
+    // loaded two-processor machine. Its own limit keeps it from failing on load alone.
+  }, 30_000);
 
   it('starts a round on film: the bison springs from its standing frame and the gallop takes over on the frame the film ends on', () => {
     const spec = ART_SPEC.full;

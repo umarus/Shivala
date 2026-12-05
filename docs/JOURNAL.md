@@ -3238,3 +3238,10 @@ Dossier touché : `apps/game-client/` seulement (et cette entrée). Aucun contra
 - **Yao** : rien d'obligatoire ; la passerelle accepte bien `TOKEN` pour `demo-xof` en développement.
 
 **Questions pour le décideur produit.** Aucune.
+
+## 2026-12-05 — Coordination : J6-I7 intégré
+
+- Fusion de `j6/ines-i7` (client de jeu en protocole 8 : devise et limites de l'opérateur, pause, suspension, exclusion, lancement par ticket). Sans ticket, l'opérateur par défaut est `demo-xof` : `npm run play` est inchangé pour Jon Do, vérifié par Inès sur la vraie pile. typecheck, lint, build verts ; `npm test` 3 521 réussis, 3 échecs attendus.
+- `renderer.test.ts` (« ends a round in one take ») : délai propre de 30 s, contenu inchangé. Il dépassait 5 s à chaque suite complète lancée pendant que des agents travaillent (2 processeurs) ; seul, il prend environ 4 s.
+- `test:integration` non relancé : deux essais de `client-screen.exclusive` attendent encore `session.open` en version 7. Seydou, prévenu, les adapte dans sa branche (avec `CLIENT_FRAME_KEYS`).
+- Pour Awa (relevé par Inès) : `GAME_SUSPENDED` et `PLAYER_EXCLUDED` à ajouter à `ERROR_CODES` ; message de remise d'un nouveau ticket par la page de l'opérateur ; pseudo absent d'un lancement par ticket.
