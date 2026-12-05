@@ -42,7 +42,7 @@ export const MODULES: readonly Module[] = [
     letter: 'A',
     title: 'Suivi en direct',
     screens: [
-      screen('direct', 'A1', 'Tableau de bord', 'La manche en cours, les mises, l’exposition et le résultat de la maison, par opérateur.', ['VIEW_LIVE'], 'J6-I1'),
+      screen('direct', 'A1', 'Tableau de bord', 'La manche en cours, les mises, l’exposition et le résultat de la maison, par opérateur, en direct.', ['VIEW_LIVE'], 'J6-I2'),
       screen('manche', 'A2', 'Manche en cours', 'Les mises de la manche en cours pour l’opérateur choisi, triées par montant ou par exposition.', ['VIEW_LIVE'], 'J6-I2'),
       screen('manches', 'A3', 'Historique des manches', 'Les manches terminées : point d’arrêt, graine révélée, chiffres par opérateur, lien de vérification.', ['VIEW_ROUNDS'], 'J6-I2'),
       screen('etat-du-jeu', 'A4', 'Pause et suspension', 'Suspendre le jeu d’un opérateur, mettre la salle en pause, et reprendre.', ['SUSPEND_OPERATOR', 'PAUSE_ROOM'], 'J6-I2'),
@@ -65,6 +65,7 @@ export const MODULES: readonly Module[] = [
     screens: [
       screen('synthese', 'C1', 'Synthèse', 'Mises, gains, GGR et marges d’une période, par devise.', ['VIEW_REPORTS'], 'J6-I4'),
       screen('journees', 'C2', 'Journées', 'Une ligne par opérateur et par journée comptable, ouverte ou close.', ['VIEW_REPORTS'], 'J6-I4'),
+      screen('rapport-manche', 'C3', 'Par manche', 'Mises, gains et GGR d’une manche, par opérateur.', ['VIEW_REPORTS'], 'J6-I4'),
       screen('paiements', 'C4', 'Paiements et rapprochement', 'Crédits aboutis, en attente, refusés ; rapprochement avec le portefeuille.', ['VIEW_REPORTS'], 'J6-I4'),
       screen('exports', 'C5', 'Exports', 'Fichiers CSV génériques, avec leur empreinte.', ['EXPORT_REPORTS'], 'J6-I4'),
       screen('consolide', '', 'Consolidé (indicatif)', 'Tous les opérateurs, convertis au taux saisi et daté : indicatif seulement.', ['VIEW_CONSOLIDATED'], 'J6-I4', 'PLATFORM'),
@@ -93,11 +94,27 @@ export const MODULES: readonly Module[] = [
   },
 ];
 
+/** Screens of the menu. */
 export const ALL_SCREENS: readonly Screen[] = MODULES.flatMap((module) => module.screens);
+
+/**
+ * Detail screens, reached by a link from a list (never in the menu): the sheet of a player (D2,
+ * from a search or a bet) and the sheet of an operator with its wallet (E1, E2).
+ */
+export const DETAIL_SCREENS: readonly Screen[] = [
+  screen('joueur', 'D2', 'Fiche joueur', 'Le joueur, son état au jeu, ses mises et leurs mouvements, ses notes.', ['VIEW_PLAYER'], 'J6-I5'),
+  screen('operateur', 'E2', 'Fiche opérateur', 'La fiche de l’opérateur, son portefeuille et les demandes qui le concernent.', ['VIEW_OPERATORS'], 'J6-I6'),
+];
+
+/** The module a screen belongs to (a detail screen: the module of its list). */
+export function moduleOf(target: Screen): Module | undefined {
+  const parent = target.id === 'joueur' ? 'joueurs' : target.id === 'operateur' ? 'operateurs' : target.id;
+  return MODULES.find((candidate) => candidate.screens.some((entry) => entry.id === parent));
+}
 export const HOME_SCREEN_ID = 'direct';
 
 export function findScreen(id: string): Screen | undefined {
-  return ALL_SCREENS.find((candidate) => candidate.id === id);
+  return ALL_SCREENS.find((candidate) => candidate.id === id) ?? DETAIL_SCREENS.find((candidate) => candidate.id === id);
 }
 
 /** The target a screen's right is checked against, for the scope chosen (`null` = every operator). */

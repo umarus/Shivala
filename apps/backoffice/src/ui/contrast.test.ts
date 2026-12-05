@@ -35,6 +35,7 @@ const PAIRS: readonly (readonly [string, string])[] = [
   ...['text', 'muted', 'amber', 'ok', 'warn', 'danger', 'focus'].flatMap((text) => ['bg', 'surface', 'surface-2'].map((background) => [text, background] as const)),
   ['amber-ink', 'amber'],
   ['amber-ink', 'focus'],
+  ['amber-ink', 'danger'],
 ];
 
 describe('palette contrast (4.5:1 at least)', () => {

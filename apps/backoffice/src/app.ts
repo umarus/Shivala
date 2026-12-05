@@ -1,15 +1,21 @@
 import type { ApiClient, ApiFailure } from './api/client.js';
 import type { DoubleScenario } from './api/double.js';
 import { ROLE_LABELS } from './i18n/labels.js';
-import { HOME_SCREEN_ID, MODULES, mayOpen, visibleModules } from './nav/modules.js';
+import { HOME_SCREEN_ID, mayOpen, moduleOf, visibleModules } from './nav/modules.js';
 import type { Module, Screen } from './nav/modules.js';
 import { hashOf, parseHash } from './nav/router.js';
 import { brandBlock, loadingBlock } from './screens/common.js';
 import { renderLogin } from './screens/login.js';
 import type { DemoAccounts } from './screens/login.js';
-import { renderDashboard, renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
-import type { ScreenContext } from './screens/screens.js';
-import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel } from './state/scope.js';
+import { renderAuditLog, renderOperatorSheet, renderUsers } from './screens/admin.js';
+import type { ScreenContext } from './screens/kit.js';
+import { renderCurrentRound, renderDashboard, renderGameState, renderRounds } from './screens/live.js';
+import { renderPlayerSheet, renderPlayerSearch, renderRefusedCredits, renderVerification } from './screens/players.js';
+import { renderConsolidated, renderDays, renderExports, renderFxRates, renderPayments, renderRoundReport, renderSummary } from './screens/reports.js';
+import { renderOperators, renderPlanned, renderUnavailable } from './screens/screens.js';
+import { renderChangeQueue, renderSettings, renderSettingsHistory } from './screens/settings.js';
+import { DEFAULT_TIME_ZONE } from './format/time.js';
+import { ALL_OPERATORS_LABEL, chooseOperator, initialScope, scopeLabel, scopeTimeZone } from './state/scope.js';
 import type { OperatorOption, ScopeState } from './state/scope.js';
 import { SessionController } from './state/session.js';
 import type { Me, SessionState } from './state/session.js';
@@ -24,19 +30,39 @@ import { quote } from './ui/text.js';
 export interface AppOptions {
   readonly root: HTMLElement;
   readonly client: ApiClient;
-  /** Present when the application runs against the double of the API. */
-  readonly demo: (DemoAccounts & { readonly scenario: DoubleScenario }) | null;
+  /** Present when the application runs against the double of the API (asked for, or no API answering). */
+  readonly demo: (DemoAccounts & { readonly scenario: DoubleScenario; readonly reason: 'ASKED' | 'NO_API' }) | null;
 }
 
 const SCENARIO_LINKS: readonly { readonly scenario: DoubleScenario; readonly label: string; readonly search: string }[] = [
-  { scenario: 'NORMAL', label: 'normale', search: '' },
+  { scenario: 'NORMAL', label: 'normale', search: '?doublure' },
   { scenario: 'EMPTY', label: 'vide', search: '?doublure=vide' },
   { scenario: 'FAILURE', label: 'panne', search: '?doublure=panne' },
 ];
 
 const SCREEN_RENDERERS: Readonly<Record<string, (container: HTMLElement, context: ScreenContext) => void>> = {
   direct: renderDashboard,
+  manche: renderCurrentRound,
+  manches: renderRounds,
+  'etat-du-jeu': renderGameState,
+  reglages: renderSettings,
+  validations: renderChangeQueue,
+  'reglages-historique': renderSettingsHistory,
+  synthese: renderSummary,
+  journees: renderDays,
+  'rapport-manche': renderRoundReport,
+  paiements: renderPayments,
+  exports: renderExports,
+  consolide: renderConsolidated,
+  taux: renderFxRates,
+  joueurs: renderPlayerSearch,
+  joueur: renderPlayerSheet,
+  'gains-a-verser': renderRefusedCredits,
+  verification: renderVerification,
   operateurs: renderOperators,
+  operateur: renderOperatorSheet,
+  utilisateurs: renderUsers,
+  audit: renderAuditLog,
 };
 
 export class BackofficeApp {
@@ -47,6 +73,8 @@ export class BackofficeApp {
   /** Increases at every screen shown: answers for an older screen are dropped. */
   #screenToken = 0;
   #lastPhase: SessionState['phase'] | null = null;
+  /** What the screen shown asked to run when it is left (live stream, timers). */
+  #cleanups: (() => void)[] = [];
 
   constructor(options: AppOptions) {
     this.#options = options;
@@ -59,7 +87,17 @@ export class BackofficeApp {
     void this.#session.restore();
   }
 
+  #leaveScreen(): void {
+    const cleanups = this.#cleanups;
+    this.#cleanups = [];
+    for (const cleanup of cleanups) cleanup();
+  }
+
   #onSession(state: SessionState): void {
+    if (state.phase !== 'IN') {
+      this.#screenToken += 1;
+      this.#leaveScreen();
+    }
     const phaseChanged = state.phase !== this.#lastPhase;
     this.#lastPhase = state.phase;
     if (state.phase === 'CHECKING') return;
@@ -114,11 +152,12 @@ export class BackofficeApp {
       main,
     );
     replaceChildren(this.#options.root, h('a', { class: 'skip-link', href: '#contenu', onclick: (event: Event) => (event.preventDefault(), main.focus()) }, 'Aller au contenu'), shell, this.#demoBanner());
-    this.#renderScreen(main, me, scope, route.kind === 'SCREEN' ? route.screen : null, route.kind === 'NOT_FOUND' ? route.path : '');
+    this.#renderScreen(main, me, scope, route.kind === 'SCREEN' ? route.screen : null, route.kind === 'SCREEN' ? route.args : new URLSearchParams(), route.kind === 'NOT_FOUND' ? route.path : '');
     if (moveFocus) main.querySelector<HTMLElement>('[data-role="page-title"]')?.focus();
   }
 
-  #renderScreen(main: HTMLElement, me: Me, scope: ScopeState, screen: Screen | null, unknownPath: string): void {
+  #renderScreen(main: HTMLElement, me: Me, scope: ScopeState, screen: Screen | null, args: URLSearchParams, unknownPath: string): void {
+    this.#leaveScreen();
     const token = ++this.#screenToken;
     const goHome = (): void => {
       window.location.hash = hashOf(HOME_SCREEN_ID);
@@ -131,7 +170,7 @@ export class BackofficeApp {
       document.title = 'Accès refusé — Back-office';
       return renderUnavailable(main, 'Accès refusé', 'Cet écran n’est pas dans vos droits', `Vos rôles ne donnent pas accès à ${quote(screen.title)} pour la portée ${quote(scopeLabel(scope))}. Le menu ne montre que les écrans de vos droits.`, goHome);
     }
-    const module = MODULES.find((candidate) => candidate.screens.includes(screen));
+    const module = moduleOf(screen);
     document.title = `${screen.title} — Back-office`;
     const context: ScreenContext = {
       client: this.#options.client,
@@ -140,7 +179,20 @@ export class BackofficeApp {
       operatorId: scope.operatorId,
       scopeLabel: scopeLabel(scope),
       operatorNames: new Map(scope.options.map((option) => [option.operatorId, option.name])),
+      operators: scope.options,
+      args,
+      timeZone: scopeTimeZone(scope) ?? DEFAULT_TIME_ZONE,
+      me: () => this.#me() ?? me,
+      reauthenticate: async (code) => {
+        const result = await this.#options.client.call('reauthenticate', { body: { code } });
+        if (result.ok) this.#session.updateMe(result.value);
+        return result;
+      },
       isCurrent: () => token === this.#screenToken,
+      onLeave: (cleanup) => {
+        if (token === this.#screenToken) this.#cleanups.push(cleanup);
+        else cleanup();
+      },
       onFailure: (failure) => this.#onFailure(failure),
     };
     (SCREEN_RENDERERS[screen.id] ?? renderPlanned)(main, context);
@@ -226,7 +278,7 @@ export class BackofficeApp {
     return h(
       'footer',
       { class: 'double-banner' },
-      h('span', {}, 'Doublure de l’API — aucune donnée réelle, aucun appel réseau.'),
+      h('span', {}, demo.reason === 'NO_API' ? 'L’API du back-office ne répond pas : doublure de l’API — aucune donnée réelle.' : 'Doublure de l’API (mode de développement demandé) — aucune donnée réelle, aucun appel réseau.'),
       h(
         'nav',
         { 'aria-label': 'Scénario de la doublure' },
