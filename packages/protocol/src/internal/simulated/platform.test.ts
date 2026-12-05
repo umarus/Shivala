@@ -198,7 +198,8 @@ describe('D-097 — the simulation stays apart inside the package', () => {
 
   it('the package has a separate entry for it', () => {
     const manifest = JSON.parse(readFileSync(new URL('package.json', packageRoot), 'utf8')) as { exports: Record<string, Record<string, string>> };
-    expect(Object.keys(manifest.exports).sort()).toEqual(['.', './simulated']);
+    // J6-A1 (D-118): two more entries, for the multi-operator contracts and the back-office; the simulation keeps its own.
+    expect(Object.keys(manifest.exports).sort()).toEqual(['.', './backoffice', './multi-operator', './simulated']);
     expect(manifest.exports['./simulated']?.['@shivala/source']).toBe('./src/internal/simulated/index.ts');
     expect(manifest.exports['./simulated']?.['default']).toBe('./dist/internal/simulated/index.js');
   });

@@ -13,6 +13,16 @@
       "@shivala/source": "./src/internal/simulated/index.ts",
       "types": "./dist/internal/simulated/index.d.ts",
       "default": "./dist/internal/simulated/index.js"
+    },
+    "./multi-operator": {
+      "@shivala/source": "./src/internal/multi-operator/index.ts",
+      "types": "./dist/internal/multi-operator/index.d.ts",
+      "default": "./dist/internal/multi-operator/index.js"
+    },
+    "./backoffice": {
+      "@shivala/source": "./src/backoffice/index.ts",
+      "types": "./dist/backoffice/index.d.ts",
+      "default": "./dist/backoffice/index.js"
     }
   },
   "scripts": {

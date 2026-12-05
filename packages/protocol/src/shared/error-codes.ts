@@ -104,3 +104,19 @@ export const CASHOUT_REJECTION_CODES = [
 ] as const satisfies readonly ErrorCode[];
 export const cashoutRejectionCodeSchema = v.picklist(CASHOUT_REJECTION_CODES);
 export type CashoutRejectionCode = v.InferOutput<typeof cashoutRejectionCodeSchema>;
+
+/**
+ * Codes RESERVED for the multi-operator platform (D-107, D-118). They are part of the contract
+ * from J6-A1 but NOT yet of `ERROR_CODES`: a code of `ERROR_CODES` can reach a player, and the
+ * game client must have a label for each one. They join `ERROR_CODES` and
+ * `BET_REJECTION_CODES` in one commit of Awa, together with protocol version 8 (J6-Y1) and the
+ * labels of the game client (J6-I7). Never renamed nor reused, like every code.
+ */
+export const RESERVED_MULTI_OPERATOR_ERROR_CODES = [
+  /** The operator of the player is suspended: no new bet; bets already accepted go to the end of their round. */
+  'GAME_SUSPENDED',
+  /** The player is blocked from this game by the operator's staff (not by the wallet: that is `PLAYER_BLOCKED`). */
+  'PLAYER_EXCLUDED',
+] as const;
+export const reservedMultiOperatorErrorCodeSchema = v.picklist(RESERVED_MULTI_OPERATOR_ERROR_CODES);
+export type ReservedMultiOperatorErrorCode = v.InferOutput<typeof reservedMultiOperatorErrorCodeSchema>;

@@ -81,8 +81,24 @@ export const ROUND_VOID_REASONS = ['ENGINE_FAILOVER', 'ENGINE_ABORT'] as const;
 export const roundVoidReasonSchema = v.picklist(ROUND_VOID_REASONS);
 export type RoundVoidReason = v.InferOutput<typeof roundVoidReasonSchema>;
 
-// --- Currency (SPEC §1) ---
+// --- Currencies (SPEC §1; D-114, 2026-12-04) ---
 
-export const CURRENCIES = ['XOF'] as const;
-export const currencySchema = v.picklist(CURRENCIES);
+/**
+ * Currencies an operator may play in (D-114: "XOF, euro, dollars"). One operator, one currency,
+ * fixed when the operator is created; money is never converted. Each has its ISO 4217 exponent
+ * in `CURRENCY_EXPONENTS` (`money.ts`): every amount is an integer of MINOR units of its
+ * currency. Adding a currency is one line here, one line there, and a decision.
+ */
+export const CURRENCIES = ['XOF', 'EUR', 'USD'] as const;
+export const operatorCurrencySchema = v.picklist(CURRENCIES);
+export type OperatorCurrency = v.InferOutput<typeof operatorCurrencySchema>;
+
+/**
+ * COMPATIBILITY (D-118): the one currency the single-operator code accepts, whose amounts are
+ * whole CFA francs. `currencySchema` and `Currency` keep this meaning until every service has
+ * moved to the multi-operator contracts (J6-A2): a wallet or a session token that answered EUR
+ * or USD is still refused by the code that counts in francs.
+ */
+export const SINGLE_OPERATOR_CURRENCIES = ['XOF'] as const satisfies readonly OperatorCurrency[];
+export const currencySchema = v.picklist(SINGLE_OPERATOR_CURRENCIES);
 export type Currency = v.InferOutput<typeof currencySchema>;
