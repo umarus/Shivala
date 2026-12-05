@@ -3209,3 +3209,10 @@ Dossiers touchés : `packages/protocol/src/client/` (dont `v8/`, nouveau), `serv
 7. Relecture des versions 7 et 8 ; à J6-A2, la racine passe à 8 et la version 7 disparaît (avec `legacyBetsApi`, `toVersion7`, les noms globaux).
 
 **Demandes aux autres.** **Mariam** (J6-M2) : la plateforme simulée peut appeler le lanceur avec la clé de développement `dev-sim-launch-demo-xof` (secret dans `GATEWAY_DEV_DEFAULTS.launchKeys`) ; les jetons simulés sont XOF seulement (`currencySchema`) : `demo-eur` demande des jetons EUR ; J6-M3 : `BETS_INTERNAL_API_VERSION=v2` et `GATEWAY_OPERATORS` pour brancher `demo-eur`. **Koffi** (J6-K1) : la passerelle lit `roomRedisKeys('main').roundSnapshot` et `.playState`, écoute `roomPubSubChannels('main').broadcast` (messages de version 8) et écrit l'encaissement dans `roomRedisStreams('main').engineCommands` dès qu'elle voit l'instantané de salle ; publier `game.state` (`ROOM`) à la pause. **Inès** (J6-I7) : la liste ci-dessus. **Seydou** (J6-S1) : tickets d'un opérateur présentés pour l'autre (`launcher.test.ts` le fait sur doublures).
+
+## 2026-12-05 — Coordination : J6-Y1 intégré, vague 1 terminée
+
+- Fusion de `j6/yao-y1` (passerelle multi-opérateurs, protocole client v8 à côté de la v7, lanceur `POST /operator/v1/launch`). typecheck, lint, build verts ; `npm test` 3 490 réussis, 3 échecs attendus.
+- `test:integration` sur la vague 1 entière : passe partagée 415 réussis, 2 échecs attendus, 1 échec ; passe exclusive 161 réussis, 3 échecs attendus.
+- L'échec : `opening-race` (EC-54), la première mise d'une série arrive après les 700 ms de mises et reçoit `BETTING_CLOSED`, même rejouée. Yao ne touche ni au moteur ni aux mises ; seul, l'essai passe 5 fois sur 5. Sensibilité à la charge de la passe partagée (Yao l'avait vue aussi). Pour Seydou : mesurer et isoler cet essai ou allonger sa fenêtre.
+- Vague 1 close : J6-M1, J6-M2, J6-K1, J6-Y1, J6-I1. Suivante : vague 2 (J6-M3, J6-Y2, J6-M5).
