@@ -3473,3 +3473,9 @@ Dossiers touchés : `tests/` ; hors de mes dossiers, **seulement** la ligne EC-5
 - EC-69 fermé : le garde-fou d'adresse de `scripts/play.sh` juge l'hôte (après le dernier `@`, sans le port) et refuse un paramètre `host`/`hostaddr`, en bash seul (l'essai lance le script sans `node`). EC-70 (pied collant sur téléphone) reste pour Inès.
 - typecheck, lint (complet, machine libre), build verts ; `npm test` 3 678 réussis, 3 échecs attendus (EC-70 compris).
 - EC-55 : 0 passage complet vert sur 3 ; restent les délais d'essais de Koffi (`engine-redis.adapters.suite` « a series of rounds », 3 sur 3), de Mariam (`db/bets` « transitions », `placement`, `engine-stream`) et de Yao (`session-registry`). Pour Koffi aussi : un moteur seul qui perd son verrou s'arrête pour de bon.
+
+## 2026-12-05 — Coordination : enrôlement du second facteur et défauts de l'API intégrés (Yao)
+
+- Fusion de `j6/yao-y3fix` : enrôlement en trois étapes (D-120 : invitation 24 h, début, confirmation, secrets et codes de secours montrés une fois), quatre défauts relevés par Inès corrigés (réglages de la salle lisibles, audit des lignes système, multiplicateur borné et `null` moteur arrêté, sel public aligné sur `npm run play`), `game.state` opérateur et joueur, `displayName`, `embedOrigin`, rotation de clés, client des routes D-126.
+- typecheck, lint, build verts ; `npm test` 3 692 réussis, 3 échecs attendus.
+- Yao a été bloqué par une demande d'autorisation restée sans réponse : son entrée de journal n'a pas été écrite (ce résumé la remplace) et sa base a été arrêtée par le coordinateur. Relancé pour brancher rapports, exports, `/ops/v2`, `/internal/v2`, `playerStateV2` et `drawParameterScheduleV2`.
