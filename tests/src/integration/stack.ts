@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { GameConfig, ServerMessage } from '@shivala/protocol';
+import type { GameConfig, ServerMessage, protocolV8 } from '@shivala/protocol';
 import { PROTOCOL_VERSION, TEST_GAME_CONFIG, serverMessageSchema, validate } from '@shivala/protocol';
 import type { DemoAccount } from '@shivala/protocol/simulated';
 import { JON_DO_DEMO_ACCOUNT, SIMULATED_PLATFORM_DEV_KEY } from '@shivala/protocol/simulated';
@@ -328,7 +328,8 @@ export class Books {
   /** Two messages that state incompatible fates for one bet. There must be none. */
   readonly contradictions: string[] = [];
 
-  apply(message: ServerMessage): void {
+  /** Version 7 (the tester's own sockets) or 8 (the game client since J6-I7): the same fields for money. */
+  apply(message: ServerMessage | protocolV8.ServerMessage): void {
     if ('balance' in message && typeof message.balance === 'number') this.lastToldBalance = message.balance;
     /** The fate of a bet as a message states it. A fate TOLD is final; a loss only DEDUCED from `round.crashed` is not (PROTOCOL §5.3, EC-27). */
     const tell = (told: { readonly betId: string; readonly roundId: string; readonly amount: number; readonly status: string; readonly payout: number | null; readonly multiplier: number | null }): void => {

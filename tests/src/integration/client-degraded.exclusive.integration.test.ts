@@ -1,10 +1,13 @@
-import type { GameConfig, ServerMessage } from '@shivala/protocol';
+import type { GameConfig, protocolV8 } from '@shivala/protocol';
+
+/** What the page receives: version 8 since J6-I7. */
+type ServerMessage = protocolV8.ServerMessage;
 import { TEST_GAME_CONFIG } from '@shivala/protocol';
 import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { GamePage, artFiles, centsOfFrench, chromeAvailable, crashChain, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer } from './browser.js';
+import { GamePage, artFiles, centsOfFrench, chromeAvailable, crashChain, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer, tokenOf } from './browser.js';
 import type { ClientServer } from './browser.js';
 import type { Client, Stack } from './stack.js';
 import { Books, fact, pause, placeMessage, startStack, until } from './stack.js';
@@ -160,7 +163,9 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
     await until('the page reconnected', () => game.sockets.length > socketsBefore && game.socket().received.some((frame) => frame.message['type'] === 'state.sync'), 20_000, 10);
     const backAfterMs = Date.now() - cutAt;
     expect(game.tokenRequests.length).toBe(tokensBefore + 1);
-    const tokens = game.sockets.map((socket) => socket.sent[0]?.message['token']);
+    // Version 8 (J6-I7): the token is in `credential` (kind TOKEN, no launch ticket in this stack).
+    const tokens = game.sockets.map((socket) => tokenOf(socket.sent[0]?.message));
+    expect(tokens.every((token) => token !== null), JSON.stringify(game.sockets.map((socket) => socket.sent[0]?.message['type']))).toBe(true);
     expect(new Set(tokens).size, 'one token per connection').toBe(tokens.length);
     const sync = game.socket().received.find((frame) => frame.message['type'] === 'state.sync')?.message as Of<'state.sync'> | undefined;
     const named = sync?.bets.find((bet) => bet.betId === accepted.betId);
@@ -395,7 +400,8 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       const seen = (await page.multiplierSeen()).filter((entry) => entry.round === round.roundId && entry.text !== '');
       // Drift in TIME: the instant of the curve the text shows, minus the instant it was shown (ms; > 0: ahead of the server).
       const instantOf = (cents: number): number => Math.log(cents / 100) / CONFIG.growthRatePerMs;
-      const drifts = seen.filter((entry) => entry.phase === 'RUNNING').map((entry) => Math.round(instantOf(centsOfFrench(entry.text) ?? 100) - (entry.at - started.startedAt)));
+      const timed = seen.filter((entry) => entry.phase === 'RUNNING').map((entry) => ({ at: entry.at, drift: Math.round(instantOf(centsOfFrench(entry.text) ?? 100) - (entry.at - started.startedAt)) }));
+      const drifts = timed.map((entry) => entry.drift);
       const maxShown = Math.max(0, ...seen.map((entry) => centsOfFrench(entry.text) ?? 0));
       const afterBack = seen.filter((entry) => entry.at >= backAt);
       const beyond = afterBack.filter((entry) => entry.phase === 'RUNNING' && (centsOfFrench(entry.text) ?? 0) > crash);
@@ -408,7 +414,17 @@ describeBrowser('J4-S1 — degraded conditions on the real stack: the screen sta
       else expect(crashAt, `${line}; back ${String(Math.round(crashAt - backAt))} ms before the crash`).toBeGreaterThan(backAt + 1_000);
       // A text shown is within 60 ms of the curve at its instant (two frames of the light mode, and the clock estimate):
       // NO drift accumulates while the tab is away. Beyond the crash, at most what the latency of round.crashed allows.
-      for (const drift of drifts) expect(Math.abs(drift), line).toBeLessThanOrEqual(60);
+      // J6 (Seydou): one exception, for a FROZEN page only. Waking up, the page keeps the value it
+      // held until it has read a frame sent after the wake-up (Inès's fix of EC-65: never ahead of
+      // the server); a text repainted in that instant is BEHIND the curve by the length of the
+      // freeze (seen once: -8 035 ms, the 1,28x it held). Allowed in the second after the trip and
+      // never ahead: AHEAD of the curve stays at most 60 ms everywhere, which is the subject of EC-65.
+      const held = timed.filter((entry) => how === 'freeze' && entry.drift < -60 && entry.at >= awayAt && entry.at <= backAt + 1_000);
+      if (held.length > 0) fact(`client-degraded: background: ${label}: ${String(held.length)} held text(s) repainted on waking, ${JSON.stringify(held)}`);
+      for (const entry of timed) {
+        expect(entry.drift, line).toBeLessThanOrEqual(60);
+        if (!held.includes(entry)) expect(entry.drift, line).toBeGreaterThanOrEqual(-60);
+      }
       expect(instantOf(maxShown) - instantOf(crash), line).toBeLessThanOrEqual(60);
       // Back on screen: nothing of this round but its crash point, if the round stopped while the tab was away.
       const stoppedAway = afterBack.every((entry) => entry.phase !== 'RUNNING');

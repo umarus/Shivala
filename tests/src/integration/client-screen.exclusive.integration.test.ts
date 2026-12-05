@@ -1,11 +1,14 @@
-import type { GameConfig, ServerMessage } from '@shivala/protocol';
+import type { GameConfig, protocolV8 } from '@shivala/protocol';
+
+/** What the page receives: version 8 since J6-I7. */
+type ServerMessage = protocolV8.ServerMessage;
 import { TEST_GAME_CONFIG } from '@shivala/protocol';
 import type { DemoAccount } from '@shivala/protocol/simulated';
 import { JON_DO_DEMO_ACCOUNT } from '@shivala/protocol/simulated';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { GamePage, chromeAvailable, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer, strangeFrames } from './browser.js';
+import { GamePage, chromeAvailable, crashOracle, digitsOf, frenchMultiplier, launchChrome, startClientServer, strangeFrames, tokenOf } from './browser.js';
 import type { ClientServer } from './browser.js';
 import type { Client, Stack } from './stack.js';
 import { Books, fact, pause, placeMessage, startStack, until } from './stack.js';
@@ -109,7 +112,10 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
     await stack?.stop();
   }, 60_000);
 
-  it('opening: the balance on screen is the one of state.sync, of the wallet and of the database; the first frame is session.open (version 7) and the token is nowhere else', async () => {
+  // J6-I7: the client speaks version 8 — `session.open` names the operator (`demo-xof` without a
+  // launch ticket) and carries the token in `credential` ({ kind: 'TOKEN' }); the session is in XOF,
+  // exponent 0: amounts are whole francs as before.
+  it('opening: the balance on screen is the one of state.sync, of the wallet and of the database; the first frame is session.open (version 8, operator demo-xof, a TOKEN credential) and the token is nowhere else', async () => {
     await game.goto();
     await game.waitOnline();
     const sync = await until('state.sync', () => game.last('state.sync'));
@@ -119,7 +125,13 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
     expect(wallet).toBe(OPENING[JON]);
     const first = game.sockets[0]?.sent[0]?.message;
     expect(first?.['type']).toBe('session.open');
-    expect(first?.['protocolVersion']).toBe(7);
+    expect(first?.['protocolVersion']).toBe(8);
+    expect(first?.['operatorId']).toBe('demo-xof');
+    expect(Object.keys((first?.['credential'] ?? {}) as object).sort()).toEqual(['kind', 'token']);
+    expect((first?.['credential'] as { kind?: unknown } | undefined)?.kind).toBe('TOKEN');
+    expect(tokenOf(first)?.startsWith('shsim1.')).toBe(true);
+    expect(strangeFrames(first === undefined ? [] : [first])).toEqual([]);
+    expect({ currency: sync.currency, exponent: sync.currencyExponent, operatorConfig: sync.operatorConfig.currency }).toEqual({ currency: 'XOF', exponent: 0, operatorConfig: 'XOF' });
     expect(game.tokenRequests.length).toBe(1);
     expect(game.sockets[0]?.url.includes('?')).toBe(false);
     const storage = await game.page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), document.cookie, location.href, document.documentElement.outerHTML]));
@@ -352,7 +364,10 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
     const sent = game.sent();
     const strange = strangeFrames(sent);
     expect(strange, JSON.stringify(strange.slice(0, 3))).toEqual([]);
-    const text = JSON.stringify(sent.map((message) => ({ ...message, token: undefined })));
+    // The credential of session.open is judged by the strict schema above (exactly kind and token); its
+    // token is the one place a token may be, and is left out of the search for forbidden words.
+    const text = JSON.stringify(sent.map((message) => ({ ...message, credential: undefined })));
+    expect(sent.filter((message) => message['type'] === 'session.open').every((message) => tokenOf(message) !== null && message['operatorId'] === 'demo-xof' && message['protocolVersion'] === 8)).toBe(true);
     for (const forbidden of ['balance', 'payout', 'multiplier"', 'crashPoint', 'seed"', 'playerId', 'player"', 'kind', 'status']) expect(text.includes(forbidden), forbidden).toBe(false);
     const byType = Object.fromEntries([...new Set(sent.map((message) => String(message['type'])))].map((type) => [type, sent.filter((message) => message['type'] === type).length]));
     fact(`client-screen: ${String(sent.length)} frames sent by the page over ${String(game.sockets.length)} connection(s): ${JSON.stringify(byType)}`);
@@ -575,11 +590,12 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
 
     it('a second connection opened from the page with the page\'s own (already used) token is refused; with a fresh token it evicts the page, which says so and does not fight back', async () => {
       const pageSocket = game.socket();
-      const used = String(pageSocket.sent[0]?.message['token']);
+      const used = String(tokenOf(pageSocket.sent[0]?.message));
+      expect(used.startsWith('shsim1.')).toBe(true);
       const first = await game.page.evaluate(async ([wsUrl, token]) => {
         const socket = new WebSocket(wsUrl as string);
         const outcome = await new Promise<string>((resolve) => {
-          socket.onopen = () => socket.send(JSON.stringify({ type: 'session.open', protocolVersion: 7, token }));
+          socket.onopen = () => socket.send(JSON.stringify({ type: 'session.open', protocolVersion: 8, operatorId: 'demo-xof', credential: { kind: 'TOKEN', token } }));
           socket.onclose = (event) => resolve(`closed ${String(event.code)}`);
           setTimeout(() => resolve('still open'), 8_000);
         });
@@ -597,7 +613,7 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
         const { token } = (await answer.json()) as { token: string };
         const socket = new WebSocket(wsUrl as string);
         const outcome = await new Promise<string>((resolve) => {
-          socket.onopen = () => socket.send(JSON.stringify({ type: 'session.open', protocolVersion: 7, token }));
+          socket.onopen = () => socket.send(JSON.stringify({ type: 'session.open', protocolVersion: 8, operatorId: 'demo-xof', credential: { kind: 'TOKEN', token } }));
           socket.onmessage = (event) => {
             const message = JSON.parse(String(event.data)) as { type: string };
             if (message.type === 'state.sync') resolve('state.sync');
