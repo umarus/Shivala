@@ -1,4 +1,4 @@
-import { applyMigrations, readMigrationStatus } from '@shivala/db';
+import { DB_LEGACY_OPERATOR_ID, applyMigrations, readMigrationStatus } from '@shivala/db';
 import { HttpWalletClient, createOperatorWalletCallRecorder, createOperatorWallets, createWalletCallRecorder, readOperatorWalletConfigs } from '@shivala/wallet-connector';
 import type { OperatorWallets } from '@shivala/wallet-connector';
 import { roomRedisStreams } from '@shivala/protocol/multi-operator';
@@ -12,6 +12,7 @@ import { RedisEngineEventReader } from './engine-stream.js';
 import { createFeedNameMasker } from './feed.js';
 import { createBetsHttpServer } from './http.js';
 import { InternalCallVerifier } from './internal-auth.js';
+import { OperatorWalletLatency } from './ops-v2.js';
 import { AlertCounter, readBetsMeasures } from './metrics.js';
 import type { BetsMeasures } from './metrics.js';
 import type { BetsLogger, BetsSettings, LogContext } from './ports.js';
@@ -138,7 +139,20 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
     });
 
     const walletRecorder = createWalletCallRecorder();
-    const wallet = new HttpWalletClient({ baseUrl: config.wallet.baseUrl, keyId: config.wallet.keyId, secret: config.wallet.secret, observer: walletRecorder, allowInsecureHttp: config.wallet.allowInsecureHttp });
+    // J6-M3: the delay of the calls to each operator's wallet over the last minute (`/ops/v2/measures`).
+    const latency = new OperatorWalletLatency();
+    const wallet = new HttpWalletClient({
+      baseUrl: config.wallet.baseUrl,
+      keyId: config.wallet.keyId,
+      secret: config.wallet.secret,
+      observer: {
+        onCall: (report) => {
+          walletRecorder.onCall(report);
+          latency.onCall({ operatorId: DB_LEGACY_OPERATOR_ID, durationMs: report.durationMs });
+        },
+      },
+      allowInsecureHttp: config.wallet.allowInsecureHttp,
+    });
     closers.push(async () => {
       wallet.close();
     });
@@ -148,7 +162,16 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
     const operatorWalletRecorder = createOperatorWalletCallRecorder();
     let operatorWallets: OperatorWallets | null = null;
     if (env['WALLET_OPERATORS'] !== undefined && env['WALLET_OPERATORS'] !== '') {
-      const opened = createOperatorWallets({ operators: readOperatorWalletConfigs(env), observer: operatorWalletRecorder, env });
+      const opened = createOperatorWallets({
+        operators: readOperatorWalletConfigs(env),
+        observer: {
+          onCall: (report) => {
+            operatorWalletRecorder.onCall(report);
+            latency.onCall(report);
+          },
+        },
+        env,
+      });
       operatorWallets = opened;
       closers.push(async () => {
         opened.close();
@@ -218,9 +241,20 @@ export async function startBetsProcess(env: Readonly<Record<string, string | und
 
     // 7. The internal API, last.
     const measures = (): Promise<BetsMeasures> => readBetsMeasures({ pool, instanceId: config.instanceId, startedAtMs, wallet: () => walletRecorder.measures(), alerts: () => alerts.counts() });
+    // J6-M3: `/ops/v2/config/apply` writes under `shivala_config`, with a login of its own (D-033, D-075).
+    let configPool: pg.Pool | undefined;
+    if (config.configDatabaseUrl !== null) {
+      const opened = new pg.Pool({ connectionString: config.configDatabaseUrl, max: 2 });
+      opened.on('error', (error) => {
+        logger.warn('database_connection_error', { error: error.name, pool: 'config' });
+      });
+      configPool = opened;
+      closers.push(() => opened.end());
+    }
     const server: FastifyInstance = createBetsHttpServer(service, {
       logger,
       measures,
+      opsV2: { pool, latencyP95Ms: (operatorId) => latency.p95Ms(operatorId), ...(configPool === undefined ? {} : { configPool }) },
       ...(config.internalAuthKeys.length === 0 ? {} : { auth: new InternalCallVerifier({ keys: config.internalAuthKeys }) }),
     });
     closers.push(() => server.close());

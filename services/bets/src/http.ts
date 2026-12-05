@@ -24,12 +24,24 @@ import {
   playerStateResponseSchema as playerStateResponseSchemaV2,
   recentRoundsRequestSchema as recentRoundsRequestSchemaV2,
   voidedRoundsRequestSchema as voidedRoundsRequestSchemaV2,
+  BETS_OPS_API as BETS_OPS_API_V2,
+  applyConfigChangeRequestSchema,
+  applyConfigChangeResponseSchema,
+  operatorMeasuresRequestSchema,
+  operatorMeasuresResponseSchema,
+  recordRefusedCreditPayoutRequestSchema as recordRefusedCreditPayoutRequestSchemaV2,
+  recordRefusedCreditPayoutResponseSchema as recordRefusedCreditPayoutResponseSchemaV2,
+  refusedCreditsRequestSchema as refusedCreditsRequestSchemaV2,
+  refusedCreditsResponseSchema as refusedCreditsResponseSchemaV2,
 } from '@shivala/protocol/multi-operator';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fastify } from 'fastify';
+import type pg from 'pg';
 import * as v from 'valibot';
 
 import type { InternalCallVerifier } from './internal-auth.js';
+import { UnknownOperatorError, applyConfigChange, operatorMeasures, operatorRefusedCredits, recordOperatorRefusedCreditPayout } from './ops-v2.js';
+import type { Queryable } from './store.js';
 import type { BetsLogger } from './ports.js';
 import { silentLogger } from './ports.js';
 import type { BetsService } from './service.js';
@@ -93,6 +105,26 @@ export interface BetsHttpServerOptions {
   readonly auth?: InternalCallVerifier;
   /** Source of `BETS_OPS_API.measures`. Absent: the route answers 404. */
   readonly measures?: () => Promise<unknown>;
+  /**
+   * J6-M3 — the operation routes of the back-office (`BETS_OPS_API` of the multi-operator
+   * entry, `/ops/v2/*`). Absent: they answer 404. `configPool` (login member of
+   * `shivala_config`, `BETS_CONFIG_DATABASE_URL`): absent, `config/apply` answers 503.
+   */
+  readonly opsV2?: {
+    readonly pool: Queryable;
+    readonly configPool?: pg.Pool;
+    readonly latencyP95Ms?: (operatorId: string) => number | null;
+  };
+}
+
+/** Every path a key of operations may call (D-093): the single-operator routes and the routes of the back-office. */
+export const BETS_OPS_PATHS: readonly string[] = [...Object.values(BETS_OPS_API).map((route) => route.path), ...Object.values(BETS_OPS_API_V2).map((route) => route.path)];
+/** Every path a key of the gateway may call: `/internal/v1` and `/internal/v2` (D-118: both while the gateway migrates). */
+export const BETS_GATEWAY_PATHS: readonly string[] = [...Object.values(BETS_INTERNAL_API).map((route) => route.path), ...Object.values(BETS_INTERNAL_API_V2).map((route) => route.path)];
+
+/** The configuration connection is not given to this process: the change cannot be applied here (HTTP 503). */
+export class ConfigApplicationUnavailableError extends Error {
+  override readonly name = 'ConfigApplicationUnavailableError';
 }
 
 type AnySchema = v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>;
@@ -131,6 +163,8 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
       // J6-M3: a request of /internal/v2 the gateway should never have sent (currency, operator): nothing recorded.
       if (error instanceof BetRequestInvalidError) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
       if (error instanceof RefusedCreditPayoutError) return reply.code(409).send(BETS_HTTP_ERRORS[409]);
+      if (error instanceof UnknownOperatorError) return reply.code(400).send(BETS_HTTP_ERRORS[400]);
+      if (error instanceof ConfigApplicationUnavailableError) return reply.code(503).send(BETS_HTTP_ERRORS[503]);
       logger.error('http_request_failed', { path, error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error' });
       return reply.code(500).send(BETS_HTTP_ERRORS[500]);
     }
@@ -186,6 +220,18 @@ export function createBetsHttpServer(service: BetsService, options: BetsHttpServ
   if (measures !== undefined) app.get(BETS_OPS_API.measures.path, (_request, reply) => answer(reply, BETS_OPS_API.measures.path, measures));
   app.get(BETS_OPS_API.refusedCredits.path, (_request, reply) => answer(reply, BETS_OPS_API.refusedCredits.path, () => service.refusedCreditsReport()));
   route(BETS_OPS_API.recordRefusedCreditPayout.path, recordRefusedCreditPayoutRequestSchema, null, (body) => service.recordRefusedCreditPayout(body));
+
+  // J6-M3: the operation routes of the back-office, per operator (`/ops/v2/*`).
+  const ops = options.opsV2;
+  if (ops !== undefined) {
+    route(BETS_OPS_API_V2.applyConfigChange.path, applyConfigChangeRequestSchema, applyConfigChangeResponseSchema, (body) => {
+      if (ops.configPool === undefined) throw new ConfigApplicationUnavailableError('BETS_CONFIG_DATABASE_URL is not set');
+      return applyConfigChange(ops.configPool, body);
+    });
+    route(BETS_OPS_API_V2.measures.path, operatorMeasuresRequestSchema, operatorMeasuresResponseSchema, ({ operatorId }) => operatorMeasures(ops.pool, operatorId, ops.latencyP95Ms));
+    route(BETS_OPS_API_V2.refusedCredits.path, refusedCreditsRequestSchemaV2, refusedCreditsResponseSchemaV2, ({ operatorId }) => operatorRefusedCredits(ops.pool, operatorId));
+    route(BETS_OPS_API_V2.recordRefusedCreditPayout.path, recordRefusedCreditPayoutRequestSchemaV2, recordRefusedCreditPayoutResponseSchemaV2, (body) => recordOperatorRefusedCreditPayout(ops.pool, body));
+  }
 
   // A body that is too large, or any other refusal of the HTTP layer: the same 400 as a body of the wrong shape.
   app.setErrorHandler((error, _request, reply) => {
