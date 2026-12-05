@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { WS_CLOSE_TRY_AGAIN_LATER } from './gateway.js';
 import { buildLaunchUrl, gameUrlDefect, generateLaunchTicket, sha256HexOf } from './launcher.js';
+import { createSessionVerifier } from './session-verifier.js';
 import type { TestGateway } from './testing/doubles.js';
 import {
   EUR_OPERATOR,
@@ -171,6 +172,66 @@ describe('POST /operator/v1/launch — a signed call of the operator gives a lau
     expect(await callLaunch(s.g.httpUrl, XOF_KEY, { ...body, playerId: 'p-1' })).toEqual({ status: 400, body: { error: 'INVALID_REQUEST' } });
     expect((await callLaunch(s.g.httpUrl, XOF_KEY, body, { method: 'GET' })).status).toBe(405);
     expect((await callLaunch(s.g.httpUrl, XOF_KEY, 'x'.repeat(20_000))).status).toBe(413);
+  });
+});
+
+describe('opaque tokens of the operators, read by the REAL verifier of each (play:full: Jane Doe of demo-eur; D-111, D-129)', () => {
+  const JANE_TOKEN = `shop1.demo-eur.${'J'.repeat(43)}`;
+  const JON_TOKEN = `shop1.demo-xof.${'X'.repeat(43)}`;
+  /** Each operator's wallet knows the tokens it issued and nothing else, as the simulated operators' ledgers. */
+  const issuedBy = (wallet: FakeWallet, currency: 'XOF' | 'EUR', issued: Record<string, string>): FakeWallet => {
+    const simulated = wallet.validateSession;
+    wallet.validateSession = (request) => {
+      const playerId = issued[request.token];
+      if (playerId !== undefined) {
+        wallet.validated.push(request.token);
+        return Promise.resolve({ outcome: 'OK', playerId, currency, limits: {} });
+      }
+      return simulated(request);
+    };
+    return wallet;
+  };
+
+  async function realVerifiers(): Promise<{ readonly g: TestGateway; readonly eurWallet: FakeWallet }> {
+    const xofWallet = issuedBy(new FakeWallet(), 'XOF', { [JON_TOKEN]: JON });
+    const eurWallet = issuedBy(new FakeWallet(), 'EUR', { [JANE_TOKEN]: 'sim-jane-doe' });
+    eurWallet.balance = 1_000_000;
+    const g = await startTestGateway({
+      wallet: xofWallet,
+      betsApi: new FakeBetsV2(),
+      operators: testOperators(xofWallet, [], { eur: { wallet: eurWallet, verifier: createSessionVerifier({ mode: 'simulated', wallet: eurWallet }) } }),
+    });
+    open.push(g);
+    return { g, eurWallet };
+  }
+
+  it('a VALID opaque token of demo-eur, launched by demo-eur: LAUNCHED in EUR, and the ticket opens a version 8 session of demo-eur in euros', async () => {
+    const { g, eurWallet } = await realVerifiers();
+    const answer = launched(await callLaunch(g.httpUrl, EUR_KEY, launchBody(EUR_OPERATOR, JANE_TOKEN)));
+    expect(answer.currency).toBe('EUR');
+    expect(eurWallet.validated).toEqual([JANE_TOKEN]);
+    expect(g.wallet.validated).toEqual([]);
+    const client = await present(g, EUR_OPERATOR, ticketOf(answer.launchUrl));
+    expect(await client.next('state.sync')).toMatchObject({ protocolVersion: 8, currency: 'EUR', currencyExponent: 2, balance: 1_000_000, displayName: 'Joueur' });
+    expect(g.hub.holderOf({ operatorId: EUR_OPERATOR, playerId: 'sim-jane-doe' })?.holder.connectionId).toBeDefined();
+    expect(g.log.text()).not.toContain(JANE_TOKEN);
+    // demo-xof launches its own player with its own opaque token, in XOF.
+    expect(launched(await callLaunch(g.httpUrl, XOF_KEY, launchBody(XOF_OPERATOR, JON_TOKEN))).currency).toBe('XOF');
+  });
+
+  it('an INVALID token, or the token of ANOTHER operator: TOKEN_REFUSED, without detail; an operator cannot launch for another', async () => {
+    const { g, eurWallet } = await realVerifiers();
+    expect((await callLaunch(g.httpUrl, EUR_KEY, launchBody(EUR_OPERATOR, `shop1.demo-eur.${'Z'.repeat(43)}`))).body).toEqual({ outcome: 'REFUSED', code: 'TOKEN_REFUSED' });
+    // demo-eur presents a token demo-xof issued: asked to demo-eur's wallet, which does not know it.
+    expect((await callLaunch(g.httpUrl, EUR_KEY, launchBody(EUR_OPERATOR, JON_TOKEN))).body).toEqual({ outcome: 'REFUSED', code: 'TOKEN_REFUSED' });
+    expect(eurWallet.validated).toEqual([`shop1.demo-eur.${'Z'.repeat(43)}`, JON_TOKEN]);
+    // demo-xof presents Jane's token for itself: its own wallet does not know it either.
+    expect((await callLaunch(g.httpUrl, XOF_KEY, launchBody(XOF_OPERATOR, JANE_TOKEN))).body).toEqual({ outcome: 'REFUSED', code: 'TOKEN_REFUSED' });
+    // demo-xof signs a launch that names demo-eur: 401, nobody's wallet is asked.
+    expect(await callLaunch(g.httpUrl, XOF_KEY, launchBody(EUR_OPERATOR, JANE_TOKEN))).toEqual({ status: 401, body: {} });
+    expect(eurWallet.validated).toHaveLength(2);
+    expect(g.wallet.validated).toEqual([JANE_TOKEN]);
+    expect(g.log.text()).not.toContain('J'.repeat(43));
   });
 });
 

@@ -118,7 +118,9 @@ describe('message size', () => {
     await c.opened();
     c.open('t'.repeat(4_096));
     expect(await c.closed()).toBe(WS_CLOSE_CODES.unauthenticated);
-    expect(g.log.of('session_refused')).toEqual([expect.objectContaining({ reason: 'TOKEN_MALFORMED' })]);
+    // Not a simulated token: an operator's opaque one (D-129), read whole and handed to the wallet, which refuses it.
+    expect(g.log.of('session_refused')).toEqual([expect.objectContaining({ reason: 'WALLET_SESSION_INVALID' })]);
+    expect(g.wallet.validated).toEqual(['t'.repeat(4_096)]);
   });
 });
 

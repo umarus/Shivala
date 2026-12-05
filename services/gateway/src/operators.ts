@@ -1,8 +1,17 @@
 import { OPERATOR_ID_PATTERN, operatorPublicConfigSchema, validate } from '@shivala/protocol';
 import type { OperatorCurrency, OperatorPublicConfig } from '@shivala/protocol';
-import type { WalletClient } from '@shivala/wallet-connector';
+import type { BalanceRequestV11, BalanceResponse, BalanceResponseV11, WalletCallResult, WalletSessionCurrencyMismatch } from '@shivala/wallet-connector';
 
-import type { SessionVerifier } from './session-verifier.js';
+import type { SessionVerifier, SessionWallet } from './session-verifier.js';
+
+/**
+ * The wallet of an operator as the gateway uses it: contract 1.0 for the default operator
+ * (`HttpWalletClient`, XOF), contract 1.1 for the others (`OperatorWalletClient`: any currency
+ * of the platform, and `CURRENCY_MISMATCH` when it is not the operator's).
+ */
+export interface GatewayWallet extends SessionWallet {
+  getBalance(request: BalanceRequestV11): Promise<WalletCallResult<BalanceResponse> | WalletCallResult<BalanceResponseV11> | WalletSessionCurrencyMismatch>;
+}
 
 /**
  * The operators this gateway serves (D-101, D-111; J6-Y1). For each: its currency, whether it
@@ -21,7 +30,7 @@ export interface GatewayOperator {
   readonly currency: OperatorCurrency;
   /** `false`: the operator is not in service on this environment (draft, test, closed): no launch, no session. */
   readonly live: boolean;
-  readonly wallet: Pick<WalletClient, 'validateSession' | 'getBalance'>;
+  readonly wallet: GatewayWallet;
   /** Reads the session tokens of this operator (`session-verifier.ts`). */
   readonly verifier: SessionVerifier;
   /**

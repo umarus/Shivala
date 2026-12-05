@@ -78,7 +78,7 @@ export interface Harness {
 }
 
 /** `ops`: the client of the bets service to use instead of the fake (an essay against the real routes). */
-export async function startHarness(options: { readonly ops?: BetsOps } = {}): Promise<Harness> {
+export async function startHarness(options: { readonly ops?: BetsOps; /** Clock of the API (approval instants, sessions); default `Date.now`. */ readonly nowMs?: () => number } = {}): Promise<Harness> {
   // The room of the operators (`main`). Its streams and keys live in the logical database of the
   // test file; its broadcast channel, global to the server, is replaced by a private one.
   const roomId = 'main';
@@ -88,7 +88,7 @@ export async function startHarness(options: { readonly ops?: BetsOps } = {}): Pr
   const logLines: string[] = [];
   const config = readBackofficeConfig({ ...process.env, NODE_ENV: 'test', BACKOFFICE_HTTP_PORT: '0', BACKOFFICE_AUTH_ATTEMPTS_PER_5_MIN: '100000' });
   const ops = fakeBetsOps();
-  const api = await startBackofficeApi({ config, logger: createJsonLogger({ level: 'debug', write: (line) => logLines.push(line) }), ops: options.ops ?? ops, totpNowMs: () => clock, sweepIntervalMs: null, broadcastChannel });
+  const api = await startBackofficeApi({ config, logger: createJsonLogger({ level: 'debug', write: (line) => logLines.push(line) }), ops: options.ops ?? ops, ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }), totpNowMs: () => clock, sweepIntervalMs: null, broadcastChannel });
   await createDemoAccounts(config, api.deps.db);
   return {
     api,

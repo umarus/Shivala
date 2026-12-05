@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 
 import { createBetsHttpServer } from '@shivala/bets';
 import type { BetsService } from '@shivala/bets';
-import { accountingDaySchema, exportStatusSchema, monthlyStatementSchema, reportSummaryResponseSchema } from '@shivala/protocol/backoffice';
+import { DRAW_PARAMETER_NOTICE_MS } from '@shivala/protocol';
+import { SETTING_NOTICE_CLOCK_MARGIN_MS, accountingDaySchema, exportStatusSchema, monthlyStatementSchema, reportSummaryResponseSchema } from '@shivala/protocol/backoffice';
 import pg from 'pg';
 import * as v from 'valibot';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -40,8 +41,12 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
   let configPool: pg.Pool;
   let owner: pg.Pool;
   const roleName = `bo_wiring_config_${String(process.pid)}`;
+  /** When set, the clock of the API is frozen there (D-130: an approval at an exact instant). */
+  let frozenNowMs: number | null = null;
   /** `false`: the bets service does not answer `initializeOperatorConfig` (to see the resumption). */
   let initializeServed = true;
+  /** What the API sent to `initializeOperatorConfig`, served or not. */
+  const initializeCalls: { changeRequestId: string; config: unknown }[] = [];
 
   const connect = async (email: string): Promise<Client> => {
     const client = new Client(harness);
@@ -61,8 +66,12 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
     bets = createBetsHttpServer({} as BetsService, { opsV2: { pool: owner, configPool, wallets: {} } });
     await bets.listen({ port: 0, host: '127.0.0.1' });
     const real = createBetsOps({ baseUrl: `http://127.0.0.1:${String((bets.server.address() as AddressInfo).port)}`, keyId: 'backoffice-test', secret: Buffer.from('dev-only-not-a-secret:backoffice-ops-test-0001') });
-    const ops: BetsOps = { ...real, initializeOperatorConfig: (request) => (initializeServed ? real.initializeOperatorConfig(request) : Promise.resolve(null)) };
-    harness = await startHarness({ ops });
+    const ops: BetsOps = { ...real, initializeOperatorConfig: (request) => {
+        initializeCalls.push({ changeRequestId: request.changeRequestId, config: request.config });
+        return initializeServed ? real.initializeOperatorConfig(request) : Promise.resolve(null);
+      },
+    };
+    harness = await startHarness({ ops, nowMs: () => frozenNowMs ?? Date.now() });
     await owner.query(
       `INSERT INTO game_config (key, value, valid_from, changed_by, operator_id)
        SELECT seed.key, seed.value, now(), 'test', 'demo-xof' FROM jsonb_each($1::jsonb) AS seed (key, value)
@@ -148,6 +157,50 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
     expect(rows.rows).toEqual([{ key: 'maxBet', value: 150_000, proposed_by: 'u-demo-xof-admin', approved_by: 'u-demo-xof-risk' }]);
   });
 
+  it('D-130 on the real database: a bound setting left "at the earliest" is applied (24 h + the margin); a date at validation + 24 h exactly is refused 422 NOTICE_TOO_SHORT, nothing written', async () => {
+    const scope = { kind: 'OPERATOR', operatorId: 'demo-xof' };
+    const propose = async (value: number, requestedEffectiveAtMs: number | null): Promise<string> => {
+      const admin = await connect(XOF_ADMIN);
+      const proposal = await admin.post('/bo/v1/change-requests', { requestId: newRequestId(), reason: 'Préavis (D-130)', payload: { kind: 'SETTING', scope, entries: [{ key: 'maxBet', scope, value }], requestedEffectiveAtMs } });
+      expect(proposal.status, proposal.text).toBe(200);
+      return (proposal.body as { changeRequestId: string }).changeRequestId;
+    };
+    const risk = await connect(XOF_RISK);
+
+    // 1. No date: the earliest. Before D-130 the database refused it every time (valid_from − created_at < 24 h by a few ms).
+    const earliest = await propose(160_000, null);
+    expect((await risk.reauth()).status).toBe(200);
+    const approvedAt = Date.now();
+    const approved = await risk.post(`/bo/v1/change-requests/${earliest}/approve`, { requestId: newRequestId() });
+    expect(approved.status, approved.text).toBe(200);
+    expect(approved.body).toMatchObject({ state: 'APPROVED' });
+    const rows = await owner.query<{ value: number; notice_ms: string; valid_from_ms: string }>(
+      `SELECT value, (extract(epoch FROM valid_from - created_at) * 1000)::bigint AS notice_ms, (extract(epoch FROM valid_from) * 1000)::bigint AS valid_from_ms FROM game_config WHERE change_request_id = $1`,
+      [earliest],
+    );
+    expect(rows.rows.map((row) => row.value)).toEqual([160_000]);
+    // The database's own count: never under 24 h; the instant asked: approval + 24 h + the margin.
+    expect(Number(rows.rows[0]?.notice_ms)).toBeGreaterThanOrEqual(DRAW_PARAMETER_NOTICE_MS);
+    expect(Number(rows.rows[0]?.valid_from_ms) - approvedAt).toBeGreaterThanOrEqual(DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS);
+    expect(Number(rows.rows[0]?.valid_from_ms) - approvedAt).toBeLessThan(DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS + 60_000);
+
+    // 2. A date accepted at proposal, then approved exactly 24 h before it: refused by the API, with the code of the database, before any write.
+    const base = Date.now();
+    const requested = base + DRAW_PARAMETER_NOTICE_MS + SETTING_NOTICE_CLOCK_MARGIN_MS + 30_000;
+    const exact = await propose(170_000, requested);
+    frozenNowMs = requested - DRAW_PARAMETER_NOTICE_MS;
+    try {
+      expect((await risk.reauth()).status).toBe(200);
+      const refused = await risk.post(`/bo/v1/change-requests/${exact}/approve`, { requestId: newRequestId() });
+      expect([refused.status, errorOf(refused)]).toEqual([422, 'NOTICE_TOO_SHORT']);
+    } finally {
+      frozenNowMs = null;
+    }
+    expect((await owner.query(`SELECT 1 FROM game_config WHERE change_request_id = $1`, [exact])).rowCount).toBe(0);
+    const state = await owner.query<{ n: string }>(`SELECT count(*)::text AS n FROM change_request_decisions WHERE change_request_id = $1`, [exact]);
+    expect(state.rows[0]?.n).toBe('0');
+  });
+
   it('an operator creation: the API writes the operator, the bets service its first configuration, then the decision; a failure in between resumes', async () => {
     const proposer = await connect(SUPER_1);
     const approver = await connect(SUPER_2);
@@ -172,6 +225,13 @@ describe('J6-M3/J6-M4 wired: reports, exports and /ops/v2 of the real bets servi
     expect(Object.fromEntries(config.rows.map((row) => [row.key, row.value]))).toEqual(USD_CONFIG);
     expect((await owner.query(`SELECT 1 FROM operators WHERE id = $1`, [operatorId])).rowCount).toBe(1);
     expect(errorOf(await approver.post(`/bo/v1/change-requests/${id}/approve`, { requestId: newRequestId() }))).toBe('STATE_CONFLICT');
+    // Mariam (J6-M4): the bets service does not compare the configuration of a replay; the API
+    // sends, each time, the one stored with the request (append-only), never one of the new call.
+    expect(initializeCalls.filter((call) => call.changeRequestId === id)).toEqual([
+      { changeRequestId: id, config: USD_CONFIG },
+      { changeRequestId: id, config: USD_CONFIG },
+    ]);
+    await expect(owner.query(`UPDATE change_requests SET payload = payload WHERE id = $1`, [id])).rejects.toThrow();
   });
 
   it('balance and wallet test go to the bets service: with no wallet in its process, 503 and a failed test recorded', async () => {

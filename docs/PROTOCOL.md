@@ -1415,6 +1415,8 @@ Tout le reste est inchangé : ordre d'ouverture (§1), idempotence (§2.3), secr
 | `operatorId` | identifiant d'opérateur (1 à 32 caractères `a-z 0-9 -`) | L'opérateur de l'URL de lancement |
 | `credential` | `{ kind: 'TICKET', ticket }` ou `{ kind: 'TOKEN', token }` | Ticket de lancement (43 caractères base64url) ou jeton de l'opérateur (texte opaque, 1 à 4 096 caractères). Jamais journalisé, jamais écrit dans Redis |
 
+Jeton de l'opérateur (`TOKEN`, et `operatorPlayerToken` du lanceur) : la passerelle ne le lit pas ; elle le fait valider par le `session/validate` du portefeuille **de l'opérateur nommé** (contrat 1.1), qui seul dit le joueur et la devise. Hors de la forme du contrat (16 à 4 096 caractères ASCII imprimables, sans espace) : refusé sans appeler le portefeuille. Le pseudo est celui que donne le portefeuille, sinon « Joueur » (D-124). Seul un jeton commençant par `shsim1.` est lu par la passerelle (jeton simulé, protocole 7, D-129), et seulement en mode simulé (D-097).
+
 ```json v8
 {
   "type": "session.open",
