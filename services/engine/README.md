@@ -16,6 +16,36 @@ Horloge du jeu. Fait tourner le cycle `BETTING → RUNNING → CRASHED → SETTL
 | J3-CK1 | Essais qui agissent sur tout le serveur Redis isolés dans une seconde passe (D-088, EC-55) | **Faite** |
 | J3-K1 | Reprise de la manche interrompue (EC-52, EC-53) ; moteur actif et secours sous verrou | **Faite**, confirmée par le testeur (J3-S0) |
 | J3-K2 | Processus du moteur, chaîne de démonstration, contrôle à blanc avant le verrou, mesures | **Faite** (section « Processus du moteur ») ; restes listés en fin de section |
+| J6-K1 | Salle, configuration de salle, pause et reprise de la salle | **Faite** (section « Salle, pause et reprise ») ; contrat de salle activé par `ENGINE_ROOM_ID` |
+
+## Salle, pause et reprise (J6-K1)
+
+Le moteur joue **une salle** (D-102) : une chaîne, une configuration de tirage, une manche à la fois, partagée par tous les opérateurs. Il ignore les limites des opérateurs et les devises : il reçoit la configuration de **sa salle** et, pour chaque mise, un montant opaque et un seuil d'encaissement d'office (D-114 : rien à migrer pour l'argent).
+
+**Deux contrats, un moteur, le temps que les services migrent (D-118)** — `src/room.ts` :
+
+| | Mono-opérateur (**défaut**, inchangé) | Salle (`ENGINE_ROOM_ID=main`) |
+| --- | --- | --- |
+| Noms Redis | globaux (`REDIS_KEYS`, `REDIS_STREAMS`, `REDIS_PUBSUB_CHANNELS`) | `shivala:room:<salle>:…` (`roomRedisKeys`, `roomRedisStreams`, `roomPubSubChannels`) |
+| Contrats | racine de `@shivala/protocol` | `@shivala/protocol/multi-operator` : `roomId` dans chaque événement et l'état public, `operatorId` avec chaque joueur ; une entrée d'une autre salle est refusée |
+| Configuration | `bets.config_published` (seize clés) | `bets.room_config_published` (clés de salle seulement) ; `engine.round_opened.config` = configuration de salle |
+| `publicConfig` (état public, `round.betting`) | configuration publique entière | `growthRatePerMs` seul (`roomPublicConfigSchema`) |
+| Pause et reprise | non (le flux des commandes ne porte que les encaissements) | oui |
+
+Le jour où le service de mises (J6-M3) et la passerelle (J6-Y1) lisent les noms de la salle, on lance le moteur avec `ENGINE_ROOM_ID=main` (données de développement effacées) ; le contrat mono-opérateur disparaît à J6-A2, et la salle devient le défaut. Une mise appartient au couple (opérateur, joueur) : le même `playerId` chez un autre opérateur ne l'annule ni ne l'encaisse.
+
+**Pause et reprise (D-107 ; règle « en fin de manche » = recommandation de Q-27, PROVISOIRE tant que Q-27 n'est pas tranchée).** Commandes durables écrites par l'API du back-office sur le flux des commandes de la salle :
+
+1. `ops.room_pause_requested` : état `PAUSE_REQUESTED` publié aussitôt ; la manche en cours va au bout **exactement comme sans pause** (mises de la fenêtre acceptées, encaissements, crash, clôture) ; à son `engine.round_settled`, état `PAUSED` (même `requestId`, même auteur, instant = fin de la manche). Ensuite **aucune manche, aucune graine tirée, aucune sortie** : une mise reçue est refusée `ROUND_NOT_FOUND`, un encaissement `BET_NOT_FOUND` ; une configuration reçue sert à la manche suivante.
+2. `ops.room_resume_requested` : état `OPEN`, puis la manche suivante s'ouvre **aussitôt, à l'indice de chaîne suivant**. Reçue avant la fin de la manche, la reprise annule simplement la pause.
+3. Un seul effet par `requestId` (commande rejouée, entrée relue) ; une pause d'une salle en pause, une reprise d'une salle ouverte : sans effet.
+4. **État public** (`roomRedisKeys(salle).playState`, `RoomPlayState`) : salle, état, instant, `requestId`, auteur. **Jamais une graine ni un point d'arrêt** ; écrit par le script d'écriture sous condition d'époque, dans le même lot que la clôture de la manche.
+5. **Reprise après panne inchangée** : le moteur qui prend la main relit l'état ; salle en pause → il démarre en pause sans tirer de graine ; pause demandée → il traite la manche laissée (invalidée si `BETTING`/`RUNNING`, comme toujours), puis se met en pause. Un état illisible : refus de démarrer (`PLAY_STATE_INVALID`).
+6. Indépendant de `ENGINE_STOP_MODE` (arrêt du processus, Q-27 toujours non tranchée, défaut `immediate` inchangé). Un arrêt demandé pendant la pause arrête aussitôt : il n'y a pas de manche à finir.
+
+Limite connue : les `requestId` déjà appliqués sont gardés en mémoire (10 000) ; après une bascule, seul celui de l'état courant est connu. Une commande ancienne **réécrite** par l'API après une bascule aurait donc un effet : l'API du back-office ne doit pas réémettre une commande qu'elle a vue appliquée.
+
+Preuves : `round-machine.pause.test.ts` (horloge simulée : pause pendant `BETTING` et `RUNNING`, reprise à l'indice suivant, rejeu, panne en pause, secret, 10 000 manches avec ~100 pauses), `room.test.ts` (noms, contrats, propriétaire d'une mise, entrées d'une autre salle, démarrage), `redis/engine-room.integration.test.ts` (Redis réel : pause, panne, successeur en pause, reprise ; aucun nom global écrit).
 
 ## Processus du moteur (J3-K2)
 
@@ -55,6 +85,7 @@ Le processus ne lit rien d'autre (`ENGINE_ENV_VARIABLES`, `src/process/config.ts
 | `SEED_CHAIN_FILE` | Avec `file` | Chemin du fichier de chaîne |
 | `SEED_CHAIN_LENGTH` | Non | Avec `ephemeral` : nombre de manches (10 000) |
 | `LOG_LEVEL` | Non | `debug`, `info` (défaut), `warn`, `error` |
+| `ENGINE_ROOM_ID` | Non | Absente : contrat mono-opérateur (défaut actuel). Une salle (`main`) : noms et contrats de la salle, pause et reprise (J6-K1) |
 | `ENGINE_STOP_MODE` | Non | `immediate` (défaut, **règle en vigueur**) ou `after-round` — voir « Arrêt » |
 | `ENGINE_STOP_TIMEOUT_MS` | Non | Avec `after-round` : attente maximale de la fin de la manche (120 000) |
 | `ENGINE_METRICS_INTERVAL_MS` | Non | Cadence de la ligne `engine_metrics` (10 000 ; 0 = aucune ; minimum 100) |
@@ -92,6 +123,7 @@ Une ligne JSON par événement sur la sortie standard : `{"ts","level","service"
 
 | Champ | Sens | Critère |
 | --- | --- | --- |
+| `roomId`, `playState` | Salle jouée (`null` en mono-opérateur) et son état (`OPEN`, `PAUSE_REQUESTED`, `PAUSED`) | — |
 | `role`, `holdsLock`, `engineEpoch` | Qui est ce processus (D-094 point 5) | Un parc où aucun processus ne dit `role: "ACTIVE", holdsLock: true` n'a **pas de moteur actif** |
 | `eventLoopDelayP50Ms`, `…P99Ms`, `…MaxMs` | Retard de la boucle d'événements (au-delà des 10 ms d'échantillonnage) | — |
 | `tickCount`, `tickP99Ms`, `tickMaxMs` | Durée d'un tour de sondage de la machine | 99e centile ≤ 5 ms (D-086 point 1) |

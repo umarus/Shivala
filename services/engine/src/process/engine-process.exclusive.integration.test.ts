@@ -243,9 +243,9 @@ describe('the engine process started as the operator starts it (npm run start:de
     expect(logs.at(-1)).toMatchObject({ level: 'info', event: 'engine_process_exiting', exitCode: 0, stopRequested: true, reason: 'STOPPED' });
     expect(logs.filter((line) => line.level === 'error')).toEqual([]);
     const metrics = logs.findLast((line) => line.event === 'engine_metrics');
-    expect(metrics).toMatchObject({ role: 'ACTIVE', holdsLock: true, engineEpoch: 1, rejectedBetsEntries: 0, rejectedCommandEntries: 0 });
+    expect(metrics).toMatchObject({ roomId: null, playState: 'OPEN', role: 'ACTIVE', holdsLock: true, engineEpoch: 1, rejectedBetsEntries: 0, rejectedCommandEntries: 0 });
     expect(Object.keys(metrics ?? {}).sort()).toEqual(
-      ['cashoutDecisionCount', 'cashoutDecisionMaxMs', 'cashoutDecisionP99Ms', 'clockAheadOfRedisMs', 'engineEpoch', 'event', 'eventLoopDelayMaxMs', 'eventLoopDelayP50Ms', 'eventLoopDelayP99Ms', 'holdsLock', 'lastEventSeq', 'level', 'phase', 'rejectedBetsEntries', 'rejectedCommandEntries', 'role', 'service', 'tickCount', 'tickMaxMs', 'tickP99Ms', 'ts'],
+      ['cashoutDecisionCount', 'cashoutDecisionMaxMs', 'cashoutDecisionP99Ms', 'clockAheadOfRedisMs', 'engineEpoch', 'event', 'eventLoopDelayMaxMs', 'eventLoopDelayP50Ms', 'eventLoopDelayP99Ms', 'holdsLock', 'lastEventSeq', 'level', 'phase', 'playState', 'rejectedBetsEntries', 'rejectedCommandEntries', 'role', 'roomId', 'service', 'tickCount', 'tickMaxMs', 'tickP99Ms', 'ts'],
     );
     expect(Math.abs(Number(metrics?.['clockAheadOfRedisMs']))).toBeLessThan(1_000);
 
