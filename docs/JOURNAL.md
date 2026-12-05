@@ -3366,3 +3366,10 @@ Dossier touché : `apps/backoffice/` seulement (et cette entrée). Aucun contrat
 4. `BACKOFFICE_PUBLIC_SALT` par défaut ≠ `PUBLIC_SALT` de `npm run play` : une manche réelle est `FAILED` en développement (`dev:full` passe le bon sel).
 
 **Non fait / reste.** `PAUSED` de bout en bout et la validation d’un réglage (J6-M3) ; rapports, exports, solde, essai du portefeuille, versement (503) ; création d’opérateur jusqu’à la production (validation `OPERATOR_CREATION` en 503) ; secret montré une fois (rotation de clés sans contrat) ; suspension d’un opérateur non exercée à l’écran sur la vraie pile ; pas de lecteur d’écran réel. Tout ce que j’ai lancé est arrêté, base effacée.
+
+## 2026-12-05 — Coordination : reprise après redémarrage ; J6-A3 et J6-I2 à I6 intégrés
+
+- Le serveur a redémarré vers 6 h et arrêté les quatre agents ; leur travail était commité (Inès : 68 fichiers en cours, commités à la reprise). Tous relancés depuis leur transcription.
+- Fusion de `j6/awa-contracts2` (lot J6-A3 : 25 demandes, D-119 à D-129, aucune question nouvelle) puis de `j6/ines-i2` (écrans I2 à I6 branchés sur la vraie API ; `npm run dev:full -w @shivala/backoffice`, page http://127.0.0.1:5473/). typecheck, lint, build verts ; `npm test` 3 645 réussis, 3 échecs attendus.
+- `npm run lint` : eslint typé dépassait le tas par défaut de Node (≈ 2 Go) sur le dépôt entier, et le système le tuait quand trois agents tournaient. La commande racine donne désormais 5 Go à eslint (`node --max-old-space-size=5120 …/eslint.js .`).
+- Suites : Yao (enrôlement du second facteur, défauts relevés par Inès, routes et `game.state` de J6-A3), Koffi (`game.state` `ROOM`), Inès (écrans d'enrôlement, types `BackofficeResponse`), Mariam et Seydou en cours.

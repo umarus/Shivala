@@ -27,7 +27,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "bash scripts/test-integration.sh",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=5120 node_modules/eslint/bin/eslint.js .",
     "clean": "npm run clean --workspaces --if-present",
     "dev:infra": "docker compose up -d",
     "dev:infra:down": "docker compose down",
