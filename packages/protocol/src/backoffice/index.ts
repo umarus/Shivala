@@ -5,9 +5,11 @@
  */
 export * from './actions.js';
 export * from './change-requests.js';
+export * from './enrollment.js';
 export * from './errors.js';
 export * from './examples.js';
 export * from './finance.js';
 export * from './roles.js';
 export * from './routes.js';
+export * from './scope.js';
 export * from './screens.js';

@@ -1,6 +1,6 @@
 import { TEST_OPERATOR_GAME_CONFIGS } from '../shared/config-scopes.js';
 import { AUDIT_CHAIN_GENESIS } from './actions.js';
-import type { BackofficeRouteName } from './routes.js';
+import type { BackofficeAdditionRouteName, BackofficeRouteName } from './routes.js';
 
 /**
  * One valid example of every part of every route of `BACKOFFICE_API` (fictitious values): the
@@ -393,3 +393,32 @@ export const BACKOFFICE_EXAMPLES = {
   auditLog: { query: { operatorId: EUR, userId: null, fromMs: T0 - 86_400_000, toMs: T0, ...PAGE }, response: page([AUDIT_LINE]) },
   auditChainCheck: { query: { fromMs: T0 - 86_400_000, toMs: T0 }, response: { fromSequence: 1, toSequence: 1, intact: true, firstBrokenSequence: null } },
 } as const satisfies Record<BackofficeRouteName, RouteExample>;
+
+/** Examples of the routes added by J6-A3 (`BACKOFFICE_API_ADDITIONS`, D-120): same shape as `BACKOFFICE_EXAMPLES`. */
+export const BACKOFFICE_ADDITION_EXAMPLES = {
+  issueInvitation: {
+    params: { userId: 'u-cs-0009' },
+    body: { requestId: RID(90) },
+    response: { userId: 'u-cs-0009', invitationToken: 'aW52aXRhdGlvbi10b2tlbi1leGFtcGxlLTAxMjM0NTY', expiresAtMs: T0 + 86_400_000 },
+  },
+  startEnrollment: {
+    body: { invitationToken: 'aW52aXRhdGlvbi10b2tlbi1leGFtcGxlLTAxMjM0NTY', password: 'une phrase de passe longue' },
+    response: {
+      userId: 'u-cs-0009',
+      email: 'service.client@operateur.example',
+      totpSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+      otpauthUri: 'otpauth://totp/Shivala:service.client%40operateur.example?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Shivala&algorithm=SHA1&digits=6&period=30',
+      algorithm: 'SHA1',
+      digits: 6,
+      periodSeconds: 30,
+      pendingExpiresAtMs: T0 + 900_000,
+    },
+  },
+  confirmEnrollment: {
+    body: { invitationToken: 'aW52aXRhdGlvbi10b2tlbi1leGFtcGxlLTAxMjM0NTY', code: '492039' },
+    response: {
+      userId: 'u-cs-0009',
+      backupCodes: ['7K2Q-M9XD', 'P4TR-2HWN', 'Q8ZL-5CJV', 'B3NF-W7KE', 'H6YA-R2PU', 'D9MS-4GTX', 'L5VC-8QBZ', 'T2JW-6NFR', 'X7EH-3KAM', 'C4PD-9YLS'],
+    },
+  },
+} as const satisfies Record<BackofficeAdditionRouteName, RouteExample>;
