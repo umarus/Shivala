@@ -1,14 +1,12 @@
 import { issueInvitation } from '../enrollment.js';
-import { unavailable } from '../errors.js';
 import type { HandlerTable } from '../server.js';
 import { auditChainCheck, auditLog, createUser, disableUser, fxRates, operator, operatorWallet, operators, testOperatorWallet, users } from './admin.js';
 import { approveChangeRequest, listChangeRequests, proposeChangeRequest, rejectChangeRequest, withdrawChangeRequest } from './change-requests.js';
 import { currentRoundBets, liveDashboard, pauseRoom, reportRound, resumeOperator, resumeRoom, rounds, suspendOperator, verifyRoundHandler } from './live.js';
 import { addPlayerNote, blockPlayer, playerBalance, playerBets, playerNotes, playerSheet, recordRefusedCreditPayout, refusedCredits, searchPlayers } from './players.js';
+import { createExportHandler, exportStatusHandler, reportConsolidatedHandler, reportDaysHandler, reportMonthlyHandler, reportSummaryHandler } from './reports.js';
 import { operatorSettings, roomSettings } from './settings.js';
 
-/** Reports, closed days, statements, consolidation and exports: J6-M4 (bets service) not integrated. */
-const reportsNotYet = (): Promise<never> => Promise.resolve(unavailable());
 
 /**
  * Every route of the contract but the session and the live stream (answered by the server).
@@ -29,13 +27,13 @@ export const HANDLERS: HandlerTable = {
   approveChangeRequest,
   rejectChangeRequest,
   withdrawChangeRequest,
-  reportSummary: reportsNotYet,
-  reportDays: reportsNotYet,
+  reportSummary: reportSummaryHandler,
+  reportDays: reportDaysHandler,
   reportRound,
-  reportMonthly: reportsNotYet,
-  reportConsolidated: reportsNotYet,
-  createExport: reportsNotYet,
-  exportStatus: reportsNotYet,
+  reportMonthly: reportMonthlyHandler,
+  reportConsolidated: reportConsolidatedHandler,
+  createExport: createExportHandler,
+  exportStatus: exportStatusHandler,
   fxRates,
   searchPlayers,
   playerSheet,
@@ -59,20 +57,16 @@ export const HANDLERS: HandlerTable = {
   auditChainCheck,
 };
 
-/** Routes that answer `503` whatever the data, and why (README of the service). */
-export const UNAVAILABLE_ROUTES = {
-  reportSummary: 'J6-M4',
-  reportDays: 'J6-M4',
-  reportMonthly: 'J6-M4',
-  reportConsolidated: 'J6-M4',
-  createExport: 'J6-M4',
-  exportStatus: 'J6-M4',
-} as const;
+/** Routes that answer `503` whatever the data, and why (README of the service): none since J6-M4. */
+export const UNAVAILABLE_ROUTES = {} as const satisfies Record<string, string>;
 
-/** Routes served, that answer `503` for some requests only, while a neighbour is missing. */
+/**
+ * Routes served that answer `503` only while the bets service does not answer the operation
+ * route they need (`/ops/v2`, D-126): nothing is written then.
+ */
 export const PARTLY_AVAILABLE_ROUTES = {
-  approveChangeRequest: 'SETTING needs applyConfigChange (J6-M3); OPERATOR_CREATION needs initializeOperatorConfig (D-126, not served by the bets service yet)',
-  recordRefusedCreditPayout: 'recordRefusedCreditPayout of BETS_OPS_API (J6-M3)',
-  playerBalance: 'playerBalance of BETS_OPS_API_ADDITIONS (D-126): 503 until the bets service serves it',
-  testOperatorWallet: 'testOperatorWallet of BETS_OPS_API_ADDITIONS (D-126): 503 until the bets service serves it',
+  approveChangeRequest: 'SETTING: /ops/v2/config/apply; OPERATOR_CREATION: /ops/v2/operators/config/initialize (resumable)',
+  recordRefusedCreditPayout: '/ops/v2/refused-credits/payouts',
+  playerBalance: '/ops/v2/players/balance (WALLET_UNAVAILABLE too)',
+  testOperatorWallet: '/ops/v2/wallet/test',
 } as const;

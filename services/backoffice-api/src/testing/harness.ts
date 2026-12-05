@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { computeCrashPoint } from '@shivala/fairness';
 import type { BackofficeRole } from '@shivala/protocol/backoffice';
-import type { ApplyConfigChangeRequest, PlayerBalanceResponse, TestOperatorWalletRequest, TestOperatorWalletResponse } from '@shivala/protocol/multi-operator';
+import type { ApplyConfigChangeRequest, InitializeOperatorConfigRequest, PlayerBalanceResponse, TestOperatorWalletRequest, TestOperatorWalletResponse } from '@shivala/protocol/multi-operator';
 import pg from 'pg';
 
 import { startBackofficeApi } from '../app.js';
@@ -25,6 +25,7 @@ export const TEST_PASSWORD = 'test-password-of-the-suite';
 
 export interface FakeBetsOps extends BetsOps {
   readonly applied: ApplyConfigChangeRequest[];
+  readonly initialized: InitializeOperatorConfigRequest[];
   available: boolean;
   /** Answers of the routes of D-126; `null`: the route is not served (the API answers 503). */
   balance: PlayerBalanceResponse | null;
@@ -34,6 +35,7 @@ export interface FakeBetsOps extends BetsOps {
 export function fakeBetsOps(): FakeBetsOps {
   const ops: FakeBetsOps = {
     applied: [],
+    initialized: [],
     available: true,
     applyConfigChange(request) {
       if (!ops.available) return Promise.resolve(null);
@@ -45,8 +47,10 @@ export function fakeBetsOps(): FakeBetsOps {
     },
     balance: null,
     walletTest: null,
-    initializeOperatorConfig() {
-      return Promise.resolve(null);
+    initializeOperatorConfig(request) {
+      if (!ops.available) return Promise.resolve(null);
+      ops.initialized.push(request);
+      return Promise.resolve({ outcome: 'APPLIED', appliedAtMs: Date.now() });
     },
     playerBalance() {
       return Promise.resolve(ops.balance);
@@ -73,7 +77,8 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+/** `ops`: the client of the bets service to use instead of the fake (an essay against the real routes). */
+export async function startHarness(options: { readonly ops?: BetsOps } = {}): Promise<Harness> {
   // The room of the operators (`main`). Its streams and keys live in the logical database of the
   // test file; its broadcast channel, global to the server, is replaced by a private one.
   const roomId = 'main';
@@ -83,7 +88,7 @@ export async function startHarness(): Promise<Harness> {
   const logLines: string[] = [];
   const config = readBackofficeConfig({ ...process.env, NODE_ENV: 'test', BACKOFFICE_HTTP_PORT: '0', BACKOFFICE_AUTH_ATTEMPTS_PER_5_MIN: '100000' });
   const ops = fakeBetsOps();
-  const api = await startBackofficeApi({ config, logger: createJsonLogger({ level: 'debug', write: (line) => logLines.push(line) }), ops, totpNowMs: () => clock, sweepIntervalMs: null, broadcastChannel });
+  const api = await startBackofficeApi({ config, logger: createJsonLogger({ level: 'debug', write: (line) => logLines.push(line) }), ops: options.ops ?? ops, totpNowMs: () => clock, sweepIntervalMs: null, broadcastChannel });
   await createDemoAccounts(config, api.deps.db);
   return {
     api,

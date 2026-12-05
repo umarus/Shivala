@@ -38,8 +38,8 @@ import { publishGameState } from './live.js';
  * - KEY_ROTATION: the approval AUTHORISES the rotation and writes it to the audit log; it calls
  *   nothing (D-127: no wallet or launcher secret goes through the back-office; the key is
  *   installed by the operation procedure).
- * - OPERATOR_CREATION: `503`, nothing approved, until the bets service serves
- *   `initializeOperatorConfig` (D-126; journal: the order of the two writes is to settle).
+ * - OPERATOR_CREATION: the operator written by the API, then its first configuration by the
+ *   bets service (`initializeOperatorConfig`, D-126), then the decision (`approveOperatorCreation`).
  */
 
 interface RequestRow extends Record<string, unknown> {
@@ -327,9 +327,84 @@ async function insertDecision(tx: Tx, row: RequestRow, decision: Decision | 'EXP
   );
 }
 
+type OperatorCreation = Extract<ChangeRequestPayload, { kind: 'OPERATOR_CREATION' }>;
+
+/**
+ * Approval of an operator creation (D-126), in THREE steps, the order agreed with Mariam (journal):
+ * 1. one transaction of the API: the checks of an approval, then the operator (`DRAFT`), its
+ *    allowed ranges and its platform fee, marked with the change request (`change_request_id`).
+ *    Committed: the bets service must see the operator before its first configuration.
+ * 2. `initializeOperatorConfig` of the bets service, idempotent by `changeRequestId`.
+ * 3. one transaction: the decision and its audit line.
+ * If step 2 fails (`503`, or a refusal), the request stays PROPOSED and the operator stays a
+ * `DRAFT` without configuration, invisible to the players; a new approval (same or another
+ * person) resumes at step 2: step 1 recognises the operator it created by its change request.
+ */
+async function approveOperatorCreation(input: HandlerInput, changeRequestId: string) {
+  const { deps, actor, body, clientAddress, session } = input;
+  const requestId = String(body['requestId']);
+  const prepared = await deps.db
+    .inScope(actor.scope, async (tx) => {
+      const { row } = await decide(input, tx, 'APPROVED');
+      if (!isReauthenticated(deps, session)) throw new ApiError('REAUTHENTICATION_REQUIRED');
+      const payload = row.payload as OperatorCreation;
+      const created = await tx.query(`SELECT 1 FROM operator_allowed_ranges WHERE operator_id = $1 AND change_request_id = $2`, [payload.operatorId, row.id]);
+      if (created.length === 0) {
+        await checkPayload(deps, tx, payload, deps.nowMs());
+        await tx.query(`INSERT INTO operators (id, name, legal_entity, country, currency, time_zone, room_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [
+          payload.operatorId,
+          payload.name,
+          payload.legalEntity,
+          payload.country,
+          payload.currency,
+          payload.timeZone,
+          payload.roomId,
+        ]);
+        await tx.query(`INSERT INTO operator_allowed_ranges (operator_id, ranges, change_request_id, recorded_by) VALUES ($1, $2, $3, $4)`, [payload.operatorId, JSON.stringify(payload.ranges), row.id, row.proposed_by]);
+        await tx.query(
+          `INSERT INTO operator_fee_rates (operator_id, from_month, fee_rate_bps, change_request_id, recorded_by)
+           VALUES ($1, to_char(clock_timestamp() AT TIME ZONE $2, 'YYYY-MM'), $3, $4, $5)`,
+          [payload.operatorId, payload.timeZone, payload.feeRateBps, row.id, row.proposed_by],
+        );
+      }
+      return { proposedBy: row.proposed_by, payload };
+    })
+    .catch(translate);
+  const applied = await deps.ops.initializeOperatorConfig({
+    requestId,
+    changeRequestId,
+    operatorId: prepared.payload.operatorId,
+    config: prepared.payload.initialConfig,
+    proposedBy: prepared.proposedBy,
+    approvedBy: actor.userId,
+  });
+  if (applied === null) throw new ApiError('SERVICE_UNAVAILABLE');
+  if (applied.outcome === 'REJECTED') throw new ApiError(applied.code === 'SCOPE_UNKNOWN' ? 'NOT_FOUND' : 'STATE_CONFLICT');
+  return deps.db
+    .inScope(actor.scope, async (tx) => {
+      const { row, resolved } = await decide(input, tx, 'APPROVED');
+      await insertDecision(tx, row, 'APPROVED', actor.userId, requestId);
+      await appendAudit(tx, {
+        event: 'CHANGE_REQUEST_APPROVED',
+        actor: auditActorOf(actor),
+        operatorId: resolved.operatorId,
+        objectType: 'change_request',
+        objectId: row.id,
+        after: auditValue({ ...row.payload, configAppliedAtMs: applied.appliedAtMs }),
+        reason: row.reason,
+        requestId,
+        clientAddress,
+      });
+      return requestOf(await loadRequest(tx, row.id));
+    })
+    .catch(translate);
+}
+
 export async function approveChangeRequest(input: HandlerInput) {
   const { deps, actor, body, clientAddress, session } = input;
   const requestId = String(body['requestId']);
+  const kind = await deps.db.inScope(actor.scope, async (tx) => (await loadRequest(tx, input.params['changeRequestId'] ?? '')).payload.kind);
+  if (kind === 'OPERATOR_CREATION') return approveOperatorCreation(input, input.params['changeRequestId'] ?? '');
   const after: (() => Promise<void>)[] = [];
   const result = await deps.db
     .inScope(actor.scope, async (tx) => {
@@ -355,7 +430,6 @@ export async function approveChangeRequest(input: HandlerInput) {
         if (applied.outcome === 'REJECTED') throw new ApiError(applied.code === 'SCOPE_UNKNOWN' ? 'NOT_FOUND' : applied.code);
         await insertDecision(tx, row, 'APPROVED', actor.userId, requestId, { announcedAtMs: applied.announcedAtMs, effectiveAtMs: applied.effectiveAtMs });
       } else {
-        if (payload.kind === 'OPERATOR_CREATION') throw new ApiError('SERVICE_UNAVAILABLE');
         await insertDecision(tx, row, 'APPROVED', actor.userId, requestId);
         await applyEffect(tx, row, payload, actor, requestId, after, deps);
       }
