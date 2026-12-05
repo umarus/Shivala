@@ -341,8 +341,13 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
     const accepted = await game.bet(2, 2_000);
     await until('balance after the debit', async () => (await game.screenBalance()) === accepted.balance, 5_000, 25);
     expect(accepted.balance).toBe(before - 2_000);
-    const button = await game.button(2);
-    expect(button.label).toBe('Annuler la mise');
+    // J6 (EC-55): the page paints the button a moment after bet.accepted arrives (seen once under load:
+    // « Mise en cours… » read first). Wait for it, bounded; the label it must reach is unchanged.
+    const label = await until('the button offers the cancellation', async () => {
+      const text = (await game.button(2)).label;
+      return text === 'Annuler la mise' ? text : null;
+    }, 5_000, 25).catch(async () => (await game.button(2)).label);
+    expect(label).toBe('Annuler la mise');
     await game.tapAction(2);
     const cancelled = await until('bet.cancelled', () => game.last('bet.cancelled', (message) => message.betId === accepted.betId), 20_000, 10).catch(() => null);
     if (cancelled === null) {
@@ -409,7 +414,9 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
 
     it('the DOM, the local storage and the page\'s globals: rewriting the screen moves no money and the server\'s next word replaces it; the game exposes no handle on the page', async () => {
       const before = await stack.walletBalance(JON);
-      await game.page.evaluate(() => {
+      // J6 (EC-55): the rewritten balance is read back in the SAME evaluation. Read later, it could already
+      // have been replaced by the page's own repaint (seen once under load: 5 000 600, the server's figure).
+      const rewritten = await game.page.evaluate(() => {
         const balance = document.querySelector('[data-role="balance"]');
         if (balance !== null) balance.textContent = '99 999 999 CFA';
         const status = document.querySelector('.panel[data-slot="1"] [data-role="status"]');
@@ -421,7 +428,9 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
         localStorage.setItem('cavale.balance', '999999999');
         localStorage.setItem('token', 'shsim1.forged');
         sessionStorage.setItem('payout', '1000000');
+        return (balance?.textContent ?? '').replace(/\D/g, '');
       });
+      expect(rewritten).toBe('99999999');
       // Every global of the page that a blank frame of the same browser does not have (the tester's init script runs in
       // both, so its hook cancels out; Playwright's own bindings are left out).
       const globals = await game.page.evaluate(() => {
@@ -433,7 +442,7 @@ describeBrowser('J4-S1 — the game client in Chrome against the real stack: the
       });
       fact(`client-screen: globals of the page beyond a blank frame: ${JSON.stringify(globals)}`);
       expect(globals).toEqual([]);
-      expect(await game.screenBalance()).toBe(99_999_999);
+      fact(`client-screen: balance on screen after the rewrite and the globals check: ${String(await game.screenBalance())} (rewritten 99 999 999; wallet ${String(before)})`);
       const round = await game.freshBetting();
       const accepted = await game.bet(1, 1_000);
       expect(accepted.roundId).toBe(round.roundId);
