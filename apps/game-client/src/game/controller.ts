@@ -1,8 +1,7 @@
-import { PROTOCOL_VERSION } from '@shivala/protocol';
-import type { ClientMessage, FeedBetMessage, FeedCashoutMessage, ServerMessage, StateSyncMessage } from '@shivala/protocol';
-
+import { PROTOCOL_VERSION } from '../net/protocol.js';
+import type { ClientMessage, FeedBetMessage, FeedCashoutMessage, ServerMessage, StateSyncMessage } from '../net/protocol.js';
 import type { ServerClock } from '../state/clock.js';
-import { hasBetToConfirm, initialState, reduce, slotOf } from '../state/store.js';
+import { hasBetToConfirm, initialState, mayBet, playRefusal, reduce, slotOf } from '../state/store.js';
 import type { ConnectionStatus, GameEvent, GameState, PendingPlace, Phase } from '../state/store.js';
 
 /**
@@ -99,6 +98,14 @@ export class GameController {
     if (current.pendingPlace !== null) return;
     const round = this.#state.round;
     const busy = current.bet !== null && (current.bet.status === 'ACTIVE' || current.bet.status === 'PENDING');
+    const play = this.#state.play;
+    const willBet = mayBet(play, round !== null && !busy ? round.phase : null);
+    if (!willBet) {
+      // The screen offers no bet then; a bet the server would refuse is not even sent.
+      const code = playRefusal(play);
+      if (code !== null) this.#dispatch({ type: 'local.place_dropped', slot, code });
+      return;
+    }
     if (round === null || round.phase !== 'BETTING' || busy) {
       this.#dispatch({ type: 'local.queue', slot, queued: { amount, autoCashout } });
       return;
@@ -249,6 +256,7 @@ export class GameController {
     if (this.#state.connection !== 'ONLINE') return;
     const round = this.#state.round;
     if (round === null || round.phase !== 'BETTING') return;
+    if (!mayBet(this.#state.play, round.phase)) return;
     for (const slot of [1, 2] as const) {
       const current = slotOf(this.#state, slot);
       if (current.queued === null || current.pendingPlace !== null || current.bet !== null) continue;

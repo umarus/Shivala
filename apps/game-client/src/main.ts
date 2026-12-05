@@ -1,29 +1,36 @@
 import { seedHash } from '@shivala/fairness';
-import { openRoundIdOf } from '@shivala/protocol';
-import type { ServerMessage } from '@shivala/protocol';
 
 import { SOUNDS_BASE } from './audio/catalogue.js';
 import { snapshotOf } from './audio/cues.js';
 import { GameAudio, localPrefsStorage } from './audio/engine.js';
 import { browserFileFetcher, WebAudioBackend } from './audio/web-backend.js';
-import { formatFrancs, formatMultiplier } from './format/units.js';
+import { DEFAULT_CURRENCY, formatBalance, formatMoney } from './format/money.js';
+import { formatMultiplier } from './format/units.js';
 import { GameController } from './game/controller.js';
 import type { FeedMessage } from './game/controller.js';
 import { errorLabel } from './i18n/errors.js';
 import { GameConnection } from './net/connection.js';
 import type { SocketLike } from './net/connection.js';
+import { openRoundIdOf } from './net/protocol.js';
+import type { ServerMessage } from './net/protocol.js';
 import { newRequestId } from './net/request-id.js';
-import { firstFrameFor, gatewayUrlFor, readSessionSettings, requestSessionTicket } from './net/session.js';
+import { CredentialSource, readLaunch, readSessionSettings, sessionOpenFrame, withoutFragment } from './net/session.js';
 import { sceneModel, tierOf } from './scene/model.js';
 import { SceneView } from './scene/view.js';
 import { ServerClock } from './state/clock.js';
 import type { ConnectionStatus, GameState } from './state/store.js';
 import { FairnessDialog } from './ui/fairness.js';
 import { BetPanel } from './ui/panel.js';
+import { playNotice } from './ui/panel-view.js';
 
 /** Entry of the game screen: wires the connection, the local state, the scene and the panels. */
 
-const settings = readSessionSettings(import.meta.env, window.location);
+// The launch URL of an operator (`?operator=…#ticket=…`, D-111): read once, then the ticket is
+// erased from the address bar, so that it is neither kept in the history nor shared.
+const launch = readLaunch(window.location);
+if (window.location.hash !== '') window.history.replaceState(window.history.state, '', withoutFragment(window.location.href));
+const settings = readSessionSettings(import.meta.env, window.location, launch);
+const credentials = new CredentialSource(settings, (url, init) => fetch(url, init), launch.ticket);
 const publicSalt = typeof import.meta.env['VITE_PUBLIC_SALT'] === 'string' ? import.meta.env['VITE_PUBLIC_SALT'] : 'shivala-test-public-salt-v1';
 
 function find<T extends HTMLElement>(role: string): T {
@@ -68,6 +75,7 @@ const fairness = new FairnessDialog(find<HTMLDialogElement>('fairness'), {
   defaultSalt: publicSalt,
   requestParameters: () => controller.requestParameters(),
   requestVoided: () => controller.requestVoidedRounds(null),
+  currency: () => controller.state.money?.currency ?? DEFAULT_CURRENCY,
 });
 
 function onServerMessage(message: ServerMessage): void {
@@ -77,16 +85,18 @@ function onServerMessage(message: ServerMessage): void {
 }
 
 const connection = new GameConnection({
-  requestTicket: (previousSessionId) => requestSessionTicket(settings, (url, init) => fetch(url, init), previousSessionId),
-  openSocket: (ticket) => browserSocket(gatewayUrlFor(settings, ticket)),
-  firstFrame: (ticket) => firstFrameFor(settings, ticket),
+  requestTicket: (previousSessionId) => credentials.next(previousSessionId),
+  openSocket: () => browserSocket(settings.gatewayUrl),
+  firstFrame: (grant) => sessionOpenFrame(settings, grant),
   setTimeout: (callback, ms) => window.setTimeout(callback, ms),
   clearTimeout: (handle) => window.clearTimeout(handle as number),
   jitter: () => Math.random(),
   onStatus: (status) => controller.handleConnectionStatus(status),
   onMessage: onServerMessage,
-  onTicket: (ticket) => {
-    find('player').textContent = ticket.displayName;
+  onTicket: (grant) => {
+    // A ticket does not carry the pseudo (protocol version 8): the name is shown when known.
+    if (grant.displayName !== null) find('player').textContent = grant.displayName;
+    else if (credentials.launchedByTicket) find('player').textContent = '';
   },
   onInvalidFrame: (error) => {
     // Kept on the page for a developer to read; never shown to the player (PROTOCOL §2.5).
@@ -222,6 +232,7 @@ const STATUS_TEXT: Readonly<Record<ConnectionStatus, string>> = {
   RECONNECTING: 'Reconnexion…',
   REPLACED: 'Session ailleurs',
   OUTDATED: 'Mise à jour requise',
+  RELAUNCH: 'Session terminée',
 };
 
 const balanceElement = find('balance');
@@ -236,6 +247,7 @@ const blocker = find('blocker');
 const blockerText = find('blocker-text');
 const blockerAction = find<HTMLButtonElement>('blocker-action');
 const feedList = find('feed');
+const gameStateElement = find('game-state');
 
 let noticeTimer = 0;
 let historyKey = '';
@@ -269,7 +281,8 @@ function renderHistory(state: GameState): void {
 }
 
 function render(state: GameState): void {
-  const balance = state.balance === null ? '—' : `${formatFrancs(state.balance)} CFA`;
+  const currency = state.money?.currency ?? DEFAULT_CURRENCY;
+  const balance = state.balance === null ? '—' : formatBalance(state.balance, currency);
   if (balanceElement.textContent !== balance) {
     balanceElement.textContent = balance;
     balanceElement.classList.remove('flash');
@@ -300,10 +313,10 @@ function render(state: GameState): void {
       const now = state.slots[slot].bet ?? state.slots[slot].previous;
       const before = previous.slots[slot].bet ?? previous.slots[slot].previous;
       if (now !== null && now.status === 'CASHED' && now.payout !== null && (before?.betId !== now.betId || before.status !== 'CASHED')) {
-        toast(`+${formatFrancs(now.payout)}${now.multiplier === null ? '' : ` à ${formatMultiplier(now.multiplier)}`}`, 'win');
+        toast(`+${formatMoney(now.payout, currency)}${now.multiplier === null ? '' : ` à ${formatMultiplier(now.multiplier)}`}`, 'win');
       }
       if (now !== null && now.status === 'REFUNDED' && before?.betId === now.betId && before.status !== 'REFUNDED') {
-        toast(`Remboursé : ${formatFrancs(now.amount)}`, 'info');
+        toast(`Remboursé : ${formatMoney(now.amount, currency)}`, 'info');
       }
     }
   }
@@ -318,14 +331,23 @@ function render(state: GameState): void {
     }, 4_000);
   }
 
-  const blocked = state.connection === 'REPLACED' || state.connection === 'OUTDATED';
+  // Pause, suspension, exclusion: shown as soon as `game.state` or `state.sync` says so, no reload.
+  const playText = playNotice(state.play);
+  gameStateElement.hidden = playText === null;
+  if (playText !== null && gameStateElement.textContent !== playText) gameStateElement.textContent = playText;
+  document.body.dataset['play'] = state.play === null ? '' : `${state.play.room}:${state.play.operator}:${state.play.player}`;
+
+  const blocked = state.connection === 'REPLACED' || state.connection === 'OUTDATED' || state.connection === 'RELAUNCH';
   blocker.hidden = !blocked;
+  blockerAction.hidden = state.connection === 'RELAUNCH';
   if (state.connection === 'REPLACED') {
     blockerText.textContent = 'Votre session est ouverte sur un autre appareil ou un autre onglet. Vos mises en cours ne sont pas touchées.';
     blockerAction.textContent = 'Reprendre ici';
   } else if (state.connection === 'OUTDATED') {
     blockerText.textContent = 'Une nouvelle version du jeu est disponible. Rechargez la page pour continuer ; vos mises en cours ne sont pas touchées.';
     blockerAction.textContent = 'Recharger';
+  } else if (state.connection === 'RELAUNCH') {
+    blockerText.textContent = 'La connexion au jeu a été perdue. Relancez le jeu depuis le site de votre opérateur ; vos mises en cours ne sont pas touchées.';
   }
   previous = state;
 }
@@ -339,10 +361,10 @@ controller.subscribe(render);
 controller.onFeed((message: FeedMessage) => {
   const item = document.createElement('li');
   if (message.type === 'feed.bet') {
-    item.textContent = `${message.player} mise ${formatFrancs(message.amount)}`;
+    item.textContent = `${message.player} mise ${formatMoney(message.amount, message.currency)}`;
   } else {
     item.className = 'win';
-    item.textContent = `${message.player} encaisse ${formatFrancs(message.payout)} à ${formatMultiplier(message.multiplier)}`;
+    item.textContent = `${message.player} encaisse ${formatMoney(message.payout, message.currency)} à ${formatMultiplier(message.multiplier)}`;
   }
   feedList.prepend(item);
   while (feedList.childElementCount > 12) feedList.lastElementChild?.remove();

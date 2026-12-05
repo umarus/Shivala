@@ -1,10 +1,10 @@
 import { elapsedMsToReach, verifyRound } from '@shivala/fairness';
-import { parseServerMessage, TEST_GAME_CONFIG } from '@shivala/protocol';
-import type { ClientMessage, ServerMessage } from '@shivala/protocol';
+import { TEST_GAME_CONFIG, validate } from '@shivala/protocol';
 import { simulatedSessionResponseSchema } from '@shivala/protocol/simulated';
-import { validate } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
+import { parseServerMessage } from '../net/protocol.js';
+import type { ClientMessage, ServerMessage } from '../net/protocol.js';
 import { FakeTime } from '../test-support/fake-time.js';
 import { SCRIPTED_PUBLIC_SALT, ScriptedGame } from './game.js';
 import type { ScriptedOptions, ScriptedSession } from './game.js';

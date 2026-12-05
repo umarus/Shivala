@@ -1,4 +1,4 @@
-import type { ErrorCode } from '@shivala/protocol';
+import type { ErrorCode } from '../net/protocol.js';
 
 import { multiplierRatio } from '../format/units.js';
 import { tierOf, tierProgress } from '../scene/model.js';

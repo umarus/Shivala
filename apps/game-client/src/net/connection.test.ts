@@ -1,12 +1,14 @@
 import { CLIENT_MESSAGE_EXAMPLES, STATE_SYNC_EXAMPLES } from '@shivala/protocol';
-import type { ServerMessage } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
 import type { ConnectionStatus } from '../state/store.js';
 import { FakeTime } from '../test-support/fake-time.js';
+import { syncV8 } from '../test-support/v8.js';
 import { GameConnection, reconnectDelayMs, reconnectPolicyFor, SILENCE_LIMIT_MS } from './connection.js';
 import type { SocketLike } from './connection.js';
-import type { SessionTicket } from './session.js';
+import type { ServerMessage } from './protocol.js';
+import { SessionError } from './session.js';
+import type { SessionGrant } from './session.js';
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -32,13 +34,15 @@ class FakeSocket implements SocketLike {
   }
 }
 
-const SYNC = Object.values(STATE_SYNC_EXAMPLES)[0];
+const FIRST_SYNC = Object.values(STATE_SYNC_EXAMPLES)[0];
+if (FIRST_SYNC === undefined) throw new Error('no state.sync example');
+const SYNC = syncV8(FIRST_SYNC);
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 }
 
-function setup(options: { failTickets?: number } = {}) {
+function setup(options: { failTickets?: number; relaunchAfter?: number } = {}) {
   const time = new FakeTime();
   const sockets: FakeSocket[] = [];
   const statuses: ConnectionStatus[] = [];
@@ -53,21 +57,22 @@ function setup(options: { failTickets?: number } = {}) {
         failures -= 1;
         return Promise.reject(new Error('platform down'));
       }
-      const ticket: SessionTicket = {
-        token: `token-${ticketRequests.length}`,
+      if (options.relaunchAfter !== undefined && ticketRequests.length > options.relaunchAfter) {
+        return Promise.reject(new SessionError('RELAUNCH', 'ticket used'));
+      }
+      const grant: SessionGrant = {
+        credential: { kind: 'TOKEN', token: `token-${ticketRequests.length}` },
         sessionId: 'sim-session-0001',
-        playerId: 'sim-jon-do',
         displayName: 'Jon Do',
-        expiresAtMs: time.now() + 300_000,
       };
-      return Promise.resolve(ticket);
+      return Promise.resolve(grant);
     },
     openSocket: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
       return socket;
     },
-    firstFrame: (ticket) => JSON.stringify({ type: 'session.open', token: ticket.token }),
+    firstFrame: (grant) => JSON.stringify({ type: 'session.open', credential: grant.credential }),
     setTimeout: time.setTimeout,
     clearTimeout: time.clearTimeout,
     jitter: () => 0.5,
@@ -93,7 +98,7 @@ describe('connection: token, first frame, state.sync (J4-I2)', () => {
     await settle();
     expect(s.ticketRequests).toEqual([null]);
     s.latest().open();
-    expect(s.latest().sent).toEqual(['{"type":"session.open","token":"token-1"}']);
+    expect(s.latest().sent).toEqual(['{"type":"session.open","credential":{"kind":"TOKEN","token":"token-1"}}']);
     expect(s.connection.send(CLIENT_MESSAGE_EXAMPLES['state.request'])).toBe(false);
     s.latest().deliver(SYNC);
     expect(s.connection.status).toBe('ONLINE');
@@ -198,6 +203,32 @@ describe('connection: reconnection (PROTOCOL §6.16)', () => {
     s.time.advance(1_000);
     await settle();
     expect(s.sockets).toHaveLength(1);
+  });
+
+  it('stops, without retrying, when the launch ticket was used and no new launch came (D-111)', async () => {
+    const s = setup({ relaunchAfter: 1 });
+    s.connection.start();
+    await settle();
+    s.latest().open();
+    s.latest().deliver(SYNC);
+    s.latest().serverClose(1006);
+    s.time.advance(500);
+    await settle();
+    expect(s.connection.status).toBe('RELAUNCH');
+    s.time.advance(120_000);
+    await settle();
+    expect(s.sockets).toHaveLength(1);
+    expect(s.ticketRequests).toHaveLength(2);
+  });
+
+  it('refuses a version 7 state.sync: the client speaks version 8 only', async () => {
+    const s = setup();
+    s.connection.start();
+    await settle();
+    s.latest().open();
+    s.latest().deliver(FIRST_SYNC);
+    expect(s.connection.status).toBe('OUTDATED');
+    expect(s.messages).toHaveLength(0);
   });
 
   it('treats a silent link as dead and reconnects', async () => {

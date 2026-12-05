@@ -1,15 +1,19 @@
+import { payoutAt } from '../format/units.js';
+import { gameStateAllowsBets } from '../net/protocol.js';
 import type {
   CashoutKind,
+  Currency,
   ErrorCode,
+  GameStateMessage,
   HistoryRoundsMessage,
+  OperatorPublicConfig,
+  PlayState,
   PlayerBet,
-  PublicGameConfig,
+  RoundPublicConfig,
   ServerMessage,
   StateSyncMessage,
   SyncRound,
-} from '@shivala/protocol';
-
-import { payoutAt } from '../format/units.js';
+} from '../net/protocol.js';
 
 /**
  * Local state of the game screen. It is derived ONLY from the messages of the server, plus a
@@ -31,7 +35,9 @@ export type ConnectionStatus =
   /** Close 4001: the account is open elsewhere. Waits for the player. */
   | 'REPLACED'
   /** The server speaks another protocol, or sent a message this client cannot validate. */
-  | 'OUTDATED';
+  | 'OUTDATED'
+  /** The launch ticket was used and the link is lost: the game must be relaunched from the operator's site (D-111). */
+  | 'RELAUNCH';
 
 export type Phase = 'BETTING' | 'RUNNING' | 'CRASHED' | 'VOIDED';
 
@@ -40,7 +46,8 @@ export interface RoundView {
   readonly seedHash: string;
   readonly houseEdgeBps: number;
   readonly maxMultiplierCents: number;
-  readonly publicConfig: PublicGameConfig;
+  /** The room's (version 8): the growth rate of the curve. The limits are the operator's (`money`). */
+  readonly publicConfig: RoundPublicConfig;
   readonly openedAtMs: number;
   readonly phase: Phase;
   /** Indicative end of betting (server time), known while `BETTING`. */
@@ -115,11 +122,24 @@ export interface HistoryEntry {
 
 export const HISTORY_KEPT = 50;
 
+/** The money of the session, as the last `state.sync` gave it (protocol version 8, D-114). */
+export interface SessionMoney {
+  readonly currency: Currency;
+  /** ISO 4217 exponent: an amount on the wire is `minor`, the player reads `minor / 10^exponent`. */
+  readonly exponent: number;
+  /** Limits of the player's operator, in minor units of `currency`. */
+  readonly limits: OperatorPublicConfig;
+}
+
 export interface GameState {
   readonly connection: ConnectionStatus;
   readonly round: RoundView | null;
   /** Last balance a message of the server carried, or `null` when none did yet. */
   readonly balance: number | null;
+  /** Currency, exponent and limits of the session, or `null` before the first `state.sync`. */
+  readonly money: SessionMoney | null;
+  /** State of the game for this player (room, operator, player), or `null` before the first `state.sync`. */
+  readonly play: PlayState | null;
   readonly slots: readonly [SlotState, SlotState];
   /** Finished rounds, most recent first. */
   readonly history: readonly HistoryEntry[];
@@ -159,6 +179,8 @@ export function initialState(): GameState {
     connection: 'CONNECTING',
     round: null,
     balance: null,
+    money: null,
+    play: null,
     slots: [EMPTY_SLOT, EMPTY_SLOT],
     history: [],
     globalError: null,
@@ -269,15 +291,17 @@ export function statusAtCrash(
   bet: SlotBet,
   cashoutSent: boolean,
   crashPoint: number,
-  round: Pick<RoundView, 'maxMultiplierCents' | 'publicConfig'>,
+  round: Pick<RoundView, 'maxMultiplierCents'>,
+  /** `maxPayoutPerBet` of the player's operator, or `null` when unknown (then nothing is deduced). */
+  maxPayoutPerBet: number | null,
 ): SlotBetStatus {
   if (bet.status !== 'ACTIVE' && bet.status !== 'PENDING') return bet.status;
   if (bet.status === 'PENDING') return 'TO_CONFIRM';
   if (cashoutSent) return 'TO_CONFIRM';
   if (bet.autoCashout !== null && bet.autoCashout <= crashPoint) return 'TO_CONFIRM';
   if (crashPoint >= round.maxMultiplierCents) return 'TO_CONFIRM';
-  const cap = round.publicConfig.maxPayoutPerBet;
-  if (payoutAt(bet.amount, crashPoint, cap) >= cap) return 'TO_CONFIRM';
+  if (maxPayoutPerBet === null) return 'TO_CONFIRM';
+  if (payoutAt(bet.amount, crashPoint, maxPayoutPerBet) >= maxPayoutPerBet) return 'TO_CONFIRM';
   return 'LOST';
 }
 
@@ -334,7 +358,41 @@ function applyStateSync(state: GameState, sync: StateSyncMessage, openRoundId: s
       pendingCashout: stillActive && round?.phase === 'RUNNING' ? current.pendingCashout : null,
     };
   });
-  return withBalance({ ...next, round, lastSyncOpenRoundId: openRoundId }, sync.balance);
+  const money: SessionMoney = { currency: sync.currency, exponent: sync.currencyExponent, limits: sync.operatorConfig };
+  return withPlay(withBalance({ ...next, round, money, lastSyncOpenRoundId: openRoundId }, sync.balance), sync.gameState);
+}
+
+/** The code that says why this player may not bet now, or `null` (a paused room has no code: no round opens). */
+export function playRefusal(play: PlayState | null): ErrorCode | null {
+  if (play === null) return null;
+  if (play.player === 'EXCLUDED') return 'PLAYER_EXCLUDED';
+  if (play.operator === 'SUSPENDED') return 'GAME_SUSPENDED';
+  return null;
+}
+
+/**
+ * A new state of the game. When it no longer allows bets, a bet kept for the next round is
+ * dropped (it would be refused): with its code for a suspension or an exclusion, silently for a
+ * pause (the screen says the game is paused). Bets already accepted are untouched (D-107).
+ */
+function withPlay(state: GameState, play: PlayState): GameState {
+  const next = { ...state, play };
+  if (gameStateAllowsBets(play)) return next;
+  const code = playRefusal(play);
+  return mapSlots(next, (current) => (current.queued === null ? current : { ...current, queued: null, error: code }));
+}
+
+function applyGameState(state: GameState, message: GameStateMessage): GameState {
+  // Before the first `state.sync` the other levels are unknown: that `state.sync` carries all three.
+  if (state.play === null) return state;
+  switch (message.scope) {
+    case 'ROOM':
+      return withPlay(state, { ...state.play, room: message.state });
+    case 'OPERATOR':
+      return withPlay(state, { ...state.play, operator: message.state });
+    case 'PLAYER':
+      return withPlay(state, { ...state.play, player: message.state });
+  }
 }
 
 function applyHistory(state: GameState, message: HistoryRoundsMessage, hashOfSeed: (seed: string) => string): GameState {
@@ -424,7 +482,7 @@ export function reduce(state: GameState, event: GameEvent, deps: ReduceDeps): Ga
       if (round === null || round.roundId !== event.roundId) return state;
       const next = mapSlots(state, (current) => {
         if (current.bet === null || current.bet.roundId !== event.roundId) return current;
-        const status = statusAtCrash(current.bet, current.pendingCashout !== null, event.crashPoint, round);
+        const status = statusAtCrash(current.bet, current.pendingCashout !== null, event.crashPoint, round, state.money?.limits.maxPayoutPerBet ?? null);
         return { ...current, bet: { ...current.bet, status }, pendingCancel: false };
       });
       return {
@@ -535,6 +593,8 @@ export function reduce(state: GameState, event: GameEvent, deps: ReduceDeps): Ga
       return applyStateSync(state, event, deps.openRoundIdOf(event));
     case 'history.rounds':
       return applyHistory(state, event, deps.hashOfSeed);
+    case 'game.state':
+      return applyGameState(state, event);
     case 'error': {
       if (event.requestId !== null) {
         for (const slot of [1, 2] as const) {
@@ -565,6 +625,17 @@ export function reduce(state: GameState, event: GameEvent, deps: ReduceDeps): Ga
     case 'voided.rounds':
       return state;
   }
+}
+
+/**
+ * `true` when a new bet may be sent or kept for the next round (D-107): never while the room is
+ * paused, the operator suspended or the player excluded; and, while a pause is requested, only
+ * in the round still open (no round opens after it).
+ */
+export function mayBet(play: PlayState | null, phase: Phase | null): boolean {
+  if (play === null) return true;
+  if (!gameStateAllowsBets(play)) return false;
+  return play.room !== 'PAUSE_REQUESTED' || phase === 'BETTING';
 }
 
 /** State of one of the two bet slots. */

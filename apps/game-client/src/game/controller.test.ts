@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 
 import { elapsedMsToReach, seedHash } from '@shivala/fairness';
-import { openRoundIdOf, SERVER_MESSAGE_EXAMPLES, TEST_GAME_CONFIG } from '@shivala/protocol';
-import type { ClientMessage, ServerMessage } from '@shivala/protocol';
+import { SERVER_MESSAGE_EXAMPLES, TEST_GAME_CONFIG } from '@shivala/protocol';
 import { describe, expect, it } from 'vitest';
 
+import { openRoundIdOf } from '../net/protocol.js';
+import type { ClientMessage, ServerMessage } from '../net/protocol.js';
 import { ScriptedGame } from '../scripted/game.js';
 import type { ScriptedOptions } from '../scripted/game.js';
 import { ServerClock } from '../state/clock.js';
@@ -277,6 +278,71 @@ describe('controller: lost messages and replays (PROTOCOL §2.3, §5.3)', () => 
     expect(r.controller.state.connection).toBe('OUTDATED');
     r.controller.placeBet(1, 1_000, null);
     expect(r.game.balance).toBe(5_000_000);
+  });
+});
+
+describe('controller: protocol version 8 — currency, limits, state of the game (J6-I7)', () => {
+  it('a player of demo-eur bets in cents: 12,34 € leaves as 1234 and the balance is in cents', () => {
+    const r = rig({ operatorId: 'demo-eur' });
+    expect(r.controller.state.money).toMatchObject({ currency: 'EUR', exponent: 2, limits: { minBet: 10, maxBet: 15_000 } });
+    expect(r.controller.state.balance).toBe(500_000);
+    r.controller.placeBet(1, 1_234, null);
+    const place = r.sent.find((message) => message.type === 'bet.place');
+    expect(place).toMatchObject({ amount: 1_234 });
+    expect(Number.isSafeInteger(place?.type === 'bet.place' ? place.amount : NaN)).toBe(true);
+    expect(slot1(r).bet).toMatchObject({ status: 'ACTIVE', amount: 1_234 });
+    expect(r.controller.state.balance).toBe(498_766);
+  });
+
+  it('a feed line carries its currency', () => {
+    const r = rig({ operatorId: 'demo-eur', bots: true });
+    const lines: string[] = [];
+    r.controller.onFeed((message) => lines.push(message.currency));
+    r.time.advance(BETTING_MS);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(new Set(lines)).toEqual(new Set(['EUR']));
+  });
+
+  it('a suspension shown without reconnecting: no bet is sent, the bet in play is still cashed out', () => {
+    const r = rig({ forcedCrashPoints: [900] });
+    r.controller.placeBet(1, 1_000, null);
+    r.game.setPlayState({ scope: 'OPERATOR', state: 'SUSPENDED' });
+    expect(r.controller.state.play).toEqual({ room: 'OPEN', operator: 'SUSPENDED', player: 'ACTIVE' });
+    const before = r.sent.length;
+    r.controller.placeBet(2, 1_000, null);
+    expect(r.sent.length).toBe(before);
+    expect(r.controller.state.slots[1].error).toBe('GAME_SUSPENDED');
+    r.time.advance(BETTING_MS + Math.ceil(elapsedMsToReach(200, GROWTH)));
+    r.controller.cashOut(1);
+    expect(slot1(r).bet).toMatchObject({ status: 'CASHED', multiplier: 200 });
+  });
+
+  it('the server refuses a bet of a suspended operator with GAME_SUSPENDED, shown on its slot', () => {
+    const r = rig();
+    // The client did not hear the suspension (game.state lost): the server's refusal says it.
+    r.link.up = false;
+    r.game.setPlayState({ scope: 'OPERATOR', state: 'SUSPENDED' });
+    r.link.up = true;
+    r.controller.placeBet(1, 1_000, null);
+    expect(slot1(r).error).toBe('GAME_SUSPENDED');
+    expect(r.game.balance).toBe(5_000_000);
+  });
+
+  it('a pause lets the round end, opens no round, and the room opens again on resume', () => {
+    const r = rig();
+    r.time.advance(BETTING_MS);
+    r.game.setPlayState({ scope: 'ROOM', state: 'PAUSE_REQUESTED' });
+    expect(r.controller.state.play?.room).toBe('PAUSE_REQUESTED');
+    r.time.advance(120_000);
+    expect(r.controller.state.play?.room).toBe('PAUSED');
+    const paused = r.controller.state.round?.roundId;
+    expect(r.controller.state.round?.phase).toBe('CRASHED');
+    r.time.advance(60_000);
+    expect(r.controller.state.round?.roundId).toBe(paused);
+    r.game.setPlayState({ scope: 'ROOM', state: 'OPEN' });
+    expect(r.controller.state.play?.room).toBe('OPEN');
+    expect(r.controller.state.round).toMatchObject({ phase: 'BETTING' });
+    expect(r.controller.state.round?.roundId).not.toBe(paused);
   });
 });
 
