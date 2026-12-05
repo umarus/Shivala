@@ -19,6 +19,18 @@ import {
   sessionValidateRequestSchema,
   sessionValidateResponseSchema,
 } from './schemas.js';
+import {
+  balanceRequestSchemaV11,
+  balanceResponseSchemaV11,
+  creditRequestSchemaV11,
+  creditResponseSchemaV11,
+  debitRequestSchemaV11,
+  debitResponseSchemaV11,
+  rollbackRequestSchemaV11,
+  rollbackResponseSchemaV11,
+  sessionValidateRequestSchemaV11,
+  sessionValidateResponseSchemaV11,
+} from './schemas-v1-1.js';
 
 /** Version of this contract. Any change of field, code or rule bumps it (CHANGELOG.md). */
 export const WALLET_CONTRACT_VERSION = '1.0.0-draft.2';
@@ -101,3 +113,19 @@ export const WALLET_CALL_NAMES = Object.keys(WALLET_CALLS) as readonly WalletCal
 export function buildBalancePath(playerId: PlayerId): string {
   return `${WALLET_CALLS.balance.path}?playerId=${encodeURIComponent(playerId)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Contract 1.1 (multi-operator, DRAFT): same calls, amounts in minor units with `currency`
+// ---------------------------------------------------------------------------
+
+/** Version of the multi-operator contract built by J6-M2 (written in WALLET-API.md by J6-M5). */
+export const WALLET_CONTRACT_VERSION_V1_1 = '1.1.0-draft.1';
+
+/** The five calls of contract 1.1: the paths, methods, timeouts and codes of 1.0; the schemas of `schemas-v1-1.ts`. */
+export const WALLET_CALLS_V1_1 = {
+  sessionValidate: { ...WALLET_CALLS.sessionValidate, requestSchema: sessionValidateRequestSchemaV11, responseSchema: sessionValidateResponseSchemaV11 },
+  balance: { ...WALLET_CALLS.balance, requestSchema: balanceRequestSchemaV11, responseSchema: balanceResponseSchemaV11 },
+  debit: { ...WALLET_CALLS.debit, requestSchema: debitRequestSchemaV11, responseSchema: debitResponseSchemaV11 },
+  credit: { ...WALLET_CALLS.credit, requestSchema: creditRequestSchemaV11, responseSchema: creditResponseSchemaV11 },
+  rollback: { ...WALLET_CALLS.rollback, requestSchema: rollbackRequestSchemaV11, responseSchema: rollbackResponseSchemaV11 },
+} as const satisfies Record<WalletCallName, unknown>;

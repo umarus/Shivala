@@ -21,6 +21,7 @@
     "test": "vitest run --root ../.. services/wallet-connector/src/",
     "simulator": "npm run build -w @shivala/protocol -w @shivala/wallet-connector && node dist/simulated/cli.js",
     "balance": "npm run build -w @shivala/protocol -w @shivala/wallet-connector && node dist/simulated/balance-cli.js",
+    "simulator:operators": "npm run build -w @shivala/protocol -w @shivala/wallet-connector && node dist/simulated/operators-cli.js",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {

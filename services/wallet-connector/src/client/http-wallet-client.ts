@@ -104,7 +104,12 @@ type Exchange =
 // Wall clock of this module: only for the signed timestamp, never for a duration (CONVENTIONS §5).
 const systemNowMs = (): number => Date.now();
 
-export class HttpWalletClient implements WalletClient {
+/**
+ * The signed HTTP exchange shared by the clients of every version of the contract: checks of
+ * the configuration, signature of each attempt, timeout covering the whole exchange, report to
+ * the observer. The caller gives the request already validated and the reader of the answer.
+ */
+export class WalletHttpTransport {
   readonly #origin: URL;
   readonly #basePath: string;
   readonly #keyId: string;
@@ -160,50 +165,33 @@ export class HttpWalletClient implements WalletClient {
     this.#request = url.protocol === 'https:' ? httpsRequest : httpRequest;
   }
 
-  async validateSession(request: SessionValidateRequest): Promise<WalletCallResult<SessionValidateResponse>> {
-    const valid = this.#checked('sessionValidate', WALLET_CALLS.sessionValidate.requestSchema, request);
-    return this.#call('sessionValidate', valid, WALLET_CALLS.sessionValidate.path, null);
-  }
-
-  async getBalance(request: BalanceRequest): Promise<WalletCallResult<BalanceResponse>> {
-    const valid = this.#checked('balance', WALLET_CALLS.balance.requestSchema, request);
-    return this.#call('balance', valid, buildBalancePath(valid.playerId), null);
-  }
-
-  async debit(request: DebitRequest): Promise<WalletCallResult<DebitResponse>> {
-    const valid = this.#checked('debit', WALLET_CALLS.debit.requestSchema, request);
-    return this.#call('debit', valid, WALLET_CALLS.debit.path, valid.txId);
-  }
-
-  async credit(request: CreditRequest): Promise<WalletCallResult<CreditResponse>> {
-    const valid = this.#checked('credit', WALLET_CALLS.credit.requestSchema, request);
-    return this.#call('credit', valid, WALLET_CALLS.credit.path, valid.txId);
-  }
-
-  async rollback(request: RollbackRequest): Promise<WalletCallResult<RollbackResponse>> {
-    const valid = this.#checked('rollback', WALLET_CALLS.rollback.requestSchema, request);
-    return this.#call('rollback', valid, WALLET_CALLS.rollback.path, valid.txId);
-  }
-
   /** Closes the idle connections. Calls in flight end normally. */
   close(): void {
     this.#agent.destroy();
   }
 
-  #checked<const TSchema extends v.GenericSchema>(call: WalletCallName, schema: TSchema, request: unknown): v.InferOutput<TSchema> {
-    const result = validate(schema, request);
-    if (!result.ok) {
-      throw new WalletRequestError(call, result.error);
-    }
-    return result.value;
-  }
-
-  async #call<TName extends WalletCallName>(
-    name: TName,
-    request: WalletRequestOf<TName>,
+  /**
+   * One call: `request` is already valid for its contract (the caller checked it), `path` is
+   * relative to the base URL, `txId` names a money call in the report, `readResponse` turns the
+   * status and the body into the outcome (`readWalletResponse` of the contract version).
+   */
+  async call<TResponse extends { readonly outcome: 'OK' | 'REFUSED' }>(
+    name: WalletCallName,
+    request: Readonly<Record<string, unknown>>,
     path: string,
     txId: string | null,
-  ): Promise<WalletCallResult<WalletResponseOf<TName>>> {
+    readResponse: (httpStatus: number, bodyText: string) => WalletResponseReading<TResponse>,
+  ): Promise<WalletCallResult<TResponse>> {
+    return this.#call(name, request, path, txId, readResponse);
+  }
+
+  async #call<TResponse extends { readonly outcome: 'OK' | 'REFUSED' }>(
+    name: WalletCallName,
+    request: Readonly<Record<string, unknown>>,
+    path: string,
+    txId: string | null,
+    readResponse: (httpStatus: number, bodyText: string) => WalletResponseReading<TResponse>,
+  ): Promise<WalletCallResult<TResponse>> {
     const method = WALLET_CALLS[name].method;
     const requestTarget = `${this.#basePath}${path}`;
     const body = method === 'POST' ? new TextEncoder().encode(JSON.stringify(request)) : EMPTY_BODY;
@@ -226,12 +214,13 @@ export class HttpWalletClient implements WalletClient {
     const exchange = await this.#exchange(method, requestTarget, headers, body, this.#timeoutsMs[name]);
     const durationMs = performance.now() - startedAt;
 
-    const reading: WalletResponseReading<WalletResponseOf<TName>> =
+    const reading: WalletResponseReading<TResponse> =
       exchange.kind === 'RESPONSE'
-        ? readWalletResponse(name, request, exchange.status, exchange.bodyText)
+        ? readResponse(exchange.status, exchange.bodyText)
         : { result: { outcome: 'UNKNOWN', reason: exchange.reason }, invalidResponseCause: null, ignoredFields: [], immediateAlert: false };
 
-    const { result } = reading;
+    // Every version of the contract answers OK, REFUSED, ERROR or UNKNOWN: the shape the report reads.
+    const result = reading.result as WalletCallResult<{ readonly outcome: 'OK' | 'REFUSED' }>;
     const reason = result.outcome === 'UNKNOWN' ? result.reason : null;
     this.#report({
       call: name,
@@ -320,4 +309,56 @@ export class HttpWalletClient implements WalletClient {
       request.end(body);
     });
   }
+}
+
+/** Signed HTTP client of contract 1.0 (one operator: the code written before J6). */
+export class HttpWalletClient implements WalletClient {
+  readonly #transport: WalletHttpTransport;
+
+  constructor(options: HttpWalletClientOptions) {
+    this.#transport = new WalletHttpTransport(options);
+  }
+
+  async validateSession(request: SessionValidateRequest): Promise<WalletCallResult<SessionValidateResponse>> {
+    const valid = checkedWalletRequest('sessionValidate', WALLET_CALLS.sessionValidate.requestSchema, request);
+    return this.#send('sessionValidate', valid, WALLET_CALLS.sessionValidate.path, null);
+  }
+
+  async getBalance(request: BalanceRequest): Promise<WalletCallResult<BalanceResponse>> {
+    const valid = checkedWalletRequest('balance', WALLET_CALLS.balance.requestSchema, request);
+    return this.#send('balance', valid, buildBalancePath(valid.playerId), null);
+  }
+
+  async debit(request: DebitRequest): Promise<WalletCallResult<DebitResponse>> {
+    const valid = checkedWalletRequest('debit', WALLET_CALLS.debit.requestSchema, request);
+    return this.#send('debit', valid, WALLET_CALLS.debit.path, valid.txId);
+  }
+
+  async credit(request: CreditRequest): Promise<WalletCallResult<CreditResponse>> {
+    const valid = checkedWalletRequest('credit', WALLET_CALLS.credit.requestSchema, request);
+    return this.#send('credit', valid, WALLET_CALLS.credit.path, valid.txId);
+  }
+
+  async rollback(request: RollbackRequest): Promise<WalletCallResult<RollbackResponse>> {
+    const valid = checkedWalletRequest('rollback', WALLET_CALLS.rollback.requestSchema, request);
+    return this.#send('rollback', valid, WALLET_CALLS.rollback.path, valid.txId);
+  }
+
+  /** Closes the idle connections. Calls in flight end normally. */
+  close(): void {
+    this.#transport.close();
+  }
+
+  #send<TName extends WalletCallName>(name: TName, request: WalletRequestOf<TName>, path: string, txId: string | null): Promise<WalletCallResult<WalletResponseOf<TName>>> {
+    return this.#transport.call(name, request, path, txId, (status, body) => readWalletResponse(name, request, status, body));
+  }
+}
+
+/** Validates a request against its contract; throws `WalletRequestError` (nothing is sent) when it does not match. */
+export function checkedWalletRequest<const TSchema extends v.GenericSchema>(call: WalletCallName, schema: TSchema, request: unknown): v.InferOutput<TSchema> {
+  const result = validate(schema, request);
+  if (!result.ok) {
+    throw new WalletRequestError(call, result.error);
+  }
+  return result.value;
 }

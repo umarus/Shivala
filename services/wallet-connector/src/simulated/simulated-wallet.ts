@@ -7,7 +7,9 @@ import type { DemoAccount, SimulatedIntegrationSettings } from '@shivala/protoco
 import fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
-import { WALLET_CALLS, WALLET_CONTENT_TYPE } from '../contract/api.js';
+import type { OperatorCurrency } from '@shivala/protocol';
+
+import { WALLET_CALLS, WALLET_CALLS_V1_1, WALLET_CONTENT_TYPE } from '../contract/api.js';
 import type { WalletCallName } from '../contract/api.js';
 import { WALLET_PROTOCOL_ERROR_HTTP_STATUS } from '../contract/codes.js';
 import type { WalletProtocolErrorCode } from '../contract/codes.js';
@@ -125,6 +127,13 @@ export interface SimulatedWalletOptions {
   readonly accounts?: readonly DemoAccount[];
   /** Key of the simulated session tokens `POST /session/validate` recognises. Default: the published development key. */
   readonly sessionKey?: SimulationSigningKey;
+  /**
+   * The contract the wallet speaks. Default: 1.0 (one operator, XOF). With `{ version: '1.1',
+   * currency }` (J6-M2): amounts in minor units of `currency`, `currency` mandatory in every
+   * movement and equal to the wallet's (otherwise `INVALID_REQUEST`, nothing moves), and echoed
+   * in every `OK` answer; `session/validate` and `balance` answer `currency`.
+   */
+  readonly contract?: { readonly version: '1.1'; readonly currency: OperatorCurrency };
 }
 
 export interface SimulatedWallet {
@@ -224,8 +233,8 @@ export function resolveSimulatedSettings(settings: Readonly<Partial<SimulatedInt
 export interface SimulatedExtraRoute {
   readonly method: 'POST';
   readonly path: string;
-  /** Given the bytes of the body; answers a status and a JSON text. */
-  readonly handle: (body: Uint8Array) => SimulatedAnswer;
+  /** Given the bytes of the body; answers a status and a JSON text (at once, or later: a simulated launch calls the platform). */
+  readonly handle: (body: Uint8Array) => SimulatedAnswer | Promise<SimulatedAnswer>;
 }
 
 export function createSimulatedWallet(options: SimulatedWalletOptions): SimulatedWallet {
@@ -258,6 +267,15 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
 
   // --- The wallet itself: checks of WALLET-API §7.3, then the books -----------------------
 
+  const contract = options.contract;
+  /** Contract 1.1: the currency added to an `OK` answer. 1.0: the answer as the books give it. */
+  const inCurrency = (answer: SimulatedAnswer): SimulatedAnswer =>
+    contract === undefined
+      ? answer
+      : alter(answer, (body) => {
+          if (body['outcome'] === 'OK') body['currency'] = contract.currency;
+        });
+
   const processRequest = (request: ReceivedWalletRequest): SimulatedAnswer => {
     if (request.method === 'GET') {
       const url = new URL(request.target, 'http://simulated.invalid');
@@ -266,13 +284,16 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
       if (names.length !== 1 || names[0] !== 'playerId' || !parsed.ok) {
         return protocolError('INVALID_REQUEST');
       }
-      return ok(ledger.balance(parsed.value));
+      return inCurrency(ok(ledger.balance(parsed.value)));
     }
 
     const contentType = request.headers['content-type'];
     const json = parseJson(Buffer.from(request.body).toString('utf8'));
     if (contentType === undefined || !contentType.toLowerCase().startsWith('application/json') || !json.ok) {
       return protocolError('INVALID_REQUEST');
+    }
+    if (contract !== undefined) {
+      return processRequestV11(request.call, json.value, contract.currency);
     }
     switch (request.call) {
       case 'sessionValidate': {
@@ -296,6 +317,43 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
         return protocolError('INVALID_REQUEST');
       default: {
         const unreachable: never = request.call;
+        throw new Error(`simulated wallet: unknown call ${String(unreachable)}`);
+      }
+    }
+  };
+
+  /**
+   * Contract 1.1: the request of its schema, in the currency of the wallet; the books see the
+   * movement without its currency (one wallet, one currency) and the answer gets it back.
+   */
+  const processRequestV11 = (call: WalletCallName, body: unknown, currency: OperatorCurrency): SimulatedAnswer => {
+    switch (call) {
+      case 'sessionValidate': {
+        const parsed = validate(WALLET_CALLS_V1_1.sessionValidate.requestSchema, body);
+        return parsed.ok ? inCurrency(ok(ledger.validateSession(parsed.value, nowMs()))) : protocolError('INVALID_REQUEST');
+      }
+      case 'debit': {
+        const parsed = validate(WALLET_CALLS_V1_1.debit.requestSchema, body);
+        if (!parsed.ok || parsed.value.currency !== currency) return protocolError('INVALID_REQUEST');
+        const { currency: _debitCurrency, ...movement } = parsed.value;
+        return inCurrency(fromLedger(ledger.debit(movement)));
+      }
+      case 'credit': {
+        const parsed = validate(WALLET_CALLS_V1_1.credit.requestSchema, body);
+        if (!parsed.ok || parsed.value.currency !== currency) return protocolError('INVALID_REQUEST');
+        const { currency: _creditCurrency, ...movement } = parsed.value;
+        return inCurrency(fromLedger(ledger.credit(movement)));
+      }
+      case 'rollback': {
+        const parsed = validate(WALLET_CALLS_V1_1.rollback.requestSchema, body);
+        if (!parsed.ok || parsed.value.currency !== currency) return protocolError('INVALID_REQUEST');
+        const { currency: _rollbackCurrency, ...movement } = parsed.value;
+        return inCurrency(fromLedger(ledger.rollback(movement)));
+      }
+      case 'balance':
+        return protocolError('INVALID_REQUEST');
+      default: {
+        const unreachable: never = call;
         throw new Error(`simulated wallet: unknown call ${String(unreachable)}`);
       }
     }
@@ -478,7 +536,7 @@ export function buildSimulatedWallet(options: SimulatedWalletOptions, extraRoute
     app.route({
       method: route.method,
       url: route.path,
-      handler: (httpRequest, reply) => send(reply, route.handle(Buffer.isBuffer(httpRequest.body) ? Uint8Array.from(httpRequest.body) : new Uint8Array(0))),
+      handler: async (httpRequest, reply) => send(reply, await route.handle(Buffer.isBuffer(httpRequest.body) ? Uint8Array.from(httpRequest.body) : new Uint8Array(0))),
     });
   }
 
